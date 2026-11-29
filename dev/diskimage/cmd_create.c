@@ -18,6 +18,7 @@ errno_t cmd_create(const char* _Nonnull dmgPath, const DiskImageFormat* _Nonnull
 
     err = RamContainer_Create(dmgPath, dmgFmt, flags, &fsContainer);
     if (err == EOK) {
+        RamContainer_WipeDisk(fsContainer);
         err = RamContainer_Sync(fsContainer);
     }
 

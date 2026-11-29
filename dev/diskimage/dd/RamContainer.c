@@ -29,7 +29,7 @@ static errno_t _RamContainer_Create(const DiskImageFormat* _Nonnull format, RamC
         return err;
     }
 
-    self->diskImage = calloc(format->blocksPerDisk, format->blockSize);
+    self->diskImage = malloc(format->blocksPerDisk * format->blockSize);
     self->mappedFlags = calloc(format->blocksPerDisk, sizeof(uint8_t));
     if (self->diskImage == NULL || self->mappedFlags == NULL) {
         Object_Release(self);
