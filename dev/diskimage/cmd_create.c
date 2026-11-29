@@ -7,21 +7,18 @@
 //
 
 #include "diskimage.h"
-#include <dd/RamContainer.h>
+#include <dd/dd.h>
 
 
-errno_t cmd_create(const char* _Nonnull dmgPath, const DiskImageFormat* _Nonnull dmgFmt, bool bOverrideExisting)
+errno_t cmd_create(const char* _Nonnull path, const dd_disk_params_t* _Nonnull params, bool bOverrideExisting)
 {
-    decl_try_err();
-    RamContainerRef fsContainer;
-    const int flags = (bOverrideExisting) ? kRamContainer_OverwriteExisting : 0;
+    const int flags = (bOverrideExisting) ? DD_OVERRIDE_EXISTING : 0;
+    dd_disk_t disk = dd_create_disk(path, params, flags);
 
-    err = RamContainer_Create(dmgPath, dmgFmt, flags, &fsContainer);
-    if (err == EOK) {
-        RamContainer_WipeDisk(fsContainer);
-        err = RamContainer_Sync(fsContainer);
+    if (disk) {
+        dd_wipe_disk(disk);
+        dd_close_disk(disk, DD_USYNC);
     }
 
-    Object_Release(fsContainer);
-    return err;
+    return errno;
 }

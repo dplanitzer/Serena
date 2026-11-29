@@ -20,7 +20,7 @@
 #include <kpi/smg.h>
 
 
-static errno_t _RamContainer_Create(const DiskImageFormat* _Nonnull format, RamContainerRef _Nullable * _Nonnull pOutSelf)
+static errno_t _RamContainer_Create(const dd_disk_params_t* _Nonnull format, RamContainerRef _Nullable * _Nonnull pOutSelf)
 {
     RamContainerRef self;
 
@@ -46,7 +46,7 @@ static errno_t _RamContainer_Create(const DiskImageFormat* _Nonnull format, RamC
     return EOK;
 }
 
-errno_t RamContainer_Create(const char* _Nonnull path, const DiskImageFormat* _Nonnull format, int flags, RamContainerRef _Nullable * _Nonnull pOutSelf)
+errno_t RamContainer_Create(const char* _Nonnull path, const dd_disk_params_t* _Nonnull format, int flags, RamContainerRef _Nullable * _Nonnull pOutSelf)
 {
     decl_try_err();
     RamContainerRef self;
@@ -57,7 +57,7 @@ errno_t RamContainer_Create(const char* _Nonnull path, const DiskImageFormat* _N
     }
 
 
-    const char *mode = ((flags & kRamContainer_OverwriteExisting) != 0) ? "w+b" : "w+bx";
+    const char *mode = ((flags & DD_OVERRIDE_EXISTING) != 0) ? "w+b" : "w+bx";
     self->fp = fopen(path, mode);
     if (self->fp == NULL) {
         Object_Release(self);
@@ -73,18 +73,18 @@ errno_t RamContainer_Open(const char* _Nonnull path, RamContainerRef _Nullable *
 {
     decl_try_err();
     RamContainerRef self;
-    DiskImageFormat dif;
-    DiskImage fmt;
+    dd_disk_params_t dif;
+    dd_disk_info_t info;
 
-    err = di_describe_diskimage(path, &fmt);
+    err = di_describe_diskimage(path, &info);
     if (err != EOK) {
         return err;
     }
 
     dif.name = "";
-    dif.blockSize = fmt.bytesPerSector;
-    dif.blocksPerDisk = fmt.sectorsPerTrack * fmt.headsPerCylinder * fmt.cylindersPerDisk;
-    dif.format = fmt.format;
+    dif.blockSize = info.bytesPerSector;
+    dif.blocksPerDisk = info.sectorsPerTrack * info.headsPerCylinder * info.cylindersPerDisk;
+    dif.format = info.format;
 
     err = _RamContainer_Create(&dif, &self);
     if (err != EOK) {
@@ -379,7 +379,7 @@ errno_t RamContainer_Sync(RamContainerRef _Nonnull self)
     rewind(self->fp);
     errno = 0;
 
-    if (self->format == kDiskImage_Serena) {
+    if (self->format == DD_FORMAT_SERENA) {
         SMG_Header  hdr;
 
         memset(&hdr, 0, sizeof(SMG_Header));
@@ -397,7 +397,7 @@ errno_t RamContainer_Sync(RamContainerRef _Nonnull self)
     }
 
     blkcnt_t nBlocksToWrite = blockCount;
-    if (self->format == kDiskImage_Serena) {
+    if (self->format == DD_FORMAT_SERENA) {
         nBlocksToWrite = __min(nBlocksToWrite, self->highestWrittenToLba + 1);
     }
 

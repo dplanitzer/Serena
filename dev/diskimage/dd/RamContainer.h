@@ -12,31 +12,26 @@
 #include <filesystem/FSContainer.h>
 #include <stdbool.h>
 #include <stdio.h>
-#include "DiskImageFormat.h"
+#include "dd_types.h"
 
 
 open_class(RamContainer, FSContainer,
-    FILE* _Nonnull              fp;
-    uint8_t* _Nonnull           diskImage;
-    uint8_t* _Nonnull           mappedFlags;    // One flag per block: false -> block not mapped; true -> block is mapped
-    size_t                      blockShift;
-    size_t                      blockMask;
-    blkno_t                     lowestWrittenToLba;
-    blkno_t                     highestWrittenToLba;
-    enum DiskImageFormatType    format;
-    bool                        isDirty;
+    FILE* _Nonnull      fp;
+    uint8_t* _Nonnull   diskImage;
+    uint8_t* _Nonnull   mappedFlags;    // One flag per block: false -> block not mapped; true -> block is mapped
+    size_t              blockShift;
+    size_t              blockMask;
+    blkno_t             lowestWrittenToLba;
+    blkno_t             highestWrittenToLba;
+    int                 format;
+    bool                isDirty;
 );
 open_class_funcs(RamContainer, FSContainer,
 );
 class_ref(RamContainer);
 
 
-enum {
-    kRamContainer_OverwriteExisting = 1     // RamContainer_Create()
-};
-
-
-extern errno_t RamContainer_Create(const char* _Nonnull path, const DiskImageFormat* _Nonnull format, int flags, RamContainerRef _Nullable * _Nonnull pOutSelf);
+extern errno_t RamContainer_Create(const char* _Nonnull path, const dd_disk_params_t* _Nonnull format, int flags, RamContainerRef _Nullable * _Nonnull pOutSelf);
 extern errno_t RamContainer_Open(const char* _Nonnull path, RamContainerRef _Nullable * _Nonnull pOutSelf);
 
 extern void RamContainer_Destroy(RamContainerRef _Nullable self);

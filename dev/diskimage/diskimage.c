@@ -43,7 +43,7 @@ _Noreturn void fatal(const char* _Nonnull fmt, ...)
     va_end(ap);
 }
 
-errno_t di_describe_diskimage(const char* _Nonnull dmgPath, DiskImage* _Nonnull pOutInfo)
+errno_t di_describe_diskimage(const char* _Nonnull dmgPath, dd_disk_info_t* _Nonnull pOutInfo)
 {
     decl_try_err();
     FILE* fp = NULL;
@@ -62,7 +62,7 @@ errno_t di_describe_diskimage(const char* _Nonnull dmgPath, DiskImage* _Nonnull 
     }
 
     if (smgHdr.signature == htobe32(SMG_SIGNATURE)) {
-        pOutInfo->format = kDiskImage_Serena;
+        pOutInfo->format = DD_FORMAT_SERENA;
         pOutInfo->cylindersPerDisk = 1;
         pOutInfo->headsPerCylinder = 1;
         pOutInfo->sectorsPerTrack = be32toh(smgHdr.logicalBlockCount);
@@ -71,7 +71,7 @@ errno_t di_describe_diskimage(const char* _Nonnull dmgPath, DiskImage* _Nonnull 
         pOutInfo->physicalSize = be32toh(smgHdr.physicalBlockCount) * pOutInfo->bytesPerSector;
     }
     else if (fileSize == ADF_CYLS_PER_DISK*ADF_HEADS_PER_CYL*ADF_DD_SECS_PER_TRACK*ADF_SECTOR_DATA_SIZE) {
-        pOutInfo->format = kDiskImage_Amiga_DD_Floppy;
+        pOutInfo->format = DD_FORMAT_AMIGA_DD;
         pOutInfo->cylindersPerDisk = ADF_CYLS_PER_DISK;
         pOutInfo->headsPerCylinder = ADF_HEADS_PER_CYL;
         pOutInfo->sectorsPerTrack = ADF_DD_SECS_PER_TRACK;
@@ -80,7 +80,7 @@ errno_t di_describe_diskimage(const char* _Nonnull dmgPath, DiskImage* _Nonnull 
         pOutInfo->physicalSize = pOutInfo->cylindersPerDisk * pOutInfo->headsPerCylinder * pOutInfo->sectorsPerTrack * pOutInfo->bytesPerSector;
     }
     else if (fileSize == ADF_CYLS_PER_DISK*ADF_HEADS_PER_CYL*ADF_HD_SECS_PER_TRACK*ADF_SECTOR_DATA_SIZE) {
-        pOutInfo->format = kDiskImage_Amiga_DD_Floppy;
+        pOutInfo->format = DD_FORMAT_AMIGA_DD;
         pOutInfo->cylindersPerDisk = ADF_CYLS_PER_DISK;
         pOutInfo->headsPerCylinder = ADF_HEADS_PER_CYL;
         pOutInfo->sectorsPerTrack = ADF_DD_SECS_PER_TRACK;
@@ -102,7 +102,7 @@ catch:
 // Converts a disk address to a LBA address. Note that cylinder and head
 // parameters are 0-based while the sector parameter is 1-based.
 // https://en.wikipedia.org/wiki/Cylinder-head-sector
-errno_t di_lba_from_disk_addr(size_t* _Nonnull pOutLba, const DiskImage* _Nonnull info, const di_addr_t* _Nonnull addr)
+errno_t di_lba_from_disk_addr(size_t* _Nonnull pOutLba, const dd_disk_info_t* _Nonnull info, const di_addr_t* _Nonnull addr)
 {
     decl_try_err();
 
@@ -132,7 +132,7 @@ errno_t di_lba_from_disk_addr(size_t* _Nonnull pOutLba, const DiskImage* _Nonnul
 }
 
 // Converts a LBA-style disk address to a CHS-style disk address.
-void di_chs_from_lba(size_t* _Nonnull pOutCylinder, size_t* _Nonnull pOutHead, size_t* _Nonnull pOutSector, const DiskImage* _Nonnull info, size_t lba)
+void di_chs_from_lba(size_t* _Nonnull pOutCylinder, size_t* _Nonnull pOutHead, size_t* _Nonnull pOutSector, const dd_disk_info_t* _Nonnull info, size_t lba)
 {
     *pOutCylinder = lba / (info->headsPerCylinder * info->sectorsPerTrack);
     *pOutHead = (lba / info->sectorsPerTrack) % info->headsPerCylinder;
@@ -143,18 +143,18 @@ void di_chs_from_lba(size_t* _Nonnull pOutCylinder, size_t* _Nonnull pOutHead, s
 // CLI parameter parsing
 //
 
-DiskImageFormat gDiskImageFormats[] = {
-    {"adf-dd", kDiskImage_Amiga_DD_Floppy, 512, 11 * 2 * 80},   // 880KB
-    {"adf-hd", kDiskImage_Amiga_HD_Floppy, 512, 22 * 2 * 80},   // 1.7MB
-    {"smg", kDiskImage_Serena, 512, 128},
+dd_disk_params_t gDiskImageFormats[] = {
+    {"adf-dd", DD_FORMAT_AMIGA_DD, 512, 11 * 2 * 80},   // 880KB
+    {"adf-hd", DD_FORMAT_AMIGA_HD, 512, 22 * 2 * 80},   // 1.7MB
+    {"smg", DD_FORMAT_SERENA, 512, 128},
     {NULL, 0, 0, 0}
 };
 
-static bool parseDiskFormat(const char* _Nonnull proc_name, const char* _Nonnull arg, DiskImageFormat* _Nonnull pOutFormat)
+static bool parseDiskFormat(const char* _Nonnull proc_name, const char* _Nonnull arg, dd_disk_params_t* _Nonnull pOutFormat)
 {
     long long size = 0ll;
     char* pptr = NULL;
-    DiskImageFormat* de = &gDiskImageFormats[0];
+    dd_disk_params_t* de = &gDiskImageFormats[0];
 
     while (de->name) {
         if (!strcmp(arg, de->name)) {
@@ -552,12 +552,12 @@ int main(int argc, const char* argv[])
 
     if (!strcmp(cmd_id, "create")) {
         // diskimage create
-        DiskImageFormat fmt;
+        dd_disk_params_t fmt;
         if (!parseDiskFormat(gArgv_Zero, disk_type, &fmt)) {
             return EXIT_FAILURE;
         }
         
-        if (disk_size > 0 && fmt.format == kDiskImage_Serena) {
+        if (disk_size > 0 && fmt.format == DD_FORMAT_SERENA) {
             fmt.blocksPerDisk = disk_size / fmt.blockSize;
             if (fmt.blocksPerDisk * fmt.blockSize < disk_size) {
                 fmt.blocksPerDisk++;
@@ -600,7 +600,7 @@ int main(int argc, const char* argv[])
             owner.gid = GID_ROOT;
             owner.isValid = true;
         }
-        try(cmd_format(dmg_path, should_quick_format, permissions.p, owner.uid, owner.gid, fs_type, vol_label));
+        try(cmd_format(dmg_path, fs_type, vol_label, permissions.p, owner.uid, owner.gid, should_quick_format));
     }
     else if (!strcmp(cmd_id, "list")) {
         // diskimage list

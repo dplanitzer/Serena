@@ -16,24 +16,8 @@
 #include <kpi/attr.h>
 #include <kpi/types.h>
 
-// What a path refers to
-enum {
-    DD_KIND_ERROR = -1,     /* it couldn't be determined; errno is set */
-    DD_KIND_NONE = 0,       /* nothing */
-    DD_KIND_DIRECTORY = 1,
-    DD_KIND_OTHER = 2       /* a file or anything else that isn't a directory */
-};
 
-// dd_open() flags
-#define DD_RDONLY   0
-#define DD_WRONLY   1
-#define DD_RW       (DD_RDONLY | DD_WRONLY)
-#define DD_TRUNC    2
-
-// dd_unmount() flags
-#define DD_USYNC    1
-
-
+// Disk images with a filesystem
 extern dd_fs_t dd_mount(const char *path);
 extern int dd_unmount(dd_fs_t fs, int flags);
 
@@ -53,5 +37,14 @@ extern int dd_close(dd_fd_t fd);
 extern ssize_t dd_read(dd_fd_t fd, void *buf, size_t count);
 extern ssize_t dd_write(dd_fd_t fd, const void *buf, size_t count);
 extern ssize_t dd_write_all(dd_fd_t fd, const void *buf, size_t count);
+
+
+// Raw disk images
+extern dd_disk_t dd_create_disk(const char* path, const dd_disk_params_t* params, int flags);
+extern dd_disk_t dd_open_disk(const char* path);
+extern int dd_close_disk(dd_disk_t disk, int flags);
+
+extern void dd_wipe_disk(dd_disk_t disk);
+extern int dd_format_disk(dd_disk_t disk, const char* fsType, const char* label, fs_perms_t rootDirPerms, uid_t rootDirUid, gid_t rootDirGid, int flags);
 
 #endif /* DD_H */

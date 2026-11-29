@@ -24,7 +24,7 @@
 errno_t cmd_describe_disk(const char* _Nonnull dmgPath)
 {
     decl_try_err();
-    DiskImage info;
+    dd_disk_info_t info;
     const char* formatName;
 
     err = di_describe_diskimage(dmgPath, &info);
@@ -33,15 +33,15 @@ errno_t cmd_describe_disk(const char* _Nonnull dmgPath)
     }
 
     switch (info.format) {
-        case kDiskImage_Amiga_DD_Floppy:    formatName = "Amiga DD Floppy"; break;
-        case kDiskImage_Amiga_HD_Floppy:    formatName = "Amiga HD Floppy"; break;
-        case kDiskImage_Serena:             formatName = "Serena Disk Image"; break;
+        case DD_FORMAT_AMIGA_DD:    formatName = "Amiga DD Floppy"; break;
+        case DD_FORMAT_AMIGA_HD:    formatName = "Amiga HD Floppy"; break;
+        case DD_FORMAT_SERENA:             formatName = "Serena Disk Image"; break;
         default:                            abort(); break;
     }
 
     printf("Type: %s\n\n", formatName);
 
-    if (info.format == kDiskImage_Serena) {
+    if (info.format == DD_FORMAT_SERENA) {
         printf("Logical Size: %zi Blocks\n", info.cylindersPerDisk);
         printf("Physical Size: %zi Blocks\n\n", info.physicalSize / info.bytesPerSector);
         printf("Sector Size: %ziB\n", info.bytesPerSector);
@@ -66,7 +66,7 @@ errno_t cmd_describe_disk(const char* _Nonnull dmgPath)
 errno_t cmd_diff_disks(const char* _Nonnull dmgPath1, const char* _Nonnull dmgPath2)
 {
     decl_try_err();
-    DiskImage info1, info2;
+    dd_disk_info_t info1, info2;
     FILE* fp1 = NULL;
     FILE* fp2 = NULL;
     char* buf1 = NULL;
@@ -183,7 +183,7 @@ static void print_binary_buffer(const char* _Nonnull buf, size_t bufSize)
     fwrite(buf, 1, bufSize, stdout);
 }
 
-static errno_t print_disk_slice(const char* _Nonnull dmgPath, const DiskImage* _Nonnull info, di_addr_t* _Nonnull addr, size_t sectorCount, bool isHex)
+static errno_t print_disk_slice(const char* _Nonnull dmgPath, const dd_disk_info_t* _Nonnull info, di_addr_t* _Nonnull addr, size_t sectorCount, bool isHex)
 {
     decl_try_err();
     FILE* fp = NULL;
@@ -218,7 +218,7 @@ catch:
 errno_t cmd_get_disk_slice(const char* _Nonnull dmgPath, di_slice_t* _Nonnull slice, bool isHex)
 {
     decl_try_err();
-    DiskImage info;
+    dd_disk_info_t info;
     size_t sectorCount;
     
     err = di_describe_diskimage(dmgPath, &info);
@@ -250,7 +250,7 @@ errno_t cmd_get_disk_slice(const char* _Nonnull dmgPath, di_slice_t* _Nonnull sl
 // diskimage put --sector=c:h:s
 //
 
-static errno_t replace_disk_slice(const char* _Nonnull dmgPath, const DiskImage* _Nonnull info, di_addr_t* _Nonnull addr, size_t sectorCount)
+static errno_t replace_disk_slice(const char* _Nonnull dmgPath, const dd_disk_info_t* _Nonnull info, di_addr_t* _Nonnull addr, size_t sectorCount)
 {
     decl_try_err();
     FILE* fp = NULL;
@@ -285,7 +285,7 @@ catch:
 errno_t cmd_put_disk_slice(const char* _Nonnull dmgPath, di_slice_t* _Nonnull slice)
 {
     decl_try_err();
-    DiskImage info;
+    dd_disk_info_t info;
     size_t sectorCount;
     
     err = di_describe_diskimage(dmgPath, &info);

@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <stddef.h>
 #include <ext/try.h>
+#include <dd/dd_types.h>
 #include <kpi/file.h>
 #include <kpi/types.h>
 #include <kpi/uid.h>
@@ -22,7 +23,6 @@
 #ifdef _WIN32
 #include <Windows.h>
 #endif
-#include "DiskImageFormat.h"
 
 
 typedef enum di_slice_type {
@@ -67,21 +67,21 @@ typedef struct di_owner_spec {
 } di_owner_spec_t;
 
 
-extern errno_t cmd_create(const char* _Nonnull dmgPath, const DiskImageFormat* _Nonnull diskImageFormat, bool bOverrideExisting);
+extern errno_t cmd_create(const char* _Nonnull dmgPath, const dd_disk_params_t* _Nonnull diskImageFormat, bool bOverrideExisting);
 extern errno_t cmd_describe_disk(const char* _Nonnull dmgPath);
 extern errno_t cmd_diff_disks(const char* _Nonnull dmgPath1, const char* _Nonnull dmgPath2);
 extern errno_t cmd_get_disk_slice(const char* _Nonnull dmgPath, di_slice_t* _Nonnull slice, bool isHex);
 extern errno_t cmd_put_disk_slice(const char* _Nonnull dmgPath, di_slice_t* _Nonnull slice);
 
-extern errno_t cmd_format(const char* _Nonnull dmgPath, bool bQuick, fs_perms_t rootDirPerms, uid_t rootDirUid, gid_t rootDirGid, const char* _Nonnull fsType, const char* _Nonnull label);
+extern errno_t cmd_format(const char* _Nonnull path, const char* _Nonnull fsType, const char* _Nonnull label, fs_perms_t rootDirPerms, uid_t rootDirUid, gid_t rootDirGid, bool bQuick);
 extern errno_t cmd_list(const char* _Nonnull dmgPath, const clap_string_array_t* _Nonnull paths);
 extern errno_t cmd_makedir(const char* _Nonnull dmgPath, bool shouldCreateParents, fs_perms_t dirPerms, uid_t uid, gid_t gid, const clap_string_array_t* _Nonnull paths);
 extern errno_t cmd_pull(const char* _Nonnull dmgPath, const clap_string_array_t* _Nonnull paths, bool bRecursive);
 extern errno_t cmd_push(const char* _Nonnull dmgPath, fs_perms_t fsperms, uid_t uid, gid_t gid, const clap_string_array_t* _Nonnull paths, bool bRecursive);
 extern errno_t cmd_delete(const char* _Nonnull dmgPath, bool bRecursive, const clap_string_array_t* _Nonnull paths);
 
-extern errno_t di_describe_diskimage(const char* _Nonnull dmgPath, DiskImage* _Nonnull pOutInfo);
-extern errno_t di_lba_from_disk_addr(size_t* _Nonnull pOutLba, const DiskImage* _Nonnull info, const di_addr_t* _Nonnull addr);
-extern void di_chs_from_lba(size_t* _Nonnull pOutCylinder, size_t* _Nonnull pOutHead, size_t* _Nonnull pOutSector, const DiskImage* _Nonnull info, size_t lba);
+extern errno_t di_describe_diskimage(const char* _Nonnull dmgPath, dd_disk_info_t* _Nonnull pOutInfo);
+extern errno_t di_lba_from_disk_addr(size_t* _Nonnull pOutLba, const dd_disk_info_t* _Nonnull info, const di_addr_t* _Nonnull addr);
+extern void di_chs_from_lba(size_t* _Nonnull pOutCylinder, size_t* _Nonnull pOutHead, size_t* _Nonnull pOutSector, const dd_disk_info_t* _Nonnull info, size_t lba);
 
 #endif /* diskimage_h */

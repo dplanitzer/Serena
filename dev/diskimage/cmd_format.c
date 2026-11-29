@@ -7,42 +7,20 @@
 //
 
 #include "diskimage.h"
-#include <dd/RamContainer.h>
-#include "sefs_init.h"
-#include <string.h>
-#include <filesystem/FSUtilities.h>
+#include <dd/dd.h>
 
 
-static errno_t block_write(intptr_t fd, const void* _Nonnull buf, blkno_t blockAddr, size_t blockSize)
+errno_t cmd_format(const char* _Nonnull path, const char* _Nonnull fsType, const char* _Nonnull label, fs_perms_t rootDirPerms, uid_t rootDirUid, gid_t rootDirGid, bool bQuick)
 {
-    ssize_t bytesWritten;
-    const errno_t err = RamContainer_Write((void*)fd, buf, blockSize, blockAddr * blockSize, &bytesWritten);
+    const int flags = (bQuick) ? DD_QUICK_FORMAT : 0;
+    dd_disk_t disk = dd_open_disk(path);
 
-    return (err == EOK && bytesWritten == blockSize) ? EOK : EIO;
-}
-
-
-errno_t cmd_format(const char* _Nonnull dmgPath, bool bQuick, fs_perms_t rootDirPerms, uid_t rootDirUid, gid_t rootDirGid, const char* _Nonnull fsType, const char* _Nonnull label)
-{
-    decl_try_err();
-    RamContainerRef fsContainer = NULL;
-    nanotime_t now;
-
-    if (strcmp(fsType, "sefs")) {
-        throw(EINVAL);
+    if (disk == NULL) {
+        return errno;
     }
 
-    try(RamContainer_Open(dmgPath, &fsContainer));
-    
-    if (!bQuick) {
-        RamContainer_WipeDisk(fsContainer);
-    }
+    const int failed = dd_format_disk(disk, fsType, label, rootDirPerms, rootDirUid, rootDirGid, flags);
+    dd_close_disk(disk, (!failed) ? DD_USYNC : 0);
 
-    FSGetCurrentTime(&now);
-    try(sefs_init((intptr_t)fsContainer, block_write, FSContainer_GetBlockCount(fsContainer), FSContainer_GetBlockSize(fsContainer), &now, rootDirUid, rootDirGid, rootDirPerms, label));
-    err = RamContainer_Sync(fsContainer);
-
-catch:
-    Object_Release(fsContainer);
-    return err;
+    return errno;
 }
