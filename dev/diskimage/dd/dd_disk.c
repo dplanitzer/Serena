@@ -14,38 +14,21 @@
 #include <string.h>
 
 
-dd_disk_t dd_create_disk(const char* path, const dd_disk_params_t* params, int flags)
+dd_disk_t dd_open_disk(const char* path, int flags, const dd_disk_params_t* params)
 {
     dd_disk_t self = calloc(1, sizeof(struct dd_disk));
     if (self == NULL) {
         return NULL;
     }
 
-    const errno_t err = RamContainer_Create(path, params, flags, &self->fsContainer);
+    const errno_t err = RamContainer_Open(path, flags, params, &self->fsContainer);
     if (err != EOK) {
         free(self);
         errno = err;
         return NULL;
     }
 
-    return self;
-}
-
-dd_disk_t dd_open_disk(const char* path, int flags)
-{
-    dd_disk_t self = calloc(1, sizeof(struct dd_disk));
-    if (self == NULL) {
-        return NULL;
-    }
-
-    const errno_t err = RamContainer_Open(path, &self->fsContainer);
-    if (err != EOK) {
-        free(self);
-        errno = err;
-        return NULL;
-    }
-
-    if ((flags & DD_MOUNT) == DD_MOUNT) {
+    if ((flags & DDO_MOUNT) == DDO_MOUNT) {
         if (dd_mount(self) < 0) {
             dd_close_disk(self, 0);
         }
@@ -63,7 +46,7 @@ int dd_close_disk(dd_disk_t disk, int flags)
     }
 
     if (disk) {
-        if ((flags & DD_SYNC) == DD_SYNC) {
+        if ((flags & DDC_SYNC) == DDC_SYNC) {
             err = RamContainer_Sync(disk->fsContainer);
         }
         Object_Release(disk->fsContainer);
@@ -104,7 +87,7 @@ int dd_format_disk(dd_disk_t disk, const char* fsType, const char* label, fs_per
         return -1;
     }
 
-    if ((flags & DD_QUICK_FORMAT) == 0) {
+    if ((flags & DDF_QUICK) == 0) {
         RamContainer_WipeDisk(disk->fsContainer);
     }
 

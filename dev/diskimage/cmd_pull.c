@@ -25,7 +25,7 @@ static int copy_file(dd_disk_t _Nonnull disk, const char* _Nonnull src_path, con
     FILE* dp = NULL;
 
     errno = 0;
-    sp = dd_open(disk, src_path, DD_RDONLY);
+    sp = dd_open(disk, src_path, DDO_RDONLY);
     if (sp == NULL) {
         return -1;
     }
@@ -176,7 +176,7 @@ errno_t cmd_pull(const char* _Nonnull dmgPath, const clap_string_array_t* _Nonnu
         return ERANGE;
     }
 
-    dd_disk_t disk = dd_open_disk(dmgPath, DD_MOUNT);
+    dd_disk_t disk = dd_open_disk(dmgPath, DDO_RDONLY|DDO_MOUNT, NULL);
     if (disk == NULL) {
         return errno;
     }

@@ -23,10 +23,10 @@ static dd_fd_t create_file(dd_disk_t _Nonnull disk, const char* _Nonnull path, f
 {
     errno = 0;
 
-    dd_fd_t fd = dd_open(disk, path, DD_WRONLY | DD_TRUNC);
+    dd_fd_t fd = dd_open(disk, path, DDO_WRONLY|DDO_TRUNC);
     if ((fd == NULL) && (errno == ENOENT)) {
         errno = 0;
-        fd = dd_create(disk, path, DD_WRONLY, fsperms);
+        fd = dd_create(disk, path, DDO_WRONLY, fsperms);
     }
 
     if (fd) {
@@ -226,7 +226,7 @@ errno_t cmd_push(const char* _Nonnull dmgPath, fs_perms_t fsperms, uid_t uid, gi
         return ERANGE;
     }
 
-    dd_disk_t disk = dd_open_disk(dmgPath, DD_MOUNT);
+    dd_disk_t disk = dd_open_disk(dmgPath, DDO_RDWR|DDO_MOUNT, NULL);
     if (disk == NULL) {
         return errno;
     }
@@ -243,7 +243,7 @@ errno_t cmd_push(const char* _Nonnull dmgPath, fs_perms_t fsperms, uid_t uid, gi
         }
     }
 
-    dd_close_disk(disk, (errno == 0) ? DD_SYNC : 0);
+    dd_close_disk(disk, (errno == 0) ? DDC_SYNC : 0);
     
     return errno;
 }

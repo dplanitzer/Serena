@@ -215,7 +215,7 @@ errno_t cmd_list(const char* _Nonnull dmgPath, const clap_string_array_t* _Nonnu
         return ERANGE;
     }
 
-    dd_disk_t disk = dd_open_disk(dmgPath, DD_MOUNT);
+    dd_disk_t disk = dd_open_disk(dmgPath, DDO_RDONLY|DDO_MOUNT, NULL);
     if (disk == NULL) {
         return errno;
     }

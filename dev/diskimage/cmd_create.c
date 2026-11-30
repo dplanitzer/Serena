@@ -12,12 +12,12 @@
 
 errno_t cmd_create(const char* _Nonnull path, const dd_disk_params_t* _Nonnull params, bool bOverrideExisting)
 {
-    const int flags = (bOverrideExisting) ? DD_OVERRIDE_EXISTING : 0;
-    dd_disk_t disk = dd_create_disk(path, params, flags);
+    const int flags = (bOverrideExisting) ? DDO_CREAT|DDO_TRUNC|DDO_RDWR : DDO_CREAT|DDO_TRUNC|DDO_EXCL|DDO_RDWR;
+    dd_disk_t disk = dd_open_disk(path, flags, params);
 
     if (disk) {
         dd_wipe_disk(disk);
-        dd_close_disk(disk, DD_SYNC);
+        dd_close_disk(disk, DDC_SYNC);
     }
 
     return errno;

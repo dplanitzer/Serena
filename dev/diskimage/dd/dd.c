@@ -94,12 +94,14 @@ int dd_attr(dd_disk_t disk, const char *path, fs_attr_t *attr)
 dd_fd_t dd_open(dd_disk_t disk, const char *path, int flags)
 {
     HandlerRef hnd;
-    fd_flags_t oflags = O_RDONLY;
+    fd_flags_t oflags = 0;
 
-    if ((flags & DD_WRONLY) == DD_WRONLY) {
-        oflags |= O_WRONLY;
+    switch (flags & DDO_ACCMODE) {
+        case DDO_RDONLY:    oflags |= O_RDONLY; break;
+        case DDO_WRONLY:    oflags |= O_WRONLY; break;
+        case DDO_RDWR:      oflags |= O_RDWR; break;
     }
-    if ((flags & DD_TRUNC) == DD_TRUNC) {
+    if ((flags & DDO_TRUNC) == DDO_TRUNC) {
         oflags |= O_TRUNC;
     }
 
@@ -116,10 +118,12 @@ dd_fd_t dd_open(dd_disk_t disk, const char *path, int flags)
 dd_fd_t dd_create(dd_disk_t disk, const char *path, int flags, fs_perms_t perms)
 {
     HandlerRef hnd;
-    fd_flags_t oflags = O_RDONLY;
+    fd_flags_t oflags = 0;
 
-    if ((flags & DD_WRONLY) == DD_WRONLY) {
-        oflags |= O_WRONLY;
+    switch (flags & DDO_ACCMODE) {
+        case DDO_RDONLY:    oflags |= O_RDONLY; break;
+        case DDO_WRONLY:    oflags |= O_WRONLY; break;
+        case DDO_RDWR:      oflags |= O_RDWR; break;
     }
 
     const errno_t err = FileManager_CreateFile(&disk->fm, path, oflags, perms, &hnd);

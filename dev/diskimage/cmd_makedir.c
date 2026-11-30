@@ -66,7 +66,7 @@ errno_t cmd_makedir(const char* _Nonnull dmgPath, bool shouldCreateParents, fs_p
         return ERANGE;
     }
 
-    dd_disk_t disk = dd_open_disk(dmgPath, DD_MOUNT);
+    dd_disk_t disk = dd_open_disk(dmgPath, DDO_RDWR|DDO_MOUNT, NULL);
     if (disk == NULL) {
         return errno;
     }
@@ -91,7 +91,7 @@ errno_t cmd_makedir(const char* _Nonnull dmgPath, bool shouldCreateParents, fs_p
         }
     }
 
-    dd_close_disk(disk, (errno == 0) ? DD_SYNC : 0);
+    dd_close_disk(disk, (errno == 0) ? DDC_SYNC : 0);
 
     return errno;
 }

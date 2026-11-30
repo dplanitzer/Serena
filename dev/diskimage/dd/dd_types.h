@@ -56,17 +56,18 @@ enum {
     DD_KIND_OTHER = 2       /* a file or anything else that isn't a directory */
 };
 
-// dd_open() flags
-#define DD_RDONLY   0
-#define DD_WRONLY   1
-#define DD_RW       (DD_RDONLY | DD_WRONLY)
-#define DD_TRUNC    2
+// dd_open_disk(), dd_open(), dd_create() flags
+#define DDO_RDONLY  0
+#define DDO_WRONLY  1
+#define DDO_RDWR    2
+#define DDO_ACCMODE (DDO_RDONLY | DDO_WRONLY | DDO_RDWR)
+#define DDO_CREAT   4
+#define DDO_EXCL    8
+#define DDO_TRUNC   16
 
-#define DD_MOUNT    4   // dd_open_disk()
-#define DD_SYNC     8   // dd_close_disk()
+#define DDO_MOUNT   32  // dd_open_disk()
+#define DDC_SYNC    1   // dd_close_disk()
 
-#define DD_OVERRIDE_EXISTING    16  // dd_create_disk()
-
-#define DD_QUICK_FORMAT         32  // dd_format_disk()
+#define DDF_QUICK   1   // dd_format_disk()
 
 #endif /* DD_TYPES_H */

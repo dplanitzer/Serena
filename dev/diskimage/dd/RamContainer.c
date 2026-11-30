@@ -20,6 +20,44 @@
 #include <kpi/smg.h>
 
 
+/**
+ * Translates DDO_XXX flags into a static fopen() mode string.
+ * @param flags Bitwise OR of DDO_RDONLY, DDO_WRONLY, DDO_RDWR, DDO_CREAT, DDO_TRUNC, DDO_EXCL.
+ * @return      Pointer to a static mode string, or NULL if no fopen() equivalent exists.
+ */
+static const char *flags_to_fopen_mode(int flags) {
+    int accmode = flags & DDO_ACCMODE;
+    int creat   = (flags & DDO_CREAT) != 0;
+    int trunc   = (flags & DDO_TRUNC) != 0;
+    int excl    = (flags & DDO_EXCL)  != 0;
+
+    // DDO_EXCL without DDO_CREAT is invalid for fopen()
+    if (excl && !creat) {
+        errno = EINVAL;
+        return NULL;
+    }
+
+    if (accmode == DDO_RDONLY) {
+        if (!creat && !trunc) {
+            return "rb";
+        }
+    } else if (accmode == DDO_WRONLY) {
+        if (creat && trunc) {
+            return excl ? "wbx" : "wb";
+        }
+    } else if (accmode == DDO_RDWR) {
+        if (!creat && !trunc) {
+            return "r+b";
+        } else if (creat && trunc) {
+            return excl ? "w+bx" : "w+b";
+        }
+    }
+
+    errno = EINVAL;
+    return NULL;
+}
+
+
 static errno_t _RamContainer_Create(const dd_disk_params_t* _Nonnull format, RamContainerRef _Nullable * _Nonnull pOutSelf)
 {
     RamContainerRef self;
@@ -46,45 +84,32 @@ static errno_t _RamContainer_Create(const dd_disk_params_t* _Nonnull format, Ram
     return EOK;
 }
 
-errno_t RamContainer_Create(const char* _Nonnull path, const dd_disk_params_t* _Nonnull format, int flags, RamContainerRef _Nullable * _Nonnull pOutSelf)
-{
-    decl_try_err();
-    RamContainerRef self;
-
-    err = _RamContainer_Create(format, &self);
-    if (err != EOK) {
-        return err;
-    }
-
-
-    const char *mode = ((flags & DD_OVERRIDE_EXISTING) != 0) ? "w+b" : "w+bx";
-    self->fp = fopen(path, mode);
-    if (self->fp == NULL) {
-        Object_Release(self);
-        return errno;
-    }
-
-    self->isDirty = true;
-    *pOutSelf = self;
-    return EOK;
-}
-
-errno_t RamContainer_Open(const char* _Nonnull path, RamContainerRef _Nullable * _Nonnull pOutSelf)
+errno_t RamContainer_Open(const char* _Nonnull path, int flags, const dd_disk_params_t* _Nullable params, RamContainerRef _Nullable * _Nonnull pOutSelf)
 {
     decl_try_err();
     RamContainerRef self;
     dd_disk_params_t dif;
     dd_disk_info_t info;
+    const bool isCreate = ((flags & DDO_CREAT) == DDO_CREAT) ? true : false;
 
-    err = di_describe_diskimage(path, &info);
-    if (err != EOK) {
-        return err;
+    if (!isCreate) {
+        err = di_describe_diskimage(path, &info);
+        if (err != EOK) {
+            return err;
+        }
+
+        dif.name = "";
+        dif.blockSize = info.bytesPerSector;
+        dif.blocksPerDisk = info.sectorsPerTrack * info.headsPerCylinder * info.cylindersPerDisk;
+        dif.format = info.format;
     }
-
-    dif.name = "";
-    dif.blockSize = info.bytesPerSector;
-    dif.blocksPerDisk = info.sectorsPerTrack * info.headsPerCylinder * info.cylindersPerDisk;
-    dif.format = info.format;
+    else {
+        if (params == NULL) {
+            return EINVAL;
+        }
+        
+        dif = *params;
+    }
 
     err = _RamContainer_Create(&dif, &self);
     if (err != EOK) {
@@ -92,17 +117,30 @@ errno_t RamContainer_Open(const char* _Nonnull path, RamContainerRef _Nullable *
     }
 
 
-    self->fp = fopen(path, "r+b");
+    const char* mode = flags_to_fopen_mode(flags);
+    if (mode == NULL) {
+        Object_Release(self);
+        return errno;
+    }
+
+    self->fp = fopen(path, mode);
     if (self->fp == NULL) {
         Object_Release(self);
         return errno;
     }
 
-    if (fread(self->diskImage, dif.blockSize, dif.blocksPerDisk, self->fp) != dif.blocksPerDisk) {
-        Object_Release(self);
-        return EIO;
+
+    if (!isCreate) {
+        if (fread(self->diskImage, dif.blockSize, dif.blocksPerDisk, self->fp) != dif.blocksPerDisk) {
+            Object_Release(self);
+            return EIO;
+        }
+        rewind(self->fp);
     }
-    rewind(self->fp);
+    else {
+        self->isDirty = true;
+    }
+
 
     *pOutSelf = self;
     return EOK;

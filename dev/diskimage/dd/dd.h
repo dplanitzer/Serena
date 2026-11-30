@@ -18,8 +18,7 @@
 
 
 // Raw disk images
-extern dd_disk_t dd_create_disk(const char* path, const dd_disk_params_t* params, int flags);
-extern dd_disk_t dd_open_disk(const char* path, int flags);
+extern dd_disk_t dd_open_disk(const char* path, int flags, const dd_disk_params_t* params);
 extern int dd_close_disk(dd_disk_t disk, int flags);
 
 extern void dd_wipe_disk(dd_disk_t disk);
