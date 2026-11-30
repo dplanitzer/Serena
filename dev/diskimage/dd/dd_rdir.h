@@ -60,7 +60,7 @@ typedef struct dd_rdir_entry {
  * Returns NULL and sets errno if the root can not be opened, is too long
  * for DD_PATH_MAX (ENAMETOOLONG) or memory can not be allocated.
  */
-dd_rdir_t dd_rdir_open(dd_fs_t fs, const char *root_path);
+dd_rdir_t dd_rdir_open(dd_disk_t disk, const char *root_path);
 
 /*
  * Frees all resources owned by the iterator. Passing NULL is allowed.

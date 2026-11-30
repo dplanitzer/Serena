@@ -17,83 +17,49 @@
 #include <kpi/fs_perms.h>
 
 
-dd_fs_t dd_mount(const char *path)
+int dd_mount(dd_disk_t disk)
 {
     decl_try_err();
-    dd_fs_t self = NULL;
     InodeRef rootDir = NULL;
     FileHierarchyRef fh = NULL;
-    size_t pathLen = (path) ? strlen(path) : 0;
 
-    if (pathLen == 0) {
-        errno = EINVAL;
-        return NULL;
-    }
+    try(SerenaFS_Create((FSContainerRef)disk->fsContainer, (SerenaFSRef*)&disk->fs));
+    try(Filesystem_Start(disk->fs, ""));
+    disk->isFsUp = true;
 
-    self = calloc(1, sizeof(struct dd_fs));
-    if (self == NULL) {
-        return NULL;
-    }
-
-    try(RamContainer_Open(path, &self->fsContainer));
-    try(SerenaFS_Create((FSContainerRef)self->fsContainer, (SerenaFSRef*)&self->fs));
-    try(Filesystem_Start(self->fs, ""));
-    self->isFsUp = true;
-
-    try(FileHierarchy_Create(self->fs, &fh));
+    try(FileHierarchy_Create(disk->fs, &fh));
     rootDir = FileHierarchy_AcquireRootDirectory(fh);
-    FileManager_Init(&self->fm, fh, UID_ROOT, GID_ROOT, rootDir, rootDir, fs_perms_from_octal(0));
-    self->isFmUp = true;
+    FileManager_Init(&disk->fm, fh, UID_ROOT, GID_ROOT, rootDir, rootDir, fs_perms_from_octal(0));
+    disk->isFmUp = true;
 
     Inode_Relinquish(rootDir);
     Object_Release(fh);
 
-    return self;
+    return 0;
 
 catch:
     Object_Release(fh);
     Inode_Relinquish(rootDir);
-    dd_unmount(self, 0);
+    dd_unmount(disk);
     errno = err;
 
-    return NULL;
+    return -1;
 }
 
-int dd_unmount(dd_fs_t self, int flags)
+void dd_unmount(dd_disk_t disk)
 {
-    errno_t err = EOK;
-
-    if (self) {
-        if (self->isFmUp) {
-            FileManager_Deinit(&self->fm);
-        }
-
-        if (self->fs) {
-            if (self->isFsUp) {
-                assert(Filesystem_Stop(self->fs, true) == EOK);
-            }
-            Filesystem_Disconnect(self->fs);
-            Object_Release(self->fs);
-            self->fs = NULL;
-        }
-
-        if (self->fsContainer) {
-            if ((flags & DD_USYNC) == DD_USYNC) {
-                err = RamContainer_Sync(self->fsContainer);
-            }
-            Object_Release(self->fsContainer);
-            self->fsContainer = NULL;
-        }
-
-        free(self);
+    if (disk->isFmUp) {
+        FileManager_Deinit(&disk->fm);
+        disk->isFmUp = false;
     }
 
-
-    if (err == EOK) {
-        return 0;
-    }
-    else {
-        errno = err;
-        return -1;
+    if (disk->fs) {
+        if (disk->isFsUp) {
+            assert(Filesystem_Stop(disk->fs, true) == EOK);
+            disk->isFsUp = false;
+        }
+        Filesystem_Disconnect(disk->fs);
+        Object_Release(disk->fs);
+        disk->fs = NULL;
     }
 }

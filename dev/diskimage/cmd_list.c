@@ -30,7 +30,7 @@
 
 
 typedef struct list_ctx {
-    dd_fs_t _Nonnull            fs;
+    dd_disk_t _Nonnull          disk;
 
     int                         linkCountWidth;
     int                         uidWidth;
@@ -68,7 +68,7 @@ static int format_inode(list_ctx_t* _Nonnull self, const char* _Nonnull path, co
 {
     fs_attr_t attr;
 
-    if (dd_attr(self->fs, path, &attr) < 0) {
+    if (dd_attr(self->disk, path, &attr) < 0) {
         return -1;
     }
     
@@ -91,7 +91,7 @@ static int print_inode(list_ctx_t* _Nonnull self, const char* _Nonnull path, con
     fs_attr_t attr;
     char tc;
 
-    if (dd_attr(self->fs, path, &attr) < 0) {
+    if (dd_attr(self->disk, path, &attr) < 0) {
         return -1;
     }
 
@@ -172,7 +172,7 @@ static int iterate_dir(list_ctx_t* _Nonnull self, dd_dir_t _Nonnull dir, const c
 
 static int list_dir(list_ctx_t* _Nonnull self, const char* _Nonnull path)
 {
-    dd_dir_t dir = dd_opendir(self->fs, path);
+    dd_dir_t dir = dd_opendir(self->disk, path);
     int r = -1;
 
     if (dir) {
@@ -201,7 +201,7 @@ static errno_t list_file(list_ctx_t* _Nonnull self, const char* _Nonnull path)
 
 static bool is_dir(list_ctx_t* _Nonnull self, const char* _Nonnull path)
 {
-    return (dd_path_kind(self->fs, path) == DD_KIND_DIRECTORY) ? true : false;
+    return (dd_path_kind(self->disk, path) == DD_KIND_DIRECTORY) ? true : false;
 }
 
 
@@ -215,8 +215,8 @@ errno_t cmd_list(const char* _Nonnull dmgPath, const clap_string_array_t* _Nonnu
         return ERANGE;
     }
 
-    dd_fs_t fs = dd_mount(dmgPath);
-    if (fs == NULL) {
+    dd_disk_t disk = dd_open_disk(dmgPath, DD_MOUNT);
+    if (disk == NULL) {
         return errno;
     }
 
@@ -229,7 +229,7 @@ errno_t cmd_list(const char* _Nonnull dmgPath, const clap_string_array_t* _Nonnu
         }
 
         memset(&g_list_ctx, 0, sizeof(list_ctx_t));
-        g_list_ctx.fs = fs;
+        g_list_ctx.disk = disk;
         g_list_ctx.flags.printAll = false;
 
         if (is_dir(&g_list_ctx, cur_path)) {
@@ -244,6 +244,7 @@ errno_t cmd_list(const char* _Nonnull dmgPath, const clap_string_array_t* _Nonnu
         }
     }
 
-    dd_unmount(fs, 0);
+    dd_close_disk(disk, 0);
+    
     return errno;
 }

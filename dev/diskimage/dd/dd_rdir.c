@@ -22,7 +22,7 @@ typedef struct rdir_frame {
 } rdir_frame;
 
 struct dd_rdir {
-    dd_fs_t         fs;
+    dd_disk_t       disk;
     rdir_frame     *stack;
     size_t          depth;
     size_t          stack_cap;
@@ -117,7 +117,7 @@ static int set_root_path(dd_rdir_t it, const char *root)
 static dd_rdir_type_t entry_type(dd_rdir_t it, HandlerRef parent)
 {
     fs_attr_t attr;
-    const errno_t err = FileManager_GetAttributes(&it->fs->fm, it->path, &attr);
+    const errno_t err = FileManager_GetAttributes(&it->disk->fm, it->path, &attr);
     if (err != 0) {
         return DD_RDIR_TYPE_OTHER;     /* vanished or inaccessible: report it, but don't descend */
     }
@@ -131,9 +131,9 @@ static dd_rdir_type_t entry_type(dd_rdir_t it, HandlerRef parent)
 }
 
 
-dd_rdir_t dd_rdir_open(dd_fs_t fs, const char *root_path)
+dd_rdir_t dd_rdir_open(dd_disk_t disk, const char *root_path)
 {
-    if (fs == NULL || root_path == NULL) {
+    if (disk == NULL || root_path == NULL) {
         errno = EINVAL;
         return NULL;
     }
@@ -143,14 +143,14 @@ dd_rdir_t dd_rdir_open(dd_fs_t fs, const char *root_path)
         errno = ENOMEM;
         return NULL;
     }
-    it->fs = fs;
+    it->disk = disk;
     if (set_root_path(it, root_path) != 0) {
         goto fail;
     }
 
     /* The root itself may be a symlink; only links inside the tree are not followed. */
     HandlerRef root = NULL;
-    const errno_t err = FileManager_OpenDirectory(&fs->fm, root_path, &root);
+    const errno_t err = FileManager_OpenDirectory(&disk->fm, root_path, &root);
     if (err != 0) {
         errno = err;
         goto fail;
@@ -241,7 +241,7 @@ const dd_rdir_entry_t *dd_rdir_next(dd_rdir_t it)
         if (type == DD_RDIR_TYPE_BEGIN_DIRECTORY) {
             /* Entered right away, so BEGIN is only reported for directories that can be read. */
             HandlerRef d = NULL;
-            const errno_t err = FileManager_OpenDirectory(&it->fs->fm, it->path, &d);
+            const errno_t err = FileManager_OpenDirectory(&it->disk->fm, it->path, &d);
             if (err != 0) {
                 return fail(it, err);
             }

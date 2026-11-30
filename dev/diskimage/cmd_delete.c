@@ -22,7 +22,7 @@ static int is_dot_name(const char *path)
 }
 
 
-static int delete_file_hierarchy(dd_fs_t fs, const char *path, bool bRecursive)
+static int delete_file_hierarchy(dd_disk_t disk, const char *path, bool bRecursive)
 {
     fs_attr_t attr, root_attr;
     dd_rdir_t it = NULL;
@@ -42,15 +42,15 @@ static int delete_file_hierarchy(dd_fs_t fs, const char *path, bool bRecursive)
         return -1;
     }
 
-    if (dd_attr(fs, path, &attr) < 0) {
+    if (dd_attr(disk, path, &attr) < 0) {
         return -1;
     }
     if (attr.file_type != FS_FTYPE_DIR) {
         /* a file or a link: never followed */
-        return dd_remove(fs, path);
+        return dd_remove(disk, path);
     }
 
-    if (dd_attr(fs, "/", &root_attr) < 0) {
+    if (dd_attr(disk, "/", &root_attr) < 0) {
         return -1;
     }
     if (attr.fsid == root_attr.fsid && attr.ino == root_attr.ino) {
@@ -66,7 +66,7 @@ static int delete_file_hierarchy(dd_fs_t fs, const char *path, bool bRecursive)
     }
 
 
-    it = dd_rdir_open(fs, path);
+    it = dd_rdir_open(disk, path);
     if (it == NULL) {
         return -1;
     }
@@ -81,7 +81,7 @@ static int delete_file_hierarchy(dd_fs_t fs, const char *path, bool bRecursive)
          * it. Everything else is unlinked: files, links (never followed),
          * FIFOs, ...
          */
-        if (dd_remove(fs, e->full_path) < 0 && errno != ENOENT) {
+        if (dd_remove(disk, e->full_path) < 0 && errno != ENOENT) {
             break;
         }
 
@@ -93,7 +93,7 @@ static int delete_file_hierarchy(dd_fs_t fs, const char *path, bool bRecursive)
     errno = saved;
 
     if (errno == 0) {
-        dd_remove(fs, path);
+        dd_remove(disk, path);
     }
 
     return (errno == 0) ? 0 : -1;
@@ -105,8 +105,8 @@ errno_t cmd_delete(const char* _Nonnull dmgPath, bool bRecursive, const clap_str
         return ERANGE;
     }
 
-    dd_fs_t fs = dd_mount(dmgPath);
-    if (fs == NULL) {
+    dd_disk_t disk = dd_open_disk(dmgPath, DD_MOUNT);
+    if (disk == NULL) {
         return errno;
     }
 
@@ -116,12 +116,12 @@ errno_t cmd_delete(const char* _Nonnull dmgPath, bool bRecursive, const clap_str
         if (dd_validate_path(cur_path) < 0) {
             break;
         }
-        if (delete_file_hierarchy(fs, cur_path, bRecursive) < 0) {
+        if (delete_file_hierarchy(disk, cur_path, bRecursive) < 0) {
             break;
         }
     }
 
-    dd_unmount(fs, (errno == 0) ? DD_USYNC : 0);
+    dd_close_disk(disk, (errno == 0) ? DD_SYNC : 0);
 
     return errno;
 }

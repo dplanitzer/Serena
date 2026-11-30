@@ -12,11 +12,8 @@
 #include <stddef.h>
 
 
-// Disk image with a filesystem
-typedef struct dd_fs *dd_fs_t;
-
-// Raw disk image
-typedef void *dd_disk_t;
+// Disk image
+typedef struct dd_disk *dd_disk_t;
 
 // Disk image file descriptor (this one is a pointer)
 typedef void* dd_fd_t;
@@ -65,13 +62,11 @@ enum {
 #define DD_RW       (DD_RDONLY | DD_WRONLY)
 #define DD_TRUNC    2
 
-// dd_unmount() flags
-#define DD_USYNC    1
+#define DD_MOUNT    4   // dd_open_disk()
+#define DD_SYNC     8   // dd_close_disk()
 
-// dd_create_disk() flags
-#define DD_OVERRIDE_EXISTING    1
+#define DD_OVERRIDE_EXISTING    16  // dd_create_disk()
 
-// dd_format_disk() flags
-#define DD_QUICK_FORMAT 1
+#define DD_QUICK_FORMAT         32  // dd_format_disk()
 
 #endif /* DD_TYPES_H */

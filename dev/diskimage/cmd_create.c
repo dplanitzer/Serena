@@ -17,7 +17,7 @@ errno_t cmd_create(const char* _Nonnull path, const dd_disk_params_t* _Nonnull p
 
     if (disk) {
         dd_wipe_disk(disk);
-        dd_close_disk(disk, DD_USYNC);
+        dd_close_disk(disk, DD_SYNC);
     }
 
     return errno;

@@ -30,12 +30,12 @@ struct dd_dir {
 };
 
 
-dd_dir_t dd_opendir(dd_fs_t fs, const char* path)
+dd_dir_t dd_opendir(dd_disk_t disk, const char* path)
 {
     dd_dir_t dir = calloc(1, sizeof(struct dd_dir));
 
     if (dir) {
-        const errno_t err = FileManager_OpenDirectory(&fs->fm, path, &dir->hnd);
+        const errno_t err = FileManager_OpenDirectory(&disk->fm, path, &dir->hnd);
 
         if (err != EOK) {
             free(dir);

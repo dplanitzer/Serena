@@ -19,13 +19,13 @@ static char g_cp_path[DD_PATH_MAX];
 static char g_cp_tmp[DD_PATH_MAX];
 
 
-static int copy_file(dd_fs_t _Nonnull fs, const char* _Nonnull src_path, const char* _Nonnull dst_path)
+static int copy_file(dd_disk_t _Nonnull disk, const char* _Nonnull src_path, const char* _Nonnull dst_path)
 {
     dd_fd_t sp = NULL;
     FILE* dp = NULL;
 
     errno = 0;
-    sp = dd_open(fs, src_path, DD_RDONLY);
+    sp = dd_open(disk, src_path, DD_RDONLY);
     if (sp == NULL) {
         return -1;
     }
@@ -53,7 +53,7 @@ static int copy_file(dd_fs_t _Nonnull fs, const char* _Nonnull src_path, const c
 }
 
 
-static int copy_file_hierarchy(dd_fs_t _Nonnull fs, const char * _Nonnull src_path, const char * _Nonnull dst_path)
+static int copy_file_hierarchy(dd_disk_t _Nonnull disk, const char * _Nonnull src_path, const char * _Nonnull dst_path)
 {
     dd_rdir_t it;
     const dd_rdir_entry_t *e;
@@ -62,7 +62,7 @@ static int copy_file_hierarchy(dd_fs_t _Nonnull fs, const char * _Nonnull src_pa
         return -1;
     }
 
-    it = dd_rdir_open(fs, src_path);
+    it = dd_rdir_open(disk, src_path);
     if (it == NULL) {
         return -1;
     }
@@ -85,7 +85,7 @@ static int copy_file_hierarchy(dd_fs_t _Nonnull fs, const char * _Nonnull src_pa
             break;
 
         case DD_RDIR_TYPE_FILE:
-            r = copy_file(fs, src, dst);
+            r = copy_file(disk, src, dst);
             break;
 
         default:
@@ -105,7 +105,7 @@ static int copy_file_hierarchy(dd_fs_t _Nonnull fs, const char * _Nonnull src_pa
 }
 
 
-static int do_copy(dd_fs_t _Nonnull fs, const char * _Nonnull src_path, const char * _Nonnull dst_path, bool bRecursive)
+static int do_copy(dd_disk_t _Nonnull disk, const char * _Nonnull src_path, const char * _Nonnull dst_path, bool bRecursive)
 {
     const char *target = dst_path;
     int src_kind, dst_kind;
@@ -116,7 +116,7 @@ static int do_copy(dd_fs_t _Nonnull fs, const char * _Nonnull src_path, const ch
     }
 
     /* The source */
-    src_kind = dd_path_kind(fs, src_path);
+    src_kind = dd_path_kind(disk, src_path);
     if (src_kind < 0) {
         return -1;
     }
@@ -163,10 +163,10 @@ static int do_copy(dd_fs_t _Nonnull fs, const char * _Nonnull src_path, const ch
 
 
     if (src_kind == DD_KIND_DIRECTORY) {
-        return copy_file_hierarchy(fs, src_path, target);
+        return copy_file_hierarchy(disk, src_path, target);
     }
     else {
-        return copy_file(fs, src_path, target);
+        return copy_file(disk, src_path, target);
     }
 }
 
@@ -176,8 +176,8 @@ errno_t cmd_pull(const char* _Nonnull dmgPath, const clap_string_array_t* _Nonnu
         return ERANGE;
     }
 
-    dd_fs_t fs = dd_mount(dmgPath);
-    if (fs == NULL) {
+    dd_disk_t disk = dd_open_disk(dmgPath, DD_MOUNT);
+    if (disk == NULL) {
         return errno;
     }
 
@@ -188,11 +188,12 @@ errno_t cmd_pull(const char* _Nonnull dmgPath, const clap_string_array_t* _Nonnu
         if (dd_validate_path(src_path) < 0) {
             break;
         }
-        if (do_copy(fs, src_path, dst_path, bRecursive) < 0) {
+        if (do_copy(disk, src_path, dst_path, bRecursive) < 0) {
             break;
         }
     }
 
-    dd_unmount(fs, 0);
+    dd_close_disk(disk, 0);
+    
     return errno;
 }

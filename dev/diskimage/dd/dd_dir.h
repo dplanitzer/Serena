@@ -20,7 +20,7 @@ typedef unsigned int   dd_ino_t;
 // Opens the directory at the filesystem location 'path' for reading. Call
 // dd_closedir() once you are done with the directory.
 // @Concurrency: Not Safe
-extern dd_dir_t dd_opendir(dd_fs_t fs, const char* path);
+extern dd_dir_t dd_opendir(dd_disk_t disk, const char* path);
 
 // Closes the given directory descriptor.
 // @Concurrency: Not Safe

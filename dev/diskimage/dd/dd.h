@@ -17,34 +17,34 @@
 #include <kpi/types.h>
 
 
-// Disk images with a filesystem
-extern dd_fs_t dd_mount(const char *path);
-extern int dd_unmount(dd_fs_t fs, int flags);
+// Raw disk images
+extern dd_disk_t dd_create_disk(const char* path, const dd_disk_params_t* params, int flags);
+extern dd_disk_t dd_open_disk(const char* path, int flags);
+extern int dd_close_disk(dd_disk_t disk, int flags);
 
-extern int dd_path_kind(dd_fs_t fs, const char *path);
+extern void dd_wipe_disk(dd_disk_t disk);
+extern int dd_format_disk(dd_disk_t disk, const char* fsType, const char* label, fs_perms_t rootDirPerms, uid_t rootDirUid, gid_t rootDirGid, int flags);
 
-extern int dd_makedir(dd_fs_t fs, const char *path, fs_perms_t perms);
-extern int dd_remove(dd_fs_t fs, const char *path);
 
-extern int dd_chown(dd_fs_t fs, const char *path, uid_t uid, gid_t gid);
-extern int dd_chperm(dd_fs_t fs, const char *path, fs_perms_t perms);
-extern int dd_attr(dd_fs_t fs, const char *path, fs_attr_t *attr);
+// Working with a filesystem
+extern int dd_mount(dd_disk_t disk);
+extern void dd_unmount(dd_disk_t disk);
 
-extern dd_fd_t dd_open(dd_fs_t fs, const char *path, int flags);
-extern dd_fd_t dd_create(dd_fs_t fs, const char *path, int flags, fs_perms_t perms);
+extern int dd_path_kind(dd_disk_t disk, const char *path);
+
+extern int dd_makedir(dd_disk_t disk, const char *path, fs_perms_t perms);
+extern int dd_remove(dd_disk_t disk, const char *path);
+
+extern int dd_chown(dd_disk_t disk, const char *path, uid_t uid, gid_t gid);
+extern int dd_chperm(dd_disk_t disk, const char *path, fs_perms_t perms);
+extern int dd_attr(dd_disk_t disk, const char *path, fs_attr_t *attr);
+
+extern dd_fd_t dd_open(dd_disk_t disk, const char *path, int flags);
+extern dd_fd_t dd_create(dd_disk_t disk, const char *path, int flags, fs_perms_t perms);
 extern int dd_close(dd_fd_t fd);
 
 extern ssize_t dd_read(dd_fd_t fd, void *buf, size_t count);
 extern ssize_t dd_write(dd_fd_t fd, const void *buf, size_t count);
 extern ssize_t dd_write_all(dd_fd_t fd, const void *buf, size_t count);
-
-
-// Raw disk images
-extern dd_disk_t dd_create_disk(const char* path, const dd_disk_params_t* params, int flags);
-extern dd_disk_t dd_open_disk(const char* path);
-extern int dd_close_disk(dd_disk_t disk, int flags);
-
-extern void dd_wipe_disk(dd_disk_t disk);
-extern int dd_format_disk(dd_disk_t disk, const char* fsType, const char* label, fs_perms_t rootDirPerms, uid_t rootDirUid, gid_t rootDirGid, int flags);
 
 #endif /* DD_H */

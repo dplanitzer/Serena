@@ -15,7 +15,7 @@
 #include <stdbool.h>
 
 
-struct dd_fs {
+struct dd_disk {
     RamContainerRef _Nonnull    fsContainer;
     FilesystemRef _Nonnull      fs;
     FileManager                 fm;
