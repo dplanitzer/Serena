@@ -71,10 +71,16 @@ void dd_wipe_disk(dd_disk_t disk)
 
 static errno_t block_write(intptr_t fd, const void* buf, blkno_t blockAddr, size_t blockSize)
 {
-    ssize_t bytesWritten;
-    const errno_t err = RamContainer_Write((void*)fd, buf, blockSize, blockAddr * blockSize, &bytesWritten);
+    RamContainerRef fsContainer = (RamContainerRef)fd;
+    FSBlock blk;
+    errno_t e1 = FSContainer_MapBlock(fsContainer, blockAddr, kMapBlock_Replace, &blk);
+    
+    if (e1 == EOK) {
+        memcpy(blk.data, buf, blockSize);
+        e1 = FSContainer_UnmapBlock(fsContainer, blk.token, kWriteBlock_Sync);
+    }
 
-    return (err == EOK && bytesWritten == blockSize) ? EOK : EIO;
+    return e1;
 }
 
 
