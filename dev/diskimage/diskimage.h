@@ -80,7 +80,6 @@ extern errno_t cmd_pull(const char* _Nonnull dmgPath, const clap_string_array_t*
 extern errno_t cmd_push(const char* _Nonnull dmgPath, fs_perms_t fsperms, uid_t uid, gid_t gid, const clap_string_array_t* _Nonnull paths, bool bRecursive);
 extern errno_t cmd_delete(const char* _Nonnull dmgPath, bool bRecursive, const clap_string_array_t* _Nonnull paths);
 
-extern errno_t di_describe_diskimage(const char* _Nonnull dmgPath, dd_disk_info_t* _Nonnull pOutInfo);
 extern errno_t di_lba_from_disk_addr(size_t* _Nonnull pOutLba, const dd_disk_info_t* _Nonnull info, const di_addr_t* _Nonnull addr);
 extern void di_chs_from_lba(size_t* _Nonnull pOutCylinder, size_t* _Nonnull pOutHead, size_t* _Nonnull pOutSector, const dd_disk_info_t* _Nonnull info, size_t lba);
 

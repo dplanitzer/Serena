@@ -22,8 +22,6 @@
 #include <handler/InodeHandler.h>
 #include <kern/kernlib.h>
 #include <kpi/fs_perms.h>
-#include <kpi/smg.h>
-#include <machine/amiga/adf.h>
 
 static const char* gArgv_Zero = "";
 
@@ -41,62 +39,6 @@ _Noreturn void fatal(const char* _Nonnull fmt, ...)
     va_start(ap, fmt);
     vfatal(fmt, ap);
     va_end(ap);
-}
-
-errno_t di_describe_diskimage(const char* _Nonnull dmgPath, dd_disk_info_t* _Nonnull pOutInfo)
-{
-    decl_try_err();
-    FILE* fp = NULL;
-    long fileSize;
-    SMG_Header smgHdr;
-
-    try_null(fp, fopen(dmgPath, "rb"), errno);
-    fseek(fp, 0, SEEK_END);
-    fileSize = ftell(fp);
-    fseek(fp, 0, SEEK_SET);
-    if (fileSize < sizeof(SMG_Header)) {
-        throw(EINVAL);
-    }
-    if (fread(&smgHdr, sizeof(SMG_Header), 1, fp) != 1) {
-        throw(errno);
-    }
-
-    if (smgHdr.signature == htobe32(SMG_SIGNATURE)) {
-        pOutInfo->format = DD_FORMAT_SERENA;
-        pOutInfo->cylindersPerDisk = 1;
-        pOutInfo->headsPerCylinder = 1;
-        pOutInfo->sectorsPerTrack = be32toh(smgHdr.logicalBlockCount);
-        pOutInfo->bytesPerSector = be32toh(smgHdr.blockSize);
-        pOutInfo->physicalOffset = be32toh(smgHdr.headerSize);
-        pOutInfo->physicalSize = be32toh(smgHdr.physicalBlockCount) * pOutInfo->bytesPerSector;
-    }
-    else if (fileSize == ADF_CYLS_PER_DISK*ADF_HEADS_PER_CYL*ADF_DD_SECS_PER_TRACK*ADF_SECTOR_DATA_SIZE) {
-        pOutInfo->format = DD_FORMAT_AMIGA_DD;
-        pOutInfo->cylindersPerDisk = ADF_CYLS_PER_DISK;
-        pOutInfo->headsPerCylinder = ADF_HEADS_PER_CYL;
-        pOutInfo->sectorsPerTrack = ADF_DD_SECS_PER_TRACK;
-        pOutInfo->bytesPerSector = ADF_SECTOR_DATA_SIZE;
-        pOutInfo->physicalOffset = 0;
-        pOutInfo->physicalSize = pOutInfo->cylindersPerDisk * pOutInfo->headsPerCylinder * pOutInfo->sectorsPerTrack * pOutInfo->bytesPerSector;
-    }
-    else if (fileSize == ADF_CYLS_PER_DISK*ADF_HEADS_PER_CYL*ADF_HD_SECS_PER_TRACK*ADF_SECTOR_DATA_SIZE) {
-        pOutInfo->format = DD_FORMAT_AMIGA_DD;
-        pOutInfo->cylindersPerDisk = ADF_CYLS_PER_DISK;
-        pOutInfo->headsPerCylinder = ADF_HEADS_PER_CYL;
-        pOutInfo->sectorsPerTrack = ADF_DD_SECS_PER_TRACK;
-        pOutInfo->bytesPerSector = ADF_SECTOR_DATA_SIZE;
-        pOutInfo->physicalOffset = 0;
-        pOutInfo->physicalSize = pOutInfo->cylindersPerDisk * pOutInfo->headsPerCylinder * pOutInfo->sectorsPerTrack * pOutInfo->bytesPerSector;
-    }
-    else {
-        err = EINVAL;
-    }
-
-catch:
-    if (fp) {
-        fclose(fp);
-    }
-    return err;
 }
 
 // Converts a disk address to a LBA address. Note that cylinder and head
@@ -144,24 +86,28 @@ void di_chs_from_lba(size_t* _Nonnull pOutCylinder, size_t* _Nonnull pOutHead, s
 //
 
 dd_disk_params_t gDiskImageFormats[] = {
-    {"adf-dd", DD_FORMAT_AMIGA_DD, 512, 11 * 2 * 80},   // 880KB
-    {"adf-hd", DD_FORMAT_AMIGA_HD, 512, 22 * 2 * 80},   // 1.7MB
-    {"smg", DD_FORMAT_SERENA, 512, 128},
-    {NULL, 0, 0, 0}
+    {DD_FORMAT_AMIGA_DD, 512, 11 * 2 * 80},   // 880KB
+    {DD_FORMAT_AMIGA_HD, 512, 22 * 2 * 80},   // 1.7MB
+    {DD_FORMAT_SERENA, 512, 128}
+};
+
+const char* gDiskImageFormatNames[] = {
+    "adf-dd",
+    "adf-hd",
+    "smg",
+    NULL
 };
 
 static bool parseDiskFormat(const char* _Nonnull proc_name, const char* _Nonnull arg, dd_disk_params_t* _Nonnull pOutFormat)
 {
-    long long size = 0ll;
-    char* pptr = NULL;
-    dd_disk_params_t* de = &gDiskImageFormats[0];
+    int idx = 0;
 
-    while (de->name) {
-        if (!strcmp(arg, de->name)) {
-            *pOutFormat = *de;
+    while (gDiskImageFormatNames[idx]) {
+        if (!strcmp(arg, gDiskImageFormatNames[idx])) {
+            *pOutFormat = gDiskImageFormats[idx];
             return true;
         }
-        de++;
+        idx++;
     }
 
     clap_error(proc_name, "unknown disk image type '%s", arg);

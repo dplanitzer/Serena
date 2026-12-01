@@ -59,27 +59,69 @@ static const char *flags_to_fopen_mode(int flags) {
 }
 
 
-static errno_t _RamContainer_Create(const dd_disk_params_t* _Nonnull format, RamContainerRef _Nullable * _Nonnull pOutSelf)
+static int parse_disk_params(FILE* fp, dd_disk_params_t* params, size_t* dataOffset)
+{
+    SMG_Header smgHdr;
+
+    fseek(fp, 0, SEEK_END);
+    const long fileSize = ftell(fp);
+    fseek(fp, 0, SEEK_SET);
+    
+    if (fileSize < sizeof(SMG_Header)) {
+        errno = EINVAL;
+        return -1;
+    }
+    if (fread(&smgHdr, sizeof(SMG_Header), 1, fp) != 1) {
+        return -1;
+    }
+
+    if (smgHdr.signature == htobe32(SMG_SIGNATURE)) {
+        params->format = DD_FORMAT_SERENA;
+        params->blockSize = be32toh(smgHdr.blockSize);
+        params->blocksPerDisk = be32toh(smgHdr.logicalBlockCount);
+        *dataOffset = be32toh(smgHdr.headerSize);
+    }
+    else if (fileSize == ADF_CYLS_PER_DISK*ADF_HEADS_PER_CYL*ADF_DD_SECS_PER_TRACK*ADF_SECTOR_DATA_SIZE) {
+        params->format = DD_FORMAT_AMIGA_DD;
+        params->blockSize = ADF_SECTOR_DATA_SIZE;
+        params->blocksPerDisk = ADF_CYLS_PER_DISK * ADF_HEADS_PER_CYL * ADF_DD_SECS_PER_TRACK;
+        *dataOffset = 0;
+    }
+    else if (fileSize == ADF_CYLS_PER_DISK*ADF_HEADS_PER_CYL*ADF_HD_SECS_PER_TRACK*ADF_SECTOR_DATA_SIZE) {
+        params->format = DD_FORMAT_AMIGA_DD;
+        params->blockSize = ADF_SECTOR_DATA_SIZE;
+        params->blocksPerDisk = ADF_CYLS_PER_DISK * ADF_HEADS_PER_CYL * ADF_DD_SECS_PER_TRACK;
+        *dataOffset = 0;
+    }
+    else {
+        errno = EINVAL;
+        return -1;
+    }
+
+    return 0;
+}
+
+static errno_t _RamContainer_Create(const dd_disk_params_t* _Nonnull params, RamContainerRef _Nullable * _Nonnull pOutSelf)
 {
     RamContainerRef self;
 
-    const errno_t err = FSContainer_Create(class(RamContainer), format->blocksPerDisk, format->blockSize, 0, (FSContainerRef*)&self);
+    const errno_t err = FSContainer_Create(class(RamContainer), params->blocksPerDisk, params->blockSize, 0, (FSContainerRef*)&self);
     if (err != EOK) {
         return err;
     }
 
-    self->diskImage = malloc(format->blocksPerDisk * format->blockSize);
-    self->mappedFlags = calloc(format->blocksPerDisk, sizeof(uint8_t));
+    self->diskImage = malloc(params->blocksPerDisk * params->blockSize);
+    self->mappedFlags = calloc(params->blocksPerDisk, sizeof(uint8_t));
     if (self->diskImage == NULL || self->mappedFlags == NULL) {
         Object_Release(self);
         return ENOMEM;
     }
 
-    self->blockShift = log2_sz(format->blockSize);
-    self->blockMask = format->blockSize - 1;
+    self->blockShift = log2_sz(params->blockSize);
+    self->blockMask = params->blockSize - 1;
     self->lowestWrittenToLba = ~0;
     self->highestWrittenToLba = 0;
-    self->format = format->format;
+    self->format = params->format;
 
     *pOutSelf = self;
     return EOK;
@@ -89,50 +131,47 @@ errno_t RamContainer_Open(const char* _Nonnull path, int flags, const dd_disk_pa
 {
     decl_try_err();
     RamContainerRef self;
-    dd_disk_params_t dif;
-    dd_disk_info_t info;
+    dd_disk_params_t dip;
+    size_t dataOffset;
     const bool isCreate = ((flags & DDO_CREAT) == DDO_CREAT) ? true : false;
+    const char* mode = flags_to_fopen_mode(flags);
+
+    if (mode == NULL) {
+        return EINVAL;
+    }
+
+    FILE* fp = fopen(path, mode);
+    if (fp == NULL) {
+        return errno;
+    }
 
     if (!isCreate) {
-        err = di_describe_diskimage(path, &info);
-        if (err != EOK) {
-            return err;
+        if (parse_disk_params(fp, &dip, &dataOffset) < 0) {
+            fclose(fp);
+            return -1;
         }
 
-        dif.name = "";
-        dif.blockSize = info.bytesPerSector;
-        dif.blocksPerDisk = info.sectorsPerTrack * info.headsPerCylinder * info.cylindersPerDisk;
-        dif.format = info.format;
+        fseek(fp, dataOffset, SEEK_SET);
+    }
+    else if (params) {
+        dip = *params;
     }
     else {
-        if (params == NULL) {
-            return EINVAL;
-        }
-        
-        dif = *params;
+        fclose(fp);
+        return EINVAL;
     }
 
-    err = _RamContainer_Create(&dif, &self);
+    
+    err = _RamContainer_Create(&dip, &self);
     if (err != EOK) {
+        fclose(fp);
         return err;
     }
 
 
-    const char* mode = flags_to_fopen_mode(flags);
-    if (mode == NULL) {
-        Object_Release(self);
-        return errno;
-    }
-
-    self->fp = fopen(path, mode);
-    if (self->fp == NULL) {
-        Object_Release(self);
-        return errno;
-    }
-
-
+    self->fp = fp;
     if (!isCreate) {
-        if (fread(self->diskImage, dif.blockSize, dif.blocksPerDisk, self->fp) != dif.blocksPerDisk) {
+        if (fread(self->diskImage, dip.blockSize, dip.blocksPerDisk, self->fp) != dip.blocksPerDisk) {
             Object_Release(self);
             return EIO;
         }

@@ -27,10 +27,9 @@ enum {
 };
 
 typedef struct dd_disk_params {
-    const char*     name;
-    int             format;
-    size_t          blockSize;
-    size_t          blocksPerDisk;
+    int     format;
+    size_t  blockSize;
+    size_t  blocksPerDisk;
 } dd_disk_params_t;
 
 
