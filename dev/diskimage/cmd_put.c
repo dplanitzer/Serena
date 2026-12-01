@@ -37,15 +37,15 @@ static int replace_disk_slice(dd_disk_t disk, const dd_disk_info_t* _Nonnull inf
 
 errno_t cmd_put_disk_slice(const char* _Nonnull dmgPath, di_slice_t* _Nonnull slice)
 {
-    decl_try_err();
     dd_disk_info_t info;
     size_t sectorCount;
     
-    err = di_describe_diskimage(dmgPath, &info);
-    if (err != EOK) {
-        return err;
+    dd_disk_t disk = dd_open_disk(dmgPath, DDO_WRONLY, NULL);
+    if (disk == NULL) {
+        return errno;
     }
 
+    dd_disk_info(disk, &info);
     switch (slice->type) {
         case di_slice_type_sector:
             sectorCount = 1;
@@ -58,12 +58,6 @@ errno_t cmd_put_disk_slice(const char* _Nonnull dmgPath, di_slice_t* _Nonnull sl
         default:
             abort();
             break;
-    }
-
-
-    dd_disk_t disk = dd_open_disk(dmgPath, DDO_WRONLY, NULL);
-    if (disk == NULL) {
-        return errno;
     }
 
     replace_disk_slice(disk, &info, &slice->start, sectorCount);

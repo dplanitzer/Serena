@@ -7,25 +7,27 @@
 //
 
 #include "diskimage.h"
+#include <dd/dd.h>
 #include <stdio.h>
 #include <stdlib.h>
 
 errno_t cmd_describe_disk(const char* _Nonnull dmgPath)
 {
-    decl_try_err();
     dd_disk_info_t info;
     const char* formatName;
 
-    err = di_describe_diskimage(dmgPath, &info);
-    if (err != EOK) {
-        return err;
+    dd_disk_t disk = dd_open_disk(dmgPath, DDO_RDONLY, NULL);
+    if (disk == NULL) {
+        return errno;
     }
+
+    dd_disk_info(disk, &info);
 
     switch (info.format) {
         case DD_FORMAT_AMIGA_DD:    formatName = "Amiga DD Floppy"; break;
         case DD_FORMAT_AMIGA_HD:    formatName = "Amiga HD Floppy"; break;
-        case DD_FORMAT_SERENA:             formatName = "Serena Disk Image"; break;
-        default:                            abort(); break;
+        case DD_FORMAT_SERENA:      formatName = "Serena Disk Image"; break;
+        default:                    abort(); break;
     }
 
     printf("Type: %s\n\n", formatName);
@@ -44,5 +46,7 @@ errno_t cmd_describe_disk(const char* _Nonnull dmgPath)
         printf("Disk Size:   %ziKB\n", info.physicalSize / 1024);
     }
 
-    return EOK;
+    dd_close_disk(disk, 0);
+
+    return 0;
 }

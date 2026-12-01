@@ -27,6 +27,8 @@ extern int dd_format_disk(dd_disk_t disk, const char* fsType, const char* label,
 extern int dd_map_block(dd_disk_t disk, blkno_t lba, int mode, dd_block_t* blk);
 extern int dd_unmap_block(dd_disk_t disk, dd_block_t* blk, int mode);
 
+extern void dd_disk_info(dd_disk_t disk, dd_disk_info_t* info);
+
 
 // Working with a filesystem
 extern int dd_mount(dd_disk_t disk);

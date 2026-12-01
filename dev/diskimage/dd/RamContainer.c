@@ -18,6 +18,7 @@
 #include <ext/math.h>
 #include <kpi/disk.h>
 #include <kpi/smg.h>
+#include <machine/amiga/adf.h>
 
 
 /**
@@ -298,6 +299,45 @@ errno_t RamContainer_Sync(RamContainerRef _Nonnull self)
     self->isDirty = false;
 
     return EOK;
+}
+
+void RamContainer_GetDiskInfo(RamContainerRef _Nonnull self, dd_disk_info_t* _Nonnull info)
+{
+    switch (self->format) {
+        case DD_FORMAT_SERENA:
+            info->format = DD_FORMAT_SERENA;
+            info->cylindersPerDisk = 1;
+            info->headsPerCylinder = 1;
+            info->sectorsPerTrack = (uint64_t)self->highestWrittenToLba + 1ull;
+            info->bytesPerSector = FSContainer_GetBlockSize(self);
+            info->physicalOffset = SMG_HEADER_SIZE;
+            info->physicalSize = FSContainer_GetBlockCount(self) * info->bytesPerSector;
+            break;
+
+        case DD_FORMAT_AMIGA_DD:
+            info->format = DD_FORMAT_AMIGA_DD;
+            info->cylindersPerDisk = ADF_CYLS_PER_DISK;
+            info->headsPerCylinder = ADF_HEADS_PER_CYL;
+            info->sectorsPerTrack = ADF_DD_SECS_PER_TRACK;
+            info->bytesPerSector = ADF_SECTOR_DATA_SIZE;
+            info->physicalOffset = 0;
+            info->physicalSize = info->cylindersPerDisk * info->headsPerCylinder * info->sectorsPerTrack * info->bytesPerSector;
+            break;
+
+        case DD_FORMAT_AMIGA_HD:
+            info->format = DD_FORMAT_AMIGA_DD;
+            info->cylindersPerDisk = ADF_CYLS_PER_DISK;
+            info->headsPerCylinder = ADF_HEADS_PER_CYL;
+            info->sectorsPerTrack = ADF_DD_SECS_PER_TRACK;
+            info->bytesPerSector = ADF_SECTOR_DATA_SIZE;
+            info->physicalOffset = 0;
+            info->physicalSize = info->cylindersPerDisk * info->headsPerCylinder * info->sectorsPerTrack * info->bytesPerSector;
+            break;
+
+        default:
+            abort();
+            break;
+    }
 }
 
 

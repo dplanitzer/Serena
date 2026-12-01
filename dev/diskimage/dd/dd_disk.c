@@ -74,7 +74,7 @@ static errno_t block_write(intptr_t fd, const void* buf, blkno_t blockAddr, size
     RamContainerRef fsContainer = (RamContainerRef)fd;
     FSBlock blk;
     errno_t e1 = FSContainer_MapBlock(fsContainer, blockAddr, kMapBlock_Replace, &blk);
-    
+
     if (e1 == EOK) {
         memcpy(blk.data, buf, blockSize);
         e1 = FSContainer_UnmapBlock(fsContainer, blk.token, kWriteBlock_Sync);
@@ -135,4 +135,9 @@ int dd_unmap_block(dd_disk_t disk, dd_block_t* blk, int mode)
         errno = err;
         return -1;
     }
+}
+
+void dd_disk_info(dd_disk_t disk, dd_disk_info_t* info)
+{
+    RamContainer_GetDiskInfo(disk->fsContainer, info);
 }

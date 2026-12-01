@@ -41,4 +41,6 @@ extern void RamContainer_WipeDisk(RamContainerRef _Nonnull self);
 // Syncs the in-memory disk image to its backing file on disk.
 extern errno_t RamContainer_Sync(RamContainerRef _Nonnull self);
 
+extern void RamContainer_GetDiskInfo(RamContainerRef _Nonnull self, dd_disk_info_t* _Nonnull info);
+
 #endif /* RamContainer_h */
