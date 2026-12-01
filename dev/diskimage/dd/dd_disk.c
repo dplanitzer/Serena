@@ -10,6 +10,7 @@
 #include "dd_priv.h"
 #include "RamContainer.h"
 #include "sefs_init.h"
+#include <filesystem/FSBlock.h>
 #include <filesystem/FSUtilities.h>
 #include <string.h>
 
@@ -94,6 +95,33 @@ int dd_format_disk(dd_disk_t disk, const char* fsType, const char* label, fs_per
     FSGetCurrentTime(&now);
     err = sefs_init((intptr_t)disk->fsContainer, block_write, FSContainer_GetBlockCount(disk->fsContainer), FSContainer_GetBlockSize(disk->fsContainer), &now, rootDirUid, rootDirGid, rootDirPerms, label);
     
+    if (err == EOK) {
+        return 0;
+    }
+    else {
+        errno = err;
+        return -1;
+    }
+}
+
+
+int dd_map_block(dd_disk_t disk, blkno_t lba, int mode, dd_block_t* blk)
+{
+    const errno_t err = FSContainer_MapBlock(disk->fsContainer, lba, mode, (FSBlock*)blk);
+
+    if (err == EOK) {
+        return 0;
+    }
+    else {
+        errno = err;
+        return -1;
+    }
+}
+
+int dd_unmap_block(dd_disk_t disk, dd_block_t* blk, int mode)
+{
+    const errno_t err = FSContainer_UnmapBlock(disk->fsContainer, blk->token, mode);
+
     if (err == EOK) {
         return 0;
     }

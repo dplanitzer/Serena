@@ -10,6 +10,7 @@
 #define DD_TYPES_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 
 // Disk image
@@ -69,5 +70,21 @@ enum {
 #define DDC_SYNC    1   // dd_close_disk()
 
 #define DDF_QUICK   1   // dd_format_disk()
+
+
+// dd_map_block()
+#define DDM_RDONLY  0
+#define DDM_UPDATE  1
+#define DDM_REPLACE 2
+#define DDM_CLEAR   3
+
+// dd_unmap_block()
+#define DDU_NONE    0
+#define DDU_SYNC    1
+
+typedef struct dd_block {
+    intptr_t    token;
+    uint8_t*    data;
+} dd_block_t;
 
 #endif /* DD_TYPES_H */

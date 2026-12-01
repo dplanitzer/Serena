@@ -7,6 +7,7 @@
 //
 
 #include "diskimage.h"
+#include <dd/dd.h>
 #include <ctype.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -62,36 +63,32 @@ static void print_binary_buffer(const uint8_t* _Nonnull buf, size_t bufSize)
     fwrite(buf, 1, bufSize, stdout);
 }
 
-static errno_t print_disk_slice(const char* _Nonnull dmgPath, const dd_disk_info_t* _Nonnull info, di_addr_t* _Nonnull addr, size_t sectorCount, bool isHex)
+static int print_disk_slice(dd_disk_t disk, const dd_disk_info_t* _Nonnull info, di_addr_t* _Nonnull addr, size_t sectorCount, bool isHex)
 {
     decl_try_err();
-    FILE* fp = NULL;
-    uint8_t* buf = NULL;
     size_t lba;
+    dd_block_t blk;
 
-    try(di_lba_from_disk_addr(&lba, info, addr));
-    try_null(fp, fopen(dmgPath, "rb"), errno);
-    try_null(buf, malloc(info->bytesPerSector * sectorCount), ENOMEM);
-    fseek(fp, info->physicalOffset + info->bytesPerSector * lba, SEEK_SET);
+    err = di_lba_from_disk_addr(&lba, info, addr);
+    if (err != EOK) {
+        errno = err;
+        return -1;
+    }
 
-    if (fread(buf, info->bytesPerSector, sectorCount, fp) != sectorCount) {
-        throw(EIO);
+    if (dd_map_block(disk, lba, DDM_RDONLY, &blk) < 0) {
+        return -1;
     }
 
     if (isHex) {
-        print_hex_buffer(buf, info->bytesPerSector * sectorCount);
+        print_hex_buffer(blk.data, info->bytesPerSector * sectorCount);
     }
     else {
-        print_binary_buffer(buf, info->bytesPerSector * sectorCount);
+        print_binary_buffer(blk.data, info->bytesPerSector * sectorCount);
     }
 
-catch:
-    if (fp) {
-        fclose(fp);
-    }
-    free(buf);
+    dd_unmap_block(disk, &blk, DDU_NONE);
 
-    return err;
+    return 0;
 }
 
 errno_t cmd_get_disk_slice(const char* _Nonnull dmgPath, di_slice_t* _Nonnull slice, bool isHex)
@@ -101,25 +98,34 @@ errno_t cmd_get_disk_slice(const char* _Nonnull dmgPath, di_slice_t* _Nonnull sl
     size_t sectorCount;
     
     err = di_describe_diskimage(dmgPath, &info);
-    if (err == EOK) { 
-        switch (slice->type) {
-            case di_slice_type_empty:
-                break;
-
-            case di_slice_type_sector:
-                sectorCount = 1;
-                break;
-
-            case di_slice_type_track:
-                sectorCount = info.sectorsPerTrack;
-                break;
-
-            default:
-                abort();
-                break;
-        }
-
-        err = print_disk_slice(dmgPath, &info, &slice->start, sectorCount, isHex);
+    if (err != EOK) {
+        return err;
     }
-    return err;
+
+    switch (slice->type) {
+        case di_slice_type_sector:
+            sectorCount = 1;
+            break;
+
+        case di_slice_type_track:
+            sectorCount = info.sectorsPerTrack;
+            break;
+
+        default:
+            abort();
+            break;
+    }
+
+    dd_disk_t disk = dd_open_disk(dmgPath, DDO_RDONLY, NULL);
+    if (disk == NULL) {
+        return errno;
+    }
+
+    print_disk_slice(disk, &info, &slice->start, sectorCount, isHex);
+
+    const int saved = errno;
+    dd_close_disk(disk, 0);
+    errno = saved;
+
+    return errno;
 }
