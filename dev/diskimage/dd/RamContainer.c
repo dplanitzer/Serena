@@ -10,7 +10,6 @@
 #include "diskimage.h"
 #include <errno.h>
 #include <ext/bit.h>
-#include <ext/limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

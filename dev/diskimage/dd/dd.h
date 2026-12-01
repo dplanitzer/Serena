@@ -17,6 +17,10 @@
 #include <kpi/types.h>
 
 
+// Initialization
+extern void dd_init(void);
+
+
 // Raw disk images
 extern dd_disk_t dd_open_disk(const char* path, int flags, const dd_disk_params_t* params);
 extern int dd_close_disk(dd_disk_t disk, int flags);
