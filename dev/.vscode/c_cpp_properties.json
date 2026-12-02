@@ -8,8 +8,7 @@
                 "${workspaceFolder}/../user/lib/libc/h/**",
                 "${workspaceFolder}/../user/lib/libclap/h/**",
                 "${workspaceFolder}/../kern/h/**",
-                "${workspaceFolder}/../kern/src/**",
-                "${workspaceFolder}/**"
+                "${workspaceFolder}/../kern/src/**"
             ],
             "defines": [
                 "__IDE__",
