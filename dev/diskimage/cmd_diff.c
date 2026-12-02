@@ -11,20 +11,22 @@
 #include <stdio.h>
 #include <string.h>
 
-errno_t cmd_diff_disks(const char* _Nonnull dmgPath1, const char* _Nonnull dmgPath2)
+
+int cmd_diff(const char* _Nonnull dmgPath1, const char* _Nonnull dmgPath2)
 {
     dd_disk_t disk1, disk2;
     dd_disk_info_t info1, info2;
     dd_block_t blk1, blk2;
+    int r = 0;
 
     disk1 = dd_open_disk(dmgPath1, DDO_RDONLY, NULL);
     if (disk1 == NULL) {
-        return errno;
+        return -1;
     }
     disk2 = dd_open_disk(dmgPath2, DDO_RDONLY, NULL);
     if (disk2 == NULL) {
         dd_close_disk(disk1, 0);
-        return errno;
+        return -1;
     }
 
 
@@ -37,18 +39,21 @@ errno_t cmd_diff_disks(const char* _Nonnull dmgPath1, const char* _Nonnull dmgPa
         const blkno_t sectorCount = info1.cylindersPerDisk * info1.headsPerCylinder * info1.sectorsPerTrack;
         
         for (blkno_t lba = 0; lba < sectorCount; lba++) {
-            if (dd_map_block(disk1, lba, DDM_RDONLY, &blk1) < 0) {
+            r = dd_map_block(disk1, lba, DDM_RDONLY, &blk1);
+            if (r < 0) {
                 break;
             }
-            if (dd_map_block(disk2, lba, DDM_RDONLY, &blk2) < 0) {
+
+            r = dd_map_block(disk2, lba, DDM_RDONLY, &blk2);
+            if (r < 0) {
                 break;
             }
 
             if (memcmp(blk1.data, blk2.data, info1.bytesPerSector)) {
-                size_t c, h, s;
+                di_chs_t chs;
 
-                di_chs_from_lba(&c, &h, &s, &info1, lba);
-                printf("%zi - %zi:%zi:%zi\n", lba, c, h, s);
+                di_chs_from_lba(&chs, &info1, lba);
+                printf("%zi - %zi:%zi:%zi\n", lba, chs.cylinder, chs.head, chs.sector);
             }
         }
     }
@@ -61,10 +66,8 @@ errno_t cmd_diff_disks(const char* _Nonnull dmgPath1, const char* _Nonnull dmgPa
         }
     }
 
-    const int saved = errno;
     dd_close_disk(disk2, 0);
     dd_close_disk(disk1, 0);
-    errno = saved;
 
-    return errno;
+    return r;
 }

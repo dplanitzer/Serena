@@ -7,13 +7,13 @@
 //
 
 #include "diskimage.h"
-#include <stdbool.h>
+#include <dd/dd.h>
 #include <stdio.h>
 #include <string.h>
 #include <inttypes.h>
 #include <ext/stdlib.h>
-#include <dd/dd.h>
 #include <kpi/fs_perms.h>
+
 
 #define PINID   PRIu32
 //#define PINID   PRIu64
@@ -209,22 +209,25 @@ static bool is_dir(list_ctx_t* _Nonnull self, const char* _Nonnull path)
 
 static list_ctx_t g_list_ctx;
 
-errno_t cmd_list(const char* _Nonnull dmgPath, const clap_string_array_t* _Nonnull paths)
+int cmd_list(const char* _Nonnull dmgPath, const clap_string_array_t* _Nonnull paths)
 {
+    int r;
+
     if (paths->count < 1) {
-        return ERANGE;
+        errno = ERANGE;
+        return -1;
     }
 
     dd_disk_t disk = dd_open_disk(dmgPath, DDO_RDONLY|DDO_MOUNT, NULL);
     if (disk == NULL) {
-        return errno;
+        return -1;
     }
 
     for (size_t i = 0; i < paths->count; i++) {
         const char* cur_path = paths->strings[i];
-        int r;
 
-        if (dd_validate_path(cur_path) < 0) {
+        r = dd_validate_path(cur_path);
+        if (r < 0) {
             break;
         }
 
@@ -246,5 +249,5 @@ errno_t cmd_list(const char* _Nonnull dmgPath, const clap_string_array_t* _Nonnu
 
     dd_close_disk(disk, 0);
     
-    return errno;
+    return r;
 }

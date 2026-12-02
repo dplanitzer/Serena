@@ -10,18 +10,14 @@
 #include <dd/dd.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
-#include <ext/errno.h>
+
 
 static int replace_disk_slice(dd_disk_t disk, const dd_disk_info_t* _Nonnull info, di_addr_t* _Nonnull addr, size_t sectorCount)
 {
-    decl_try_err();
     size_t lba;
     dd_block_t blk;
 
-    err = di_lba_from_disk_addr(&lba, info, addr);
-    if (err != EOK) {
-        errno = err;
+    if (di_lba_from_disk_addr(&lba, info, addr) < 0) {
         return -1;
     }
 
@@ -35,14 +31,14 @@ static int replace_disk_slice(dd_disk_t disk, const dd_disk_info_t* _Nonnull inf
     return (r == sectorCount) ? 0 : -1;
 }
 
-errno_t cmd_put_disk_slice(const char* _Nonnull dmgPath, di_slice_t* _Nonnull slice)
+int cmd_put(const char* _Nonnull dmgPath, di_slice_t* _Nonnull slice)
 {
     dd_disk_info_t info;
     size_t sectorCount;
     
     dd_disk_t disk = dd_open_disk(dmgPath, DDO_WRONLY, NULL);
     if (disk == NULL) {
-        return errno;
+        return -1;
     }
 
     dd_disk_info(disk, &info);
@@ -60,11 +56,8 @@ errno_t cmd_put_disk_slice(const char* _Nonnull dmgPath, di_slice_t* _Nonnull sl
             break;
     }
 
-    replace_disk_slice(disk, &info, &slice->start, sectorCount);
-
-    const int saved = errno;
+    const int r = replace_disk_slice(disk, &info, &slice->start, sectorCount);
     dd_close_disk(disk, 0);
-    errno = saved;
 
-    return errno;
+    return r;
 }

@@ -10,17 +10,17 @@
 #include <dd/dd.h>
 
 
-errno_t cmd_format(const char* _Nonnull path, const char* _Nonnull fsType, const char* _Nonnull label, fs_perms_t rootDirPerms, uid_t rootDirUid, gid_t rootDirGid, bool bQuick)
+int cmd_format(const char* _Nonnull path, const char* _Nonnull fsType, const char* _Nonnull label, fs_perms_t rootDirPerms, uid_t rootDirUid, gid_t rootDirGid, bool bQuick)
 {
     const int flags = (bQuick) ? DDF_QUICK : 0;
     dd_disk_t disk = dd_open_disk(path, DDO_RDWR, NULL);
 
     if (disk == NULL) {
-        return errno;
+        return -1;
     }
 
-    const int failed = dd_format_disk(disk, fsType, label, rootDirPerms, rootDirUid, rootDirGid, flags);
-    dd_close_disk(disk, (!failed) ? DDC_SYNC : 0);
+    const int r = dd_format_disk(disk, fsType, label, rootDirPerms, rootDirUid, rootDirGid, flags);
+    dd_close_disk(disk, (!r) ? DDC_SYNC : 0);
 
-    return errno;
+    return r;
 }

@@ -9,6 +9,7 @@
 #include "diskimage.h"
 #include <dd/dd.h>
 #include <hd/hd.h>
+#include <errno.h>
 
 
 /* Returns true if the last component of 'path' is "." or "..". */
@@ -99,15 +100,16 @@ static int delete_file_hierarchy(dd_disk_t disk, const char *path, bool bRecursi
     return (errno == 0) ? 0 : -1;
 }
 
-errno_t cmd_delete(const char* _Nonnull dmgPath, bool bRecursive, const clap_string_array_t* _Nonnull paths)
+int cmd_delete(const char* _Nonnull dmgPath, bool bRecursive, const clap_string_array_t* _Nonnull paths)
 {
     if (paths->count < 1) {
-        return ERANGE;
+        errno = ERANGE;
+        return -1;
     }
 
     dd_disk_t disk = dd_open_disk(dmgPath, DDO_RDWR|DDO_MOUNT, NULL);
     if (disk == NULL) {
-        return errno;
+        return -1;
     }
 
     for (size_t i = 0; i < paths->count; i++) {
@@ -123,5 +125,5 @@ errno_t cmd_delete(const char* _Nonnull dmgPath, bool bRecursive, const clap_str
 
     dd_close_disk(disk, (errno == 0) ? DDC_SYNC : 0);
 
-    return errno;
+    return (errno == 0) ? 0 : -1;
 }

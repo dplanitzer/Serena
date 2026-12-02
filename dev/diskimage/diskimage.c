@@ -9,12 +9,10 @@
 #include "diskimage.h"
 #include <ctype.h>
 #include <limits.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <ext/endian.h>
-#include <ext/errno.h>
 #include <kpi/fs_perms.h>
+#include <kpi/uid.h>
 
 static const char* gArgv_Zero = "";
 
@@ -37,10 +35,8 @@ _Noreturn void fatal(const char* _Nonnull fmt, ...)
 // Converts a disk address to a LBA address. Note that cylinder and head
 // parameters are 0-based while the sector parameter is 1-based.
 // https://en.wikipedia.org/wiki/Cylinder-head-sector
-errno_t di_lba_from_disk_addr(size_t* _Nonnull pOutLba, const dd_disk_info_t* _Nonnull info, const di_addr_t* _Nonnull addr)
+int di_lba_from_disk_addr(size_t* _Nonnull pOutLba, const dd_disk_info_t* _Nonnull info, const di_addr_t* _Nonnull addr)
 {
-    decl_try_err();
-
     switch (addr->type) {
         case di_addr_type_lba:
             *pOutLba = addr->u.lba;
@@ -51,7 +47,8 @@ errno_t di_lba_from_disk_addr(size_t* _Nonnull pOutLba, const dd_disk_info_t* _N
                 || addr->u.chs.head >= info->headsPerCylinder
                 || addr->u.chs.sector == 0
                 || addr->u.chs.sector > info->sectorsPerTrack) {
-                err = ERANGE;
+                errno = ERANGE;
+                return -1;
             }
             else {
                 *pOutLba = (addr->u.chs.cylinder * info->headsPerCylinder + addr->u.chs.head) * info->sectorsPerTrack + (addr->u.chs.sector - 1);
@@ -63,16 +60,17 @@ errno_t di_lba_from_disk_addr(size_t* _Nonnull pOutLba, const dd_disk_info_t* _N
             break;
     }
 
-    return err;
+    return 0;
 }
 
 // Converts a LBA-style disk address to a CHS-style disk address.
-void di_chs_from_lba(size_t* _Nonnull pOutCylinder, size_t* _Nonnull pOutHead, size_t* _Nonnull pOutSector, const dd_disk_info_t* _Nonnull info, size_t lba)
+void di_chs_from_lba(di_chs_t* _Nonnull chs, const dd_disk_info_t* _Nonnull info, size_t lba)
 {
-    *pOutCylinder = lba / (info->headsPerCylinder * info->sectorsPerTrack);
-    *pOutHead = (lba / info->sectorsPerTrack) % info->headsPerCylinder;
-    *pOutSector = (lba % info->sectorsPerTrack) + 1;
+    chs->cylinder = lba / (info->headsPerCylinder * info->sectorsPerTrack);
+    chs->head = (lba / info->sectorsPerTrack) % info->headsPerCylinder;
+    chs->sector = (lba % info->sectorsPerTrack) + 1;
 } 
+
 
 //
 // CLI parameter parsing
@@ -126,13 +124,19 @@ static int parseDiskSize(const char* _Nonnull proc_name, const struct clap_param
 
             switch (*pptr) {
                 case 'k':
-                case 'K':   pptr++; mtp = 1024ll; break;
+                case 'K':   pptr++; mtp = 1024ll;
+                    break;
+
                 case 'm':
-                case 'M':   pptr++; mtp = 1024ll * 1024ll; break;
+                case 'M':   pptr++; mtp = 1024ll * 1024ll;
+                    break;
+
                 case 'g':
-                case 'G':   pptr++; mtp = 1024ll * 1024ll * 1024ll; break;
+                case 'G':   pptr++; mtp = 1024ll * 1024ll * 1024ll;
+                    break;
+
                 case 't':
-                case 'T':   pptr++; mtp = 1024ll * 1024ll * 1024ll * 1024ll; break;
+                case 'T':   pptr++; mtp = 1024ll * 1024ll * 1024ll * 1024ll;
                     break;
 
                 default:
@@ -165,29 +169,31 @@ static int parseDiskSize(const char* _Nonnull proc_name, const struct clap_param
     return EXIT_FAILURE;
 }
 
-static errno_t parse_required_ulong(const char* str, char** str_end, size_t* pOutVal)
+static int parse_required_ulong(const char* str, char** str_end, size_t* pOutVal)
 {
     if (!isdigit(*str)) {
         *str_end = (char*)str;
-        return EINVAL;
+        return -1;
     }
 
     errno = 0;
     *pOutVal = strtoul(str, str_end, 10);
     if (errno != 0) {
-        return ERANGE;
+        errno = 0;
+        return -1;
     }
 
-    return EOK;
+    return 0;
 }
 
 static bool parseDiskAddress(di_addr_t* _Nonnull addr, const char* _Nonnull arg, di_slice_type sliceType)
 {
-    decl_try_err();
     char* p = (char*)arg;
     size_t v0, v1, v2;
 
-    try(parse_required_ulong(p, &p, &v0));
+    if (parse_required_ulong(p, &p, &v0) < 0) {
+        return false;
+    }
     if (*p == '\0') {
         addr->type = di_addr_type_lba;
         addr->u.lba = v0;
@@ -195,10 +201,14 @@ static bool parseDiskAddress(di_addr_t* _Nonnull addr, const char* _Nonnull arg,
     }
 
     if (*p == ':') {
-        try(parse_required_ulong(p + 1, &p, &v1));
+        if (parse_required_ulong(p + 1, &p, &v1) < 0) {
+            return false;
+        }
 
         if (sliceType == di_slice_type_sector && *p == ':') {
-            try(parse_required_ulong(p + 1, &p, &v2));
+            if (parse_required_ulong(p + 1, &p, &v2) < 0) {
+                return false;
+            }
         }
         else {
             v2 = 1;
@@ -213,7 +223,6 @@ static bool parseDiskAddress(di_addr_t* _Nonnull addr, const char* _Nonnull arg,
         }
     }
 
-catch:
     return false;
 }
 
@@ -307,31 +316,29 @@ static int parsePermissions(const char* _Nonnull proc_name, const struct clap_pa
 static int parseOwnerId(const char* _Nonnull proc_name, const struct clap_param_t* _Nonnull param, unsigned int eo, const char* _Nonnull arg)
 {
     di_owner_spec_t* owner = (di_owner_spec_t*)param->value;
-
-    decl_try_err();
     char* p = (char*)arg;
     size_t uid, gid;
 
-    try(parse_required_ulong(p, &p, &uid));
-    if (*p == '\0') {
-        owner->uid = (uid_t)uid;
-        owner->gid = (gid_t)uid;
-        owner->isValid = true;
-        return EXIT_SUCCESS;
-    }
-
-    if (*p == ':') {
-        try(parse_required_ulong(p + 1, &p, &gid));
-
+    if (!parse_required_ulong(p, &p, &uid)) {
         if (*p == '\0') {
             owner->uid = (uid_t)uid;
-            owner->gid = (gid_t)gid;
+            owner->gid = (gid_t)uid;
             owner->isValid = true;
             return EXIT_SUCCESS;
         }
+
+        if (*p == ':') {
+            if (!parse_required_ulong(p + 1, &p, &gid)) {
+                if (*p == '\0') {
+                    owner->uid = (uid_t)uid;
+                    owner->gid = (gid_t)gid;
+                    owner->isValid = true;
+                    return EXIT_SUCCESS;
+                }
+            }
+        }
     }
 
-catch:
     clap_param_error(proc_name, param, eo, "invalid ownership specification: '%s'", arg);
     return EXIT_FAILURE;
 }
@@ -450,7 +457,7 @@ CLAP_DECL(params,
 
 int main(int argc, const char* argv[])
 {
-    decl_try_err();
+    int r = -1;
 
     gArgv_Zero = argv[0];
     clap_parse(0, params, argc, argv);
@@ -473,9 +480,12 @@ int main(int argc, const char* argv[])
         }
     }
 
+    errno = 0;
+
     if (!strcmp(cmd_id, "create")) {
         // diskimage create
         dd_disk_params_t fmt;
+        
         if (!parseDiskFormat(gArgv_Zero, disk_type, &fmt)) {
             return EXIT_FAILURE;
         }
@@ -487,31 +497,31 @@ int main(int argc, const char* argv[])
             }
         }
 
-        try(cmd_create(dmg_path, &fmt, should_override_existing));
+        r = cmd_create(dmg_path, &fmt, should_override_existing);
     }
     else if (!strcmp(cmd_id, "describe")) {
         // diskimage describe
-        try(cmd_describe_disk(dmg_path));
+        r = cmd_describe(dmg_path);
     }
     else if (!strcmp(cmd_id, "diff")) {
         // diskimage get
-        try(cmd_diff_disks(dmg_path, dmg_path2));
+        r = cmd_diff(dmg_path, dmg_path2);
     }
     else if (!strcmp(cmd_id, "get")) {
         // diskimage get
         assert_has_slice_type(&disk_slice);
 
-        try(cmd_get_disk_slice(dmg_path, &disk_slice, is_hex));
+        r = cmd_get(dmg_path, &disk_slice, is_hex);
     }
     else if (!strcmp(cmd_id, "put")) {
         // diskimage put
         assert_has_slice_type(&disk_slice);
 
-        try(cmd_put_disk_slice(dmg_path, &disk_slice));
+        r = cmd_put(dmg_path, &disk_slice);
     }
     else if (!strcmp(cmd_id, "delete")) {
         // diskimage delete
-        try(cmd_delete(dmg_path, should_recurse, &paths));
+        r = cmd_delete(dmg_path, should_recurse, &paths);
     }
     else if (!strcmp(cmd_id, "format")) {
         // diskimage format
@@ -523,11 +533,11 @@ int main(int argc, const char* argv[])
             owner.gid = GID_ROOT;
             owner.isValid = true;
         }
-        try(cmd_format(dmg_path, fs_type, vol_label, permissions.p, owner.uid, owner.gid, should_quick_format));
+        r = cmd_format(dmg_path, fs_type, vol_label, permissions.p, owner.uid, owner.gid, should_quick_format);
     }
     else if (!strcmp(cmd_id, "list")) {
         // diskimage list
-        try(cmd_list(dmg_path, &paths));
+        r = cmd_list(dmg_path, &paths);
     }
     else if (!strcmp(cmd_id, "makedir")) {
         // diskimage makedir
@@ -539,11 +549,11 @@ int main(int argc, const char* argv[])
             owner.gid = GID_ROOT;
             owner.isValid = true;
         }
-        try(cmd_makedir(dmg_path, should_create_parents, permissions.p, owner.uid, owner.gid, &paths));
+        r = cmd_makedir(dmg_path, should_create_parents, permissions.p, owner.uid, owner.gid, &paths);
     }
     else if (!strcmp(cmd_id, "pull")) {
         // diskimage pull
-        try(cmd_pull(dmg_path, &paths, should_recurse));
+        r = cmd_pull(dmg_path, &paths, should_recurse);
     }
     else if (!strcmp(cmd_id, "push")) {
         // diskimage push
@@ -555,16 +565,18 @@ int main(int argc, const char* argv[])
             owner.gid = GID_ROOT;
             owner.isValid = true;
         }
-        try(cmd_push(dmg_path, permissions.p, owner.uid, owner.gid, &paths, should_recurse));
+        r = cmd_push(dmg_path, permissions.p, owner.uid, owner.gid, &paths, should_recurse);
     }
     else {
-        throw(EINVAL);
+        errno = EINVAL;
     }
 
 
-    return EXIT_SUCCESS;
-
-catch:
-    fatal(strerror(err));
-    return EXIT_FAILURE;
+    if (r == 0) {
+        return EXIT_SUCCESS;
+    }
+    else {
+        fatal(strerror(errno));
+        return EXIT_FAILURE;
+    }
 }

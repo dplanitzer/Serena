@@ -10,15 +10,16 @@
 #include <dd/dd.h>
 
 
-errno_t cmd_create(const char* _Nonnull path, const dd_disk_params_t* _Nonnull params, bool bOverrideExisting)
+int cmd_create(const char* _Nonnull path, const dd_disk_params_t* _Nonnull params, bool bOverrideExisting)
 {
     const int flags = (bOverrideExisting) ? DDO_CREAT|DDO_TRUNC|DDO_RDWR : DDO_CREAT|DDO_TRUNC|DDO_EXCL|DDO_RDWR;
     dd_disk_t disk = dd_open_disk(path, flags, params);
+    int r = -1;
 
     if (disk) {
         dd_wipe_disk(disk);
-        dd_close_disk(disk, DDC_SYNC);
+        r = dd_close_disk(disk, DDC_SYNC);
     }
 
-    return errno;
+    return r;
 }

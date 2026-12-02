@@ -7,8 +7,9 @@
 //
 
 #include "diskimage.h"
-#include <string.h>
 #include <dd/dd.h>
+#include <errno.h>
+
 
 static int create_directory(dd_disk_t _Nonnull disk, const char* _Nonnull path, fs_perms_t perms, uid_t uid, gid_t gid)
 {
@@ -60,22 +61,25 @@ static int create_directory_recursively(dd_disk_t _Nonnull disk, const char* _No
 ////////////////////////////////////////////////////////////////////////////////
 
 
-errno_t cmd_makedir(const char* _Nonnull dmgPath, bool shouldCreateParents, fs_perms_t dirPerms, uid_t uid, gid_t gid, const clap_string_array_t* _Nonnull paths)
+int cmd_makedir(const char* _Nonnull dmgPath, bool shouldCreateParents, fs_perms_t dirPerms, uid_t uid, gid_t gid, const clap_string_array_t* _Nonnull paths)
 {
+    int r;
+
     if (paths->count < 1) {
-        return ERANGE;
+        errno = ERANGE;
+        return -1;
     }
 
     dd_disk_t disk = dd_open_disk(dmgPath, DDO_RDWR|DDO_MOUNT, NULL);
     if (disk == NULL) {
-        return errno;
+        return -1;
     }
 
     for (size_t i = 0; i < paths->count; i++) {
         const char* cur_path = paths->strings[i];
-        int r;
 
-        if (dd_validate_path(cur_path) < 0) {
+        r = dd_validate_path(cur_path);
+        if (r < 0) {
             break;
         }
 
@@ -91,7 +95,7 @@ errno_t cmd_makedir(const char* _Nonnull dmgPath, bool shouldCreateParents, fs_p
         }
     }
 
-    dd_close_disk(disk, (errno == 0) ? DDC_SYNC : 0);
+    dd_close_disk(disk, (!r) ? DDC_SYNC : 0);
 
-    return errno;
+    return r;
 }

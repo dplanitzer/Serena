@@ -9,6 +9,8 @@
 #include "diskimage.h"
 #include <dd/dd.h>
 #include <hd/hd.h>
+#include <errno.h>
+
 
 #define COPY_BUF_SIZE   4096
 static char g_copy_buf[COPY_BUF_SIZE];
@@ -170,30 +172,36 @@ static int do_copy(dd_disk_t _Nonnull disk, const char * _Nonnull src_path, cons
     }
 }
 
-errno_t cmd_pull(const char* _Nonnull dmgPath, const clap_string_array_t* _Nonnull paths, bool bRecursive)
+int cmd_pull(const char* _Nonnull dmgPath, const clap_string_array_t* _Nonnull paths, bool bRecursive)
 {
+    int r;
+
     if (paths->count < 2) {
-        return ERANGE;
+        errno = ERANGE;
+        return -1;
     }
 
     dd_disk_t disk = dd_open_disk(dmgPath, DDO_RDONLY|DDO_MOUNT, NULL);
     if (disk == NULL) {
-        return errno;
+        return -1;
     }
 
     const char* dst_path = paths->strings[paths->count - 1];
     for (size_t i = 0; i < paths->count - 1; i++) {
         const char* src_path = paths->strings[i];
 
-        if (dd_validate_path(src_path) < 0) {
+        r = dd_validate_path(src_path);
+        if (r < 0) {
             break;
         }
-        if (do_copy(disk, src_path, dst_path, bRecursive) < 0) {
+
+        r = do_copy(disk, src_path, dst_path, bRecursive);
+        if (r < 0) {
             break;
         }
     }
 
     dd_close_disk(disk, 0);
     
-    return errno;
+    return r;
 }

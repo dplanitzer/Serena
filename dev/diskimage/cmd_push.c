@@ -9,6 +9,8 @@
 #include "diskimage.h"
 #include <dd/dd.h>
 #include <hd/hd.h>
+#include <errno.h>
+
 
 #define COPY_BUF_SIZE   4096
 static char g_copy_buf[COPY_BUF_SIZE];
@@ -220,30 +222,36 @@ static int do_copy(dd_disk_t _Nonnull disk, fs_perms_t fsperms, uid_t uid, gid_t
 }
 
 
-errno_t cmd_push(const char* _Nonnull dmgPath, fs_perms_t fsperms, uid_t uid, gid_t gid, const clap_string_array_t* _Nonnull paths, bool bRecursive)
+int cmd_push(const char* _Nonnull dmgPath, fs_perms_t fsperms, uid_t uid, gid_t gid, const clap_string_array_t* _Nonnull paths, bool bRecursive)
 {
+    int r;
+
     if (paths->count < 2) {
-        return ERANGE;
+        errno = ERANGE;
+        return -1;
     }
 
     dd_disk_t disk = dd_open_disk(dmgPath, DDO_RDWR|DDO_MOUNT, NULL);
     if (disk == NULL) {
-        return errno;
+        return -1;
     }
 
     const char* dst_path = paths->strings[paths->count - 1];
     for (size_t i = 0; i < paths->count - 1; i++) {
         const char* src_path = paths->strings[i];
 
-        if (hd_validate_path(src_path) < 0) {
+        r = hd_validate_path(src_path);
+        if (r < 0) {
             break;
         }
-        if (do_copy(disk, fsperms, uid, gid, src_path, dst_path, bRecursive) < 0) {
+
+        do_copy(disk, fsperms, uid, gid, src_path, dst_path, bRecursive);
+        if (r < 0) {
             break;
         }
     }
 
-    dd_close_disk(disk, (errno == 0) ? DDC_SYNC : 0);
+    dd_close_disk(disk, (!r) ? DDC_SYNC : 0);
     
-    return errno;
+    return r;
 }
