@@ -13,7 +13,7 @@
 #define _DARWIN_C_SOURCE    /* macOS: expose d_type / DT_* */
 
 #include "hd_rdir.h"
-#include "path_utils.h"
+#include "hd_path.h"
 
 #include <dirent.h>
 #include <errno.h>

@@ -9,9 +9,6 @@
 #ifndef _EXT_MATH_H
 #define _EXT_MATH_H 1
 
-#include <ext/limits.h>
-#include <stdbool.h>
-
 #define __abs(x) (((x) < 0) ? -(x) : (x))
 
 #ifndef __MIN_MAX_DEFINED

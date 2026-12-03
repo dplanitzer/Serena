@@ -11,18 +11,29 @@
 
 #include <stddef.h>
 #include <kpi/_time.h>
-#ifdef _WIN32
-#include <BaseTsd.h>
-typedef SSIZE_T ssize_t;
-#endif
 
 #if defined(__APPLE__)
-#if defined(__LP64__)
-typedef signed long long ssize_t;
+    #ifndef _SSIZE_T
+    #define _SSIZE_T
+    typedef ptrdiff_t ssize_t;
+    #endif
+#elif defined(__linux__) || defined(__GLIBC__)
+    #ifndef __ssize_t_defined
+    #define __ssize_t_defined
+    typedef ptrdiff_t ssize_t;
+    #endif
+#elif defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__) || defined(__DragonFly__)
+    #ifndef _SSIZE_T_DECLARED
+    #define _SSIZE_T_DECLARED
+    typedef ptrdiff_t ssize_t;
+    #endif
+#elif defined(Win32)
+#include <BaseTsd.h>
+    typedef SSIZE_T ssize_t;
 #else
-typedef signed long ssize_t;
+    typedef ptrdiff_t ssize_t;
 #endif
-#endif
+
 
 // Process and user related ids
 typedef int             pid_t;

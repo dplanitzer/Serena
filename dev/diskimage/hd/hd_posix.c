@@ -32,7 +32,7 @@ int hd_path_kind(const char *path)
 
 int hd_create_dir(const char *path, int *created)
 {
-    if (mkdir(dst, 0755) == 0) {
+    if (mkdir(path, 0755) == 0) {
         if (created) {
             *created = 1;
         }
@@ -42,11 +42,11 @@ int hd_create_dir(const char *path, int *created)
         return -1;
     }
 
-    struct stat dst_st;
-    if (stat(dst, &dst_st) != 0) {
+    struct stat path_st;
+    if (stat(path, &path_st) != 0) {
         return -1;
     }
-    if (!S_ISDIR(dst_st.st_mode)) {
+    if (!S_ISDIR(path_st.st_mode)) {
         errno = ENOTDIR;
         return -1;
     }

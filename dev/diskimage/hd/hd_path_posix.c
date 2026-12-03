@@ -9,6 +9,7 @@
 #if defined(__unix__) || (defined(__APPLE__) && defined(__MACH__))
 
 #include "hd_path.h"
+#include <errno.h>
 #include <string.h>
 
 bool hd_ends_with_separator(const char *path)

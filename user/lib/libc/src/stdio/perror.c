@@ -9,6 +9,7 @@
 #include "__stdio.h"
 #include <errno.h>
 #include <string.h>
+#include <ext/limits.h>
 
 
 void perror(const char * _Nullable str)

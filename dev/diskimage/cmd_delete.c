@@ -10,6 +10,7 @@
 #include <dd/dd.h>
 #include <hd/hd.h>
 #include <errno.h>
+#include <string.h>
 
 
 /* Returns true if the last component of 'path' is "." or "..". */

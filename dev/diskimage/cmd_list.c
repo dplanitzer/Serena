@@ -8,10 +8,14 @@
 
 #include "diskimage.h"
 #include <dd/dd.h>
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include <inttypes.h>
+#include <ext/math.h>
+#define ___STDC_HOSTED__ 1
 #include <ext/stdlib.h>
+#undef ___STDC_HOSTED__
 #include <kpi/fs_perms.h>
 
 
@@ -189,7 +193,7 @@ static int list_dir(list_ctx_t* _Nonnull self, const char* _Nonnull path)
     return r;
 }
 
-static errno_t list_file(list_ctx_t* _Nonnull self, const char* _Nonnull path)
+static int list_file(list_ctx_t* _Nonnull self, const char* _Nonnull path)
 {
     if (!format_inode(self, path, path)) {
         print_inode(self, path, path);

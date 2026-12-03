@@ -31,7 +31,7 @@ open_class_funcs(RamContainer, FSContainer,
 class_ref(RamContainer);
 
 
-extern errno_t RamContainer_Open(const char* _Nonnull path, int flags, const dd_disk_params_t* _Nonnull params, RamContainerRef _Nullable * _Nonnull pOutSelf);
+extern errno_t RamContainer_Open(const char* _Nonnull path, int flags, const dd_disk_params_t* _Nullable params, RamContainerRef _Nullable * _Nonnull pOutSelf);
 
 extern void RamContainer_Destroy(RamContainerRef _Nullable self);
 
