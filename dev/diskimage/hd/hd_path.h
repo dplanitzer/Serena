@@ -33,7 +33,7 @@ typedef struct hd_path_iter {
 #define HD_PATH_ITER_INITIALIZER {0, 0, 0, 0, 0}
 
 
-extern errno_t hd_validate_path(const char* path);
+extern int hd_validate_path(const char* path);
 
 // Windows host paths, with drive letters, UNC shares and device paths.
 // The root ("C:\", "\\server\share\", ...) is a prefix of the first component

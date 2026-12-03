@@ -34,7 +34,7 @@ typedef struct dd_path_iter {
 
 
 
-extern errno_t dd_validate_path(const char* path);
+extern int dd_validate_path(const char* path);
 
 extern bool dd_ends_with_separator(const char *path);
 extern int dd_path_next(dd_path_iter_t*  it, const char*  path);

@@ -7,23 +7,27 @@
 //
 
 #include "dd_path.h"
+#include <errno.h>
 #include <string.h>
 
-errno_t dd_validate_path(const char* path)
+int dd_validate_path(const char* path)
 {
     const size_t len = strlen(path);
 
     if (len == 0) {
         // must have a path
-        return EINVAL;
+        errno = EINVAL;
+        return -1;
     }
     if (len > DD_PATH_MAX-1) {
         // path must not be too long
-        return ENAMETOOLONG;
+        errno = ENAMETOOLONG;
+        return -1;
     }
     if (path[0] != '/') {
         // path must be absolute
-        return EINVAL;
+        errno = EINVAL;
+        return -1;
     }
 
     return 0;
