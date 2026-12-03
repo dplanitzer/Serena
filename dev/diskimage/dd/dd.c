@@ -8,8 +8,40 @@
 
 #include "dd.h"
 #include "dd_priv.h"
+#include <filemanager/FileHierarchy.h>
+#include <filesystem/serenafs/SerenaFS.h>
+#include <filesystem/serenafs/SfsDirectory.h>
+#include <filesystem/serenafs/SfsRegularFile.h>
+#include <handler/InodeHandler.h>
 #include <handler/Handler.h>
+#include <kern/kernlib.h>
 #include <errno.h>
+
+
+void dd_init(void)
+{
+    static bool g_has_inited_classes;
+
+    if (g_has_inited_classes) {
+        return;
+    }
+
+    _RegisterClass(class(Any));
+    _RegisterClass(class(Object));
+    _RegisterClass(class(FSContainer));
+    _RegisterClass(class(RamContainer));
+    _RegisterClass(class(Filesystem));
+    _RegisterClass(class(SerenaFS));
+    _RegisterClass(class(Inode));
+    _RegisterClass(class(SfsFile));
+    _RegisterClass(class(SfsDirectory));
+    _RegisterClass(class(SfsRegularFile));
+    _RegisterClass(class(Handler));
+    _RegisterClass(class(InodeHandler));
+    _RegisterClass(class(FileHierarchy));
+
+    g_has_inited_classes = true;
+}
 
 
 int dd_path_kind(dd_disk_t disk, const char *path)
