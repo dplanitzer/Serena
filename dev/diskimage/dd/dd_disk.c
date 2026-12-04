@@ -13,6 +13,7 @@
 #include <filesystem/FSBlock.h>
 #include <filesystem/FSUtilities.h>
 #include <stdbool.h>
+#include <stdlib.h>
 #include <string.h>
 
 
@@ -67,7 +68,7 @@ int dd_close_disk(dd_disk_t disk, int flags)
 
 void dd_wipe_disk(dd_disk_t disk)
 {
-    RamContainer_WipeDisk((RamContainerRef)disk);
+    RamContainer_WipeDisk((RamContainerRef)disk->fsContainer);
 }
 
 static errno_t block_write(intptr_t fd, const void* buf, blkno_t blockAddr, size_t blockSize)

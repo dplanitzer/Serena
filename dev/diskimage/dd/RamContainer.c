@@ -58,7 +58,7 @@ static const char *flags_to_fopen_mode(int flags) {
 }
 
 
-static int parse_disk_params(FILE* fp, dd_disk_params_t* params, size_t* dataOffset)
+static errno_t parse_disk_params(FILE* fp, dd_disk_params_t* params, size_t* dataOffset)
 {
     SMG_Header smgHdr;
 
@@ -67,11 +67,10 @@ static int parse_disk_params(FILE* fp, dd_disk_params_t* params, size_t* dataOff
     fseek(fp, 0, SEEK_SET);
     
     if (fileSize < sizeof(SMG_Header)) {
-        errno = EINVAL;
-        return -1;
+        return EINVAL;
     }
     if (fread(&smgHdr, sizeof(SMG_Header), 1, fp) != 1) {
-        return -1;
+        return errno;
     }
 
     if (smgHdr.signature == htobe32(SMG_SIGNATURE)) {
@@ -93,11 +92,10 @@ static int parse_disk_params(FILE* fp, dd_disk_params_t* params, size_t* dataOff
         *dataOffset = 0;
     }
     else {
-        errno = EINVAL;
-        return -1;
+        return EINVAL;
     }
 
-    return 0;
+    return EOK;
 }
 
 static errno_t _RamContainer_Create(const dd_disk_params_t* _Nonnull params, RamContainerRef _Nullable * _Nonnull pOutSelf)
@@ -129,7 +127,8 @@ static errno_t _RamContainer_Create(const dd_disk_params_t* _Nonnull params, Ram
 errno_t RamContainer_Open(const char* _Nonnull path, int flags, const dd_disk_params_t* _Nullable params, RamContainerRef _Nullable * _Nonnull pOutSelf)
 {
     decl_try_err();
-    RamContainerRef self;
+    RamContainerRef self = NULL;
+    FILE* fp = NULL;
     dd_disk_params_t dip;
     size_t dataOffset;
     const bool isCreate = ((flags & DDO_CREAT) == DDO_CREAT) ? true : false;
@@ -139,16 +138,14 @@ errno_t RamContainer_Open(const char* _Nonnull path, int flags, const dd_disk_pa
         return EINVAL;
     }
 
-    FILE* fp = fopen(path, mode);
+    fp = fopen(path, mode);
     if (fp == NULL) {
         return errno;
     }
 
     if (!isCreate) {
-        if (parse_disk_params(fp, &dip, &dataOffset) < 0) {
-            fclose(fp);
-            return -1;
-        }
+        err = parse_disk_params(fp, &dip, &dataOffset);
+        throw_iferr(err);
 
         fseek(fp, dataOffset, SEEK_SET);
     }
@@ -156,33 +153,39 @@ errno_t RamContainer_Open(const char* _Nonnull path, int flags, const dd_disk_pa
         dip = *params;
     }
     else {
-        fclose(fp);
-        return EINVAL;
+        throw(EINVAL);
     }
 
     
     err = _RamContainer_Create(&dip, &self);
-    if (err != EOK) {
-        fclose(fp);
-        return err;
-    }
+    throw_iferr(err);
 
 
-    self->fp = fp;
     if (!isCreate) {
-        if (fread(self->diskImage, dip.blockSize, dip.blocksPerDisk, self->fp) != dip.blocksPerDisk) {
-            Object_Release(self);
-            return EIO;
+        if (fread(self->diskImage, dip.blockSize, dip.blocksPerDisk, fp) != dip.blocksPerDisk) {
+            throw(EIO);
         }
-        rewind(self->fp);
+        rewind(fp);
     }
     else {
         self->isDirty = true;
     }
-
+    self->fp = fp;
+    fp = NULL;
 
     *pOutSelf = self;
     return EOK;
+
+catch:
+    if (fp) {
+        fclose(fp);
+        if (isCreate) {
+            remove(path);
+        }
+
+        Object_Release(self);
+    }
+    return err;
 }
 
 void RamContainer_deinit(RamContainerRef _Nonnull self)
