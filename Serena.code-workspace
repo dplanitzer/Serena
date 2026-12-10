@@ -3,7 +3,7 @@
 		{
 			"path": "kern"
 		},
-			{
+		{
 			"path": "user/lib/libc"
 		},
 		{
@@ -34,7 +34,16 @@
 			"path": "user/demo"
 		},
 		{
-			"path": "tools"
+			"path": "tools/diskimage"
+		},
+		{
+			"path": "tools/keymap"
+		},
+		{
+			"path": "tools/libtool"
+		},
+		{
+			"path": "tools/makerom"
 		}
 	],
 	"settings": {

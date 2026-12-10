@@ -10,7 +10,7 @@
 #define DD_PATH_H
 
 #include <stdbool.h>
-#include <stdio.h>
+#include <stddef.h>
 
 // Path iterator structure
 typedef struct dd_path_iter {

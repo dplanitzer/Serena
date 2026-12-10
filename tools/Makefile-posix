@@ -262,39 +262,39 @@ $(DISKIMAGE_OBJS_DIR)/%.o: $(DISKIMAGE_SOURCES_DIR)/%.c
 # keymap
 #
 
-KEYMAP_C_SOURCES := bin/keymap.c
+KEYMAP_C_SOURCES := keymap/keymap.c
 KEYMAP_OBJS := $(patsubst $(TOOLS_SOURCES_DIR)/%.c, $(OBJS_DIR)/%.o, $(KEYMAP_C_SOURCES))
 
 $(TOOLS_DIR)/keymap: $(KEYMAP_OBJS) $(OBJS_DIR)/libclap.ar
 	gcc -o $@ $^
 
 $(OBJS_DIR)/%.o: $(TOOLS_SOURCES_DIR)/%.c | $(OBJS_DIR) $(TOOLS_DIR)
-	gcc -c -I$(LIBCLAP_HEADERS_DIR) $(DEBUG_FLAGS) -Wno-nullability-completeness -o $@ $<
+	gcc -c -Ikeymap -I$(LIBCLAP_HEADERS_DIR) $(DEBUG_FLAGS) -Wno-nullability-completeness -o $@ $<
 
 
 # --------------------------------------------------------------------------
 # libtool
 #
 
-LIBTOOL_C_SOURCES := bin/libtool.c
+LIBTOOL_C_SOURCES := libtool/libtool.c
 LIBTOOL_OBJS := $(patsubst $(TOOLS_SOURCES_DIR)/%.c, $(OBJS_DIR)/%.o, $(LIBTOOL_C_SOURCES))
 
 $(TOOLS_DIR)/libtool: $(LIBTOOL_OBJS) $(OBJS_DIR)/libclap.ar
 	gcc -o $@ $^
 
 $(OBJS_DIR)/%.o: $(TOOLS_SOURCES_DIR)/%.c | $(OBJS_DIR) $(TOOLS_DIR)
-	gcc -c -I$(LIBCLAP_HEADERS_DIR) $(DEBUG_FLAGS) -Wno-nullability-completeness -o $@ $<
+	gcc -c -Ilibtool -I$(LIBCLAP_HEADERS_DIR) $(DEBUG_FLAGS) -Wno-nullability-completeness -o $@ $<
 
 
 # --------------------------------------------------------------------------
 # makerom
 #
 
-MAKEROM_C_SOURCES := bin/makerom.c
+MAKEROM_C_SOURCES := makerom/makerom.c
 MAKEROM_OBJS := $(patsubst $(TOOLS_SOURCES_DIR)/%.c, $(OBJS_DIR)/%.o, $(MAKEROM_C_SOURCES))
 
 $(TOOLS_DIR)/makerom: $(MAKEROM_OBJS) $(OBJS_DIR)/libclap.ar
 	gcc -o $@ $^
 
 $(OBJS_DIR)/%.o: $(MAKEROM_C_SOURCES)/.%c | $(OBJS_DIR) $(TOOLS_DIR)
-	gcc -c -I$(LIBCLAP_HEADERS_DIR) $(DEBUG_FLAGS) -Wno-nullability-completeness -o $@ $<
+	gcc -c -Imakerom -I$(LIBCLAP_HEADERS_DIR) $(DEBUG_FLAGS) -Wno-nullability-completeness -o $@ $<
