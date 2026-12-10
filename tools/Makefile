@@ -6,7 +6,7 @@
 #   makerom
 #   libclap
 #
-# and puts them inside the build/host folder.
+# and puts them inside the build/tools folder.
 #
 
 UNAME_S := $(shell uname -s)

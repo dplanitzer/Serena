@@ -6,7 +6,7 @@
 #   makerom
 #   libclap
 #
-# and puts them inside the build/host folder.
+# and puts them inside the build/tools folder.
 #
 
 
@@ -15,7 +15,7 @@
 #
 
 BUILD_DIR := ../build
-TOOLS_DIR := $(BUILD_DIR)/host
+TOOLS_DIR := $(BUILD_DIR)/tools
 OBJS_DIR := $(TOOLS_DIR)/objs
 LIBS_DIR := ../user/lib
 LIBCLAP_DIR := $(LIBS_DIR)/libclap
