@@ -33,10 +33,14 @@ The following kernel services are implemented at this time:
 
 The following user space services are available:
 
-* System API with support for processes, dispatch queues, time and file I/O
-* C99 compatible libc
-* Beginnings of a C99 compatible libm
-* libclap command line interface argument parsing library
+* Serena system API with support for processes, dispatch queues, time and file I/O
+* libc: C99 compatible standard library with a number of Serena specific and C11 inspired extensions
+* libm: implementation of the C99 standard floating-point math library
+* libclap: command line interface argument parsing library
+* libdispatch: userspace dispatch queue library with serial and concurrent work queue, work item cancellation, timer and signal monitoring support
+* libgd: graphics device library for userspace applications
+* libflowterm: library to allow apps to easily print styled text and draw to terminals and to collect keyboard and mouse events
+* libreadline: interactive line reading library with history support for terminal-based applications 
 
 The following user space programs are available at this time:
 
