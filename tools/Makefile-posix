@@ -18,11 +18,11 @@ BUILD_DIR := ../build
 TOOLS_DIR := $(BUILD_DIR)/tools
 OBJS_DIR := $(TOOLS_DIR)/objs
 LIBS_DIR := ../user/lib
-TOOLS_SOURCES_DIR := bin
 LIBCLAP_DIR := $(LIBS_DIR)/libclap
 LIBCLAP_HEADERS_DIR := $(LIBCLAP_DIR)/h
 LIBCLAP_SOURCES_DIR := $(LIBCLAP_DIR)/src
 
+$(info LIBCLAP_HEADERS_DIR = $(LIBCLAP_HEADERS_DIR))
 
 # --------------------------------------------------------------------------
 # Common Settings
@@ -78,7 +78,7 @@ LIBCLAP_OBJS := $(patsubst $(LIBCLAP_SOURCES_DIR)/%.c, $(OBJS_DIR)/%.o, $(LIBCLA
 $(OBJS_DIR)/libclap.ar: $(LIBCLAP_OBJS)
 	ar rvs $@ $^
 
-$(OBJS_DIR)%.o: $(LIBCLAP_SOURCES_DIR)%.c $(LIBCLAP_H_SOURCES) | $(OBJS_DIR)
+$(OBJS_DIR)/%.o: $(LIBCLAP_SOURCES_DIR)/%.c $(LIBCLAP_H_SOURCES) | $(OBJS_DIR)
 	gcc -c -I$(LIBCLAP_HEADERS_DIR) $(DEBUG_FLAGS) -Wno-nullability-completeness -o $@ $<
 
 
@@ -263,12 +263,12 @@ $(DISKIMAGE_OBJS_DIR)/%.o: $(DISKIMAGE_SOURCES_DIR)/%.c
 #
 
 KEYMAP_C_SOURCES := keymap/keymap.c
-KEYMAP_OBJS := $(patsubst $(TOOLS_SOURCES_DIR)/%.c, $(OBJS_DIR)/%.o, $(KEYMAP_C_SOURCES))
+KEYMAP_OBJS := $(patsubst keymap/%.c, $(OBJS_DIR)/%.o, $(KEYMAP_C_SOURCES))
 
 $(TOOLS_DIR)/keymap: $(KEYMAP_OBJS) $(OBJS_DIR)/libclap.ar
 	gcc -o $@ $^
 
-$(OBJS_DIR)/%.o: $(TOOLS_SOURCES_DIR)/%.c | $(OBJS_DIR) $(TOOLS_DIR)
+$(OBJS_DIR)/%.o: keymap/%.c | $(OBJS_DIR) $(TOOLS_DIR)
 	gcc -c -Ikeymap -I$(LIBCLAP_HEADERS_DIR) $(DEBUG_FLAGS) -Wno-nullability-completeness -o $@ $<
 
 
@@ -277,12 +277,12 @@ $(OBJS_DIR)/%.o: $(TOOLS_SOURCES_DIR)/%.c | $(OBJS_DIR) $(TOOLS_DIR)
 #
 
 LIBTOOL_C_SOURCES := libtool/libtool.c
-LIBTOOL_OBJS := $(patsubst $(TOOLS_SOURCES_DIR)/%.c, $(OBJS_DIR)/%.o, $(LIBTOOL_C_SOURCES))
+LIBTOOL_OBJS := $(patsubst libtool/%.c, $(OBJS_DIR)/%.o, $(LIBTOOL_C_SOURCES))
 
 $(TOOLS_DIR)/libtool: $(LIBTOOL_OBJS) $(OBJS_DIR)/libclap.ar
 	gcc -o $@ $^
 
-$(OBJS_DIR)/%.o: $(TOOLS_SOURCES_DIR)/%.c | $(OBJS_DIR) $(TOOLS_DIR)
+$(OBJS_DIR)/%.o: libtool/%.c | $(OBJS_DIR) $(TOOLS_DIR)
 	gcc -c -Ilibtool -I$(LIBCLAP_HEADERS_DIR) $(DEBUG_FLAGS) -Wno-nullability-completeness -o $@ $<
 
 
@@ -291,10 +291,10 @@ $(OBJS_DIR)/%.o: $(TOOLS_SOURCES_DIR)/%.c | $(OBJS_DIR) $(TOOLS_DIR)
 #
 
 MAKEROM_C_SOURCES := makerom/makerom.c
-MAKEROM_OBJS := $(patsubst $(TOOLS_SOURCES_DIR)/%.c, $(OBJS_DIR)/%.o, $(MAKEROM_C_SOURCES))
+MAKEROM_OBJS := $(patsubst makerom/%.c, $(OBJS_DIR)/%.o, $(MAKEROM_C_SOURCES))
 
 $(TOOLS_DIR)/makerom: $(MAKEROM_OBJS) $(OBJS_DIR)/libclap.ar
 	gcc -o $@ $^
 
-$(OBJS_DIR)/%.o: $(MAKEROM_C_SOURCES)/.%c | $(OBJS_DIR) $(TOOLS_DIR)
+$(OBJS_DIR)/%.o: makerom/%.c | $(OBJS_DIR) $(TOOLS_DIR)
 	gcc -c -Imakerom -I$(LIBCLAP_HEADERS_DIR) $(DEBUG_FLAGS) -Wno-nullability-completeness -o $@ $<
