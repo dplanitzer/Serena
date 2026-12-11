@@ -1,13 +1,13 @@
 //
-//  ext/path.h
+//  path.h
 //  libc
 //
 //  Created by Dietmar Planitzer on 10/24/26.
 //  Copyright © 2026 Dietmar Planitzer. All rights reserved.
 //
 
-#ifndef _EXT_PATH_H
-#define _EXT_PATH_H
+#ifndef _SERENA_PATH_H
+#define _SERENA_PATH_H 1
 
 #include <_cmndef.h>
 #include <_ssize.h>
@@ -166,4 +166,4 @@ extern int pathnext(path_iter_t* _Nonnull it, const char* _Nonnull path);
 
 __CPP_END
 
-#endif /* _EXT_PATH_H */
+#endif /* _SERENA_PATH_H */

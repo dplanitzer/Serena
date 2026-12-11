@@ -9,10 +9,10 @@
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
-#include <ext/path.h>
 #include <kpi/syslimits.h>
 #include <serena/dir.h>
 #include <serena/file.h>
+#include <serena/path.h>
 #include <serena/rdir.h>
 
 

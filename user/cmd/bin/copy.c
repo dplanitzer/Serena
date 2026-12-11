@@ -11,8 +11,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <ext/path.h>
 #include <serena/file.h>
+#include <serena/path.h>
 #include <serena/process.h>
 
 

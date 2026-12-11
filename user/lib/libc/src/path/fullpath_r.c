@@ -6,7 +6,7 @@
 //  Copyright © 2026 Dietmar Planitzer. All rights reserved.
 //
 
-#include <ext/path.h>
+#include <serena/path.h>
 #include <ext/string.h>
 #include <serena/process.h>
 #include <errno.h>

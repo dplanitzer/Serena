@@ -11,9 +11,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <ext/path.h>
 #include <serena/dir.h>
 #include <serena/file.h>
+#include <serena/path.h>
 
 
 static int create_directory_recursively(char* _Nonnull path, fs_perms_t fsperms)

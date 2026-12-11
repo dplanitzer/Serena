@@ -6,7 +6,7 @@
 //  Copyright © 2026 Dietmar Planitzer. All rights reserved.
 //
 
-#include <ext/path.h>
+#include <serena/path.h>
 #include <stddef.h>
 
 int pathnext(path_iter_t* _Nonnull it, const char* _Nonnull path)
