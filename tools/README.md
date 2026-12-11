@@ -1,16 +1,18 @@
 # Serena Build Tools
 
-This folder contains the sources for tools that are needed to build Serena OS from scratch on a host system like Windows, macOS or Linux. All the tools except diskimage can be built on either Windows or POSIX compatible hosts. Note however that the diskimage tool currently builds on Windows only.
+This folder contains the sources for tools that are needed to build Serena OS from scratch on a host system like Windows, macOS or Linux. All tools can be built on Windows, macOS and Linux.
 
-Invoke the make file in this directory to build all tools. You will then be able to find the compiled executables in the `build/host` folder.
+Invoke the make file in this directory to build all tools. You will then be able to find the compiled executables in the `build/tools` folder.
 
 The following sections explain the purpose of each tool.
 
 ## Building the Tools
 
-Use the Makefile in the Tools folder to build all of the tools in a single step. Note that the makefile is currently for Windows only and that it assumes that you have the Microsoft Visual Studio C/C++ development tools installed.
+Use the Makefile in the Tools folder to build all of the tools in a single step. The makefile automatically selects the right platform-specific makefile for the host system: `Makefile-windows` on Windows and `Makefile-posix` on macOS and Linux.
 
-The makefile must be invoked from a Developer Command Prompt. You can build individual tools by passing the name of the tool (as it appears in the sections below) to the make utility.
+On Windows the makefile assumes that you have the Microsoft Visual Studio C/C++ development tools installed and it must be invoked from a Terminal app MSVC Developer Command Prompt. On macOS and Linux the tools are built with the gcc command (which is provided by clang on macOS).
+
+You can build individual tools by passing the name of the tool (as it appears in the sections below) to the make utility.
 
 ## Libtool
 
