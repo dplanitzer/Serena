@@ -10,7 +10,7 @@
 #include <errno.h>
 #include <stdbool.h>
 #include <string.h>
-#include <serena/directory.h>
+#include <serena/dir.h>
 #include <serena/file.h>
 
 

@@ -9,7 +9,7 @@
 #ifndef DD_DIR_H
 #define DD_DIR_H 1
 
-#include <kpi/directory.h>
+#include <kpi/dir.h>
 #include <kpi/types.h>
 #include <dd/dd_types.h>
 

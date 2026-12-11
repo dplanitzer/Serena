@@ -10,7 +10,7 @@
 #include "dd_priv.h"
 #include <stddef.h>
 #include <stdlib.h>
-#include <kpi/directory.h>
+#include <kpi/dir.h>
 #include <kpi/types.h>
 #include <handler/Handler.h>
 

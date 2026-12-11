@@ -13,7 +13,7 @@
 #include <ext/try.h>
 #include <kobj/Any.h>
 #include <kpi/attr.h>
-#include <kpi/directory.h>
+#include <kpi/dir.h>
 #include <kpi/file.h>
 #include <kpi/types.h>
 #include <sched/mtx.h>

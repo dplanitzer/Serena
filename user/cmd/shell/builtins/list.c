@@ -17,7 +17,7 @@
 #include <ext/math.h>
 #include <ext/stdlib.h>
 #include <ext/string.h>
-#include <serena/directory.h>
+#include <serena/dir.h>
 #include <serena/file.h>
 #include <serena/process.h>
 

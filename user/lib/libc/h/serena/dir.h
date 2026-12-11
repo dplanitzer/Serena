@@ -1,16 +1,16 @@
 //
-//  directory.h
+//  dir.h
 //  libc
 //
 //  Created by Dietmar Planitzer on 2/11/24.
 //  Copyright © 2024 Dietmar Planitzer. All rights reserved.
 //
 
-#ifndef _SERENA_DIRECTORY_H
-#define _SERENA_DIRECTORY_H 1
+#ifndef _SERENA_DIR_H
+#define _SERENA_DIR_H 1
 
 #include <_cmndef.h>
-#include <kpi/directory.h>
+#include <kpi/dir.h>
 #include <serena/file.h>
 #include <serena/types.h>
 
@@ -71,4 +71,4 @@ extern int fs_create_directory(dir_t _Nullable wd, const char* _Nonnull path, fs
 
 __CPP_END
 
-#endif /* _SERENA_DIRECTORY_H */
+#endif /* _SERENA_DIR_H */

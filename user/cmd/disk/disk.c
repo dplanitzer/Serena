@@ -16,7 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include <serena/directory.h>
+#include <serena/dir.h>
 #include <serena/fd.h>
 #include <serena/file.h>
 #include <serena/disk.h>

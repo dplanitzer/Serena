@@ -10,7 +10,7 @@
 #include <ext/limits.h>
 #include <filemanager/FilesystemManager.h>
 #include <handler/HandlerTable.h>
-#include <kpi/directory.h>
+#include <kpi/dir.h>
 #include <kpi/disk.h>
 #include <kpi/fd.h>
 #include <kpi/filesystem.h>

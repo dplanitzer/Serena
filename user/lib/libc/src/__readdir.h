@@ -9,7 +9,7 @@
 #ifndef __READDIR_H
 #define __READDIR_H 1
 
-#include <serena/directory.h>
+#include <serena/dir.h>
 
 __CPP_BEGIN
 

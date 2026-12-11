@@ -12,7 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ext/path.h>
-#include <serena/directory.h>
+#include <serena/dir.h>
 #include <serena/file.h>
 
 

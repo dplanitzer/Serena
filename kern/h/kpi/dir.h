@@ -1,13 +1,13 @@
 //
-//  kpi/directory.h
+//  kpi/dir.h
 //  kpi
 //
 //  Created by Dietmar Planitzer on 2/11/24.
 //  Copyright © 2024 Dietmar Planitzer. All rights reserved.
 //
 
-#ifndef _KPI_DIRECTORY_H
-#define _KPI_DIRECTORY_H 1
+#ifndef _KPI_DIR_H
+#define _KPI_DIR_H 1
 
 #include <kpi/syslimits.h>
 #include <kpi/types.h>
@@ -21,4 +21,4 @@ typedef struct dir_entry {
 // Indicates that a system call should use the current working directory
 #define FD_CWD -1
 
-#endif /* _KPI_DIRECTORY_H */
+#endif /* _KPI_DIR_H */

@@ -11,7 +11,7 @@
 #include <string.h>
 #include <ext/path.h>
 #include <kpi/syslimits.h>
-#include <serena/directory.h>
+#include <serena/dir.h>
 #include <serena/file.h>
 #include <serena/rdir.h>
 
