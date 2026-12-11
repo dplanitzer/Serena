@@ -1,3 +1,5 @@
 .DS_Store
 build/**
 *.pdb
+CLAUDE.local.md
+.claude/settings.local.json
