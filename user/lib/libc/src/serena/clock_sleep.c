@@ -7,7 +7,7 @@
 //
 
 #include <serena/clock.h>
-#include <kpi/syscall.h>
+#include <serena/_syscall.h>
 
 int clock_sleep(clockid_t clockid, int flags, const nanotime_t* _Nonnull wtp)
 {

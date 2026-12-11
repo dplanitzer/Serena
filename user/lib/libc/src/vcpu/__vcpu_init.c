@@ -8,7 +8,7 @@
 
 #include "__vcpu.h"
 #include <serena/spinlock.h>
-#include <kpi/syscall.h>
+#include <serena/_syscall.h>
 
 
 spinlock_t  __g_lock;

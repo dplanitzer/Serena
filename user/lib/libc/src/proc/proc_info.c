@@ -7,7 +7,7 @@
 //
 
 #include <serena/process.h>
-#include <kpi/syscall.h>
+#include <serena/_syscall.h>
 
 
 int proc_info(pid_t pid, int flavor, proc_info_ref _Nonnull info)

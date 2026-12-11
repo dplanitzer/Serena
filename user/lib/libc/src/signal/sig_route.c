@@ -6,7 +6,7 @@
 //  Copyright © 2025 Dietmar Planitzer. All rights reserved.
 //
 
-#include <kpi/syscall.h>
+#include <serena/_syscall.h>
 #include <serena/signal.h>
 
 int sig_route(int op, int signo, int target, id_t id)

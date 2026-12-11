@@ -7,7 +7,7 @@
 //
 
 #include <serena/fd.h>
-#include <kpi/syscall.h>
+#include <serena/_syscall.h>
 
 int fd_type(int fd)
 {

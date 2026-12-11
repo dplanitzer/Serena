@@ -7,7 +7,7 @@
 //
 
 #include <serena/clock.h>
-#include <kpi/syscall.h>
+#include <serena/_syscall.h>
 
 
 int clock_info(clockid_t clockid, int flavor, clock_info_ref _Nonnull info)

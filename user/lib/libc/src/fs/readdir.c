@@ -9,7 +9,7 @@
 #include <stddef.h>
 #include <stdlib.h>
 #include <ext/errno.h>
-#include <kpi/syscall.h>
+#include <serena/_syscall.h>
 #include <serena/fd.h>
 #include <__readdir.h>
 

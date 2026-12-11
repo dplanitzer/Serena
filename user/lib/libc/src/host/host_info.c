@@ -7,7 +7,7 @@
 //
 
 #include <serena/host.h>
-#include <kpi/syscall.h>
+#include <serena/_syscall.h>
 
 
 int host_info(int flavor, host_info_ref _Nonnull info)

@@ -7,7 +7,7 @@
 //
 
 #include "__vcpu.h"
-#include <kpi/syscall.h>
+#include <serena/_syscall.h>
 
 
 int vcpu_info(vcpu_t _Nonnull vcpu, int flavor, vcpu_info_ref _Nonnull info)

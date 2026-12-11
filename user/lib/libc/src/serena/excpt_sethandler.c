@@ -7,7 +7,7 @@
 //
 
 #include <serena/exception.h>
-#include <kpi/syscall.h>
+#include <serena/_syscall.h>
 
 
 int excpt_sethandler(int flags, const excpt_handler_t* _Nullable handler, excpt_handler_t* _Nullable old_handler)

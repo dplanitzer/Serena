@@ -7,7 +7,7 @@
 //
 
 #include <serena/file.h>
-#include <kpi/syscall.h>
+#include <serena/_syscall.h>
 #include <__readdir.h>
 
 

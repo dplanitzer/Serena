@@ -7,7 +7,7 @@
 //
 
 #include <serena/host.h>
-#include <kpi/syscall.h>
+#include <serena/_syscall.h>
 
 
 int cpu_info(cpuid_t cpuid, int flavor, cpu_info_ref _Nonnull info)

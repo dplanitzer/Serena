@@ -7,7 +7,7 @@
 //
 
 #include "__vcpu.h"
-#include <kpi/syscall.h>
+#include <serena/_syscall.h>
 
 
 vcpu_t _Nonnull vcpu_self(void)

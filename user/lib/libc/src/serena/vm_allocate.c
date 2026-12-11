@@ -7,7 +7,7 @@
 //
 
 #include <serena/vm.h>
-#include <kpi/syscall.h>
+#include <serena/_syscall.h>
 
 
 int vm_allocate(size_t nbytes, void* _Nullable * _Nonnull ptr)

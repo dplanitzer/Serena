@@ -9,7 +9,7 @@
 #include <limits.h>
 #include <stdlib.h>
 #include <string.h>
-#include <kpi/syscall.h>
+#include <serena/_syscall.h>
 #include "asserts.h"
 
 

@@ -7,7 +7,7 @@
 //
 
 #include <serena/filesystem.h>
-#include <kpi/syscall.h>
+#include <serena/_syscall.h>
 
 int fs_unmount(const char* _Nonnull atDirPath, int flags)
 {

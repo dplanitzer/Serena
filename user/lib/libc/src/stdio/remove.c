@@ -7,7 +7,7 @@
 //
 
 #include <stdio.h>
-#include <kpi/syscall.h>
+#include <serena/_syscall.h>
 #include <serena/file.h>
 
 int remove(const char* _Nonnull path)

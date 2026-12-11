@@ -9,7 +9,7 @@
 #include "__vcpu.h"
 #include <stdlib.h>
 #include <serena/spinlock.h>
-#include <kpi/syscall.h>
+#include <serena/_syscall.h>
 
 
 static _Noreturn void __vcpu_start(vcpu_t self)

@@ -7,7 +7,7 @@
 //
 
 #include <serena/process.h>
-#include <kpi/syscall.h>
+#include <serena/_syscall.h>
 
 
 int proc_schedparam(pid_t pid, int type, int* _Nonnull param)

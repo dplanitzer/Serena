@@ -7,7 +7,7 @@
 //
 
 #include "__vcpu.h"
-#include <kpi/syscall.h>
+#include <serena/_syscall.h>
 
 
 int vcpu_qos(vcpu_t _Nullable vcpu, int* _Nullable qos, int* _Nullable priority)

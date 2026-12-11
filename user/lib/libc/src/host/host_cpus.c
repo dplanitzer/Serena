@@ -7,7 +7,7 @@
 //
 
 #include <serena/host.h>
-#include <kpi/syscall.h>
+#include <serena/_syscall.h>
 
 
 int host_cpus(cpuid_t* _Nonnull buf, size_t bufSize)

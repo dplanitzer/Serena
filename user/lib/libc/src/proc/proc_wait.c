@@ -7,7 +7,7 @@
 //
 
 #include <serena/proc_wait.h>
-#include <kpi/syscall.h>
+#include <serena/_syscall.h>
 
 int proc_wait(int wstate, int match, pid_t id, int flags, proc_waitres_t* _Nonnull res)
 {

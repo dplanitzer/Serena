@@ -7,7 +7,7 @@
 //
 
 #include <serena/filesystem.h>
-#include <kpi/syscall.h>
+#include <serena/_syscall.h>
 
 int fs_mount(const char* _Nonnull objectType, const char* _Nonnull objectName, const char* _Nonnull atDirPath, const char* _Nonnull params)
 {

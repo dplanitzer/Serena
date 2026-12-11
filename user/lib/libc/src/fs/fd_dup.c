@@ -6,7 +6,7 @@
 //  Copyright © 2026 Dietmar Planitzer. All rights reserved.
 //
 
-#include <kpi/syscall.h>
+#include <serena/_syscall.h>
 #include <serena/fd.h>
 
 

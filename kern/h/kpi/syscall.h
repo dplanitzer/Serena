@@ -97,9 +97,6 @@ enum {
     SC_proc_self,           // pid_t proc_self(void)
 };
 
-
-extern intptr_t _syscall(int scno, ...);
-
 __CPP_END
 
 #endif /* _KPI_SYSCALL_H */

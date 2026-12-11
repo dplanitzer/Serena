@@ -7,7 +7,7 @@
 //
 
 #include "__vcpu.h"
-#include <kpi/syscall.h>
+#include <serena/_syscall.h>
 
 
 int vcpu_suspend(vcpu_t _Nullable vcpu)

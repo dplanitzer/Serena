@@ -7,7 +7,7 @@
 //
 
 #include <serena/fd.h>
-#include <kpi/syscall.h>
+#include <serena/_syscall.h>
 
 fd_flags_t fd_setflags(int fd, int op, fd_flags_t flags)
 {

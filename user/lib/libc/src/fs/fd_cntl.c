@@ -8,7 +8,7 @@
 
 #include <stdarg.h>
 #include <serena/fd.h>
-#include <kpi/syscall.h>
+#include <serena/_syscall.h>
 
 
 int fd_cntl(int fd, int cmd, ...)

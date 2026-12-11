@@ -7,7 +7,7 @@
 //
 
 #include <serena/synch.h>
-#include <kpi/syscall.h>
+#include <serena/_syscall.h>
 
 
 int woa_wait(volatile atomic_int* _Nonnull addr, int expected, int flags, const nanotime_t* _Nullable wtp)

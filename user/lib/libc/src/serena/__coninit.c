@@ -6,7 +6,7 @@
 //  Copyright © 2025 Dietmar Planitzer. All rights reserved.
 //
 
-#include <kpi/syscall.h>
+#include <serena/_syscall.h>
 
 
 int __coninit(void)

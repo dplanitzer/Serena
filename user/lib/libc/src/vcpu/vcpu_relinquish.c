@@ -9,7 +9,7 @@
 #include "__vcpu.h"
 #include <stdlib.h>
 #include <serena/spinlock.h>
-#include <kpi/syscall.h>
+#include <serena/_syscall.h>
 
 
 static vcpu_destructor_t _Nullable __vcpu_key_destructor(vcpu_key_t _Nonnull key)

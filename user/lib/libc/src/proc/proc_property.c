@@ -7,7 +7,7 @@
 //
 
 #include <serena/process.h>
-#include <kpi/syscall.h>
+#include <serena/_syscall.h>
 
 
 int proc_property(pid_t pid, int flavor, char* _Nonnull buf, size_t bufSize)

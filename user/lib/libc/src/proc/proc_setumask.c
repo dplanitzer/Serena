@@ -7,7 +7,7 @@
 //
 
 #include <serena/process.h>
-#include <kpi/syscall.h>
+#include <serena/_syscall.h>
 
 void proc_setumask(fs_perms_t umask)
 {

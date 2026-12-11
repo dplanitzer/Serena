@@ -6,7 +6,7 @@
 //  Copyright © 2025 Dietmar Planitzer. All rights reserved.
 //
 
-#include <kpi/syscall.h>
+#include <serena/_syscall.h>
 #include <serena/clock.h>
 
 int clock_time(clockid_t clockid, nanotime_t* _Nonnull ts)

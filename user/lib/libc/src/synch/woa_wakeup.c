@@ -7,7 +7,7 @@
 //
 
 #include <serena/synch.h>
-#include <kpi/syscall.h>
+#include <serena/_syscall.h>
 
 
 int woa_wakeup(volatile atomic_int* _Nonnull addr, int flags)

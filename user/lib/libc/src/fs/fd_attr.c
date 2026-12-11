@@ -7,7 +7,7 @@
 //
 
 #include <serena/fd.h>
-#include <kpi/syscall.h>
+#include <serena/_syscall.h>
 
 int fd_attr(int fd, fs_attr_t* _Nonnull attr)
 {

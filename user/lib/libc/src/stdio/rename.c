@@ -7,7 +7,7 @@
 //
 
 #include <stdio.h>
-#include <kpi/syscall.h>
+#include <serena/_syscall.h>
 
 
 int rename(const char* _Nonnull oldpath, const char* _Nonnull newpath)
