@@ -10,14 +10,14 @@
 #include <stddef.h>
 
 
-void * _Nullable memchr(const void * _Nonnull ptr, int ch, size_t n)
+void * _Nullable memchr(const void * _Nonnull ptr, int c, size_t n)
 {
-    unsigned char *p = (unsigned char *)ptr;
-    unsigned char c = (unsigned char)ch;
+    const unsigned char *p = ptr;
+    const unsigned char uc = (unsigned char)c;
 
     while (n-- > 0) {
-        if (*p == c) {
-            return p;
+        if (*p == uc) {
+            return (void *)p;
         }
         p++;
     }

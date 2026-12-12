@@ -48,7 +48,7 @@ extern char * _Nonnull strerror(int err_no);
 #endif
 
 
-extern void *memchr(const void * _Nonnull ptr, int c, size_t n);
+extern void * _Nullable memchr(const void * _Nonnull ptr, int c, size_t n);
 extern int memcmp(const void * _Nonnull lhs, const void * _Nonnull rhs, size_t n);
 extern void * _Nonnull memset(void * _Nonnull dst, int c, size_t n);
 
