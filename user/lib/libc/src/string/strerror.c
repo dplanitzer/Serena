@@ -59,9 +59,13 @@ char * _Nonnull strerror(int err_no)
         /*ENOVCPU*/         "No such vcpu"
     };
 
-    if (err_no >= __EFIRST && err_no <= __ELAST) {
+    if (err_no == EOK) {
+        return "No error";
+    }
+    else if (err_no >= __EFIRST && err_no <= __ELAST) {
         return (char*) gErrorDescs[err_no - __EFIRST];
-    } else {
-        return "";
+    }
+    else {
+        return "Unknown error";
     }
 }
