@@ -48,7 +48,7 @@
 //
 
 #define __INT_WIDTH 32
-#define __INT_MIN 0x80000000
+#define __INT_MIN (-__INT_MAX - 1)
 #define __INT_MAX 0x7fffffff
 #define __INT_MAX_BASE_10_DIGITS 10
 
@@ -56,7 +56,7 @@
 #define __UINT_MAX 4294967295u
 
 #define __LONG_WIDTH 32
-#define __LONG_MIN 0x80000000l
+#define __LONG_MIN (-__LONG_MAX - 1)
 #define __LONG_MAX 0x7fffffffl
 #define __LONG_MAX_BASE_10_DIGITS 10
 
@@ -64,7 +64,7 @@
 #define __ULONG_MAX 4294967295ul
 
 #define __LLONG_WIDTH 64
-#define __LLONG_MIN 0x8000000000000000ll
+#define __LLONG_MIN (-__LLONG_MAX - 1)
 #define __LLONG_MAX 0x7fffffffffffffffll
 #define __LLONG_MAX_BASE_10_DIGITS 19
 
@@ -76,7 +76,7 @@
 typedef long long __intmax_t;
 
 #define __INTMAX_WIDTH 64
-#define __INTMAX_MIN 0x8000000000000000ll
+#define __INTMAX_MIN (-__INTMAX_MAX - 1)
 #define __INTMAX_MAX 0x7fffffffffffffffll
 #define __INTMAX_MAX_BASE_10_DIGITS 19
 
@@ -93,8 +93,8 @@ typedef unsigned long long __uintmax_t;
 typedef long __intptr_t;
 
 #define __INTPTR_WIDTH 32
-#define __INTPTR_MIN 0x80000000
-#define __INTPTR_MAX 0x7fffffff
+#define __INTPTR_MIN (-__INTPTR_MAX - 1)
+#define __INTPTR_MAX 0x7fffffffl
 
 
 // uintptr_t
@@ -108,7 +108,7 @@ typedef unsigned long __uintptr_t;
 typedef long __ptrdiff_t;
 
 #define __PTRDIFF_WIDTH 32
-#define __PTRDIFF_MIN 0x80000000l
+#define __PTRDIFF_MIN (-__PTRDIFF_MAX - 1)
 #define __PTRDIFF_MAX 0x7fffffffl
 
 
@@ -123,7 +123,7 @@ typedef unsigned long __size_t;
 typedef long __ssize_t;
 
 #define __SSIZE_WIDTH 32
-#define __SSIZE_MIN 0x80000000l
+#define __SSIZE_MIN (-__SSIZE_MAX - 1)
 #define __SSIZE_MAX 0x7fffffffl
 
 
@@ -131,7 +131,7 @@ typedef long __ssize_t;
 typedef long long __off_t;
 
 #define __OFF_WIDTH 64
-#define __OFF_MIN 0x8000000000000000ll
+#define __OFF_MIN (-__OFF_MAX - 1)
 #define __OFF_MAX 0x7fffffffffffffffll
 
 #elif __LP64__
@@ -140,7 +140,7 @@ typedef long long __off_t;
 //
 
 #define __INT_WIDTH 32
-#define __INT_MIN 0x80000000
+#define __INT_MIN (-__INT_MAX - 1)
 #define __INT_MAX 0x7fffffff
 #define __INT_MAX_BASE_10_DIGITS 10
 
@@ -148,7 +148,7 @@ typedef long long __off_t;
 #define __UINT_MAX 4294967295u
 
 #define __LONG_WIDTH 64
-#define __LONG_MIN 0x8000000000000000l
+#define __LONG_MIN (-__LONG_MAX - 1)
 #define __LONG_MAX 0x7fffffffffffffffl
 #define __LONG_MAX_BASE_10_DIGITS 19
 
@@ -156,7 +156,7 @@ typedef long long __off_t;
 #define __ULONG_MAX 18446744073709551615ul
 
 #define __LLONG_WIDTH 64
-#define __LLONG_MIN 0x8000000000000000ll
+#define __LLONG_MIN (-__LLONG_MAX - 1)
 #define __LLONG_MAX 0x7fffffffffffffffll
 #define __LLONG_MAX_BASE_10_DIGITS 19
 
@@ -168,7 +168,7 @@ typedef long long __off_t;
 typedef long __intmax_t;
 
 #define __INTMAX_WIDTH 64
-#define __INTMAX_MIN 0x8000000000000000l
+#define __INTMAX_MIN (-__INTMAX_MAX - 1)
 #define __INTMAX_MAX 0x7fffffffffffffffl
 #define __INTMAX_MAX_BASE_10_DIGITS 19
 
@@ -185,7 +185,7 @@ typedef unsigned long __uintmax_t;
 typedef long __intptr_t;
 
 #define __INTPTR_WIDTH 64
-#define __INTPTR_MIN 0x8000000000000000l
+#define __INTPTR_MIN (-__INTPTR_MAX - 1)
 #define __INTPTR_MAX 0x7fffffffffffffffl
 
 
@@ -200,7 +200,7 @@ typedef unsigned long __uintptr_t;
 typedef long __ptrdiff_t;
 
 #define __PTRDIFF_WIDTH 64
-#define __PTRDIFF_MIN 0x8000000000000000l
+#define __PTRDIFF_MIN (-__PTRDIFF_MAX - 1)
 #define __PTRDIFF_MAX 0x7fffffffffffffffl
 
 
@@ -215,7 +215,7 @@ typedef unsigned long __size_t;
 typedef long __ssize_t;
 
 #define __SSIZE_WIDTH 64
-#define __SSIZE_MIN 0x8000000000000000l
+#define __SSIZE_MIN (-__SSIZE_MAX - 1)
 #define __SSIZE_MAX 0x7fffffffffffffffl
 
 
@@ -223,7 +223,7 @@ typedef long __ssize_t;
 typedef long long __off_t;
 
 #define __OFF_WIDTH 64
-#define __OFF_MIN 0x8000000000000000ll
+#define __OFF_MIN (-__OFF_MAX - 1)
 #define __OFF_MAX 0x7fffffffffffffffll
 
 #elif __LLP64__
@@ -232,7 +232,7 @@ typedef long long __off_t;
 //
 
 #define __INT_WIDTH 32
-#define __INT_MIN 0x80000000
+#define __INT_MIN (-__INT_MAX - 1)
 #define __INT_MAX 0x7fffffff
 #define __INT_MAX_BASE_10_DIGITS 10
 
@@ -240,7 +240,7 @@ typedef long long __off_t;
 #define __UINT_MAX 4294967295u
 
 #define __LONG_WIDTH 32
-#define __LONG_MIN 0x80000000l
+#define __LONG_MIN (-__LONG_MAX - 1)
 #define __LONG_MAX 0x7fffffffl
 #define __LONG_MAX_BASE_10_DIGITS 10
 
@@ -248,7 +248,7 @@ typedef long long __off_t;
 #define __ULONG_MAX 4294967295ul
 
 #define __LLONG_WIDTH 64
-#define __LLONG_MIN 0x8000000000000000ll
+#define __LLONG_MIN (-__LLONG_MAX - 1)
 #define __LLONG_MAX 0x7fffffffffffffffll
 #define __LLONG_MAX_BASE_10_DIGITS 19
 
@@ -260,7 +260,7 @@ typedef long long __off_t;
 typedef long long __intmax_t;
 
 #define __INTMAX_WIDTH 64
-#define __INTMAX_MIN 0x8000000000000000ll
+#define __INTMAX_MIN (-__INTMAX_MAX - 1)
 #define __INTMAX_MAX 0x7fffffffffffffffll
 #define __INTMAX_MAX_BASE_10_DIGITS 19
 
@@ -277,7 +277,7 @@ typedef unsigned long long __uintmax_t;
 typedef long long __intptr_t;
 
 #define __INTPTR_WIDTH 64
-#define __INTPTR_MIN 0x8000000000000000ll
+#define __INTPTR_MIN (-__INTPTR_MAX - 1)
 #define __INTPTR_MAX 0x7fffffffffffffffll
 
 
@@ -292,7 +292,7 @@ typedef unsigned long long __uintptr_t;
 typedef long long __ptrdiff_t;
 
 #define __PTRDIFF_WIDTH 64
-#define __PTRDIFF_MIN 0x8000000000000000ll
+#define __PTRDIFF_MIN (-__PTRDIFF_MAX - 1)
 #define __PTRDIFF_MAX 0x7fffffffffffffffll
 
 
@@ -307,7 +307,7 @@ typedef unsigned long long __size_t;
 typedef long long __ssize_t;
 
 #define __SSIZE_WIDTH 64
-#define __SSIZE_MIN 0x8000000000000000ll
+#define __SSIZE_MIN (-__SSIZE_MAX - 1)
 #define __SSIZE_MAX 0x7fffffffffffffffll
 
 
@@ -315,7 +315,7 @@ typedef long long __ssize_t;
 typedef long long __off_t;
 
 #define __OFF_WIDTH 64
-#define __OFF_MIN 0x8000000000000000ll
+#define __OFF_MIN (-__OFF_MAX - 1)
 #define __OFF_MAX 0x7fffffffffffffffll
 
 #else
