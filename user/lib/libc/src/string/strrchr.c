@@ -13,7 +13,7 @@ char * _Nullable strrchr(const char * _Nonnull str, int ch)
 {
     char *p = strchr(str, ch);
 
-    if (ch == '\0' || p == NULL) {
+    if ((char)ch == '\0' || p == NULL) {
         return p;
     }
 
