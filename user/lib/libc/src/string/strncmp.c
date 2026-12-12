@@ -18,5 +18,9 @@ int strncmp(const char * _Nonnull lhs, const char * _Nonnull rhs, size_t n)
         lhs++; rhs++; n--;
     }
 
-    return (n == 0) ? 0 : (*((unsigned char*)lhs) < *((unsigned char*)rhs)) ? -1 : 1;
+    if (n == 0) {
+        return 0;
+    }
+
+    return (*(const unsigned char*)lhs < *(const unsigned char*)rhs) ? -1 : 1;
 }
