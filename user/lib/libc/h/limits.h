@@ -16,15 +16,15 @@
 
 #define CHAR_WIDTH 8
 #define CHAR_BIT 8
-#define CHAR_MIN 0x80
+#define CHAR_MIN (-CHAR_MAX - 1)
 #define CHAR_MAX 0x7f
 
 #define SCHAR_WIDTH 8
-#define SCHAR_MIN 0x80
+#define SCHAR_MIN (-SCHAR_MAX - 1)
 #define SCHAR_MAX 0x7f
 
 #define SHRT_WIDTH 16
-#define SHRT_MIN 0x8000
+#define SHRT_MIN (-SHRT_MAX - 1)
 #define SHRT_MAX 0x7fff
 
 #define INT_WIDTH __INT_WIDTH

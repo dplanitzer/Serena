@@ -36,8 +36,8 @@ extern char * _Nullable strstr(const char * _Nonnull str, const char * _Nonnull 
 extern size_t strspn(const char * _Nonnull dst, const char * _Nonnull src);
 extern size_t strcspn(const char * _Nonnull dst, const char * _Nonnull src);
 
-extern char * _Nonnull strpbrk(const char * _Nonnull dst, const char * _Nonnull break_set);
-extern char * _Nullable strtok(char * _Nonnull _Restrict str, const char * _Nonnull _Restrict delim);
+extern char * _Nullable strpbrk(const char * _Nonnull dst, const char * _Nonnull break_set);
+extern char * _Nullable strtok(char * _Nullable _Restrict str, const char * _Nonnull _Restrict delim);
 
 extern char * _Nullable strdup(const char * _Nonnull src);
 extern char * _Nullable strndup(const char * _Nonnull src, size_t size);

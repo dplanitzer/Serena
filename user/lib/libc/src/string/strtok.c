@@ -15,14 +15,14 @@ static void __strmakset(const char* _Nonnull src, char ch_set[256])
     memset(ch_set, 0, 256);
 
     while (*src != '\0') {
-        ch_set[*src++] = 1;
+        ch_set[(unsigned char)*src++] = 1;
     }
 }
 
 static char * _Nonnull __str_first_not_in(const char * _Nonnull dst, char * _Nonnull ch_set)
 {
     ch_set[0] = 0;
-    while (ch_set[*dst]) {
+    while (ch_set[(unsigned char)*dst]) {
         dst++;
     }
 
@@ -36,7 +36,7 @@ static char * _Nonnull __str_first_not_in(const char * _Nonnull dst, char * _Non
 static char * _Nonnull __str_first_in(const char * _Nonnull dst, char * _Nonnull ch_set)
 {
     ch_set[0] = 1;
-    while (!ch_set[*dst]) {
+    while (!ch_set[(unsigned char)*dst]) {
         dst++;
     }
 
@@ -64,29 +64,35 @@ size_t strcspn(const char * _Nonnull dst, const char * _Nonnull src)
     return __str_first_in(dst, break_set) - dst;
 }
 
-char * _Nonnull strpbrk(const char * _Nonnull dst, const char * _Nonnull break_set)
+char * _Nullable strpbrk(const char * _Nonnull dst, const char * _Nonnull break_set)
 {
     char break_set_opt[256];
+
     __strmakset(break_set, break_set_opt);
-    return __str_first_in(dst, break_set_opt);
+    char* p = __str_first_in(dst, break_set_opt);
+
+    // __str_first_in() stops at the '\0' if no character from the set appears
+    return (*p != '\0') ? p : NULL;
 }
 
-char * _Nullable strtok(char * _Nonnull _Restrict str, const char * _Nonnull _Restrict delim)
+char * _Nullable strtok(char * _Nullable _Restrict str, const char * _Nonnull _Restrict delim)
 {
     static char* prev_tok_end_p;
     char delim_set[256];
 
-    __strmakset(delim, delim_set);
     if (str == NULL) {
         str = prev_tok_end_p;
+        if (str == NULL) {
+            // strtok(NULL, ...) without a prior strtok(s, ...)
+            return NULL;
+        }
     }
+    __strmakset(delim, delim_set);
 
-    if (str) {
-        // skip over the delimiter
-        str = __str_first_not_in(str, delim_set);
-    }
-
+    // skip over the delimiters
+    str = __str_first_not_in(str, delim_set);
     if (*str == '\0') {
+        prev_tok_end_p = str;
         return NULL;
     }
 
@@ -97,7 +103,8 @@ char * _Nullable strtok(char * _Nonnull _Restrict str, const char * _Nonnull _Re
         *str = '\0';
         prev_tok_end_p = str + 1;
     } else {
-        prev_tok_end_p = NULL;
+        // stay on the '\0' so that the next call returns NULL
+        prev_tok_end_p = str;
     }
 
     return word_start_p;
