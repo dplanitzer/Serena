@@ -50,86 +50,90 @@ __CPP_BEGIN
 #define PRIX64 "llX"
 
 
-#define PRId8LEAST "hhd"
-#define PRId16LEAST "hd"
-#define PRId32LEAST "d"
-#define PRId64LEAST "lld"
+// int_leastN_t: signed char, short, int, long long
+#define PRIdLEAST8 "hhd"
+#define PRIdLEAST16 "hd"
+#define PRIdLEAST32 "d"
+#define PRIdLEAST64 "lld"
 
-#define PRIi8LEAST PRId8LEAST
-#define PRIi16LEAST PRId16LEAST
-#define PRIi32LEAST PRId32LEAST
-#define PRIi64LEAST PRId64LEAST
+#define PRIiLEAST8 PRIdLEAST8
+#define PRIiLEAST16 PRIdLEAST16
+#define PRIiLEAST32 PRIdLEAST32
+#define PRIiLEAST64 PRIdLEAST64
 
-#define PRIu8LEAST "hhu"
-#define PRIu16LEAST "hu"
-#define PRIu32LEAST "u"
-#define PRIu64LEAST "llu"
+#define PRIuLEAST8 "hhu"
+#define PRIuLEAST16 "hu"
+#define PRIuLEAST32 "u"
+#define PRIuLEAST64 "llu"
 
-#define PRIo8LEAST "hho"
-#define PRIo16LEAST "ho"
-#define PRIo32LEAST "o"
-#define PRIo64LEAST "llo"
+#define PRIoLEAST8 "hho"
+#define PRIoLEAST16 "ho"
+#define PRIoLEAST32 "o"
+#define PRIoLEAST64 "llo"
 
-#define PRIx8LEAST "hhx"
-#define PRIx16LEAST "hx"
-#define PRIx32LEAST "x"
-#define PRIx64LEAST "llx"
+#define PRIxLEAST8 "hhx"
+#define PRIxLEAST16 "hx"
+#define PRIxLEAST32 "x"
+#define PRIxLEAST64 "llx"
 
-#define PRIX8LEAST "hhX"
-#define PRIX16LEAST "hX"
-#define PRIX32LEAST "X"
-#define PRIX64LEAST "llX"
-
-
-#define PRId8FAST "hhd"
-#define PRId16FAST "hd"
-#define PRId32FAST "d"
-#define PRId64FAST "lld"
-
-#define PRIi8FAST PRId8FAST
-#define PRIi16FAST PRId16FAST
-#define PRIi32FAST PRId32FAST
-#define PRIi64FAST PRId64FAST
-
-#define PRIu8FAST "hhu"
-#define PRIu16FAST "hu"
-#define PRIu32FAST "u"
-#define PRIu64FAST "llu"
-
-#define PRIo8FAST "hho"
-#define PRIo16FAST "ho"
-#define PRIo32FAST "o"
-#define PRIo64FAST "llo"
-
-#define PRIx8FAST "hhx"
-#define PRIx16FAST "hx"
-#define PRIx32FAST "x"
-#define PRIx64FAST "llx"
-
-#define PRIX8FAST "hhX"
-#define PRIX16FAST "hX"
-#define PRIX32FAST "X"
-#define PRIX64FAST "llX"
+#define PRIXLEAST8 "hhX"
+#define PRIXLEAST16 "hX"
+#define PRIXLEAST32 "X"
+#define PRIXLEAST64 "llX"
 
 
-#if __INTMAX_WIDTH == 64
-#define PRIdMAX "lld"
-#define PRIiMAX "lld"
-#define PRIuMAX "llu"
-#define PRIoMAX "llo"
-#define PRIxMAX "llx"
-#define PRIXMAX "llX"
-#else
+// int_fastN_t: short, short, int, long long
+#define PRIdFAST8 "hd"
+#define PRIdFAST16 "hd"
+#define PRIdFAST32 "d"
+#define PRIdFAST64 "lld"
+
+#define PRIiFAST8 PRIdFAST8
+#define PRIiFAST16 PRIdFAST16
+#define PRIiFAST32 PRIdFAST32
+#define PRIiFAST64 PRIdFAST64
+
+#define PRIuFAST8 "hu"
+#define PRIuFAST16 "hu"
+#define PRIuFAST32 "u"
+#define PRIuFAST64 "llu"
+
+#define PRIoFAST8 "ho"
+#define PRIoFAST16 "ho"
+#define PRIoFAST32 "o"
+#define PRIoFAST64 "llo"
+
+#define PRIxFAST8 "hx"
+#define PRIxFAST16 "hx"
+#define PRIxFAST32 "x"
+#define PRIxFAST64 "llx"
+
+#define PRIXFAST8 "hX"
+#define PRIXFAST16 "hX"
+#define PRIXFAST32 "X"
+#define PRIXFAST64 "llX"
+
+
+// intmax_t is a long in the LP64 data model and a long long otherwise
+#if defined(__LP64__)
 #define PRIdMAX "ld"
 #define PRIiMAX "ld"
 #define PRIuMAX "lu"
 #define PRIoMAX "lo"
 #define PRIxMAX "lx"
 #define PRIXMAX "lX"
+#else
+#define PRIdMAX "lld"
+#define PRIiMAX "lld"
+#define PRIuMAX "llu"
+#define PRIoMAX "llo"
+#define PRIxMAX "llx"
+#define PRIXMAX "llX"
 #endif
 
 
-#if __INTPTR_WIDTH == 64
+// intptr_t is a long long in the LLP64 data model and a long otherwise
+#if defined(__LLP64__)
 #define PRIdPTR "lld"
 #define PRIiPTR "lld"
 #define PRIuPTR "llu"
@@ -172,76 +176,80 @@ __CPP_BEGIN
 #define SCNx64 "llx"
 
 
-#define SCNd8LEAST "hhd"
-#define SCNd16LEAST "hd"
-#define SCNd32LEAST "d"
-#define SCNd64LEAST "lld"
+// int_leastN_t: signed char, short, int, long long
+#define SCNdLEAST8 "hhd"
+#define SCNdLEAST16 "hd"
+#define SCNdLEAST32 "d"
+#define SCNdLEAST64 "lld"
 
-#define SCNi8LEAST SCNd8LEAST
-#define SCNi16LEAST SCNd16LEAST
-#define SCNi32LEAST SCNd32LEAST
-#define SCNi64LEAST SCNd64LEAST
+#define SCNiLEAST8 SCNdLEAST8
+#define SCNiLEAST16 SCNdLEAST16
+#define SCNiLEAST32 SCNdLEAST32
+#define SCNiLEAST64 SCNdLEAST64
 
-#define SCNu8LEAST "hhu"
-#define SCNu16LEAST "hu"
-#define SCNu32LEAST "u"
-#define SCNu64LEAST "llu"
+#define SCNuLEAST8 "hhu"
+#define SCNuLEAST16 "hu"
+#define SCNuLEAST32 "u"
+#define SCNuLEAST64 "llu"
 
-#define SCNo8LEAST "hho"
-#define SCNo16LEAST "ho"
-#define SCNo32LEAST "o"
-#define SCNo64LEAST "llo"
+#define SCNoLEAST8 "hho"
+#define SCNoLEAST16 "ho"
+#define SCNoLEAST32 "o"
+#define SCNoLEAST64 "llo"
 
-#define SCNx8LEAST "hhx"
-#define SCNx16LEAST "hx"
-#define SCNx32LEAST "x"
-#define SCNx64LEAST "llx"
-
-
-#define SCNd8FAST "hhd"
-#define SCNd16FAST "hd"
-#define SCNd32FAST "d"
-#define SCNd64FAST "lld"
-
-#define SCNi8FAST SCNd8FAST
-#define SCNi16FAST SCNd16FAST
-#define SCNi32FAST SCNd32FAST
-#define SCNi64FAST SCNd64FAST
-
-#define SCNu8FAST "hhu"
-#define SCNu16FAST "hu"
-#define SCNu32FAST "u"
-#define SCNu64FAST "llu"
-
-#define SCNo8FAST "hho"
-#define SCNo16FAST "ho"
-#define SCNo32FAST "o"
-#define SCNo64FAST "llo"
-
-#define SCNx8FAST "hhx"
-#define SCNx16FAST "hx"
-#define SCNx32FAST "x"
-#define SCNx64FAST "llx"
+#define SCNxLEAST8 "hhx"
+#define SCNxLEAST16 "hx"
+#define SCNxLEAST32 "x"
+#define SCNxLEAST64 "llx"
 
 
-#if __INTMAX_WIDTH == 64
-#define SCNdMAX "lld"
-#define SCNiMAX "lld"
-#define SCNuMAX "llu"
-#define SCNoMAX "llo"
-#define SCNxMAX "llx"
-#define SCNXMAX "llX"
-#else
+// int_fastN_t: short, short, int, long long
+#define SCNdFAST8 "hd"
+#define SCNdFAST16 "hd"
+#define SCNdFAST32 "d"
+#define SCNdFAST64 "lld"
+
+#define SCNiFAST8 SCNdFAST8
+#define SCNiFAST16 SCNdFAST16
+#define SCNiFAST32 SCNdFAST32
+#define SCNiFAST64 SCNdFAST64
+
+#define SCNuFAST8 "hu"
+#define SCNuFAST16 "hu"
+#define SCNuFAST32 "u"
+#define SCNuFAST64 "llu"
+
+#define SCNoFAST8 "ho"
+#define SCNoFAST16 "ho"
+#define SCNoFAST32 "o"
+#define SCNoFAST64 "llo"
+
+#define SCNxFAST8 "hx"
+#define SCNxFAST16 "hx"
+#define SCNxFAST32 "x"
+#define SCNxFAST64 "llx"
+
+
+// intmax_t is a long in the LP64 data model and a long long otherwise
+#if defined(__LP64__)
 #define SCNdMAX "ld"
 #define SCNiMAX "ld"
 #define SCNuMAX "lu"
 #define SCNoMAX "lo"
 #define SCNxMAX "lx"
 #define SCNXMAX "lX"
+#else
+#define SCNdMAX "lld"
+#define SCNiMAX "lld"
+#define SCNuMAX "llu"
+#define SCNoMAX "llo"
+#define SCNxMAX "llx"
+#define SCNXMAX "llX"
 #endif
 
 
-#if __UINTPTR_WIDTH == 64
+// intptr_t is a long long in the LLP64 data model and a long otherwise
+#if defined(__LLP64__)
 #define SCNdPTR "lld"
 #define SCNiPTR "lld"
 #define SCNuPTR "llu"
