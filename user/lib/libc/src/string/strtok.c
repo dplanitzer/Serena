@@ -10,58 +10,58 @@
 #include <string.h>
 
 
-static void __strmakset(const char* _Nonnull src, char ch_set[256])
+static void __strmakset(const char* _Nonnull s2, char ch_set[256])
 {
     memset(ch_set, 0, 256);
 
-    while (*src != '\0') {
-        ch_set[(unsigned char)*src++] = 1;
+    while (*s2 != '\0') {
+        ch_set[(unsigned char)*s2++] = 1;
     }
 }
 
-static char * _Nonnull __str_first_not_in(const char * _Nonnull dst, char * _Nonnull ch_set)
+static char * _Nonnull __str_first_not_in(const char * _Nonnull s1, char * _Nonnull ch_set)
 {
     ch_set[0] = 0;
-    while (ch_set[(unsigned char)*dst]) {
-        dst++;
+    while (ch_set[(unsigned char)*s1]) {
+        s1++;
     }
 
 
-    // the '\0' marking the end of 'dst' is the first character not-in-set if
+    // the '\0' marking the end of 's1' is the first character not-in-set if
     // we end up scanning to the end of the string because the string ends in
     // characters from the 'ch_set' set.
-    return (char*)dst;
+    return (char*)s1;
 }
 
-static char * _Nonnull __str_first_in(const char * _Nonnull dst, char * _Nonnull ch_set)
+static char * _Nonnull __str_first_in(const char * _Nonnull s1, char * _Nonnull ch_set)
 {
     ch_set[0] = 1;
-    while (!ch_set[(unsigned char)*dst]) {
-        dst++;
+    while (!ch_set[(unsigned char)*s1]) {
+        s1++;
     }
 
-    return (char*)dst;
+    return (char*)s1;
 }
 
 
-size_t strspn(const char * _Nonnull dst, const char * _Nonnull src)
+size_t strspn(const char * _Nonnull s1, const char * _Nonnull s2)
 {
-    // 'src' is really a set
-    // We iterate 'dst' from the front until the check 'src contains dst[i]' fails.
+    // 's2' is really a set
+    // We iterate 's1' from the front until the check 's2 contains s1[i]' fails.
     // Should change the bool array to a bit array one day. Don't feel like doing
     // this right now
     char keep_set[256];
-    __strmakset(src, keep_set);
+    __strmakset(s2, keep_set);
 
-    return __str_first_not_in(dst, keep_set) - dst;
+    return __str_first_not_in(s1, keep_set) - s1;
 }
 
-size_t strcspn(const char * _Nonnull dst, const char * _Nonnull src)
+size_t strcspn(const char * _Nonnull s1, const char * _Nonnull s2)
 {
     char break_set[256];
-    __strmakset(src, break_set);
+    __strmakset(s2, break_set);
 
-    return __str_first_in(dst, break_set) - dst;
+    return __str_first_in(s1, break_set) - s1;
 }
 
 char * _Nullable strpbrk(const char * _Nonnull dst, const char * _Nonnull break_set)

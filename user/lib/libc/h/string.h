@@ -33,8 +33,8 @@ extern char * _Nullable strstr(const char * _Nonnull str, const char * _Nonnull 
 
 #if ___STDC_HOSTED__ == 1
 
-extern size_t strspn(const char * _Nonnull dst, const char * _Nonnull src);
-extern size_t strcspn(const char * _Nonnull dst, const char * _Nonnull src);
+extern size_t strspn(const char * _Nonnull s1, const char * _Nonnull s2);
+extern size_t strcspn(const char * _Nonnull s1, const char * _Nonnull s2);
 
 extern char * _Nullable strpbrk(const char * _Nonnull dst, const char * _Nonnull break_set);
 extern char * _Nullable strtok(char * _Nullable _Restrict str, const char * _Nonnull _Restrict delim);
