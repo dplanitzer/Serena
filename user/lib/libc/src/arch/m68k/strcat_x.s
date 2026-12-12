@@ -30,14 +30,13 @@ _strcat_x:
     subq.l  #1, a1
 
 
-    ; append a copy of 'src' to the destination
+    ; append a copy of 'src', including its terminating '\0', to the destination
 .2:
-    move.b  (a0)+, d0
-    beq.s   .3
-    move.b  d0, (a1)+
-    bra.s   .2
+    move.b  (a0)+, (a1)+
+    bne.s   .2
 
-.3:
-    move.b  d0, (a1)
+
+    ; 'a1' points one past the '\0' - return a pointer to the '\0'
     move.l  a1, d0
+    subq.l  #1, d0
     rts

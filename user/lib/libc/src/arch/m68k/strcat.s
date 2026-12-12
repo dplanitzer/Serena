@@ -29,15 +29,10 @@ _strcat:
     subq.l  #1, a1
 
 
-    ; append a copy of 'src' to the destination
+    ; append a copy of 'src', including its terminating '\0', to the destination
 .2:
-    move.b  (a0)+, d1
-    beq.s   .3
-    move.b  d1, (a1)+
-    bra.s   .2
-
-.3:
-    move.b  d1, (a1)
+    move.b  (a0)+, (a1)+
+    bne.s   .2
 
 .4:
     rts
