@@ -15,10 +15,11 @@ void * _Nullable memchr(const void * _Nonnull ptr, int ch, size_t n)
     unsigned char *p = (unsigned char *)ptr;
     unsigned char c = (unsigned char)ch;
 
-    while(n-- > 0) {
-        if (*p++ == c) {
+    while (n-- > 0) {
+        if (*p == c) {
             return p;
         }
+        p++;
     }
 
     return NULL;
