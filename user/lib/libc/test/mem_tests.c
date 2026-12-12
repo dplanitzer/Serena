@@ -52,107 +52,35 @@ static bool has_pattern(char* p, size_t first, size_t count)
 }
 
 
-void mem_test(int argc, char *argv[])
+// Checks memcmp() for equal regions and for regions that differ in a single
+// byte at every possible position. The differing byte is 0x80, which is larger
+// than any pattern byte if the bytes are compared as unsigned char as the C
+// standard requires.
+void memcmp_test(int argc, char *argv[])
 {
-    const size_t MEMBLK_SIZE = 32*1024;
-    char* p = calloc(MEMBLK_SIZE, 1);
+    char lhs[40];
+    char rhs[40];
+    const size_t MAX_COUNT = sizeof(lhs);
 
-    // memset, aligned p, 1 byte
-    memset(p + 16, 0xaa, 1);
-    assert_true(has_value(p, 0, 16));
-    assert_true(has_value(p + 16, 0xaa, 1));
-    assert_true(has_value(p + 16 + 1, 0, 16));
-    memset(p, 0, MEMBLK_SIZE);
+    fill_pattern(lhs, MAX_COUNT);
+    fill_pattern(rhs, MAX_COUNT);
 
+    for (size_t count = 0; count <= MAX_COUNT; count++) {
+        if (memcmp(lhs, rhs, count) != 0) {
+            Assert(__func__, __LINE__, "equal, count: %d", (int)count);
+        }
 
-    // memset, aligned p, 33 byte
-    memset(p + 16, 0xaa, 33);
-    assert_true(has_value(p, 0, 16));
-    assert_true(has_value(p + 16, 0xaa, 33));
-    assert_true(has_value(p + 16 + 33, 0, 16));
-    memset(p, 0, MEMBLK_SIZE);
+        for (size_t i = 0; i < count; i++) {
+            rhs[i] = (char)0x80;
 
-
-    // memset, aligned p, 64 byte
-    memset(p + 16, 0xaa, 64);
-    assert_true(has_value(p, 0, 16));
-    assert_true(has_value(p + 16, 0xaa, 64));
-    assert_true(has_value(p + 16 + 64, 0, 16));
-    memset(p, 0, MEMBLK_SIZE);
-
-
-    // memset, UNaligned p, 1 byte
-    memset(p + 15, 0xaa, 1);
-    assert_true(has_value(p, 0, 15));
-    assert_true(has_value(p + 15, 0xaa, 1));
-    assert_true(has_value(p + 15 + 1, 0, 15));
-    memset(p, 0, MEMBLK_SIZE);
-
-
-    // memset, UNaligned p, 33 byte
-    memset(p + 15, 0xaa, 33);
-    assert_true(has_value(p, 0, 15));
-    assert_true(has_value(p + 15, 0xaa, 33));
-    assert_true(has_value(p + 15 + 33, 0, 15));
-    memset(p, 0, MEMBLK_SIZE);
-
-
-    // memset, UNaligned p, 64 byte
-    memset(p + 15, 0xaa, 64);
-    assert_true(has_value(p, 0, 15));
-    assert_true(has_value(p + 15, 0xaa, 64));
-    assert_true(has_value(p + 15 + 64, 0, 15));
-    memset(p, 0, MEMBLK_SIZE);
-
-
-    // memcpy, aligned p, 1 byte
-    memcpy(p + 16, "1", 1);
-    assert_true(has_value(p, 0, 16));
-    assert_int_eq(0, memcmp(p + 16, "1", 1));
-    assert_true(has_value(p + 16 + 1, 0, 16));
-    memset(p, 0, MEMBLK_SIZE);
-
-
-    // memcpy, aligned p, 33 byte
-    memcpy(p + 16, "123456789012345678901234567890123", 33);
-    assert_true(has_value(p, 0, 16));
-    assert_int_eq(0, memcmp(p + 16, "123456789012345678901234567890123", 33));
-    assert_true(has_value(p + 16 + 33, 0, 16));
-    memset(p, 0, MEMBLK_SIZE);
-
-
-    // memcpy, aligned p, 32 byte
-    memcpy(p + 16, "12345678901234567890123456789012", 32);
-    assert_true(has_value(p, 0, 16));
-    assert_int_eq(0, memcmp(p + 16, "12345678901234567890123456789012", 32));
-    assert_true(has_value(p + 16 + 32, 0, 16));
-    memset(p, 0, MEMBLK_SIZE);
-
-
-    // memcpy, UNaligned p, 1 byte
-    memcpy(p + 15, "1", 1);
-    assert_true(has_value(p, 0, 15));
-    assert_int_eq(0, memcmp(p + 15, "1", 1));
-    assert_true(has_value(p + 15 + 1, 0, 15));
-    memset(p, 0, MEMBLK_SIZE);
-
-
-    // memcpy, UNaligned p, 33 byte
-    memcpy(p + 15, "123456789012345678901234567890123", 33);
-    assert_true(has_value(p, 0, 15));
-    assert_int_eq(0, memcmp(p + 15, "123456789012345678901234567890123", 33));
-    assert_true(has_value(p + 15 + 33, 0, 15));
-    memset(p, 0, MEMBLK_SIZE);
-
-
-    // memcpy, UNaligned p, 32 byte
-    memcpy(p + 15, "12345678901234567890123456789012", 32);
-    assert_true(has_value(p, 0, 15));
-    assert_int_eq(0, memcmp(p + 15, "12345678901234567890123456789012", 32));
-    assert_true(has_value(p + 15 + 32, 0, 15));
-    memset(p, 0, MEMBLK_SIZE);
-
-    free(p);
+            if (memcmp(lhs, rhs, count) >= 0
+                || memcmp(rhs, lhs, count) <= 0
+                || memcmp(lhs, rhs, i) != 0) {
+                Assert(__func__, __LINE__, "count: %d, diff at: %d", (int)count, (int)i);
+            }
+            rhs[i] = pattern_at(i);
+        }
+    }
 }
 
 
@@ -267,6 +195,34 @@ void memmove_test(int argc, char *argv[])
                 }
                 memset(p, 0, MEMBLK_SIZE);
             }
+        }
+    }
+
+    free(p);
+}
+
+
+// Checks memset() for every combination of destination alignment and byte
+// count. The bytes in front of and behind the destination must stay 0.
+void memset_test(int argc, char *argv[])
+{
+    const size_t MEMBLK_SIZE = 256;
+    const size_t GUARD_SIZE = 16;
+    const size_t MAX_COUNT = 40;
+    char* p = calloc(MEMBLK_SIZE, 1);
+
+    for (size_t align = 0; align < 4; align++) {
+        for (size_t count = 0; count <= MAX_COUNT; count++) {
+            char* dst = p + GUARD_SIZE + align;
+            void* r = memset(dst, 0xaa, count);
+
+            if (r != dst
+                || !has_value(p, 0, GUARD_SIZE + align)
+                || !has_value(dst, 0xaa, count)
+                || !has_value(dst + count, 0, GUARD_SIZE)) {
+                Assert(__func__, __LINE__, "align: %d, count: %d", (int)align, (int)count);
+            }
+            memset(p, 0, MEMBLK_SIZE);
         }
     }
 
