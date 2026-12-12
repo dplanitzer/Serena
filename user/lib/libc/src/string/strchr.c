@@ -5,7 +5,7 @@
 //  Created by Dietmar Planitzer on 8/23/23.
 //  Copyright © 2023 Dietmar Planitzer. All rights reserved.
 //
-
+#if !defined(__M68K__)
 #include <string.h>
 
 
@@ -18,3 +18,4 @@ char * _Nullable strchr(const char * _Nonnull str, int ch)
     }
     return (*str == c) ? (char *)str : NULL;
 }
+#endif
