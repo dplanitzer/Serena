@@ -12,6 +12,7 @@ STRING_C_SOURCES := $(STRING_SOURCES_DIR)/ctype.c \
 					 $(STRING_SOURCES_DIR)/strcat.c \
 					 $(STRING_SOURCES_DIR)/strchr.c \
 					 $(STRING_SOURCES_DIR)/strcmp.c \
+					 $(STRING_SOURCES_DIR)/strcoll.c \
 					 $(STRING_SOURCES_DIR)/strcpy.c \
 					 $(STRING_SOURCES_DIR)/strdup.c \
 					 $(STRING_SOURCES_DIR)/strerror.c \
@@ -25,7 +26,8 @@ STRING_C_SOURCES := $(STRING_SOURCES_DIR)/ctype.c \
 					 $(STRING_SOURCES_DIR)/strnlen_s.c \
 					 $(STRING_SOURCES_DIR)/strrchr.c \
 					 $(STRING_SOURCES_DIR)/strstr.c \
-					 $(STRING_SOURCES_DIR)/strtok.c
+					 $(STRING_SOURCES_DIR)/strtok.c \
+					 $(STRING_SOURCES_DIR)/strxfrm.c
 
 STRING_OBJS := $(patsubst $(STRING_SOURCES_DIR)/%.c,$(STRING_OBJS_DIR)/%.o,$(STRING_C_SOURCES))
 STRING_DEPS := $(STRING_OBJS:.o=.d)

@@ -31,7 +31,10 @@ extern char * _Nullable strrchr(const char * _Nonnull str, int ch);
 
 extern char * _Nullable strstr(const char * _Nonnull str, const char * _Nonnull sub_str);
 
+
 #if ___STDC_HOSTED__ == 1
+extern int strcoll(const char * _Nonnull s1, const char * _Nonnull s2);
+extern size_t strxfrm(char * _Nullable _Restrict s1, const char * _Nonnull _Restrict s2, size_t n);
 
 extern size_t strspn(const char * _Nonnull s1, const char * _Nonnull s2);
 extern size_t strcspn(const char * _Nonnull s1, const char * _Nonnull s2);
@@ -44,7 +47,6 @@ extern char * _Nullable strndup(const char * _Nonnull src, size_t size);
 
 
 extern char * _Nonnull strerror(int err_no);
-
 #endif
 
 
