@@ -145,71 +145,71 @@ const unsigned short __C_LOCALE_CC[256] = {
 
 int isalnum(int ch)
 {
-    return _isalnum(ch);
+    return __isalnum(ch);
 }
 
 int isalpha(int ch)
 {
-    return _isalpha(ch);
+    return __isalpha(ch);
 }
 
 int islower(int ch)
 {
-    return _islower(ch);
+    return __islower(ch);
 }
 
 int isupper(int ch)
 {
-    return _isupper(ch);
+    return __isupper(ch);
 }
 
 int isdigit(int ch)
 {
-    return _isdigit(ch);
+    return __isdigit(ch);
 }
 
 int isxdigit(int ch)
 {
-    return _isxdigit(ch);
+    return __isxdigit(ch);
 }
 
 int iscntrl(int ch)
 {
-    return _iscntrl(ch);
+    return __iscntrl(ch);
 }
 
 int isgraph(int ch)
 {
-    return _isgraph(ch);
+    return __isgraph(ch);
 }
 
 int isspace(int ch)
 {
-    return _isspace(ch);
+    return __isspace(ch);
 }
 
 int isblank(int ch)
 {
-    return _isblank(ch);
+    return __isblank(ch);
 }
 
 int isprint(int ch)
 {
-    return _isprint(ch);
+    return __isprint(ch);
 }
 
 int ispunct(int ch)
 {
-    return _ispunct(ch);
+    return __ispunct(ch);
 }
 
 // Returns 'ch' unchanged if it isn't a letter. This includes EOF.
 int tolower(int ch)
 {
-    return (_isupper(ch)) ? ch + ('a' - 'A') : ch;
+    return (__isupper(ch)) ? ch + ('a' - 'A') : ch;
 }
 
 int toupper(int ch)
 {
-    return (_islower(ch)) ? ch - ('a' - 'A') : ch;
+    return (__islower(ch)) ? ch - ('a' - 'A') : ch;
 }
