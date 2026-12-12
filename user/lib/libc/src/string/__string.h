@@ -17,14 +17,16 @@ typedef uint32_t uword_t;
 #define WORD_SIZE       4
 #define WORD_SIZMASK    3
 #define WORD_SHIFT      2
-#define HALFWORD_FROM_BYTE(b) (((b) << 8) | (b))
-#define WORD_FROM_BYTE(b) ((HALFWORD_FROM_BYTE(b) << 16) | HALFWORD_FROM_BYTE(b))
+#define HALFWORD_FROM_BYTE(b)   (((uword_t)(uint8_t)(b) << 8) | (uword_t)(uint8_t)(b))
+#define WORD_FROM_BYTE(b)       ((HALFWORD_FROM_BYTE(b) << 16) | HALFWORD_FROM_BYTE(b))
 #elif defined(__LLP64__) || defined(__LP64__)
 typedef uint64_t uword_t;
 #define WORD_SIZE       8
 #define WORD_SIZMASK    7
 #define WORD_SHIFT      3
-#define WORD_FROM_BYTE(b) ((b) << 56) | ((b) << 48) | ((b) << 40) | ((b) << 32) | ((b) << 24) | ((b) << 16) | ((b) << 8) | (b)
+#define HALFWORD_FROM_BYTE(b)   (((uword_t)(uint8_t)(b) << 8) | (uword_t)(uint8_t)(b))
+#define LONGWORD_FROM_BYTE(b)   ((HALFWORD_FROM_BYTE(b) << 16) | HALFWORD_FROM_BYTE(b))
+#define WORD_FROM_BYTE(b)       ((LONGWORD_FROM_BYTE(b) << 32) | LONGWORD_FROM_BYTE(b))
 #else
 #error "unknown data model"
 #endif
