@@ -30,7 +30,10 @@ extern int tolower(int ch);
 extern int toupper(int ch);
 
 
-extern const unsigned short __C_LOCALE_CC[128];
+// Character class table for the "C" locale. It has an entry for every
+// unsigned char value. Entries 128 - 255 are 0 because the "C" locale doesn't
+// classify these characters.
+extern const unsigned short __C_LOCALE_CC[256];
 
 #define __IS_UPPER  ((unsigned short) 0x001)
 #define __IS_LOWER  ((unsigned short) 0x002)
@@ -44,48 +47,23 @@ extern const unsigned short __C_LOCALE_CC[128];
 #define __IS_GRAPH  ((unsigned short) 0x200)
 
 
-#define _isalnum(ch) \
-(((unsigned int)(ch) < 128) ? ((__C_LOCALE_CC[ch] & (__IS_UPPER|__IS_LOWER|__IS_DIGIT)) != 0) ? -1 : 0 : 0)
+// The classification macros evaluate 'ch' exactly once as required by C99
+// 7.1.4. Converting 'ch' to unsigned char maps EOF and all other values to an
+// index inside of the table.
+#define __CTYPE_CLASS(ch) __C_LOCALE_CC[(unsigned char)(ch)]
 
-#define _isalpha(ch) \
-(((unsigned int)(ch) < 128) ? ((__C_LOCALE_CC[ch] & (__IS_UPPER|__IS_LOWER)) != 0) ? -1 : 0 : 0)
-
-#define _islower(ch) \
-(((unsigned int)(ch) < 128) ? ((__C_LOCALE_CC[ch] & __IS_LOWER) == __IS_LOWER) ? -1 : 0 : 0)
-
-#define _isupper(ch) \
-(((unsigned int)(ch) < 128) ? ((__C_LOCALE_CC[ch] & __IS_UPPER) == __IS_UPPER) ? -1 : 0 : 0)
-
-#define _isdigit(ch) \
-(((unsigned int)(ch) < 128) ? ((__C_LOCALE_CC[ch] & __IS_DIGIT) == __IS_DIGIT) ? -1 : 0 : 0)
-
-#define _isxdigit(ch) \
-(((unsigned int)(ch) < 128) ? ((__C_LOCALE_CC[ch] & __IS_XDIGIT) == __IS_XDIGIT) ? -1 : 0 : 0)
-
-#define _iscntrl(ch) \
-(((unsigned int)(ch) < 128) ? ((__C_LOCALE_CC[ch] & __IS_CNTRL) == __IS_CNTRL) ? -1 : 0 : 0)
-
-#define _isgraph(ch) \
-(((unsigned int)(ch) < 128) ? ((__C_LOCALE_CC[ch] & __IS_GRAPH) == __IS_GRAPH) ? -1 : 0 : 0)
-
-#define _isspace(ch) \
-(((unsigned int)(ch) < 128) ? ((__C_LOCALE_CC[ch] & __IS_SPACE) == __IS_SPACE) ? -1 : 0 : 0)
-
-#define _isblank(ch) \
-(((unsigned int)(ch) < 128) ? ((__C_LOCALE_CC[ch] & __IS_BLANK) == __IS_BLANK) ? -1 : 0 : 0)
-
-#define _isprint(ch) \
-(((unsigned int)(ch) < 128) ? ((__C_LOCALE_CC[ch] & __IS_PRINT) == __IS_PRINT) ? -1 : 0 : 0)
-
-#define _ispunct(ch) \
-(((unsigned int)(ch) < 128) ? ((__C_LOCALE_CC[ch] & __IS_PUNCT) == __IS_PUNCT) ? -1 : 0 : 0)
-
-
-#define _tolower(ch) \
-((((unsigned int)(ch) < 128) && ((__C_LOCALE_CC[ch] & __IS_UPPER) == __IS_UPPER)) ? (ch) + 32 : ch)
-
-#define _toupper(ch) \
-((((unsigned int)(ch) < 128) && ((__C_LOCALE_CC[ch] & __IS_LOWER) == __IS_LOWER)) ? (ch) - 32 : ch)
+#define _isalnum(ch) ((__CTYPE_CLASS(ch) & (__IS_UPPER|__IS_LOWER|__IS_DIGIT)) != 0)
+#define _isalpha(ch) ((__CTYPE_CLASS(ch) & (__IS_UPPER|__IS_LOWER)) != 0)
+#define _islower(ch) ((__CTYPE_CLASS(ch) & __IS_LOWER) != 0)
+#define _isupper(ch) ((__CTYPE_CLASS(ch) & __IS_UPPER) != 0)
+#define _isdigit(ch) ((__CTYPE_CLASS(ch) & __IS_DIGIT) != 0)
+#define _isxdigit(ch) ((__CTYPE_CLASS(ch) & __IS_XDIGIT) != 0)
+#define _iscntrl(ch) ((__CTYPE_CLASS(ch) & __IS_CNTRL) != 0)
+#define _isgraph(ch) ((__CTYPE_CLASS(ch) & __IS_GRAPH) != 0)
+#define _isspace(ch) ((__CTYPE_CLASS(ch) & __IS_SPACE) != 0)
+#define _isblank(ch) ((__CTYPE_CLASS(ch) & __IS_BLANK) != 0)
+#define _isprint(ch) ((__CTYPE_CLASS(ch) & __IS_PRINT) != 0)
+#define _ispunct(ch) ((__CTYPE_CLASS(ch) & __IS_PUNCT) != 0)
 
 __CPP_END
 
@@ -111,8 +89,8 @@ __CPP_BEGIN
 #define isprint(ch) _isprint(ch)
 #define ispunct(ch) _ispunct(ch)
 
-#define tolower(ch) _tolower(ch)
-#define toupper(ch) _toupper(ch)
+// tolower() and toupper() are not provided as macros because they would have
+// to evaluate 'ch' more than once to return it unchanged if it isn't a letter.
 #endif /* _CTYPE_NO_MACROS */
 
 __CPP_END

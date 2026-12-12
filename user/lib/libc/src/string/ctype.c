@@ -10,7 +10,9 @@
 #include <ctype.h>
 
 // <https://en.cppreference.com/w/c/string/byte>
-const unsigned short __C_LOCALE_CC[128] = {
+// Only the entries for 0 - 127 are listed. The entries for 128 - 255 are
+// implicitly 0.
+const unsigned short __C_LOCALE_CC[256] = {
     __IS_CNTRL,
     __IS_CNTRL,
     __IS_CNTRL,
@@ -201,12 +203,13 @@ int ispunct(int ch)
     return _ispunct(ch);
 }
 
+// Returns 'ch' unchanged if it isn't a letter. This includes EOF.
 int tolower(int ch)
 {
-    return _tolower(ch);
+    return (_isupper(ch)) ? ch + ('a' - 'A') : ch;
 }
 
 int toupper(int ch)
 {
-    return _toupper(ch);
+    return (_islower(ch)) ? ch - ('a' - 'A') : ch;
 }
