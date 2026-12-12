@@ -13,10 +13,10 @@
 // are aligned the same way. Meaning that
 // (src & WORD_SIZMASK) == (dst & WORD_SIZMASK)
 // holds true.
-static void memcpy_opt_rev(void* _Nonnull _Restrict dst, const void* _Nonnull _Restrict src, size_t count)
+static void memcpy_opt_rev(void* _Nonnull _Restrict dst, const void* _Nonnull _Restrict src, size_t n)
 {
-    uint8_t* p = (uint8_t*)dst + count;
-    const uint8_t* ps = (const uint8_t*)src + count;
+    uint8_t* p = (uint8_t*)dst + n;
+    const uint8_t* ps = (const uint8_t*)src + n;
     const uint8_t* const pe = (uint8_t*)dst;
   
     // Align to the next natural word size boundary
@@ -26,7 +26,7 @@ static void memcpy_opt_rev(void* _Nonnull _Restrict dst, const void* _Nonnull _R
             *(--p) = *(--ps);
         } while ((uintptr_t)p & WORD_SIZMASK);
 
-        count -= n_mod_bytes;
+        n -= n_mod_bytes;
     }
 
 
@@ -34,7 +34,7 @@ static void memcpy_opt_rev(void* _Nonnull _Restrict dst, const void* _Nonnull _R
     // Unroll by a factor of 4 whenever possible
     uword_t* pw = (uword_t*)p;
     const uword_t* psw = (const uword_t*)ps;
-    const uword_t* const pew = pw - (count >> WORD_SHIFT);
+    const uword_t* const pew = pw - (n >> WORD_SHIFT);
     size_t n_4s = (uintptr_t)(pw - pew) >> 2;
     while (n_4s > 0) {
         *(--pw) = *(--psw);
@@ -56,26 +56,26 @@ static void memcpy_opt_rev(void* _Nonnull _Restrict dst, const void* _Nonnull _R
     }
 }
 
-static void* _Nonnull memcpy_rev(void* _Nonnull _Restrict dst, const void* _Nonnull _Restrict src, size_t count)
+static void* _Nonnull memcpy_rev(void* _Nonnull _Restrict dst, const void* _Nonnull _Restrict src, size_t n)
 {
-    if (src == dst || count == 0) {
+    if (src == dst || n == 0) {
         return dst;
     }
 
 
     // Use the optimized version whenever possible
-    if (count >= 2*WORD_SIZE && ((uintptr_t)src & WORD_SIZMASK) == ((uintptr_t)dst & WORD_SIZMASK)) {
-        memcpy_opt_rev(dst, src, count);
+    if (n >= 2*WORD_SIZE && ((uintptr_t)src & WORD_SIZMASK) == ((uintptr_t)dst & WORD_SIZMASK)) {
+        memcpy_opt_rev(dst, src, n);
         return dst;
     }
 
 
     // 8bit reverse copy
-    uint8_t* p = (uint8_t*)dst + count;
-    const uint8_t* ps = (const uint8_t*)src + count;
+    uint8_t* p = (uint8_t*)dst + n;
+    const uint8_t* ps = (const uint8_t*)src + n;
     const uint8_t* const pe = dst;
 
-    size_t n_4s = count >> 2;
+    size_t n_4s = n >> 2;
     while(n_4s > 0) {
         *(--p) = *(--ps);
         *(--p) = *(--ps);
@@ -91,15 +91,15 @@ static void* _Nonnull memcpy_rev(void* _Nonnull _Restrict dst, const void* _Nonn
     return dst;
 }
 
-// Copies 'count' contiguous bytes in memory from 'src' to 'dst'. The source and
+// Copies 'n' contiguous bytes in memory from 'src' to 'dst'. The source and
 // destination regions may overlap.
-void* _Nonnull memmove(void* _Nonnull _Restrict dst, const void* _Nonnull _Restrict src, size_t count)
+void* _Nonnull memmove(void* _Nonnull _Restrict dst, const void* _Nonnull _Restrict src, size_t n)
 {
     if (dst < src) {
-        memcpy(dst, src, count);
+        memcpy(dst, src, n);
     }
     else {
-        memcpy_rev(dst, src, count);
+        memcpy_rev(dst, src, n);
     }
 
     return dst;

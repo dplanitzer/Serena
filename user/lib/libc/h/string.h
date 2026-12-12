@@ -18,13 +18,13 @@ __CPP_BEGIN
 extern size_t strlen(const char * _Nonnull str);
 
 extern char * _Nonnull strcpy(char * _Nonnull _Restrict dst, const char * _Nonnull _Restrict src);
-extern char * _Nonnull strncpy(char * _Nonnull _Restrict dst, const char * _Nonnull _Restrict src, size_t count);
+extern char * _Nonnull strncpy(char * _Nonnull _Restrict dst, const char * _Nonnull _Restrict src, size_t n);
 
 extern char * _Nonnull strcat(char * _Nonnull _Restrict dst, const char * _Nonnull _Restrict src);
-extern char * _Nonnull strncat(char * _Restrict dst, const char * _Restrict src, size_t count);
+extern char * _Nonnull strncat(char * _Restrict dst, const char * _Restrict src, size_t n);
 
 extern int strcmp(const char * _Nonnull lhs, const char * _Nonnull rhs);
-extern int strncmp(const char * _Nonnull lhs, const char * _Nonnull rhs, size_t count);
+extern int strncmp(const char * _Nonnull lhs, const char * _Nonnull rhs, size_t n);
 
 extern char * _Nullable strchr(const char * _Nonnull str, int ch);
 extern char * _Nullable strrchr(const char * _Nonnull str, int ch);
@@ -48,12 +48,12 @@ extern char * _Nonnull strerror(int err_no);
 #endif
 
 
-extern void *memchr(const void * _Nonnull ptr, int c, size_t count);
-extern int memcmp(const void * _Nonnull lhs, const void * _Nonnull rhs, size_t count);
-extern void * _Nonnull memset(void * _Nonnull dst, int c, size_t count);
+extern void *memchr(const void * _Nonnull ptr, int c, size_t n);
+extern int memcmp(const void * _Nonnull lhs, const void * _Nonnull rhs, size_t n);
+extern void * _Nonnull memset(void * _Nonnull dst, int c, size_t n);
 
-extern void * _Nonnull memcpy(void * _Nonnull _Restrict dst, const void * _Nonnull _Restrict src, size_t count);
-extern void * _Nonnull memmove(void * _Nonnull _Restrict dst, const void * _Nonnull _Restrict src, size_t count);
+extern void * _Nonnull memcpy(void * _Nonnull _Restrict dst, const void * _Nonnull _Restrict src, size_t n);
+extern void * _Nonnull memmove(void * _Nonnull _Restrict dst, const void * _Nonnull _Restrict src, size_t n);
 
 __CPP_END
 

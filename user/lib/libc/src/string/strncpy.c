@@ -9,15 +9,15 @@
 #include <string.h>
 
 
-char * _Nonnull strncpy(char * _Nonnull _Restrict dst, const char * _Nonnull _Restrict src, size_t max_chars)
+char * _Nonnull strncpy(char * _Nonnull _Restrict dst, const char * _Nonnull _Restrict src, size_t n)
 {
     char *r = dst;
 
-    while (max_chars > 0 && *src != '\0') {
+    while (n > 0 && *src != '\0') {
         *dst++ = *src++;
-        max_chars--;
+        n--;
     }
-    while (max_chars-- > 0) {
+    while (n-- > 0) {
         *dst++ = '\0';
     }
 

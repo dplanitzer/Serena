@@ -9,14 +9,14 @@
 #include <string.h>
 
 
-int strncmp(const char * _Nonnull lhs, const char * _Nonnull rhs, size_t count)
+int strncmp(const char * _Nonnull lhs, const char * _Nonnull rhs, size_t n)
 {
-    while (count > 0 && *lhs == *rhs) {
+    while (n > 0 && *lhs == *rhs) {
         if (*lhs == '\0') {
             return 0;
         }
-        lhs++; rhs++; count--;
+        lhs++; rhs++; n--;
     }
 
-    return (count == 0) ? 0 : (*((unsigned char*)lhs) < *((unsigned char*)rhs)) ? -1 : 1;
+    return (n == 0) ? 0 : (*((unsigned char*)lhs) < *((unsigned char*)rhs)) ? -1 : 1;
 }

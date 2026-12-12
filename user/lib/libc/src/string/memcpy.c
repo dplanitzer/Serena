@@ -13,7 +13,7 @@
 // are aligned the same way. Meaning that
 // (src & WORD_SIZMASK) == (dst & WORD_SIZMASK)
 // holds true.
-static void memcpy_opt(void* _Nonnull _Restrict dst, const void* _Nonnull _Restrict src, size_t count)
+static void memcpy_opt(void* _Nonnull _Restrict dst, const void* _Nonnull _Restrict src, size_t n)
 {
     uint8_t* p = dst;
     const uint8_t* ps = src;
@@ -22,7 +22,7 @@ static void memcpy_opt(void* _Nonnull _Restrict dst, const void* _Nonnull _Restr
 #if defined(__SIMPLE_ALIGNMENT_MODEL)
     if (((uintptr_t)p) & 1) {
         *p++ = *ps++;
-        count--;
+        n--;
     }
 #else
     const size_t n_mod_bytes = (uintptr_t)p & WORD_SIZMASK;
@@ -31,17 +31,17 @@ static void memcpy_opt(void* _Nonnull _Restrict dst, const void* _Nonnull _Restr
             *p++ = *ps++;
         } while ((uintptr_t)p & WORD_SIZMASK);
 
-        count -= (WORD_SIZE - n_mod_bytes);
+        n -= (WORD_SIZE - n_mod_bytes);
     }
 #endif
 
 
     // We know that we can do at least one natural word size op at this point.
     // Unroll by a factor of 4 whenever possible
-    const uint8_t* const pe = p + count;
+    const uint8_t* const pe = p + n;
     uword_t* pw = (uword_t*)p;
     const uword_t* psw = (const uword_t*)ps;
-    const uword_t* const pew = pw + (count >> WORD_SHIFT);
+    const uword_t* const pew = pw + (n >> WORD_SHIFT);
     size_t n_4s = (uintptr_t)(pew - pw) >> 2;
     while (n_4s > 0) {
         *pw++ = *psw++;
@@ -63,16 +63,16 @@ static void memcpy_opt(void* _Nonnull _Restrict dst, const void* _Nonnull _Restr
     }
 }
 
-void* _Nonnull memcpy(void* _Nonnull _Restrict dst, const void* _Nonnull _Restrict src, size_t count)
+void* _Nonnull memcpy(void* _Nonnull _Restrict dst, const void* _Nonnull _Restrict src, size_t n)
 {
-    if (src == dst || count == 0) {
+    if (src == dst || n == 0) {
         return dst;
     }
 
 
     // Use the optimized version whenever possible
-    if (count >= 2*WORD_SIZE && ((uintptr_t)src & WORD_SIZMASK) == ((uintptr_t)dst & WORD_SIZMASK)) {
-        memcpy_opt(dst, src, count);
+    if (n >= 2*WORD_SIZE && ((uintptr_t)src & WORD_SIZMASK) == ((uintptr_t)dst & WORD_SIZMASK)) {
+        memcpy_opt(dst, src, n);
         return dst;
     }
 
@@ -80,8 +80,8 @@ void* _Nonnull memcpy(void* _Nonnull _Restrict dst, const void* _Nonnull _Restri
     // 8bit copy
     uint8_t* p = dst;
     const uint8_t* ps = src;
-    const uint8_t* const pe = (uint8_t*)dst + count;
-    size_t n_4s = count >> 2;
+    const uint8_t* const pe = (uint8_t*)dst + n;
+    size_t n_4s = n >> 2;
 
     while(n_4s > 0) {
         *p++ = *ps++;

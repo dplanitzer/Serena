@@ -9,13 +9,13 @@
 #include <string.h>
 
 
-char *strncat(char * _Restrict dst, const char * _Restrict src, size_t max_chars)
+char *strncat(char * _Restrict dst, const char * _Restrict src, size_t n)
 {
     char *p = &dst[strlen(dst)];
 
-    while (max_chars > 0 && *src != '\0') {
+    while (n > 0 && *src != '\0') {
         *p++ = *src++;
-        max_chars--;
+        n--;
     }
     *p = '\0';
 

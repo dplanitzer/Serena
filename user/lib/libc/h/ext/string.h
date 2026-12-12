@@ -23,8 +23,8 @@ extern char * _Nonnull strcat_x(char * _Nonnull _Restrict dst, const char * _Non
 // These functions are similar to strncpy() and strncat() except that they return
 // a pointer to the trailing '\0' in the destination buffer and they append at
 // most 1 '\0' character to the destination buffer.
-extern char * _Nonnull strncpy_x(char * _Nonnull _Restrict dst, const char * _Nonnull _Restrict src, size_t max_chars);
-extern char * _Nonnull strncat_x(char * _Nonnull _Restrict dst, const char * _Nonnull _Restrict src, size_t max_chars);
+extern char * _Nonnull strncpy_x(char * _Nonnull _Restrict dst, const char * _Nonnull _Restrict src, size_t n);
+extern char * _Nonnull strncat_x(char * _Nonnull _Restrict dst, const char * _Nonnull _Restrict src, size_t n);
 
 __CPP_END
 
