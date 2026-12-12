@@ -15,12 +15,7 @@
             "defines": [
                 "__IDE__",
                 "DEBUG=1",
-                "__ILP32__=1",
-                "__M68K__",
-                "__M68882",
-                "TARGET_CPU_68020=1",
                 "__SERENA__",
-                "_POSIX_SOURCE=1",
                 "___STDC_HOSTED__=1",
                 "__STDC_WANT_LIB_EXT1__=1"
             ],        
