@@ -18,12 +18,8 @@ _strcpy:
     move.l  dst(sp), a1
     move.l  a1, d0
 
+    ; copy 'src', including its terminating '\0', to the destination
 .1:
-    move.b  (a0)+, d1
-    beq.s   .2
-    move.b  d1, (a1)+
-    bra.s   .1
-
-.2:
-    move.b  d1, (a1)
+    move.b  (a0)+, (a1)+
+    bne.s   .1
     rts

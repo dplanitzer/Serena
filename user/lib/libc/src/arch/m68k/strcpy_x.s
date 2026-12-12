@@ -22,13 +22,13 @@ _strcpy_x:
     move.l  src(sp), a0
     move.l  dst(sp), a1
 
+    ; copy 'src', including its terminating '\0', to the destination
 .1:
-    move.b  (a0)+, d0
-    beq.s   .2
-    move.b  d0, (a1)+
-    bra.s   .1
+    move.b  (a0)+, (a1)+
+    bne.s   .1
 
-.2:
-    move.b  d0, (a1)
+
+    ; 'a1' points one past the '\0' - return a pointer to the '\0'
     move.l  a1, d0
+    subq.l  #1, d0
     rts
