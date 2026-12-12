@@ -18,6 +18,6 @@ int strcmp(const char * _Nonnull lhs, const char * _Nonnull rhs)
         lhs++; rhs++;
     }
 
-    return (*((unsigned char*)lhs) < *((unsigned char*)rhs)) ? -1 : 1;
+    return (*((const unsigned char*)lhs) < *((const unsigned char*)rhs)) ? -1 : 1;
 }
 #endif

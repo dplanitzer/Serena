@@ -19,22 +19,19 @@ _strcmp:
 
 .1:
     move.b  (a0)+, d0
-    move.b  (a1)+, d1
-    cmp.b   d1, d0
+    cmp.b   (a1)+, d0
     bne.s   .2
     tst.b   d0
-    beq.s   .4
-    bra.s   .1
+    bne.s   .1
+
+    moveq.l #0, d0
+    rts
 
 .2:
-    blo.s   .3      ; (*((unsigned char*)lhs) < *((unsigned char*)rhs)) ? -1 : 1
+    blo.s   .3      ; (*((const unsigned char*)lhs) < *((const unsigned char*)rhs)) ? -1 : 1
     moveq.l #1, d0
     rts
 
 .3:
     moveq.l #-1, d0
-    rts
-
-.4:
-    moveq.l #0, d0
     rts
