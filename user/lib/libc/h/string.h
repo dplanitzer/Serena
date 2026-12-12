@@ -21,7 +21,7 @@ extern char * _Nonnull strcpy(char * _Nonnull _Restrict dst, const char * _Nonnu
 extern char * _Nonnull strncpy(char * _Nonnull _Restrict dst, const char * _Nonnull _Restrict src, size_t n);
 
 extern char * _Nonnull strcat(char * _Nonnull _Restrict dst, const char * _Nonnull _Restrict src);
-extern char * _Nonnull strncat(char * _Restrict dst, const char * _Restrict src, size_t n);
+extern char * _Nonnull strncat(char * _Nonnull _Restrict dst, const char * _Nonnull _Restrict src, size_t n);
 
 extern int strcmp(const char * _Nonnull lhs, const char * _Nonnull rhs);
 extern int strncmp(const char * _Nonnull lhs, const char * _Nonnull rhs, size_t n);

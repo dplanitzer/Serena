@@ -9,7 +9,7 @@
 #include <string.h>
 
 
-char *strncat(char * _Restrict dst, const char * _Restrict src, size_t n)
+char * _Nonnull strncat(char * _Nonnull _Restrict dst, const char * _Nonnull _Restrict src, size_t n)
 {
     char *p = &dst[strlen(dst)];
 
