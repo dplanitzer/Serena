@@ -8,7 +8,7 @@
 
 #include <__crt.h>
 #include <_absdiv.h>
-#include <_imaxabsdiv.h>
+#include <_uimaxdiv.h>
 
 ulldiv_t ulldiv(unsigned long long x, unsigned long long y)
 {
