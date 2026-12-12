@@ -133,7 +133,7 @@ enum clap_flag {
 typedef struct clap_param_t {
     uint8_t                 type;
     uint8_t                 flags;
-    const char              short_label;
+    char                    short_label;
     const char* _Nullable   long_label;
     const char* _Nonnull    help;
     void* _Nonnull          value;
