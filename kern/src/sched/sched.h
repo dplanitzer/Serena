@@ -11,7 +11,6 @@
 
 #include <limits.h>
 #include <stdint.h>
-#include <stdnoreturn.h>
 #include <boot/BootAllocator.h>
 #include <ext/queue.h>
 #include <ext/try.h>
@@ -25,7 +24,7 @@
 #define SCHED_PRI_HIGHEST   (SCHED_PRI_COUNT-1)                 /* 79 */
 #define SCHED_PRI_LOWEST    0                                   /*  0 */
 
-#if defined(__LLP64__)
+#if defined(__LLP64__) || defined(__LP64__)
 typedef uint64_t    pop_word_t;
 #define SCHED_POP_WORD_WIDTH    64
 #define SCHED_POP_SHIFT         6

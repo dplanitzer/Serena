@@ -11,8 +11,12 @@
 
 #if defined(__M68K__)
 #define __ILP32__ 1
-#elif defined(_M_X64) || defined(__x86_64__) || defined(__APPLE__)
+#elif defined(_WIN64)
 #define __LLP64__ 1
+#elif defined(__LP64__) || defined(_LP64)
+#ifndef __LP64__
+#define __LP64__ 1
+#endif
 #elif defined(_M_IX86) || defined(__i386__)
 #define __ILP32__ 1
 #else
@@ -136,8 +140,8 @@ typedef long long __off_t;
 //
 
 #define __INT_WIDTH 32
-#define __INT_MIN 0x80000000l
-#define __INT_MAX 0x7fffffffl
+#define __INT_MIN 0x80000000
+#define __INT_MAX 0x7fffffff
 #define __INT_MAX_BASE_10_DIGITS 10
 
 #define __UINT_WIDTH 32
@@ -146,18 +150,18 @@ typedef long long __off_t;
 #define __LONG_WIDTH 64
 #define __LONG_MIN 0x8000000000000000l
 #define __LONG_MAX 0x7fffffffffffffffl
-#define __LONG_MAX_BASE_10_DIGITS 10
+#define __LONG_MAX_BASE_10_DIGITS 19
 
 #define __ULONG_WIDTH 64
 #define __ULONG_MAX 18446744073709551615ul
 
 #define __LLONG_WIDTH 64
-#define __LONG_MIN 0x8000000000000000l
-#define __LONG_MAX 0x7fffffffffffffffl
+#define __LLONG_MIN 0x8000000000000000ll
+#define __LLONG_MAX 0x7fffffffffffffffll
 #define __LLONG_MAX_BASE_10_DIGITS 19
 
 #define __ULLONG_WIDTH 64
-#define __ULLONG_MAX 18446744073709551615ul
+#define __ULLONG_MAX 18446744073709551615ull
 
 
 // intmax_t
@@ -249,7 +253,7 @@ typedef long long __off_t;
 #define __LLONG_MAX_BASE_10_DIGITS 19
 
 #define __ULLONG_WIDTH 64
-#define __ULLONG_MAX 18446744073709551615ul
+#define __ULLONG_MAX 18446744073709551615ull
 
 
 // intmax_t
