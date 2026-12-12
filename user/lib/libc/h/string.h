@@ -53,7 +53,7 @@ extern int memcmp(const void * _Nonnull lhs, const void * _Nonnull rhs, size_t n
 extern void * _Nonnull memset(void * _Nonnull dst, int c, size_t n);
 
 extern void * _Nonnull memcpy(void * _Nonnull _Restrict dst, const void * _Nonnull _Restrict src, size_t n);
-extern void * _Nonnull memmove(void * _Nonnull _Restrict dst, const void * _Nonnull _Restrict src, size_t n);
+extern void * _Nonnull memmove(void * _Nonnull dst, const void * _Nonnull src, size_t n);
 
 __CPP_END
 

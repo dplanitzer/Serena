@@ -93,7 +93,7 @@ static void* _Nonnull memcpy_rev(void* _Nonnull _Restrict dst, const void* _Nonn
 
 // Copies 'n' contiguous bytes in memory from 'src' to 'dst'. The source and
 // destination regions may overlap.
-void* _Nonnull memmove(void* _Nonnull _Restrict dst, const void* _Nonnull _Restrict src, size_t n)
+void* _Nonnull memmove(void* _Nonnull dst, const void* _Nonnull src, size_t n)
 {
     if (dst < src) {
         memcpy(dst, src, n);
