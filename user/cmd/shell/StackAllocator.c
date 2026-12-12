@@ -13,9 +13,9 @@
 #include <string.h>
 #include <ext/math.h>
 
-#if __LP64__
+#if defined(__LLP64__) || defined(__LP64__)
 #define HEAP_ALIGNMENT  16
-#elif __ILP32__
+#elif defined(__ILP32__)
 #define HEAP_ALIGNMENT  8
 #else
 #error "don't know how to align heap blocks"
@@ -106,7 +106,7 @@ void StackAllocator_DeallocAll(StackAllocatorRef _Nonnull self)
 
 static errno_t StackAllocator_AllocateBackingStore(StackAllocatorRef _Nonnull self, size_t nbytes)
 {
-    assert(sizeof(struct StackPage) <= HEAP_ALIGNMENT);
+    __STATIC_ASSERT(sizeof(struct StackPage) <= HEAP_ALIGNMENT, stack_page_fits_heap_alignment);
 
     // Check our page cache to see whether we got a page that is big enough for
     // this memory request.

@@ -25,7 +25,7 @@ errno_t DiskCache_Create(size_t blockSize, size_t maxBlockCount, DiskCacheRef _N
     decl_try_err();
     DiskCache* self;
     
-    assert(__ELAST <= UCHAR_MAX);
+    __STATIC_ASSERT(__ELAST <= UCHAR_MAX, errno_fits_uchar);
     assert(blockSize > 0 && ispow2_sz(blockSize));
     assert(maxBlockCount > 0);
     
