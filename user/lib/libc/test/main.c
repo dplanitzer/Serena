@@ -47,6 +47,7 @@ extern void kern_test(int argc, char *argv[]);
 
 // mem
 extern void mem_test(int argc, char *argv[]);
+extern void memcpy_test(int argc, char *argv[]);
 extern void memmove_test(int argc, char *argv[]);
 
 // mtx
@@ -128,6 +129,7 @@ static const test_t gTests[] = {
     {"kern", kern_test, false},
 
     {"mem", mem_test, false},
+    {"memcpy", memcpy_test, false},
     {"memmove", memmove_test, false},
 
     {"mtx", mtx_test, true},

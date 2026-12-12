@@ -156,6 +156,42 @@ void mem_test(int argc, char *argv[])
 }
 
 
+// Checks memcpy() for every combination of source alignment, destination
+// alignment and byte count. Equal alignments exercise the word copy, unequal
+// ones the byte copy. The bytes in front of and behind the destination must
+// stay 0 and the source must not change.
+void memcpy_test(int argc, char *argv[])
+{
+    const size_t MEMBLK_SIZE = 256;
+    const size_t GUARD_SIZE = 16;
+    const size_t MAX_COUNT = 40;
+    char* p = calloc(MEMBLK_SIZE, 1);
+
+    for (size_t salign = 0; salign < 4; salign++) {
+        for (size_t dalign = 0; dalign < 4; dalign++) {
+            for (size_t count = 0; count <= MAX_COUNT; count++) {
+                char* src = p + GUARD_SIZE + salign;
+                char* dst = p + MEMBLK_SIZE / 2 + dalign;
+
+                fill_pattern(src, count);
+                void* r = memcpy(dst, src, count);
+
+                if (r != dst
+                    || !has_pattern(src, 0, count)
+                    || !has_value(dst - GUARD_SIZE, 0, GUARD_SIZE)
+                    || !has_pattern(dst, 0, count)
+                    || !has_value(dst + count, 0, GUARD_SIZE)) {
+                    Assert(__func__, __LINE__, "salign: %d, dalign: %d, count: %d", (int)salign, (int)dalign, (int)count);
+                }
+                memset(p, 0, MEMBLK_SIZE);
+            }
+        }
+    }
+
+    free(p);
+}
+
+
 // Checks memmove() with overlapping and non-overlapping source and destination
 // regions in both directions. Every combination of shift distance, source
 // alignment and byte count is tested. The bytes in front of and behind the
