@@ -14,7 +14,7 @@ size_t strnlen_s(const char * _Nullable str, size_t maxlen)
     size_t len = 0;
 
     if (str) {
-        while (*str++ != '\0' && len < maxlen) {
+        while (len < maxlen && str[len] != '\0') {
             len++;
         }
     }

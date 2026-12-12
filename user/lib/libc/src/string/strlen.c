@@ -11,10 +11,12 @@
 
 size_t strlen(const char * _Nonnull str)
 {
-    const char* p = str;
+    size_t len = 0;
 
-    while(*p++ != '\0');
+    while (str[len] != '\0') {
+        len++;
+    }
 
-    return p - str - 1;
+    return len;
 }
 #endif

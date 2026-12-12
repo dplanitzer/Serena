@@ -61,11 +61,15 @@ __CPP_END
 
 
 // The following definitions depend on a switch that the includer sets before
-// including this file.
+// including this file. They are also made visible if this file is included by
+// <ext/string.h>. Note that this section must stay outside of the _STRING_H
+// include guard so that it is re-evaluated every time this file is included.
+// This ensures that the declarations become visible no matter whether
+// <string.h> or <ext/string.h> is included first.
 
 __CPP_BEGIN
 
-#if __STDC_WANT_LIB_EXT1__ == 1
+#if __STDC_WANT_LIB_EXT1__ == 1 || defined(_EXT_STRING_H)
 extern size_t strnlen_s(const char * _Nullable str, size_t maxlen);
 #endif
 
