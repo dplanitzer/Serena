@@ -13,7 +13,7 @@
 // are aligned the same way. Meaning that
 // (src & WORD_SIZMASK) == (dst & WORD_SIZMASK)
 // holds true.
-static void memcpy_opt(void* _Nonnull _Restrict dst, const void* _Nonnull _Restrict src, size_t n)
+static void memcpy_opt(void* _Nonnull dst, const void* _Nonnull src, size_t n)
 {
     uint8_t* p = dst;
     const uint8_t* ps = src;
@@ -63,17 +63,17 @@ static void memcpy_opt(void* _Nonnull _Restrict dst, const void* _Nonnull _Restr
     }
 }
 
-void* _Nonnull memcpy(void* _Nonnull _Restrict dst, const void* _Nonnull _Restrict src, size_t n)
+void __memcpy_fwd(void* _Nonnull dst, const void* _Nonnull src, size_t n)
 {
     if (src == dst || n == 0) {
-        return dst;
+        return;
     }
 
 
     // Use the optimized version whenever possible
     if (n >= 2*WORD_SIZE && ((uintptr_t)src & WORD_SIZMASK) == ((uintptr_t)dst & WORD_SIZMASK)) {
         memcpy_opt(dst, src, n);
-        return dst;
+        return;
     }
 
 
@@ -94,6 +94,10 @@ void* _Nonnull memcpy(void* _Nonnull _Restrict dst, const void* _Nonnull _Restri
     while(p < pe) {
         *p++ = *ps++;
     }
+}
 
+void* _Nonnull memcpy(void* _Nonnull _Restrict dst, const void* _Nonnull _Restrict src, size_t n)
+{
+    __memcpy_fwd(dst, src, n);
     return dst;
 }

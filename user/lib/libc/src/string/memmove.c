@@ -13,14 +13,14 @@
 // are aligned the same way. Meaning that
 // (src & WORD_SIZMASK) == (dst & WORD_SIZMASK)
 // holds true.
-static void memcpy_opt_rev(void* _Nonnull _Restrict dst, const void* _Nonnull _Restrict src, size_t n)
+static void memcpy_opt_rev(void* _Nonnull dst, const void* _Nonnull src, size_t n)
 {
     uint8_t* p = (uint8_t*)dst + n;
     const uint8_t* ps = (const uint8_t*)src + n;
     const uint8_t* const pe = (uint8_t*)dst;
   
     // Align to the next natural word size boundary
-    const size_t n_mod_bytes = (uintptr_t)(p - 1) & WORD_SIZMASK;
+    const size_t n_mod_bytes = (uintptr_t)p & WORD_SIZMASK;
     if (n_mod_bytes > 0) {
         do {
             *(--p) = *(--ps);
@@ -56,7 +56,7 @@ static void memcpy_opt_rev(void* _Nonnull _Restrict dst, const void* _Nonnull _R
     }
 }
 
-static void* _Nonnull memcpy_rev(void* _Nonnull _Restrict dst, const void* _Nonnull _Restrict src, size_t n)
+static void* _Nonnull memcpy_rev(void* _Nonnull dst, const void* _Nonnull src, size_t n)
 {
     if (src == dst || n == 0) {
         return dst;
@@ -92,14 +92,39 @@ static void* _Nonnull memcpy_rev(void* _Nonnull _Restrict dst, const void* _Nonn
 }
 
 // Copies 'n' contiguous bytes in memory from 'src' to 'dst'. The source and
-// destination regions may overlap.
+// destination regions may overlap. The standard memcpy() is used whenever the
+// regions do not overlap. Overlapping regions are handled by copy functions
+// that do not declare their parameters restrict. Addresses are compared as
+// integers because relational comparisons of pointers to unrelated objects are
+// undefined in C.
 void* _Nonnull memmove(void* _Nonnull dst, const void* _Nonnull src, size_t n)
 {
-    if (dst < src) {
-        memcpy(dst, src, n);
+    const uintptr_t d = (uintptr_t)dst;
+    const uintptr_t s = (uintptr_t)src;
+
+    if (n == 0 || d == s) {
+        return dst;
+    }
+
+    if (d < s) {
+        if (s - d >= n) {
+            // Disjoint: 'dst' lies entirely below 'src'
+            memcpy(dst, src, n);
+        }
+        else {
+            // Overlap with 'dst' below 'src': copy front to back
+            __memcpy_fwd(dst, src, n);
+        }
     }
     else {
-        memcpy_rev(dst, src, n);
+        if (d - s >= n) {
+            // Disjoint: 'dst' lies entirely above 'src'
+            memcpy(dst, src, n);
+        }
+        else {
+            // Overlap with 'dst' above 'src': copy back to front
+            memcpy_rev(dst, src, n);
+        }
     }
 
     return dst;

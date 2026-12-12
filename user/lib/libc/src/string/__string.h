@@ -34,4 +34,10 @@ typedef uint64_t uword_t;
 #define __SIMPLE_ALIGNMENT_MODEL 1
 #endif
 
+
+// Copies 'n' bytes from 'src' to 'dst', front to back. Works exactly like
+// memcpy() except that 'dst' and 'src' are not declared restrict. This allows
+// memmove() to use it for overlapping regions with 'dst' < 'src'.
+extern void __memcpy_fwd(void* _Nonnull dst, const void* _Nonnull src, size_t n);
+
 #endif /* ___STRING_H */
