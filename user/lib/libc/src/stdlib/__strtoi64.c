@@ -13,7 +13,7 @@
 #include <kpi/_errno.h>
 
 
-int __strtoi64(const char * _Nonnull _Restrict str, char * _Nonnull _Restrict * _Nonnull _Restrict str_end, int base, long long * _Nonnull _Restrict result)
+int __strtoi64(const char * _Nonnull _Restrict str, char * _Nonnull * _Nullable _Restrict str_end, int base, long long * _Nonnull _Restrict result)
 {
     const char* orig_str = str;
     int r = 0;

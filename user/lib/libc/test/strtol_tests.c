@@ -80,4 +80,19 @@ void strtol_test(int argc, char *argv[])
     s = "0xg";      assert_long_long_eq(0, strtoll(s, &end, 0));    assert_ptr_eq(s + 1, end);
     s = "0";        assert_ulong_long_eq(0, strtoull(s, &end, 0));  assert_ptr_eq(s + 1, end);
     s = "0xg";      assert_ulong_long_eq(0, strtoull(s, &end, 0));  assert_ptr_eq(s + 1, end);
+
+    // atoi(), atol(): base 10 without an end pointer
+    assert_int_eq(-42, atoi(" -42xyz"));
+    assert_int_eq(7, atoi("+7"));
+    assert_int_eq(0, atoi("0x1A"));
+    assert_int_eq(10, atoi("010"));
+    assert_int_eq(0, atoi(""));
+    assert_int_eq(0, atoi("-"));
+    assert_int_eq(INT_MAX, atoi("2147483647"));
+    assert_int_eq(INT_MIN, atoi("-2147483648"));
+    assert_int_eq(INT_MAX, atoi("99999999999"));
+    assert_int_eq(INT_MIN, atoi("-99999999999"));
+    assert_long_eq(-42l, atol("\t-42"));
+    assert_long_eq(LONG_MAX, atol("2147483647"));
+    assert_long_eq(LONG_MIN, atol("-2147483648"));
 }
