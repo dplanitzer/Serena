@@ -74,6 +74,9 @@ extern void sem_test(int argc, char *argv[]);
 // sig
 extern void sig_send_no_perm_test(int argc, char *argv[]);
 
+// stdarg
+extern void stdarg_test(int argc, char *argv[]);
+
 // stdio
 extern void fopen_memory_fixed_size_test(int argc, char *argv[]);
 extern void fopen_memory_variable_size_test(int argc, char *argv[]);
@@ -149,6 +152,8 @@ static const test_t gTests[] = {
     {"sem", sem_test, true},
 
     {"sig_send_no_perm", sig_send_no_perm_test, false},
+
+    {"stdarg", stdarg_test, false},
 
     {"stdio", fopen_memory_fixed_size_test, false},
     {"stdio2", fopen_memory_variable_size_test, false},
