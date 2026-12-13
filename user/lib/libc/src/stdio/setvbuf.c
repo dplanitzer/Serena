@@ -36,7 +36,7 @@ int __setvbuf(FILE * _Nonnull _Restrict s, char * _Nullable _Restrict buffer, in
     s->buffer = NULL;
     s->bufferCapacity = 0;
     s->bufferCount = 0;
-    s->bufferIndex = -1;
+    s->bufferIndex = 0;     // empty buffer: bufferIndex == bufferCount
     s->flags.bufferOwned = 0;
     s->flags.bufferMode = _IONBF;
 

@@ -25,6 +25,22 @@ int __fseeko(FILE * _Nonnull s, off_t offset, int whence)
     int r = EOF;
 
     __fensure_seekable(s);
+
+    // SEEK_CUR is relative to the logical stream position. It differs from the
+    // physical position by the buffered read-ahead or write data and a pushed
+    // back character. Turn it into an absolute position before the buffer and
+    // the pushed back character are discarded.
+    if (whence == SEEK_CUR) {
+        const off_t lp = __fgetlogicalpos(s);
+
+        if (lp < 0) {
+            s->flags.hasError = 1;
+            goto catch;
+        }
+        offset += lp;
+        whence = SEEK_SET;
+    }
+
     __fensure_direction(s, __kStreamDirection_Unknown);
 
     const long long res = s->cb.seek((void*)s->context, (long long)offset, whence);

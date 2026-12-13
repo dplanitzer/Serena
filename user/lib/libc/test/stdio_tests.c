@@ -188,6 +188,18 @@ void fopen_memory_edge_cases_test(int argc, char *argv[])
     fclose(fp);
 
 
+    // fseek(SEEK_CUR) on a buffered input stream is relative to the logical
+    // position and not to the end of the read-ahead buffer
+    fp = fopen_memory(&mem, "r");
+    assert_not_null(fp);
+    assert_int_eq(0, setvbuf(fp, NULL, _IOFBF, 8));
+    assert_int_eq('h', fgetc(fp));                 // reads all 5 bytes into the buffer
+    assert_int_eq(0, fseek(fp, 1, SEEK_CUR));
+    assert_long_eq(2, ftell(fp));
+    assert_int_eq('l', fgetc(fp));
+    fclose(fp);
+
+
     // ungetc() works with a stream that has no seek callback
     static const FILE_Callbacks cb = {cb_read, NULL, NULL, NULL};
     gCbData = "ab";
