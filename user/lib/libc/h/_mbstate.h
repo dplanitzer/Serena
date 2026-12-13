@@ -17,9 +17,11 @@
 
 __CPP_BEGIN
 
-typedef struct mbstate {
+// The official name mbstate_t is defined by wchar.h. Other headers like stdio.h
+// use __mbstate_t to avoid making mbstate_t visible.
+typedef struct __mbstate {
     int dummy[4];
-} mbstate_t;
+} __mbstate_t;
 
 __CPP_END
 

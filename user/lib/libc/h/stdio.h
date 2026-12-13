@@ -46,7 +46,7 @@ __CPP_BEGIN
 
 typedef struct fpos_t {
     long long   offset;
-    mbstate_t   mbstate;
+    __mbstate_t mbstate;
 } fpos_t;
 
 
@@ -95,7 +95,7 @@ typedef struct FILE {
     char                        ugb;
     signed char                 ugbCount;
     char                        reserved[2];
-    mbstate_t                   mbstate;
+    __mbstate_t                 mbstate;
     struct FILE_Flags {
         unsigned int mode:3;
         unsigned int direction:2;

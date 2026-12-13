@@ -23,6 +23,8 @@
 
 __CPP_BEGIN
 
+typedef __mbstate_t mbstate_t;
+
 typedef int wint_t;
 
 #define WEOF ((wint_t)(-1))

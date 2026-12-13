@@ -44,7 +44,7 @@ int __fopen_init(FILE* _Nonnull _Restrict self, void* _Nullable context, const F
 
         self->cb = *callbacks;
         self->context = context;
-        self->mbstate = (mbstate_t){0};
+        self->mbstate = (__mbstate_t){0};
         self->flags.mode = sm;
         self->flags.bufferMode = _IONBF;
         self->flags.direction = __kStreamDirection_Unknown;
@@ -59,7 +59,7 @@ int __fopen_init(FILE* _Nonnull _Restrict self, void* _Nullable context, const F
 
         self->cb = *callbacks;
         self->context = context;
-        self->mbstate = (mbstate_t){0};
+        self->mbstate = (__mbstate_t){0};
         self->flags.mode = sm;
         self->flags.direction = __kStreamDirection_Unknown;
         self->flags.orientation = __kStreamOrientation_Unknown;
