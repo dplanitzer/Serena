@@ -64,6 +64,13 @@ typedef struct mem_region {
 } mem_region_t;
 
 
+// Size of a memory region that is big enough to allocate a block of 'nbytes'
+// bytes: the region header, the block header and trailer, plus the worst case
+// alignment adjustments of the region bounds and the block size.
+#define MEM_REGION_SIZE_FOR(nbytes) \
+(sizeof(mem_region_t) + sizeof(block_header_t) + __Ceil_PowerOf2(nbytes, WORD_SIZE) + sizeof(block_trailer_t) + 2*WORD_SIZE)
+
+
 // An allocator manages memory from a pool of memory regions.
 struct lsta {
     mem_region_t* _Nonnull      first_region;
@@ -135,6 +142,80 @@ static void mem_region_error(mem_region_t* _Nonnull self, int err, const char* _
 static bool mem_region_manages(const mem_region_t* _Nonnull mr, char* _Nullable addr)
 {
     return (addr >= mr->lower && addr < mr->upper) ? true : false;
+}
+
+// Returns the trailer of the block with the header 'bhdr'. Returns NULL if the
+// header or trailer is corrupted or the block extends past the end of the region.
+static block_trailer_t* _Nullable mem_region_trailer(const mem_region_t* _Nonnull mr, block_header_t* _Nonnull bhdr)
+{
+    if (!__validate_block_header(bhdr) || bhdr->size == 0) {
+        return NULL;
+    }
+
+    const word_t gross_size = __abs(bhdr->size);
+    if (gross_size < MIN_GROSS_BLOCK_SIZE || gross_size > (mr->upper - (char*)bhdr)) {
+        return NULL;
+    }
+
+    block_trailer_t* btrl = (block_trailer_t*)((char*)bhdr + gross_size - sizeof(block_trailer_t));
+    if (!__validate_block_trailer(btrl) || btrl->size != bhdr->size) {
+        return NULL;
+    }
+
+    return btrl;
+}
+
+// Returns the header of the block in front of the block with the header 'bhdr'.
+// '*pOutPredHdr' is set to NULL if 'bhdr' is the first block in the region.
+// Returns false if the predecessor block is corrupted.
+static bool mem_region_pred(const mem_region_t* _Nonnull mr, block_header_t* _Nonnull bhdr, block_header_t* _Nullable * _Nonnull pOutPredHdr)
+{
+    *pOutPredHdr = NULL;
+
+    if ((char*)bhdr <= mr->lower) {
+        // First block in the region. The memory in front of it is the mem_region_t
+        return true;
+    }
+
+    block_trailer_t* pred_trl = (block_trailer_t*)((char*)bhdr - sizeof(block_trailer_t));
+    if (!__validate_block_trailer(pred_trl) || pred_trl->size == 0) {
+        return false;
+    }
+
+    const word_t gross_pred_size = __abs(pred_trl->size);
+    if (gross_pred_size > ((char*)bhdr - mr->lower)) {
+        return false;
+    }
+
+    block_header_t* pred_hdr = (block_header_t*)((char*)bhdr - gross_pred_size);
+    if (mem_region_trailer(mr, pred_hdr) != pred_trl) {
+        return false;
+    }
+
+    *pOutPredHdr = pred_hdr;
+    return true;
+}
+
+// Returns the header of the block following the block with the trailer 'btrl'.
+// '*pOutSuccHdr' is set to NULL if 'btrl' belongs to the last block in the region.
+// Returns false if the successor block is corrupted.
+static bool mem_region_succ(const mem_region_t* _Nonnull mr, block_trailer_t* _Nonnull btrl, block_header_t* _Nullable * _Nonnull pOutSuccHdr)
+{
+    char* p = (char*)btrl + sizeof(block_trailer_t);
+
+    *pOutSuccHdr = NULL;
+
+    if (p >= mr->upper) {
+        // Last block in the region. The memory following it isn't ours
+        return true;
+    }
+
+    if (mem_region_trailer(mr, (block_header_t*)p) == NULL) {
+        return false;
+    }
+
+    *pOutSuccHdr = (block_header_t*)p;
+    return true;
 }
 
 // Returns the size of the given memory block. This is the size minus the block
@@ -217,8 +298,10 @@ static void* _Nullable mem_region_alloc(mem_region_t* _Nonnull mr, size_t nbytes
     }
 }
 
-// Attempts to grow the size of the given memory block from its current size to
-// 'new_size' bytes. Returns true on success and false on failure.
+// Attempts to change the size of the given memory block to 'new_size' bytes in
+// place. A block that is already big enough is left unchanged. A block that is
+// too small is expanded into a free block that directly follows it. Returns true
+// on success and false on failure.
 static bool mem_region_grow_block(mem_region_t* _Nonnull mr, void* _Nonnull ptr, size_t new_size)
 {    
     if (new_size > MAX_NET_BLOCK_SIZE) {
@@ -229,7 +312,8 @@ static bool mem_region_grow_block(mem_region_t* _Nonnull mr, void* _Nonnull ptr,
     // Calculate the 'ptr' block header, trailer & gross block size
     char* p = ptr;
     block_header_t* bhdr = (block_header_t*)(p - sizeof(block_header_t));
-    if (!__validate_block_header(bhdr)) {
+    block_trailer_t* btrl = mem_region_trailer(mr, bhdr);
+    if (btrl == NULL) {
         goto corruption;
     }
 
@@ -237,62 +321,60 @@ static bool mem_region_grow_block(mem_region_t* _Nonnull mr, void* _Nonnull ptr,
         // this block isn't allocated
         return false;
     }
-    
+
     const word_t gross_bsize = __abs(bhdr->size);
-    block_trailer_t* btrl = (block_trailer_t*)((char*)bhdr + gross_bsize - sizeof(block_trailer_t));
-    if (!__validate_block_trailer(btrl)) {
-        goto corruption;
+    const word_t gross_new_size = sizeof(block_header_t) + __Ceil_PowerOf2(new_size, WORD_SIZE) + sizeof(block_trailer_t);
+    if (gross_new_size <= gross_bsize) {
+        // The block is already big enough
+        return true;
     }
 
 
     // Calculate the block header, trailer & gross block size of the block
-    // following the 'ptr' block. Ignore if the successor block isn't free.
-    block_header_t* succ_hdr = (block_header_t*)((char*)btrl + sizeof(block_trailer_t));
-    if (!__validate_block_header(succ_hdr)) {
+    // following the 'ptr' block. Give up if there is none or it isn't free.
+    block_header_t* succ_hdr;
+    if (!mem_region_succ(mr, btrl, &succ_hdr)) {
         goto corruption;
     }
-
-    if (bhdr->size < 0) {
-        // this block isn't free
+    if (succ_hdr == NULL || succ_hdr->size < 0) {
         return false;
     }
 
-    const word_t gross_succ_size = __abs(succ_hdr->size);
+    const word_t gross_succ_size = succ_hdr->size;
     block_trailer_t* succ_trl = (block_trailer_t*)((char*)succ_hdr + gross_succ_size - sizeof(block_trailer_t));
-    if (!__validate_block_trailer(succ_trl)) {
-        goto corruption;
+    const word_t avail_gross_size = gross_bsize + gross_succ_size;
+    if (avail_gross_size < gross_new_size) {
+        // The free block isn't big enough
+        return false;
     }
 
-    // A free block follows the allocated block. Expand the allocated block so
-    // by suitably shrinking the freed block.
-    const word_t gross_new_size = sizeof(block_header_t) + __Ceil_PowerOf2(new_size, WORD_SIZE) + sizeof(block_trailer_t);
-    const word_t avail_gross_size = (char*)succ_trl + sizeof(block_trailer_t) - (char*)bhdr;
+
+    // A free block follows the allocated block. Expand the allocated block by
+    // suitably shrinking the freed block.
     const word_t gross_fsize = avail_gross_size - gross_new_size;
 
+    btrl->pat = 0;
+    succ_hdr->pat = 0;
+
     if (gross_fsize >= MIN_GROSS_BLOCK_SIZE) {
-        block_header_t* new_bhdr = bhdr;
         block_trailer_t* new_btrl = (block_trailer_t*)((char*)bhdr + gross_new_size - sizeof(block_trailer_t));
         block_header_t* new_fhdr = (block_header_t*)((char*)new_btrl + sizeof(block_trailer_t));
-        block_trailer_t* new_ftrl = succ_trl;
 
-        btrl->pat = 0;
-        succ_hdr->pat = 0;
-
-        new_bhdr->size = -gross_new_size;
-        new_bhdr->pat = HEADER_PATTERN;
+        bhdr->size = -gross_new_size;
+        bhdr->pat = HEADER_PATTERN;
         new_btrl->size = -gross_new_size;
         new_btrl->pat = TRAILER_PATTERN;
 
         new_fhdr->size = gross_fsize;
         new_fhdr->pat = HEADER_PATTERN;
-        new_ftrl->size = gross_fsize;
-        new_ftrl->pat = TRAILER_PATTERN;
+        succ_trl->size = gross_fsize;
+        succ_trl->pat = TRAILER_PATTERN;
     }
     else {
         // The allocated block swallows all of the successor free block
-        bhdr->size = -gross_new_size;
+        bhdr->size = -avail_gross_size;
         bhdr->pat = HEADER_PATTERN;
-        succ_trl->size = -gross_new_size;
+        succ_trl->size = -avail_gross_size;
         succ_trl->pat = TRAILER_PATTERN;
     }
 
@@ -323,51 +405,35 @@ static bool mem_region_free(mem_region_t* _Nonnull mr, void* _Nonnull ptr)
         return false;
     }
     
-    const word_t gross_bsize = __abs(bhdr->size);
-    block_trailer_t* btrl = (block_trailer_t*)((char*)bhdr + gross_bsize - sizeof(block_trailer_t));
-    if (!__validate_block_trailer(btrl)) {
+    block_trailer_t* btrl = mem_region_trailer(mr, bhdr);
+    if (btrl == NULL) {
         goto corruption;
     }
 
 
-    // Calculate the block header, trailer & gross block size of the block in
-    // front of 'ptr'. This one may be freed or allocated.
+    // Get the block in front of 'ptr' and the block following 'ptr'. They may be
+    // freed or allocated. The first block in the region has no predecessor and
+    // the last block in the region has no successor.
+    block_header_t* pred_hdr;
+    block_header_t* succ_hdr;
+    if (!mem_region_pred(mr, bhdr, &pred_hdr) || !mem_region_succ(mr, btrl, &succ_hdr)) {
+        goto corruption;
+    }
+
     block_trailer_t* pred_trl = (block_trailer_t*)((char*)bhdr - sizeof(block_trailer_t));
-    if (!__validate_block_trailer(pred_trl)) {
-        goto corruption;
-    }
-
-    const word_t gross_pred_size = __abs(pred_trl->size);
-    block_header_t* pred_hdr = (block_header_t*)((char*)pred_trl - gross_pred_size + sizeof(block_trailer_t));
-    if (!__validate_block_header(pred_hdr)) {
-        goto corruption;
-    }
-
-
-    // Calculate the block header, trailer & gross block size of the block
-    // following the 'ptr' block. This one may be freed or allocated.
-    block_header_t* succ_hdr = (block_header_t*)((char*)btrl + sizeof(block_trailer_t));
-    if (!__validate_block_header(succ_hdr)) {
-        goto corruption;
-    }
-
-    const word_t gross_succ_size = __abs(succ_hdr->size);
-    block_trailer_t* succ_trl = (block_trailer_t*)((char*)succ_hdr + gross_succ_size - sizeof(block_trailer_t));
-    if (!__validate_block_trailer(succ_trl)) {
-        goto corruption;
-    }
+    block_trailer_t* succ_trl = (succ_hdr) ? (block_trailer_t*)((char*)succ_hdr + __abs(succ_hdr->size) - sizeof(block_trailer_t)) : NULL;
 
 
     // Figure out the memory configuration:
-    // 0 -> pred & succ are allocated
-    // 1 -> pred allocated; succ freed
-    // 2 -> pred freed; succ allocated
-    // 3 -> pred & succ freed
+    // 0x00 -> pred & succ are allocated or don't exist
+    // 0x01 -> pred allocated or doesn't exist; succ freed
+    // 0x10 -> pred freed; succ allocated or doesn't exist
+    // 0x11 -> pred & succ freed
     unsigned int config = 0;
-    if (succ_hdr->size >= 0) {
+    if (succ_hdr && succ_hdr->size > 0) {
         config |= 0x01;
     }
-    if (pred_hdr->size >= 0) {
+    if (pred_hdr && pred_hdr->size > 0) {
         config |= 0x10;
     }
 
@@ -493,9 +559,13 @@ static errno_t __lsta_trygrowstore(lsta_t _Nonnull self, size_t minByteCount)
 
 void* _Nullable __lsta_alloc(lsta_t _Nonnull self, size_t nbytes)
 {
-    // Return the "empty memory block singleton" if the requested size is 0
+    // A request for 0 bytes returns a minimum-size block. This way every call
+    // returns a unique and suitably aligned pointer (C99 7.20.3)
     if (nbytes == 0) {
-        return (void*)UINTPTR_MAX;
+        nbytes = 1;
+    }
+    if (nbytes > MAX_NET_BLOCK_SIZE) {
+        return NULL;
     }
     
     
@@ -516,7 +586,7 @@ void* _Nullable __lsta_alloc(lsta_t _Nonnull self, size_t nbytes)
 
     // Try expanding the backing store if we've exhausted our existing memory regions
     if (ptr == NULL) {
-        if (__lsta_trygrowstore(self, nbytes) == EOK) {
+        if (__lsta_trygrowstore(self, MEM_REGION_SIZE_FOR(nbytes)) == EOK) {
             ptr = mem_region_alloc(self->last_region, nbytes);
         }
     }
@@ -548,14 +618,8 @@ errno_t __lsta_dealloc(lsta_t _Nonnull self, void* _Nullable ptr)
 
 void* _Nullable __lsta_realloc(lsta_t _Nonnull self, void * _Nullable ptr, size_t new_size)
 {
-    void* np;
-
     if (ptr == NULL || ((uintptr_t) ptr) == UINTPTR_MAX) {
         return __lsta_alloc(self, new_size);
-    }
-
-    if (new_size == 0) {
-        return NULL;
     }
 
 
@@ -566,23 +630,23 @@ void* _Nullable __lsta_realloc(lsta_t _Nonnull self, void * _Nullable ptr, size_
     }
 
 
-    // Try growing the block in place
+    // Try resizing the block in place. This also handles shrinking and a
+    // 'new_size' of 0 (the block is kept like a minimum-size block)
     if (mem_region_grow_block(mr, ptr, new_size)) {
         return ptr;
     }
 
 
-    // No luck, allocate a new block of memory and copy the data over
-    const size_t old_size = (ptr) ? mem_region_block_size(mr, ptr) : 0;
-    if (old_size != new_size) {
-        np = __lsta_alloc(self, new_size);
+    // No luck, allocate a new block of memory and copy the data over. The old
+    // block is left untouched if the new block can not be allocated (C99 7.20.3.4)
+    void* np = __lsta_alloc(self, new_size);
+    if (np == NULL) {
+        return NULL;
+    }
 
-        memcpy(np, ptr, __min(old_size, new_size));
-        __lsta_dealloc(self, ptr);
-    }
-    else {
-        np = ptr;
-    }
+    const size_t old_size = mem_region_block_size(mr, ptr);
+    memcpy(np, ptr, __min(old_size, new_size));
+    __lsta_dealloc(self, ptr);
 
     return np;
 }

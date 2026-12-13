@@ -37,8 +37,10 @@ typedef struct mem_desc_t {
 
 
 // Callback that is invoked by the allocator if it needs more backing store.
-// Should return true on success and false on failure. Failure will result in a
-// ENOMEM error.
+// 'minByteCount' is the minimum size of the memory region that the callback
+// should add with __lsta_add_memregion(). It already includes the allocator's
+// overhead. Should return true on success and false on failure. Failure will
+// result in a ENOMEM error.
 typedef bool (*lsta_grow_func_t)(lsta_t _Nonnull allocator, size_t minByteCount);
 
 // Invoked when the memory allocator has detected some kind of heap corruption

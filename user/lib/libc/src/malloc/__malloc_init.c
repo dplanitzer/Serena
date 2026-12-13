@@ -43,10 +43,12 @@ void __malloc_nomem(void)
 }
 
 
+// 'minByteCount' is the minimum size of the new memory region. The allocator
+// already added its overhead to it. Regions are at least EXPANSION_HEAP_SIZE big.
 static bool __malloc_expand_backing_store(lsta_t _Nonnull pAllocator, size_t minByteCount)
 {
     const size_t ceiledSize = __Ceil_PowerOf2(minByteCount, CPU_PAGE_SIZE);
-    const size_t nbytes = __min(ceiledSize, EXPANSION_HEAP_SIZE);
+    const size_t nbytes = __max(ceiledSize, EXPANSION_HEAP_SIZE);
     char* ptr;
     
     if (vm_allocate(nbytes, (void**)&ptr) == 0) {
@@ -64,7 +66,7 @@ static bool __malloc_expand_backing_store(lsta_t _Nonnull pAllocator, size_t min
 
 static void __malloc_error(int err, const char* _Nonnull _Restrict funcName, void* _Nullable _Restrict ptr)
 {
-    if (err = MERR_DOUBLE_FREE) {
+    if (err == MERR_DOUBLE_FREE) {
         fprintf(stderr, "** m%s: ignoring double free at: %p\n", funcName, ptr);
     }
     else {
