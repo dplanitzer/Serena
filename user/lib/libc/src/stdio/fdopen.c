@@ -10,7 +10,7 @@
 #include <stdlib.h>
 #include <serena/fd.h>
 
-FILE *fdopen(int fd, const char * _Nonnull mode)
+FILE * _Nullable fdopen(int fd, const char * _Nonnull mode)
 {
     const int ftype = fd_type(fd);
     __FILE_Mode sm;

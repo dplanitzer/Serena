@@ -27,7 +27,7 @@
 
 __CPP_BEGIN
 
-#define EOF -1
+#define EOF (-1)
 #define FOPEN_MAX 16
 #define FILENAME_MAX PATH_MAX
 #define BUFSIZ  1024
@@ -115,20 +115,20 @@ extern FILE* _Nonnull _Stderr;
 #define stderr _Stderr
 
 
-extern FILE *fopen(const char * _Nonnull _Restrict filename, const char * _Nonnull _Restrict mode);
-extern FILE *freopen(const char * _Nonnull _Restrict filename, const char * _Nonnull _Restrict mode, FILE * _Nonnull _Restrict s);
+extern FILE * _Nullable fopen(const char * _Nonnull _Restrict filename, const char * _Nonnull _Restrict mode);
+extern FILE * _Nullable freopen(const char * _Nullable _Restrict filename, const char * _Nonnull _Restrict mode, FILE * _Nonnull _Restrict s);
 
-extern FILE *fdopen(int ioc, const char * _Nonnull mode);
-extern FILE *fdreopen(int ioc, const char * _Nonnull _Restrict mode, FILE * _Nonnull _Restrict s);
+extern FILE * _Nullable fdopen(int ioc, const char * _Nonnull mode);
+extern FILE * _Nullable fdreopen(int ioc, const char * _Nonnull _Restrict mode, FILE * _Nonnull _Restrict s);
 
 // Creates a stream which uses the provided callbacks to implement the read,
 // write, seek and close operations. This function does not associate a buffer
 // with the stream.
-extern FILE *fopen_callbacks(void* _Nullable _Restrict context, const FILE_Callbacks * _Nonnull _Restrict callbacks, const char* _Nonnull _Restrict mode);
+extern FILE * _Nullable fopen_callbacks(void* _Nullable _Restrict context, const FILE_Callbacks * _Nonnull _Restrict callbacks, const char* _Nonnull _Restrict mode);
 
 // Creates a stream which is backed by a memory region/block. This function does
 // not associate a buffer with the stream.
-extern FILE *fopen_memory(FILE_Memory * _Nonnull _Restrict mem, const char * _Nonnull _Restrict mode);
+extern FILE * _Nullable fopen_memory(FILE_Memory * _Nonnull _Restrict mem, const char * _Nonnull _Restrict mode);
 
 extern int fclose(FILE * _Nonnull s);
 
@@ -153,8 +153,8 @@ extern int fsetpos(FILE * _Nonnull _Restrict s, const fpos_t * _Nonnull _Restric
 
 extern void rewind(FILE * _Nonnull s);
 
-extern ssize_t getline(char **line, size_t * _Nonnull _Restrict n, FILE * _Nonnull _Restrict s);
-extern ssize_t getdelim(char **line, size_t * _Nonnull _Restrict n, int delimiter, FILE * _Nonnull _Restrict s);
+extern ssize_t getline(char * _Nullable * _Nonnull _Restrict line, size_t * _Nonnull _Restrict n, FILE * _Nonnull _Restrict s);
+extern ssize_t getdelim(char * _Nullable * _Nonnull _Restrict line, size_t * _Nonnull _Restrict n, int delimiter, FILE * _Nonnull _Restrict s);
 
 extern int fgetc(FILE * _Nonnull s);
 extern int getc(FILE * _Nonnull s);
@@ -172,7 +172,7 @@ extern int ungetc(int ch, FILE * _Nonnull s); // supports one character push bac
 extern size_t fread(void * _Nonnull _Restrict buffer, size_t size, size_t count, FILE * _Nonnull _Restrict s);
 extern size_t fwrite(const void * _Nonnull _Restrict buffer, size_t size, size_t count, FILE * _Nonnull _Restrict s);
 
-extern int fflush(FILE * _Nonnull s);
+extern int fflush(FILE * _Nullable s);
 
 extern int getchar(void);
 extern char * _Nullable gets(char * _Nonnull str);
@@ -188,14 +188,14 @@ extern int vprintf(const char * _Nonnull _Restrict format, va_list ap);
 extern int fprintf(FILE * _Nonnull _Restrict s, const char * _Nonnull _Restrict format, ...);
 extern int vfprintf(FILE * _Nonnull _Restrict s, const char * _Nonnull _Restrict format, va_list ap);
 
-extern int sprintf(char * _Nullable _Restrict buffer, const char * _Nonnull _Restrict format, ...);
-extern int vsprintf(char * _Nullable _Restrict buffer, const char * _Nonnull _Restrict format, va_list ap);
+extern int sprintf(char * _Nonnull _Restrict buffer, const char * _Nonnull _Restrict format, ...);
+extern int vsprintf(char * _Nonnull _Restrict buffer, const char * _Nonnull _Restrict format, va_list ap);
 
 extern int snprintf(char * _Nullable _Restrict buffer, size_t bufsiz, const char * _Nonnull _Restrict format, ...);
 extern int vsnprintf(char * _Nullable _Restrict buffer, size_t bufsiz, const char * _Nonnull _Restrict format, va_list ap);
 
-extern int asprintf(char **str_ptr, const char * _Nonnull _Restrict format, ...);
-extern int vasprintf(char **str_ptr, const char * _Nonnull _Restrict format, va_list ap);
+extern int asprintf(char * _Nullable * _Nonnull str_ptr, const char * _Nonnull _Restrict format, ...);
+extern int vasprintf(char * _Nullable * _Nonnull str_ptr, const char * _Nonnull _Restrict format, va_list ap);
 
 // Integer only versions of printf()
 extern int iprintf(const char * _Nonnull _Restrict format, ...);
@@ -204,14 +204,14 @@ extern int viprintf(const char * _Nonnull _Restrict format, va_list ap);
 extern int fiprintf(FILE * _Nonnull _Restrict s, const char * _Nonnull _Restrict format, ...);
 extern int vfiprintf(FILE * _Nonnull _Restrict s, const char * _Nonnull _Restrict format, va_list ap);
 
-extern int siprintf(char * _Nullable _Restrict buffer, const char * _Nonnull _Restrict format, ...);
-extern int vsiprintf(char * _Nullable _Restrict buffer, const char * _Nonnull _Restrict format, va_list ap);
+extern int siprintf(char * _Nonnull _Restrict buffer, const char * _Nonnull _Restrict format, ...);
+extern int vsiprintf(char * _Nonnull _Restrict buffer, const char * _Nonnull _Restrict format, va_list ap);
 
 extern int sniprintf(char * _Nullable _Restrict buffer, size_t bufsiz, const char * _Nonnull _Restrict format, ...);
 extern int vsniprintf(char * _Nullable _Restrict buffer, size_t bufsiz, const char * _Nonnull _Restrict format, va_list ap);
 
-extern int asiprintf(char **str_ptr, const char * _Nonnull _Restrict format, ...);
-extern int vasiprintf(char **str_ptr, const char * _Nonnull _Restrict format, va_list ap);
+extern int asiprintf(char * _Nullable * _Nonnull str_ptr, const char * _Nonnull _Restrict format, ...);
+extern int vasiprintf(char * _Nullable * _Nonnull str_ptr, const char * _Nonnull _Restrict format, va_list ap);
 
 #ifdef __VBCC__
 extern int __v0printf(const char * _Nonnull _Restrict format, ...);
@@ -222,13 +222,13 @@ extern int __v0fprintf(FILE * _Nonnull _Restrict s, const char * _Nonnull _Restr
 extern int __v2fprintf(FILE * _Nonnull _Restrict s, const char * _Nonnull _Restrict format, ...);
 #pragma printflike fprintf
 
-extern int __v2sprintf(char * _Nullable _Restrict buffer, const char * _Nonnull _Restrict format, ...);
+extern int __v2sprintf(char * _Nonnull _Restrict buffer, const char * _Nonnull _Restrict format, ...);
 #pragma printflike sprintf
 
 extern int __v2snprintf(char * _Nullable _Restrict buffer, size_t bufsiz, const char * _Nonnull _Restrict format, ...);
 #pragma printflike snprintf
 
-extern int __v2asprintf(char **str_ptr, const char * _Nonnull _Restrict format, ...);
+extern int __v2asprintf(char * _Nullable * _Nonnull str_ptr, const char * _Nonnull _Restrict format, ...);
 #pragma printflike asprintf
 #endif
 
@@ -249,8 +249,8 @@ extern int viscanf(const char * _Nonnull _Restrict format, va_list ap);
 extern int fiscanf(FILE * _Nonnull _Restrict s, const char * _Nonnull _Restrict format, ...);
 extern int vfiscanf(FILE * _Nonnull _Restrict s, const char * _Nonnull _Restrict format, va_list ap);
 
-extern int siscanf(const char * _Nullable _Restrict buffer, const char * _Nonnull _Restrict format, ...);
-extern int vsiscanf(const char * _Nullable _Restrict buffer, const char * _Nonnull _Restrict format, va_list ap);
+extern int siscanf(const char * _Nonnull _Restrict buffer, const char * _Nonnull _Restrict format, ...);
+extern int vsiscanf(const char * _Nonnull _Restrict buffer, const char * _Nonnull _Restrict format, va_list ap);
 
 #ifdef __VBCC__
 extern int __v2scanf(const char * _Nonnull _Restrict format, ...);
@@ -259,7 +259,7 @@ extern int __v2scanf(const char * _Nonnull _Restrict format, ...);
 extern int __v2fscanf(FILE * _Nonnull _Restrict s, const char * _Nonnull _Restrict format, ...);
 #pragma scanflike fscanf
 
-extern int __v2sscanf(char * _Nullable _Restrict buffer, const char * _Nonnull _Restrict format, ...);
+extern int __v2sscanf(const char * _Nonnull _Restrict buffer, const char * _Nonnull _Restrict format, ...);
 #pragma scanflike sscanf
 #endif
 
@@ -269,7 +269,7 @@ extern void perror(const char * _Nullable str);
 extern int remove(const char* _Nonnull path);
 extern int rename(const char* _Nonnull oldpath, const char* _Nonnull newpath);
 
-extern char * _Nullable tmpnam(char * _Nonnull filename);
+extern char * _Nullable tmpnam(char * _Nullable filename);
 extern char * _Nullable tmpnam_r(char * _Nonnull filename);
 
 extern FILE * _Nullable tmpfile(void);

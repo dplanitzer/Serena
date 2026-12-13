@@ -12,7 +12,7 @@
 
 
 #ifdef __VBCC__
-int __v2sscanf(char * _Nullable _Restrict buffer, const char * _Nonnull _Restrict format, ...)
+int __v2sscanf(const char * _Nonnull _Restrict buffer, const char * _Nonnull _Restrict format, ...)
 {
     va_list ap;
     

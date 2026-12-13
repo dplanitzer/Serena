@@ -9,10 +9,18 @@
 #include "__stdio.h"
 
 
-FILE *freopen(const char * _Nonnull _Restrict filename, const char * _Nonnull _Restrict mode, FILE * _Nonnull _Restrict s)
+FILE * _Nullable freopen(const char * _Nullable _Restrict filename, const char * _Nonnull _Restrict mode, FILE * _Nonnull _Restrict s)
 {
     __FILE_Mode sm;
     int r = EOF;
+
+    // C99 7.19.5.4: a NULL filename asks to change the mode of the stream. Which
+    // mode changes are permitted is implementation-defined. We don't support any
+    // and leave the stream unchanged.
+    if (filename == NULL) {
+        errno = ENOTSUP;
+        return NULL;
+    }
 
     if (__fopen_parse_mode(mode, &sm) == 0) {
         __flock(s);

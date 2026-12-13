@@ -12,7 +12,7 @@
 
 
 #ifdef __VBCC__
-int __v2sprintf(char * _Nullable _Restrict buffer, const char * _Nonnull _Restrict format, ...)
+int __v2sprintf(char * _Nonnull _Restrict buffer, const char * _Nonnull _Restrict format, ...)
 {
     va_list ap;
     
@@ -23,7 +23,7 @@ int __v2sprintf(char * _Nullable _Restrict buffer, const char * _Nonnull _Restri
 }
 #endif
 
-int siprintf(char * _Nullable _Restrict buffer, const char * _Nonnull _Restrict format, ...)
+int siprintf(char * _Nonnull _Restrict buffer, const char * _Nonnull _Restrict format, ...)
 {
     va_list ap;
     

@@ -9,7 +9,7 @@
 #include "__stdio.h"
 
 
-FILE *fdreopen(int ioc, const char * _Nonnull _Restrict mode, FILE * _Nonnull _Restrict s)
+FILE * _Nullable fdreopen(int ioc, const char * _Nonnull _Restrict mode, FILE * _Nonnull _Restrict s)
 {
     __FILE_Mode sm;
     int r = EOF;

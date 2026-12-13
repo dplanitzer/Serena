@@ -14,7 +14,7 @@
 
 
 #ifdef __VBCC__
-int __v2asprintf(char **str_ptr, const char * _Nonnull _Restrict format, ...)
+int __v2asprintf(char * _Nullable * _Nonnull str_ptr, const char * _Nonnull _Restrict format, ...)
 {
     va_list ap;
     
@@ -25,7 +25,7 @@ int __v2asprintf(char **str_ptr, const char * _Nonnull _Restrict format, ...)
 }
 #endif
 
-int asiprintf(char **str_ptr, const char * _Nonnull _Restrict format, ...)
+int asiprintf(char * _Nullable * _Nonnull str_ptr, const char * _Nonnull _Restrict format, ...)
 {
     va_list ap;
     
@@ -35,7 +35,7 @@ int asiprintf(char **str_ptr, const char * _Nonnull _Restrict format, ...)
     return r;
 }
 
-int vasiprintf(char **str_ptr, const char * _Nonnull _Restrict format, va_list ap)
+int vasiprintf(char * _Nullable * _Nonnull str_ptr, const char * _Nonnull _Restrict format, va_list ap)
 {
     const __FILE_Mode sm = __kStreamMode_Write | __kStreamMode_Truncate | __kStreamMode_Create | __kStreamMode_NoLocking;
     __Memory_FILE file;

@@ -9,7 +9,7 @@
 #include <stdio.h>
 
 
-char * _Nullable tmpnam(char * _Nonnull filename)
+char * _Nullable tmpnam(char * _Nullable filename)
 {
     static char gTmpnamBuffer[L_tmpnam];
 

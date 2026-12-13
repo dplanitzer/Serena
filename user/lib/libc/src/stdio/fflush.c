@@ -38,7 +38,7 @@ static int __fflush_locked(FILE* _Nonnull s)
     return r;
 }
 
-int fflush(FILE * _Nonnull s)
+int fflush(FILE * _Nullable s)
 {
     if (s) {
         return __fflush_locked(s);

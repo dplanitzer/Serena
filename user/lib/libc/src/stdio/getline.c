@@ -13,12 +13,12 @@
 #include <ext/math.h>
 
 
-ssize_t getline(char **line, size_t * _Nonnull _Restrict n, FILE * _Nonnull _Restrict s)
+ssize_t getline(char * _Nullable * _Nonnull _Restrict line, size_t * _Nonnull _Restrict n, FILE * _Nonnull _Restrict s)
 {
     return getdelim(line, n, '\n', s);
 }
 
-ssize_t getdelim(char **line, size_t * _Nonnull _Restrict n, int delimiter, FILE * _Nonnull _Restrict s)
+ssize_t getdelim(char * _Nullable * _Nonnull _Restrict line, size_t * _Nonnull _Restrict n, int delimiter, FILE * _Nonnull _Restrict s)
 {
     ssize_t r = -1;
     char* buf = *line;
