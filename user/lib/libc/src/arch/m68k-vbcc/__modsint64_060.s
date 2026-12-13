@@ -25,9 +25,12 @@ remainder_h equ     0
     tst.l   d0
     bne.s   .do_full_div
 
+    ; divsl.l is a signed 32 bit division. Both values must be in [0, 2^31)
     move.l  -16 + dividend_l(sp), d0
+    bmi.s   .do_full_div
     move.l  -16 + divisor_l(sp), d1
-    divsl.l d1, d1:d0       ; d0/d1 = remainder_l:quotient_l
+    bmi.s   .do_full_div
+    divsl.l d1, d1:d0       ; d1/d0 = remainder_l:quotient_l
     moveq.l #0, d0
     rts
 

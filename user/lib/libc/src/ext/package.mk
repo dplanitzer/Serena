@@ -5,7 +5,9 @@
 # Build variables
 #
 
-EXT_C_SOURCES := $(wildcard $(EXT_SOURCES_DIR)/*.c)
+# _divmod64.c is a kernel (libsc) only file. libc calls it through kei (see
+# arch/m68k-vbcc/divmod64_kei.c)
+EXT_C_SOURCES := $(filter-out $(EXT_SOURCES_DIR)/_divmod64.c,$(wildcard $(EXT_SOURCES_DIR)/*.c))
 
 EXT_OBJS := $(patsubst $(EXT_SOURCES_DIR)/%.c,$(EXT_OBJS_DIR)/%.o,$(EXT_C_SOURCES))
 EXT_DEPS := $(EXT_OBJS:.o=.d)

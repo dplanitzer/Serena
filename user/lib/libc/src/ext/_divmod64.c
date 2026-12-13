@@ -17,7 +17,6 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <ext/bit.h>
-#include <ext/math.h>
 
 
 /* q[0], r[0], u[0], and v[0] contain the LEAST significant halfwords.
@@ -184,6 +183,14 @@ void _divmodu64(const iu64_t _Nonnull dividend_divisor[2], iu64_t* _Nonnull _Res
     }
 #endif
 
+    // The dividend has fewer significant digits than the divisor and thus it is
+    // smaller than the divisor. __divmnu() doesn't support this case
+    if (m < n) {
+        if (remainder) remainder->u64 = dividend->u64;
+        quotient->u64 = 0ull;
+        return;
+    }
+
     if (__divmnu(q, r, u, v, m, n) != 0) {
         quotient->u64 = 0ull;
         if (remainder) remainder->u64 = 0ull;
@@ -219,8 +226,9 @@ void _divmods64(const iu64_t _Nonnull dividend_divisor[2], iu64_t* _Nonnull _Res
     const bool q_neg = (dividend->s64 < 0ll) ^ (divisor->s64 < 0ll);
     const bool r_neg = (dividend->s64 < 0ll);
 
-    xy_u[DIVIDEND].u64 = __abs(dividend->s64);
-    xy_u[DIVISOR].u64 = __abs(divisor->s64);
+    // Negate in unsigned arithmetic. This is well defined for LLONG_MIN too
+    xy_u[DIVIDEND].u64 = (dividend->s64 < 0ll) ? 0ull - dividend->u64 : dividend->u64;
+    xy_u[DIVISOR].u64 = (divisor->s64 < 0ll) ? 0ull - divisor->u64 : divisor->u64;
 
     _divmodu64(xy_u, quotient, remainder);
 

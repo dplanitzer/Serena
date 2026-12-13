@@ -27,7 +27,7 @@ remainder_h equ     0
 
     move.l  -16 + dividend_l(sp), d0
     move.l  -16 + divisor_l(sp), d1
-    divul.l d1, d1:d0       ; d0/d1 = remainder_l:quotient_l
+    divul.l d1, d1:d0       ; d1/d0 = remainder_l:quotient_l
     moveq.l #0, d0
     rts
 
