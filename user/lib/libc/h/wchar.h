@@ -19,11 +19,14 @@
 #include <_size.h>
 #include <_wchar.h>
 #include <_mbstate.h>
-#include <stdint.h>
+#include <_wchar_minmax.h>
 
 __CPP_BEGIN
 
 typedef __mbstate_t mbstate_t;
+
+// Incomplete type. Defined in time.h
+struct tm;
 
 typedef int wint_t;
 

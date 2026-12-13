@@ -10,6 +10,7 @@
 #define _STDINT_H 1
 
 #include <_dmdef.h>
+#include <_wchar_minmax.h>
 
 #define INT8_WIDTH 8
 #define INT16_WIDTH 16
@@ -119,10 +120,9 @@
 #define SIG_ATOMIC_MIN __INT_MIN
 #define SIG_ATOMIC_MAX __INT_MAX
 
-// wchar_t is an unsigned int (see _wchar.h)
+// wchar_t is an unsigned int (see _wchar.h). WCHAR_MIN and WCHAR_MAX are
+// defined in _wchar_minmax.h
 #define WCHAR_WIDTH __UINT_WIDTH
-#define WCHAR_MIN 0u
-#define WCHAR_MAX __UINT_MAX
 
 // wint_t is an int (see wchar.h)
 #define WINT_WIDTH __INT_WIDTH
