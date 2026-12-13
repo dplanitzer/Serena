@@ -16,7 +16,9 @@
 #include <_cmndef.h>
 #include <_mbstate.h>
 #include <_null.h>
+#ifdef _POSIX_SOURCE
 #include <_off.h>
+#endif
 #include <_size.h>
 #include <_ssize.h>
 #include <ext/queue.h>
@@ -32,7 +34,9 @@ __CPP_BEGIN
 #define FILENAME_MAX PATH_MAX
 #define BUFSIZ  1024
 
+#ifdef _POSIX_SOURCE
 #define P_tmpdir "/tmp"
+#endif
 #define L_tmpnam 256
 #define TMP_MAX 0x7ffffffe
 
@@ -118,7 +122,9 @@ extern FILE* _Nonnull _Stderr;
 extern FILE * _Nullable fopen(const char * _Nonnull _Restrict filename, const char * _Nonnull _Restrict mode);
 extern FILE * _Nullable freopen(const char * _Nullable _Restrict filename, const char * _Nonnull _Restrict mode, FILE * _Nonnull _Restrict s);
 
+#ifdef _POSIX_SOURCE
 extern FILE * _Nullable fdopen(int ioc, const char * _Nonnull mode);
+#endif
 extern FILE * _Nullable fdreopen(int ioc, const char * _Nonnull _Restrict mode, FILE * _Nonnull _Restrict s);
 
 // Creates a stream which uses the provided callbacks to implement the read,
@@ -132,7 +138,9 @@ extern FILE * _Nullable fopen_memory(FILE_Memory * _Nonnull _Restrict mem, const
 
 extern int fclose(FILE * _Nonnull s);
 
+#ifdef _POSIX_SOURCE
 extern int fileno(FILE * _Nonnull s);
+#endif
 extern int filemem(FILE * _Nonnull _Restrict s, FILE_MemoryQuery * _Nonnull _Restrict query);
 
 extern void setbuf(FILE * _Nonnull _Restrict s, char * _Nullable _Restrict buffer);
@@ -142,19 +150,23 @@ extern void clearerr(FILE * _Nonnull s);
 extern int feof(FILE * _Nonnull s);
 extern int ferror(FILE * _Nonnull s);
 
-extern off_t ftello(FILE * _Nonnull s);
 extern long ftell(FILE * _Nonnull s);
-
-extern int fseeko(FILE * _Nonnull s, off_t offset, int whence);
 extern int fseek(FILE * _Nonnull s, long offset, int whence);
 
+#ifdef _POSIX_SOURCE
+extern off_t ftello(FILE * _Nonnull s);
+extern int fseeko(FILE * _Nonnull s, off_t offset, int whence);
+#endif
+
 extern int fgetpos(FILE * _Nonnull _Restrict s, fpos_t * _Nonnull _Restrict pos);
-extern int fsetpos(FILE * _Nonnull _Restrict s, const fpos_t * _Nonnull _Restrict pos);
+extern int fsetpos(FILE * _Nonnull s, const fpos_t * _Nonnull pos);
 
 extern void rewind(FILE * _Nonnull s);
 
+#ifdef _POSIX_SOURCE
 extern ssize_t getline(char * _Nullable * _Nonnull _Restrict line, size_t * _Nonnull _Restrict n, FILE * _Nonnull _Restrict s);
 extern ssize_t getdelim(char * _Nullable * _Nonnull _Restrict line, size_t * _Nonnull _Restrict n, int delimiter, FILE * _Nonnull _Restrict s);
+#endif
 
 extern int fgetc(FILE * _Nonnull s);
 extern int getc(FILE * _Nonnull s);
@@ -175,6 +187,8 @@ extern size_t fwrite(const void * _Nonnull _Restrict buffer, size_t size, size_t
 extern int fflush(FILE * _Nullable s);
 
 extern int getchar(void);
+// Deprecated: gets() can not know the size of 'str' and so it overflows 'str' if
+// the input line is too long. C11 removed it. Use fgets(str, size, stdin) instead.
 extern char * _Nullable gets(char * _Nonnull str);
 
 extern int putchar(int ch);

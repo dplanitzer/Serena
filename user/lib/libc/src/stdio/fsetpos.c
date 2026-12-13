@@ -9,7 +9,7 @@
 #include "__stdio.h"
 
 
-int fsetpos(FILE * _Nonnull _Restrict s, const fpos_t * _Nonnull _Restrict pos)
+int fsetpos(FILE * _Nonnull s, const fpos_t * _Nonnull pos)
 {
     int r = EOF;
 
