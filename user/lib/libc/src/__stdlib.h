@@ -38,6 +38,7 @@ extern void __malloc_init(void);
 extern void __locale_init(void);
 extern void __proc_init(void);
 extern void __stdio_init(void);
+extern void __stdio_exit(void);
 extern void __env_init(char ** initial_envp);
 
 

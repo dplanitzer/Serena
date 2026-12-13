@@ -8,6 +8,7 @@
 
 #include "__stdio.h"
 #include <stdlib.h>
+#include <__stdlib.h>
 #include <serena/file.h>
 
 static __FD_FILE _StdinObj;
@@ -22,9 +23,12 @@ deque_t __gOpenFiles;
 mtx_t   __gOpenFilesLock;
 
 
-static void __stdio_exit(void)
+// Called by exit() after the atexit() handlers. It is not registered with
+// atexit() so that all ATEXIT_MAX slots are available to the program.
+void __stdio_exit(void)
 {
-    __iterate_open_files(__fflush);
+    // Flush with the stream locks held in case another vcpu is still writing
+    (void) fflush(NULL);
     // All open I/O channels will be automatically closed by the kernel when the
     // process terminates.
 }
@@ -88,5 +92,4 @@ void __stdio_init(void)
         __fopen_null_init(_Stderr, __kStreamMode_Write);
     }
 
-    atexit(__stdio_exit);
 }

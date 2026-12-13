@@ -61,6 +61,8 @@
 // Unicode code point (U+0000 - U+10FFFF) in at most 4 bytes.
 #define MB_LEN_MAX 4
 
+#ifdef _POSIX_SOURCE
 #define ATEXIT_MAX 32
+#endif
 
 #endif /* _LIMITS_H */
