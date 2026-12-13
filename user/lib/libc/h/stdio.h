@@ -157,11 +157,13 @@ extern ssize_t getline(char **line, size_t * _Nonnull _Restrict n, FILE * _Nonnu
 extern ssize_t getdelim(char **line, size_t * _Nonnull _Restrict n, int delimiter, FILE * _Nonnull _Restrict s);
 
 extern int fgetc(FILE * _Nonnull s);
+extern int getc(FILE * _Nonnull s);
 #define getc(s) fgetc(s)
 
 extern char * _Nullable fgets(char * _Nonnull _Restrict str, int count, FILE * _Nonnull _Restrict s);
 
 extern int fputc(int ch, FILE * _Nonnull s);
+extern int putc(int ch, FILE * _Nonnull s);
 #define putc(ch, s) fputc(ch, s)
 
 extern int fputs(const char * _Nonnull _Restrict str, FILE * _Nonnull _Restrict s);
