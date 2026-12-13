@@ -11,51 +11,42 @@
 
 
 ;-------------------------------------------------------------------------------
-; int64_t __rshsint64(int64_t x, int32_t s)
-; 64bit arithmetic shift right
+; long long _rshsint64(long long x, int s)
+; 64bit arithmetic shift right. Returns the result in d0 (high) / d1 (low).
+; d2 and d3 are preserved in the scratch registers a0 and a1.
 __rshsint64:
     inline
-    cargs #(12 + 4), rsi64_xh.l, rsi64_xl.l, rsi64_s.l
-        movem.l d5-d7, -(sp)
+    cargs rsi64_xh.l, rsi64_xl.l, rsi64_s.l
+        movem.l rsi64_xh(sp), d0-d1     ; d0 = high long, d1 = low long
+        move.l  d2, a0
+        move.l  rsi64_s(sp), d2
+        and.w   #63, d2                 ; d2 = s
+        beq.s   .done
+        cmp.w   #32, d2
+        bhs.s   .shift_by_32_or_more
 
-        move.l  rsi64_xh(sp), d0
-        move.l  rsi64_xl(sp), d1
+        ; 0 < s < 32: low = (low >> s) | (high << (32 - s)); high >>= s
+        move.l  d3, a1
+        move.l  d0, d3
+        lsr.l   d2, d1
+        asr.l   d2, d0
+        eor.w   #31, d2                 ; 31 - s
+        add.l   d3, d3
+        lsl.l   d2, d3                  ; high << (32 - s)
+        or.l    d3, d1
+        move.l  a1, d3
+        move.l  a0, d2
+        rts
 
-        move.l  rsi64_s(sp), d7
-        and.l   #$3f, d7
-        bne.s   .do_shift
-        ; Shift by 0 -> nothing to do
-        bra.s   .done
-
-.do_shift:
-        cmp.l   #32, d7
-        blt.s   .shift_by_less_than_32
-        ; Shift by >= 32 bits -> high word == 0; shift low word
-        sub.b   #32, d7
+.shift_by_32_or_more:
+        ; 32 <= s < 64: low = high >> (s - 32); high = sign of high
+        and.w   #31, d2                 ; s - 32
         move.l  d0, d1
-        asr.l   d7, d1
-        tst.l   d0
-        bmi.s   .shift_neg_by_at_least_32
-        moveq.l #0, d0
-        bra.s   .done
-
-.shift_neg_by_at_least_32:
-        moveq.l #0, d0
-        not.l   d0
-        bra.s   .done
-
-.shift_by_less_than_32:
-        ; Shift by < 32 bits -> extract N top bits from high word; insert in low word; shift high and low word
-        move.l  #32, d5
-        sub.l   d7, d5
-        bfextu  d0{d5:d7}, d6
-
-        asr.l   d7, d0
-        lsr.l   d7, d1
-        
-        bfins   d6, d1{0:d7}
+        asr.l   d2, d1
+        add.l   d0, d0                  ; X = sign bit
+        subx.l  d0, d0                  ; high = 0 or -1
 
 .done:
-        movem.l (sp)+, d5-d7
+        move.l  a0, d2
         rts
     einline

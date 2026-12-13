@@ -10,9 +10,9 @@
 #define _KPI_KEI_H 1
 
 // The Kernel Express Interface
-#define KEI_asr64           0   // long long _rshint64(long long x, int s)
-#define KEI_lsr64           1   // long long _rshint64(long long x, int s)
-#define KEI_lsl64           2   // long long _lshint64(long long x, int s)
+#define KEI_asr64           0   // long long _rshsint64(long long x, int s)
+#define KEI_lsr64           1   // unsigned long long _rshuint64(unsigned long long x, int s)
+#define KEI_lsl64           2   // long long _lshint64(long long x, int s), unsigned long long _lshuint64(unsigned long long x, int s)
 
 #define KEI_divs64          3   // int64_t _divs64(int64_t dividend, int64_t divisor)
 #define KEI_divu64          4   // uint64_t _divu64(uint64_t dividend, uint64_t divisor)
