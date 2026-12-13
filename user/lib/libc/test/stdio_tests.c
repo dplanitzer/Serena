@@ -99,3 +99,112 @@ void fgets_test(int argc, char *argv[])
 
     fclose(fp);
 }
+
+
+static const char* gCbData;
+
+// Read callback of a stream without seek, write and close callbacks
+static ssize_t cb_read(void* self, void* buf, ssize_t n)
+{
+    ssize_t i = 0;
+
+    while (i < n && *gCbData != '\0') {
+        ((char*)buf)[i++] = *gCbData++;
+    }
+    return i;
+}
+
+void fopen_memory_edge_cases_test(int argc, char *argv[])
+{
+    static char area[32];
+    char buf[32];
+    FILE_Memory mem;
+    FILE_MemoryQuery q;
+    FILE* fp;
+
+
+    // Zero-fill gap with a fixed size store. The store is the first half of
+    // 'area'. The second half detects writes past the end of the store.
+    memset(area, 'g', sizeof(area));
+    mem.base = area;
+    mem.initialEof = 0;
+    mem.initialCapacity = 16;
+    mem.maximumCapacity = 16;
+    mem.options = 0;
+
+    fp = fopen_memory(&mem, "w+");
+    assert_not_null(fp);
+    assert_int_eq(4, fwrite("abcd", 1, 4, fp));
+    assert_int_eq(0, fseek(fp, 24, SEEK_SET));     // EOF moves beyond the store
+    assert_eof(fputc('x', fp));                     // no room beyond the store
+    rewind(fp);
+    memset(buf, 'z', sizeof(buf));
+    assert_int_eq(24, fread(buf, 1, sizeof(buf), fp));
+    assert_int_eq(0, memcmp(buf, "abcd", 4));
+    for (int i = 4; i < 24; i++) {
+        assert_int_eq(0, buf[i]);
+    }
+    assert_int_eq('z', buf[24]);
+    for (int i = 16; i < 32; i++) {
+        assert_int_eq('g', area[i]);
+    }
+    fclose(fp);
+
+
+    // Single-byte reads stop at EOF and not at the end of the store
+    memcpy(area, "hello", 5);
+    mem.initialEof = 5;
+    fp = fopen_memory(&mem, "r");
+    assert_not_null(fp);
+    for (int i = 0; i < 5; i++) {
+        assert_int_eq("hello"[i], fgetc(fp));
+    }
+    assert_eof(fgetc(fp));
+    fclose(fp);
+
+
+    // ungetc() on an unbuffered stream doesn't seek. ftell() and fread()
+    // take the pushed back character into account
+    fp = fopen_memory(&mem, "r");
+    assert_not_null(fp);
+    assert_int_eq('h', fgetc(fp));
+    assert_int_eq('X', ungetc('X', fp));
+    assert_long_eq(0, ftell(fp));
+    assert_int_eq('X', fgetc(fp));
+    assert_int_eq('Y', ungetc('Y', fp));
+    assert_int_eq(3, fread(buf, 1, 3, fp));
+    assert_int_eq(0, memcmp(buf, "Yel", 3));
+    fclose(fp);
+
+
+    // Append mode writes to the end of the file even after a seek
+    fp = fopen_memory(&mem, "a+");
+    assert_not_null(fp);
+    assert_int_eq(0, fseek(fp, 0, SEEK_SET));
+    assert_int_eq('!', fputc('!', fp));
+    assert_int_eq(0, filemem(fp, &q));
+    assert_size_eq(6, q.eof);
+    assert_int_eq(0, memcmp(area, "hello!", 6));
+    fclose(fp);
+
+
+    // ungetc() works with a stream that has no seek callback
+    static const FILE_Callbacks cb = {cb_read, NULL, NULL, NULL};
+    gCbData = "ab";
+    fp = fopen_callbacks(NULL, &cb, "r");
+    assert_not_null(fp);
+    assert_int_eq('a', fgetc(fp));
+    assert_int_eq('a', ungetc('a', fp));
+    assert_int_eq('a', fgetc(fp));
+    assert_int_eq('b', fgetc(fp));
+    assert_eof(fgetc(fp));
+    fclose(fp);
+
+
+    // asprintf() allocates the string
+    char* str = NULL;
+    assert_int_eq(2, asprintf(&str, "%d", 42));
+    assert_not_null(str);
+    assert_int_eq(0, strcmp(str, "42"));
+    free(str);
+}

@@ -26,20 +26,20 @@ static ssize_t __fread(FILE* _Nonnull _Restrict s, void * _Nonnull _Restrict buf
         return 0;
     }
 
-    if (s->flags.bufferMode == _IONBF) {
-        if (s->ugbCount > 0) {
-            if (__fget_ugb(&dst[0], s) == EOF) {
-                return EOF;
-            }
-
-            dst++;
-            nbytes--;
-            if (nbytes == 0) {
-                return 1;
-            }
+    // A pushed back character comes first
+    if (s->ugbCount > 0) {
+        __fget_ugb(&dst[0], s);
+        dst++;
+        nbytes--;
+        nread++;
+        if (nbytes == 0) {
+            return nread;
         }
+    }
 
-        return s->cb.read(s->context, dst, nbytes);
+    if (s->flags.bufferMode == _IONBF) {
+        r = s->cb.read(s->context, dst, nbytes);
+        return (r <= 0) ? ((nread > 0) ? nread : r) : nread + r;
     }
 
     // _IOLBF or _IOFBF

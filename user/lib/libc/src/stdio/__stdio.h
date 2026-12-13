@@ -83,10 +83,11 @@ typedef struct __Memory_FILE_Vars {
     char* _Nullable store;
     size_t          currentCapacity;        // current capacity of the backing store
     size_t          maximumCapacity;        // maximum permissible backing store capacity
-    size_t          eofPosition;            // has to be >= storeCapacity
+    size_t          eofPosition;            // may be > currentCapacity: the range [currentCapacity, eofPosition) is the zero-fill gap
     size_t          currentPosition;        // is kept in the range 0...eofPosition
     struct {
         unsigned int freeOnClose:1;
+        unsigned int append:1;              // all writes go to the end of the file
     }               flags;
 } __Memory_FILE_Vars;
 
@@ -196,6 +197,7 @@ if ((__self)->cb.seek == NULL) { \
 (__self)->bufferCount = 0; \
 (__self)->bufferIndex = 0
 
+// Returns the pushed back character. Expects that 's' ugbCount > 0
 extern int __fget_ugb(char* _Nonnull _Restrict pch, FILE * _Nonnull _Restrict s);
 extern int __ungetc(int ch, FILE * _Nonnull s);
 

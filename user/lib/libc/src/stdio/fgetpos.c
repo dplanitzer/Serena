@@ -33,7 +33,7 @@ off_t __fgetlogicalpos(FILE * _Nonnull s)
 
             case __kStreamDirection_In:
                 // physical file position is aligned with the end of the buffer (bufferCount)
-                return phys_pos - (off_t)(s->bufferCount - s->bufferIndex);
+                return phys_pos - (off_t)(s->bufferCount - s->bufferIndex) - (off_t)s->ugbCount;
 
             case __kStreamDirection_Unknown:
                 // buffer is guaranteed to be empty in this case

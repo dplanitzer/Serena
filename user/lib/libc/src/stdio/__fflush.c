@@ -26,6 +26,7 @@ int __fsetdir(FILE * _Nonnull s, int dir)
 
         case __kStreamDirection_In:
             __fdiscard(s);
+            __fdiscard_ugb(s);
             break;
 
         case __kStreamDirection_Out:

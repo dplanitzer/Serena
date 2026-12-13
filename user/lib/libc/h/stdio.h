@@ -66,7 +66,12 @@ typedef struct FILE_Callbacks {
 
 // A memory-backed stream
 typedef struct FILE_Memory {
-    void* _Nullable     base;               // the (initial) memory block. The block will be reallocated if necessary and the current capacity is < maximumCapacity
+    // The (initial) memory block. NULL if initialCapacity is 0. The block is
+    // reallocated if necessary and the current capacity is < maximumCapacity.
+    // It must be a malloc()'d block in this case. Note that 'base' is stale
+    // after a reallocation: use filemem() before fclose() to get the current
+    // block if the stream doesn't free it (no _IOM_FREE_ON_CLOSE).
+    void* _Nullable     base;
     size_t              initialEof;         // initial file size. A fwrite() issued to a stream right after opening in append mode will write data starting at this location
     size_t              initialCapacity;    // Capacity of the initial memory block. This is the size to which a file will grow before an attempt is made to allocate a bigger block
     size_t              maximumCapacity;    // max size to which the memory block is allowed to grow. If initialCapacity == maximumCapacity then the stream will not grow the memory block

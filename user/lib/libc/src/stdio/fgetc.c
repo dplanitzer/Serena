@@ -17,13 +17,13 @@
 // Returns 1 on success; 0 on EOF; -1 on error
 ssize_t __fgetc(char* _Nonnull _Restrict pch, FILE * _Nonnull _Restrict s)
 {
+    // A pushed back character comes first
+    if (s->ugbCount > 0) {
+        return __fget_ugb(pch, s);
+    }
+
     if (s->flags.bufferMode == _IONBF) {
-        if (s->ugbCount == 0) {
-            return s->cb.read(s->context, pch, 1);
-        }
-        else {
-            return __fget_ugb(pch, s);
-        }
+        return s->cb.read(s->context, pch, 1);
     }
 
     // _IONBF or _IOLBF
