@@ -95,4 +95,9 @@ void strtol_test(int argc, char *argv[])
     assert_long_eq(-42l, atol("\t-42"));
     assert_long_eq(LONG_MAX, atol("2147483647"));
     assert_long_eq(LONG_MIN, atol("-2147483648"));
+    assert_long_long_eq(-42ll, atoll(" -42xyz"));
+    assert_long_long_eq(LLONG_MAX, atoll("9223372036854775807"));
+    assert_long_long_eq(LLONG_MIN, atoll("-9223372036854775808"));
+    assert_long_long_eq(LLONG_MAX, atoll("99999999999999999999"));
+    assert_long_long_eq(LLONG_MIN, atoll("-99999999999999999999"));
 }
