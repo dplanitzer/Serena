@@ -19,6 +19,10 @@ int __strtoi64(const char * _Nonnull _Restrict str, char * _Nonnull * _Nullable 
     int r = 0;
 
     if ((base < 2 && base != 0) || base > 36) {
+        // No conversion. Make sure that the caller doesn't see an undefined end pointer
+        if (str_end) {
+            *str_end = (char*)str;
+        }
         *result = 0ll;
         return EINVAL;
     }
@@ -49,6 +53,7 @@ int __strtoi64(const char * _Nonnull _Restrict str, char * _Nonnull * _Nullable 
         base = 16;
     }
     else if ((base == 0 || base == 2) && (str[0] == '0' && (str[1] == 'b' || str[1] == 'B'))) {
+        // C23 binary prefix. C99 doesn't know it and would end at the 'b'
         zero_end = str + 1;
         str += 2;
         base = 2;

@@ -74,6 +74,7 @@ void strtol_test(int argc, char *argv[])
     s = " -12a";    assert_long_eq(-12, strtol(s, &end, 10));   assert_ptr_eq(s + 4, end);
     s = " +";       assert_long_eq(0, strtol(s, &end, 10));     assert_ptr_eq(s, end);
     s = "xyz";      assert_long_eq(0, strtol(s, &end, 10));     assert_ptr_eq(s, end);
+    s = "12";       assert_long_eq(0, strtol(s, &end, 1));      assert_ptr_eq(s, end);
     s = "0";        assert_ulong_eq(0, strtoul(s, &end, 0));    assert_ptr_eq(s + 1, end);
     s = "0xg";      assert_ulong_eq(0, strtoul(s, &end, 0));    assert_ptr_eq(s + 1, end);
     s = "0";        assert_long_long_eq(0, strtoll(s, &end, 0));    assert_ptr_eq(s + 1, end);
