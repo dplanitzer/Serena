@@ -41,12 +41,12 @@ static locale_t __LOCALE_C = {
     {'C', '\0', '\0', '\0', '\0', '\0', '\0', '\0', '\0', '\0'}
 };
 
-locale_t* _Nonnull   __CUR_LC;           // qe is always NULL
-queue_t                __FIRST_LIBC_LC;    // libc defined locales
-queue_t                __FIRST_USER_LC;    // user defined locales
-struct lconv         __TMP_LCONV;        // used as a temp buffer
-unsigned int         __UNIQUE_ID_LC;        // unique id used as the name of a user defined locale
-mtx_t                __MTX_LC;
+locale_t* _Nonnull  __CUR_LC;           // current locale. Points to a locale in __FIRST_LIBC_LC or __FIRST_USER_LC
+queue_t             __FIRST_LIBC_LC;    // libc defined locales
+queue_t             __FIRST_USER_LC;    // user defined locales
+struct lconv        __TMP_LCONV;        // used as a temp buffer
+unsigned int        __UNIQUE_ID_LC;     // unique id used as the name of a user defined locale
+mtx_t               __MTX_LC;
 
 
 void __locale_init(void)

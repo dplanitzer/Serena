@@ -26,11 +26,11 @@ typedef struct locale {
 } locale_t;
 
 
-extern locale_t* _Nonnull   __CUR_LC;           // qe is always NULL
+extern locale_t* _Nonnull   __CUR_LC;           // current locale. Points to a locale in __FIRST_LIBC_LC or __FIRST_USER_LC
 extern queue_t              __FIRST_LIBC_LC;    // libc defined locales
 extern queue_t              __FIRST_USER_LC;    // user defined locales
 extern struct lconv         __TMP_LCONV;        // used as a temp buffer
-extern unsigned int         __UNIQUE_ID_LC;        // unique id used as the name of a user defined locale
+extern unsigned int         __UNIQUE_ID_LC;     // unique id used as the name of a user defined locale
 extern mtx_t                __MTX_LC;
 
 
