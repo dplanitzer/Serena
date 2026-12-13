@@ -10,6 +10,10 @@
 #define _LIMITS_H 1
 
 #include <_dmdef.h>
+#ifdef _POSIX_SOURCE
+// POSIX: PATH_MAX, NAME_MAX, etc
+#include <kpi/syslimits.h>
+#endif
 
 #define BOOL_WIDTH  1
 

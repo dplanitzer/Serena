@@ -23,7 +23,6 @@
 #include <_ssize.h>
 #include <ext/queue.h>
 #include <kpi/_seek.h>
-#include <kpi/syslimits.h>
 #include <serena/mtx.h>
 #include <stdarg.h>
 
@@ -31,7 +30,7 @@ __CPP_BEGIN
 
 #define EOF (-1)
 #define FOPEN_MAX 16
-#define FILENAME_MAX PATH_MAX
+#define FILENAME_MAX 1024  // must match PATH_MAX in kpi/syslimits.h
 #define BUFSIZ  1024
 
 #ifdef _POSIX_SOURCE

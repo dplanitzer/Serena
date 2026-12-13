@@ -8,10 +8,10 @@
 
 #include "run_proc.h"
 #include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <kpi/syslimits.h>
 #include <serena/clock.h>
 #include <serena/host.h>
 #include <serena/process.h>
