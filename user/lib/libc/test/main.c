@@ -81,6 +81,7 @@ extern void sig_send_no_perm_test(int argc, char *argv[]);
 extern void stdarg_test(int argc, char *argv[]);
 
 // stdio
+extern void fgets_test(int argc, char *argv[]);
 extern void fopen_memory_fixed_size_test(int argc, char *argv[]);
 extern void fopen_memory_variable_size_test(int argc, char *argv[]);
 
@@ -122,6 +123,8 @@ static const test_t gTests[] = {
     {"excpt_handler", excpt_handler_test, false},
     {"excpt_raise", excpt_raise_test, false},
     {"excpt_ret", excpt_return_test, false},
+
+    {"fgets", fgets_test, false},
 
     {"file", overwrite_file_test, false},
 

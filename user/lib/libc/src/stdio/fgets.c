@@ -9,12 +9,13 @@
 #include "__stdio.h"
 
 
-char * _Nonnull fgets(char * _Nonnull _Restrict str, int count, FILE * _Nonnull _Restrict s)
+char * _Nullable fgets(char * _Nonnull _Restrict str, int count, FILE * _Nonnull _Restrict s)
 {
     char* r = NULL;
+    char* p = str;
     int nBytesToRead = count - 1;
     int nBytesRead = 0;
-    ssize_t res;
+    ssize_t res = 1;
     char ch;
 
     __flock(s);
@@ -35,22 +36,26 @@ char * _Nonnull fgets(char * _Nonnull _Restrict str, int count, FILE * _Nonnull 
                 break;
             }
 
-            *str++ = ch;
+            *p++ = ch;
             nBytesRead++;
             if (ch == '\n') {
                 break;
             }
         }
 
-        if (nBytesRead > 0) {
-            *str = '\0';
-            r = str;
-        }
-        else if (res == 0) {
-            s->flags.hasEof = 1;
+        if (res < 0) {
+            // C99: the array contents are indeterminate and NULL is returned
+            // on a read error, even if some characters were read
+            s->flags.hasError = 1;
         }
         else {
-            s->flags.hasError = 1;
+            if (res == 0) {
+                s->flags.hasEof = 1;
+            }
+            if (nBytesRead > 0) {
+                *p = '\0';
+                r = str;
+            }
         }
     }
     else {

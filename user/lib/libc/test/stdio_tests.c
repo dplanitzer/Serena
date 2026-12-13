@@ -63,3 +63,39 @@ void fopen_memory_variable_size_test(int argc, char *argv[])
     assert_not_eof(filemem(fp, &q));
     printf("base: %#p, eof: %zu, capacity: %zu\n", q.base, q.eof, q.capacity);
 }
+
+void fgets_test(int argc, char *argv[])
+{
+    static char data[] = "ab\ncd";
+    char buf[8];
+    FILE_Memory mem;
+
+    mem.base = data;
+    mem.initialEof = 5;
+    mem.initialCapacity = 5;
+    mem.maximumCapacity = 5;
+    mem.options = 0;
+
+    FILE* fp = fopen_memory(&mem, "r");
+    assert_not_null(fp);
+
+    // Returns the start of the buffer and keeps the '\n'
+    assert_ptr_eq(buf, fgets(buf, sizeof(buf), fp));
+    assert_int_eq(0, strcmp(buf, "ab\n"));
+    assert_false(feof(fp));
+
+    // Last line without '\n' sets the EOF indicator right away
+    assert_ptr_eq(buf, fgets(buf, sizeof(buf), fp));
+    assert_int_eq(0, strcmp(buf, "cd"));
+    assert_true(feof(fp));
+    assert_null(fgets(buf, sizeof(buf), fp));
+
+    // Reads at most count - 1 characters
+    rewind(fp);
+    assert_ptr_eq(buf, fgets(buf, 2, fp));
+    assert_int_eq(0, strcmp(buf, "a"));
+    assert_ptr_eq(buf, fgets(buf, 1, fp));
+    assert_char_eq('\0', buf[0]);
+
+    fclose(fp);
+}
