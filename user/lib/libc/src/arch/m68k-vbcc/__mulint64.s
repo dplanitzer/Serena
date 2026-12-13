@@ -13,6 +13,7 @@
     xdef __mulsint64_060
     xdef __muluint64_020
     xdef __muluint64_060
+    xdef __mul_ui32_64      ; used by the kernel's MC68060 unimplemented integer instruction handler
 
 
 ;-------------------------------------------------------------------------------

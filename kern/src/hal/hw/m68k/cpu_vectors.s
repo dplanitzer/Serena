@@ -46,6 +46,7 @@
 
 
     xdef _cpu_vector_table
+    xdef __cpu_exception
     xdef __excpt_return
 
     xdef _sig_urgent
@@ -116,7 +117,7 @@ _cpu_vector_table:
     dc.l __cpu_exception                ; 58, PMMU Access Level Violation Error (68851)
     dc.l __cpu_exception                ; 59, Reserved
     dc.l __cpu_exception                ; 60, Unimplemented Effective Address (68060)
-    dc.l __cpu_exception                ; 61, Unimplemented Integer Instruction (68060)
+    dc.l __cpu_exception                ; 61, Unimplemented Integer Instruction (68060); (will be set to __cpu_unimpl_integer_060 on 68060 systems)
     dc.l __cpu_exception                ; 62, Reserved
     dc.l __cpu_exception                ; 63, Reserved
     dcb.l 192, __cpu_exception          ; 64, User-Defined Vectors (192)

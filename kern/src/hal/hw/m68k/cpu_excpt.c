@@ -53,7 +53,7 @@ static int get_ecode(int cpu_family, int cpu_code, excpt_frame_t* _Nonnull efp)
         case CPU_VEC_LINE_A:
         case CPU_VEC_PMMU_ACCESS:     // MC68851 PMMU is turned off and user space tries ot execute a PVALID instruction
         case CPU_VEC_UNIMPL_EA:       // MC68060  (TBD) -> 68060SP
-        case CPU_VEC_UNIMPL_INST:     // MC68060  (TBD) -> 68060SP
+        case CPU_VEC_UNIMPL_INST:     // MC68060  64 bit MULx.L/DIVx.L are emulated by __cpu_unimpl_integer_060. Everything else -> (TBD) 68060SP
         case CPU_VEC_EMU_INT:         // MC68060  (TBD) -> 68060SP
             return EXCPT_ILLEGAL_INSTRUCTION;
 

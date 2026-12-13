@@ -16,6 +16,7 @@
     xref _cpu_probe_family
     xref _sys_desc_init
     xref _cpu_vector_table
+    xref __cpu_unimpl_integer_060
 
     xdef _Reset
     xdef _cpu_non_recoverable_error
@@ -58,6 +59,13 @@ _Reset:
         jmp     _cpu_non_recoverable_error
 
 .3:
+        ; The MC68060 doesn't implement the 64 bit forms of MULx.L and DIVx.L.
+        ; Emulate them in the unimplemented integer instruction handler
+        cmp.b   #CPU_FAMILY_68060, d0
+        bne.s   .4
+        move.l  #__cpu_unimpl_integer_060, CPU_VECTORS_BASE+(61*4)
+
+.4:
         ; Initialize the system description
         move.l  d0, -(sp)
         move.l  #BOOT_SERVICES_MEM_TOP, -(sp)
