@@ -13,7 +13,7 @@
 __STATIC_ASSERT(sizeof(long double) == sizeof(double), long_double_is_double);
 
 
-long double strtold(const char * _Restrict str, char ** _Restrict str_end)
+long double strtold(const char * _Nonnull _Restrict str, char * _Nonnull * _Nullable _Restrict str_end)
 {
     return strtod(str, str_end);
 }

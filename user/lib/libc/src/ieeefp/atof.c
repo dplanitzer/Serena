@@ -9,7 +9,7 @@
 #include <stdlib.h>
 
 
-double atof(const char *str)
+double atof(const char * _Nonnull str)
 {
     return strtod(str, NULL);
 }

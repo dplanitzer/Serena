@@ -10,7 +10,7 @@
 #include "__malloc.h"
 
 
-void *realloc(void *ptr, size_t new_size)
+void * _Nullable realloc(void * _Nullable ptr, size_t new_size)
 {
     __malloc_lock();
     void* np = __lsta_realloc(__gMainAllocator, ptr, new_size);

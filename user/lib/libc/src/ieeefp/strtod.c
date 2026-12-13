@@ -1109,7 +1109,7 @@ retlow1:
 
 
  double
-strtod(const char * _Restrict s00, char ** _Restrict se)
+strtod(const char * _Nonnull _Restrict s00, char * _Nonnull * _Nullable _Restrict se)
 {
 	int bb2, bb5, bbe, bd2, bd5, bbbits, bs2, c, e, e1;
 	int esign, i, j, k, nd, nd0, nf, nz, nz0, nz1, sign;

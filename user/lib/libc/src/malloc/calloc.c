@@ -11,7 +11,7 @@
 #include "__malloc.h"
 
 
-void *calloc(size_t num, size_t size)
+void * _Nullable calloc(size_t num, size_t size)
 {
     const size_t len = num * size;
     void *p = malloc(len);

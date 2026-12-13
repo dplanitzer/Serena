@@ -12,7 +12,7 @@
 #include <stdlib.h>
 
 
-float strtof(const char * _Restrict str, char ** _Restrict str_end)
+float strtof(const char * _Nonnull _Restrict str, char * _Nonnull * _Nullable _Restrict str_end)
 {
     const double dr = strtod(str, str_end);
     float r;

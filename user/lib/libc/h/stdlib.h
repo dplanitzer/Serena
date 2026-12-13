@@ -38,25 +38,25 @@ _Noreturn extern void abort(void);
 #define MB_CUR_MAX ((size_t)4)
 
 
-extern int atexit(void (*func)(void));
+extern int atexit(void (* _Nonnull func)(void));
 _Noreturn extern void exit(int status);
 _Noreturn extern void _Exit(int status);
 
 
-extern double atof(const char *str);
-extern int atoi(const char *str);
-extern long atol(const char *str);
-extern long long atoll(const char *str);
+extern double atof(const char * _Nonnull str);
+extern int atoi(const char * _Nonnull str);
+extern long atol(const char * _Nonnull str);
+extern long long atoll(const char * _Nonnull str);
 
-extern long strtol(const char * _Restrict str, char ** _Restrict str_end, int base);
-extern long long strtoll(const char * _Restrict str, char ** _Restrict str_end, int base);
+extern long strtol(const char * _Nonnull _Restrict str, char * _Nonnull * _Nullable _Restrict str_end, int base);
+extern long long strtoll(const char * _Nonnull _Restrict str, char * _Nonnull * _Nullable _Restrict str_end, int base);
 
-extern unsigned long strtoul(const char * _Restrict str, char ** _Restrict str_end, int base);
-extern unsigned long long strtoull(const char * _Restrict str, char ** _Restrict str_end, int base);
+extern unsigned long strtoul(const char * _Nonnull _Restrict str, char * _Nonnull * _Nullable _Restrict str_end, int base);
+extern unsigned long long strtoull(const char * _Nonnull _Restrict str, char * _Nonnull * _Nullable _Restrict str_end, int base);
 
-extern float strtof(const char * _Restrict str, char ** _Restrict str_end);
-extern double strtod(const char * _Restrict str, char ** _Restrict str_end);
-extern long double strtold(const char * _Restrict str, char ** _Restrict str_end);
+extern float strtof(const char * _Nonnull _Restrict str, char * _Nonnull * _Nullable _Restrict str_end);
+extern double strtod(const char * _Nonnull _Restrict str, char * _Nonnull * _Nullable _Restrict str_end);
+extern long double strtold(const char * _Nonnull _Restrict str, char * _Nonnull * _Nullable _Restrict str_end);
 
 
 #define RAND_MAX 0x7fffffff
@@ -64,24 +64,24 @@ extern long double strtold(const char * _Restrict str, char ** _Restrict str_end
 extern void srand(unsigned int seed);
 extern int rand(void);
 #ifdef _POSIX_SOURCE
-extern int rand_r(unsigned int *seed);
+extern int rand_r(unsigned int * _Nonnull seed);
 #endif
 
 
-extern char *getenv(const char *name);
+extern char * _Nullable getenv(const char * _Nonnull name);
 
 #ifdef _POSIX_SOURCE
-extern int setenv(const char *name, const char *value, int overwrite);
-extern int unsetenv(const char *name);
+extern int setenv(const char * _Nonnull name, const char * _Nonnull value, int overwrite);
+extern int unsetenv(const char * _Nonnull name);
 
 // These enviornment related APIs are broken by design. Their use is strongly
 // discouraged and code which uses these functions should be updated to use the
 // environment related functions listed above.
-extern char **environ;
-extern int putenv(char *str);
+extern char * _Nullable * _Nonnull environ;
+extern int putenv(char * _Nonnull str);
 #endif
 
-extern int system(const char *string);
+extern int system(const char * _Nullable string);
 
 __CPP_END
 

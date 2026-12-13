@@ -36,7 +36,7 @@ char* _Nullable __getenv(const char *_Nonnull name, size_t nMaxChars, ssize_t* _
 
 
 
-char *getenv(const char *name)
+char * _Nullable getenv(const char * _Nonnull name)
 {
     ssize_t idx;
     return __getenv(name, strlen(name), &idx);

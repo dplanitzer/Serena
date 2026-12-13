@@ -87,7 +87,7 @@ static void __qsort(uint8_t* values, long lo, long hi, size_t size, compare_to_t
 }
 
 
-void qsort(void* values, size_t count, size_t size, int (*comp)(const void*, const void*))
+void qsort(void * _Nonnull values, size_t count, size_t size, int (* _Nonnull comp)(const void * _Nonnull, const void * _Nonnull))
 {
     if (count > 1 && size > 0 && comp && values) {
         swap_t swap;

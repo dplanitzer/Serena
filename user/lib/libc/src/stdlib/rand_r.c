@@ -11,7 +11,7 @@
 
 #if 1
 // SHR3 random number generator
-int rand_r(unsigned int *seed)
+int rand_r(unsigned int * _Nonnull seed)
 {
     int shr3;
 
@@ -35,7 +35,7 @@ int rand_r(unsigned int *seed)
 // Random number generators: good ones are hard to find
 // ACM October 1988 Volume 31 Number 10
 // Page 1195
-int rand_r(unsigned int *seed)
+int rand_r(unsigned int * _Nonnull seed)
 {
     int iSeed = *((int*)seed);
     const int a = 16807;

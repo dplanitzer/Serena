@@ -10,7 +10,7 @@
 #include "__malloc.h"
 
 
-void free(void *ptr)
+void free(void * _Nullable ptr)
 {
     __malloc_lock();
     __lsta_dealloc(__gMainAllocator, ptr);

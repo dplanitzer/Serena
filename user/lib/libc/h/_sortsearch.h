@@ -14,10 +14,10 @@
 
 __CPP_BEGIN
 
-extern void* bsearch(const void *key, const void *values, size_t count, size_t size,
-                        int (*comp)(const void*, const void*));
-extern void qsort(void* values, size_t count, size_t size,
-                        int (*comp)(const void*, const void*));
+extern void * _Nullable bsearch(const void * _Nonnull key, const void * _Nonnull values, size_t count, size_t size,
+                        int (* _Nonnull comp)(const void * _Nonnull, const void * _Nonnull));
+extern void qsort(void * _Nonnull values, size_t count, size_t size,
+                        int (* _Nonnull comp)(const void * _Nonnull, const void * _Nonnull));
 
 __CPP_END
 

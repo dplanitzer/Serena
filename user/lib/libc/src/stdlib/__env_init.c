@@ -8,7 +8,7 @@
 
 #include <__stdlib.h>
 
-char**  environ;
+char * _Nullable * _Nonnull  environ;
 size_t  __gEnvironCount;
 char**  __gInitialEnviron;
 

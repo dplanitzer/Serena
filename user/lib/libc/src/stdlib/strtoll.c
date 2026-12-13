@@ -11,7 +11,7 @@
 #include <__itoa.h>
 
 
-long long strtoll(const char * _Restrict str, char ** _Restrict str_end, int base)
+long long strtoll(const char * _Nonnull _Restrict str, char * _Nonnull * _Nullable _Restrict str_end, int base)
 {
     long long r;
     const int err = __strtoi64(str, str_end, base, &r);
@@ -23,7 +23,7 @@ long long strtoll(const char * _Restrict str, char ** _Restrict str_end, int bas
     return r;
 }
 
-long long atoll(const char *str)
+long long atoll(const char * _Nonnull str)
 {
     long long r;
     const int err = __strtoi64(str, NULL, 10, &r);

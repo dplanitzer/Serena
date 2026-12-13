@@ -11,7 +11,7 @@
 
 
 // <https://en.wikipedia.org/wiki/Binary_search_algorithm>
-void* bsearch(const void *key, const void *ptr, size_t count, size_t size, int (*comp)(const void*, const void*))
+void * _Nullable bsearch(const void * _Nonnull key, const void * _Nonnull ptr, size_t count, size_t size, int (* _Nonnull comp)(const void * _Nonnull, const void * _Nonnull))
 {
     if (count == 0 || size == 0 || comp == NULL || key == NULL || ptr == NULL) {
         return NULL;

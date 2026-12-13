@@ -83,7 +83,7 @@ static char* _Nullable __createenventry(const char* _Nonnull name, const char* _
 
 
 
-int setenv(const char *name, const char *value, int overwrite)
+int setenv(const char * _Nonnull name, const char * _Nonnull value, int overwrite)
 {
     if (name == NULL || *name == '\0' || strchr(name, '=')) {
         errno = EINVAL;
@@ -134,7 +134,7 @@ int setenv(const char *name, const char *value, int overwrite)
     }
 }
 
-int putenv(char *str)
+int putenv(char * _Nonnull str)
 {
     if (str == NULL || *str == '\0') {
         return -1;
@@ -164,7 +164,7 @@ int putenv(char *str)
     return 0;
 }
 
-int unsetenv(const char *name)
+int unsetenv(const char * _Nonnull name)
 {
     if (name == NULL || *name == '\0' || strchr(name, '=')) {
         errno = EINVAL;

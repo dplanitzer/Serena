@@ -11,7 +11,7 @@
 #include <__itoa.h>
 
 
-long strtol(const char * _Restrict str, char ** _Restrict str_end, int base)
+long strtol(const char * _Nonnull _Restrict str, char * _Nonnull * _Nullable _Restrict str_end, int base)
 {
     long r;
     const int err = __strtoi32(str, str_end, base, &r);
@@ -22,7 +22,7 @@ long strtol(const char * _Restrict str, char ** _Restrict str_end, int base)
     return r;
 }
 
-long atol(const char *str)
+long atol(const char * _Nonnull str)
 {
     long r;
     const int err = __strtoi32(str, NULL, 10, &r);

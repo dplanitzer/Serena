@@ -9,7 +9,7 @@
 #include <__stdlib.h>
 
 
-int atexit(void (*func)(void))
+int atexit(void (* _Nonnull func)(void))
 {
     int r = -1;
 

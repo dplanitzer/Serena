@@ -12,7 +12,7 @@
 #include <__itoa.h>
 
 
-int atoi(const char *str)
+int atoi(const char * _Nonnull str)
 {
 #if INT_WIDTH == LONG_WIDTH
     long r;

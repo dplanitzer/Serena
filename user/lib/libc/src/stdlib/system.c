@@ -64,7 +64,7 @@ static int __system(const char *string)
     return (r == 0) ? (ps.reason == WAIT_REASON_EXITED) ? ps.u.status : EXIT_FAILURE : -1;
 }
 
-int system(const char *string)
+int system(const char * _Nullable string)
 {
     if (string) {
         return __system(string);

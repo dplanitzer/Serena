@@ -18,10 +18,10 @@
 
 __CPP_BEGIN
 
-extern void *malloc(size_t size);
-extern void *calloc(size_t num, size_t size);
-extern void *realloc(void *ptr, size_t new_size);
-extern void free(void *ptr);
+extern void * _Nullable malloc(size_t size);
+extern void * _Nullable calloc(size_t num, size_t size);
+extern void * _Nullable realloc(void * _Nullable ptr, size_t new_size);
+extern void free(void * _Nullable ptr);
 
 // Call this function at the beginning of your main() function to inform the
 // library that all memory allocation functions (malloc, calloc, realloc) should
