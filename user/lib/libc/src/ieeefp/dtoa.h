@@ -23,6 +23,7 @@
 #ifndef _DTOA_H
 #define _DTOA_H 1
 
+#include <_cmndef.h>
 #include <stddef.h>
 
 __CPP_BEGIN

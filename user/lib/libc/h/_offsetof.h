@@ -11,8 +11,10 @@
 
 #include <_dmdef.h>
 
-#ifdef __VBCC__
+#if defined(__VBCC__)
 #define offsetof(type, member) __offsetof(type, member)
+#elif defined(__GNUC__) || defined(__clang__)
+#define offsetof(type, member) __builtin_offsetof(type, member)
 #else
 #define offsetof(type, member) \
     ((__size_t)((char *)&((type *)0)->member - (char *)0))

@@ -9,6 +9,7 @@
 #ifndef mfm_h
 #define mfm_h
 
+#include <_cmndef.h>
 #include <stdint.h>
 #include <stddef.h>
 

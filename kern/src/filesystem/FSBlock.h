@@ -9,6 +9,7 @@
 #ifndef FSBlock_h
 #define FSBlock_h
 
+#include <_cmndef.h>
 #include <stdint.h>
 
 

@@ -9,6 +9,7 @@
 #ifndef _READLINE_H_
 #define _READLINE_H_
 
+#include <_cmndef.h>
 #include <stddef.h>
 
 

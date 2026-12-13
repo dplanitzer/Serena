@@ -9,17 +9,12 @@
 #ifndef _STDDEF_H
 #define _STDDEF_H 1
 
-#include <_cmndef.h>
 #include <_dmdef.h>
 #include <_size.h>
 #include <_null.h>
 #include <_offsetof.h>
 #include <_wchar.h>
 
-__CPP_BEGIN
-
 typedef __ptrdiff_t ptrdiff_t;
-
-__CPP_END
 
 #endif /* _STDDEF_H */
