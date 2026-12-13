@@ -27,8 +27,11 @@ extern void excpt_handler_test(int argc, char *argv[]);
 extern void excpt_return_test(int argc, char *argv[]);
 extern void excpt_raise_test(int argc, char *argv[]);
 
-// float, double
-extern void fp_test(int argc, char *argv[]);
+// float32
+extern void float32_test(int argc, char *argv[]);
+
+// float64
+extern void float64_test(int argc, char *argv[]);
 
 // fd
 extern void overwrite_file_test(int argc, char *argv[]);
@@ -128,7 +131,8 @@ static const test_t gTests[] = {
 
     {"file", overwrite_file_test, false},
 
-    {"fp", fp_test, false},
+    {"float32", float32_test, false},
+    {"float64", float64_test, false},
 
     {"hid", hid_test, false},
 

@@ -43,10 +43,11 @@ __uint64toflt64:
         fsub    fp2, fp1            ; ui64_l - magic -> fp1
 
 
-        ;fmove.d #4294967296.0, fp2  ; using fscale instead
-        ;fmul    fp2, fp0            ; ui64h << 32
-        
-        fscale  #32, fp0            ; ui64h << 32
+        ; FSCALE isn't implemented by the 68040 and 68060 FPUs and FPU immediate
+        ; operands cause an unimplemented effective address exception on the
+        ; 68060. Multiply by 2^32 from a PC relative constant instead. This is
+        ; exact
+        fmul.s  .two_32(pc), fp0    ; ui64h << 32
         fadd    fp1, fp0            ; r = (ui64_h << 32) + ui64_l
 
 
@@ -54,4 +55,7 @@ __uint64toflt64:
         fmove.x (sp)+, fp2
         movem.l (sp)+, d2 - d3
         rts
+
+.two_32:
+        dc.l    $4f800000           ; 2^32 as a single precision float
     einline
