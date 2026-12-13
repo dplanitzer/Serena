@@ -19,6 +19,11 @@ void int32_test(int argc, char *argv[])
     assert_int_eq(INT_MAX, abs(INT_MAX));
     assert_int_eq(INT_MAX, abs(-INT_MAX));
 
+    // labs()
+    assert_long_eq(0l, labs(0l));
+    assert_long_eq(5l, labs(-5l));
+    assert_long_eq(LONG_MAX, labs(-LONG_MAX));
+
 
     // div()
     assert_int_eq(15, div(150, 10).quot);

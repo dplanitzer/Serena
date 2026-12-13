@@ -25,6 +25,11 @@ void int64_test(int argc, char *argv[])
     assert_long_long_eq(0, llabs(0));
     assert_long_long_eq(LLONG_MAX, llabs(LLONG_MAX));
     assert_long_long_eq(LLONG_MAX, llabs(-LLONG_MAX));
+    // low long is 0 -> no borrow into the high long
+    assert_long_long_eq(0x100000000ll, llabs(-0x100000000ll));
+    // borrow from the low into the high long
+    assert_long_long_eq(1ll, llabs(-1ll));
+    assert_long_long_eq(0x123456789ll, llabs(-0x123456789ll));
 
 
     // lldiv()

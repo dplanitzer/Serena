@@ -19,7 +19,7 @@ _imaxabs:
     cargs abs_nh.l, abs_nl.l
     move.l  abs_nl(sp), d1
     move.l  abs_nh(sp), d0   ; (d0, d1) := (n_h, n_l)
-    bpl.l   .1
+    bpl.s   .1
 
     neg.l   d1
     negx.l  d0
