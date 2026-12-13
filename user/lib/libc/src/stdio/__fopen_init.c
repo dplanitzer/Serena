@@ -13,20 +13,16 @@
 
 int __fopen_init(FILE* _Nonnull _Restrict self, void* _Nullable context, const FILE_Callbacks* _Nonnull _Restrict callbacks, __FILE_Mode sm)
 {
-    int ok = 1;
-
     if (callbacks == NULL) {
-        ok = 0;
+        errno = EINVAL;
+        return EOF;
     }
 
     if ((sm & __kStreamMode_Read) != 0 && callbacks->read == NULL) {
-        ok = 0;
+        errno = EINVAL;
+        return EOF;
     }
     if ((sm & __kStreamMode_Write) != 0 && callbacks->write == NULL) {
-        ok = 0;
-    }
-
-    if (!ok) {
         errno = EINVAL;
         return EOF;
     }

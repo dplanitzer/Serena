@@ -39,7 +39,7 @@ int __fopen_parse_mode(const char* _Nonnull _Restrict mode, __FILE_Mode* _Nonnul
         case 'r':   sm |= __kStreamMode_Read; break;
         case 'w':   sm |= (__kStreamMode_Write | __kStreamMode_Create | __kStreamMode_Truncate); break;
         case 'a':   sm |= (__kStreamMode_Write | __kStreamMode_Create | __kStreamMode_Append); break;
-        default:    *pOutMode = 0; return EINVAL;
+        default:    *pOutMode = 0; errno = EINVAL; return EOF;
     }
 
 

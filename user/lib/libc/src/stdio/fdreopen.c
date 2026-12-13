@@ -14,7 +14,7 @@ FILE * _Nullable fdreopen(int ioc, const char * _Nonnull _Restrict mode, FILE * 
     __FILE_Mode sm;
     int r = EOF;
 
-    if (__fopen_parse_mode(mode, &sm) == 0) {
+    if (!__fopen_parse_mode(mode, &sm)) {
         __flock(s);
         __fclose(s);
 

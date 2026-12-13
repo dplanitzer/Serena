@@ -22,7 +22,7 @@ FILE * _Nullable freopen(const char * _Nullable _Restrict filename, const char *
         return NULL;
     }
 
-    if (__fopen_parse_mode(mode, &sm) == 0) {
+    if (!__fopen_parse_mode(mode, &sm)) {
         __flock(s);
         __fclose(s);
 
