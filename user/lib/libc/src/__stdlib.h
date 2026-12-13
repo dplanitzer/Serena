@@ -26,9 +26,6 @@ typedef void (*at_exit_func_t)(void);
 
 extern const proc_ctx_t* _Nonnull __gProcCtx;
 
-extern size_t  __gEnvironCount;
-extern char**  __gInitialEnviron;
-
 extern spinlock_t               __gAtExitLock;
 extern at_exit_func_t _Nullable __gAtExitFuncs[ATEXIT_MAX];
 extern int                      __gAtExitFuncsCount;
@@ -41,7 +38,7 @@ extern void __malloc_init(void);
 extern void __locale_init(void);
 extern void __proc_init(void);
 extern void __stdio_init(void);
-extern void __env_init(size_t envc, char ** initial_envp);
+extern void __env_init(char ** initial_envp);
 
 
 // environ

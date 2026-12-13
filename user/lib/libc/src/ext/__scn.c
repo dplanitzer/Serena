@@ -117,7 +117,7 @@ static const char* _Nonnull _parse_length_mod(scn_t* _Nonnull _Restrict self, co
     return format;
 }
 
-static int _atoi(const char* _Nonnull _Restrict str, char* _Nonnull _Restrict * _Nonnull _Restrict str_end)
+static int _atoi(const char* _Nonnull _Restrict str, char* _Nonnull * _Nullable _Restrict str_end)
 {
     long r;
 

@@ -9,13 +9,9 @@
 #include <__stdlib.h>
 
 char * _Nullable * _Nonnull  environ;
-size_t  __gEnvironCount;
-char**  __gInitialEnviron;
 
 
-void __env_init(size_t envc, char ** initial_envp)
+void __env_init(char ** initial_envp)
 {
     environ = initial_envp;
-    __gEnvironCount = envc;
-    __gInitialEnviron = initial_envp;
 }

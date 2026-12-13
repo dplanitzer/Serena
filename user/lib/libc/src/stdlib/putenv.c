@@ -7,66 +7,149 @@
 //
 
 #include <errno.h>
+#include <stdbool.h>
+#include <stdlib.h>
+#include <string.h>
 #include <ext/string.h>
 #include <__stdlib.h>
 
 // XXX We currently leak environment table entries because of the broken putenv() semantics
 
-// Replaces the entry at the given index in the environment table with the given
-// entry.
-static void __putenvat(char* _Nonnull entry, ssize_t idx)
+// The environment table that libc allocated. Only this table is ever modified,
+// reallocated or freed. 'environ' may also point to the table that was passed to
+// the process or to a table that the program assigned to 'environ' (POSIX allows
+// this). Those tables are copied before they are modified.
+static char** _Nullable __gOwnedEnviron;
+
+
+// Returns true if the environment table entry 'entry' belongs to the variable
+// 'name' with 'nameLen' characters. A broken entry without a value (e.g. "bla"
+// instead of "bla=foo") matches too, so that it can be removed.
+static bool __envmatch(const char* _Nonnull entry, const char* _Nonnull name, size_t nameLen)
 {
-    environ[idx] = entry;
+    return strncmp(name, entry, nameLen) == 0 && (entry[nameLen] == '=' || entry[nameLen] == '\0');
 }
 
-// Appends the given entry to the environment table. The table is expanded if
-// it is full.
-static int __addenv(char* _Nonnull entry)
+// Returns the number of entries in the environment table without the
+// terminating NULL entry.
+static size_t __envcount(void)
 {
-    char** new_environ = (char**) malloc(sizeof(char*) * (__gEnvironCount + 2));
+    size_t n = 0;
 
-    if (new_environ == NULL) {
+    while (environ[n]) {
+        n++;
+    }
+    return n;
+}
+
+// Makes sure that 'environ' points to the table that libc owns and that the table
+// has room for 'nExtra' more entries. Copies the current table if libc doesn't own
+// it. Returns the number of entries or -1 with errno set to ENOMEM.
+static ssize_t __ownenv(size_t nExtra)
+{
+    const size_t n = __envcount();
+    char** p;
+
+    if (environ == __gOwnedEnviron) {
+        if (nExtra == 0) {
+            return n;
+        }
+
+        p = (char**) realloc(__gOwnedEnviron, sizeof(char*) * (n + nExtra + 1));
+    }
+    else {
+        p = (char**) malloc(sizeof(char*) * (n + nExtra + 1));
+        if (p) {
+            memcpy(p, environ, sizeof(char*) * (n + 1));    // entries + NULL entry
+        }
+        // A previously owned table isn't freed here because the program replaced
+        // it and may still hold a pointer to it.
+    }
+
+    if (p == NULL) {
+        errno = ENOMEM;
         return -1;
     }
 
-    // copy old envp + trailing NULL entry
-    memcpy(new_environ, environ, sizeof(char*) * __gEnvironCount);
-    new_environ[__gEnvironCount + 0] = entry;
-    new_environ[__gEnvironCount + 1] = NULL;
+    __gOwnedEnviron = p;
+    environ = p;
 
-    if (environ != __gInitialEnviron) {
-        free(environ);
-    }
-
-    environ = new_environ;
-    __gEnvironCount++;
-    
-    return 0;
+    return n;
 }
 
-// Like unsetenv() except that it does not validate 'name'. The search for 'name'
-// starts at the entry with index 'startIdx'. Note that the function does not
-// validate the index. Note that at most 'nMaxChars' are considered when
-// comparing 'name' against the entries stored in the table.
-static void __unsetenv(const char * _Nonnull name, size_t nMaxChars, ssize_t startIdx)
+// Removes all entries of the variable 'name' starting at the entry with index
+// 'startIdx'. The table must be owned by libc.
+static void __removeenv(const char * _Nonnull name, size_t nameLen, size_t startIdx)
 {
     char** p = &environ[startIdx];
 
     // Keep in mind that a name may appear more than once in the environment
     while (*p) {
-        const char* vname = *p;
-
-        // Allow a user to unset a broken entry that has no value. Eg "bla" instead of "bla=foo".
-        if (!strncmp(name, vname, nMaxChars) && (vname[nMaxChars] == '=' || vname[nMaxChars] == '\0')) {
-            char** cp = p;
-
-            while (*cp) {
-                *cp++ = *cp;
+        if (__envmatch(*p, name, nameLen)) {
+            // Move the following entries including the NULL entry down by one
+            for (char** cp = p; *cp; cp++) {
+                cp[0] = cp[1];
             }
-        } else {
+        }
+        else {
             p++;
         }
     }
+}
+
+// Like unsetenv() except that it does not validate 'name'. Note that at most
+// 'nameLen' characters of 'name' are considered.
+static int __unsetenv(const char * _Nonnull name, size_t nameLen)
+{
+    for (size_t i = 0; environ[i]; i++) {
+        if (__envmatch(environ[i], name, nameLen)) {
+            if (__ownenv(0) < 0) {
+                return -1;
+            }
+
+            __removeenv(name, nameLen, i);
+            break;
+        }
+    }
+
+    return 0;
+}
+
+// Appends the given entry to the environment table.
+static int __addenv(char* _Nonnull entry)
+{
+    const ssize_t n = __ownenv(1);
+
+    if (n < 0) {
+        return -1;
+    }
+
+    environ[n + 0] = entry;
+    environ[n + 1] = NULL;
+
+    return 0;
+}
+
+// Makes 'entry' the entry of the variable 'name' with 'nameLen' characters. It
+// replaces the first existing entry of 'name' and removes all others. Otherwise
+// it is appended to the table.
+static int __setenventry(char* _Nonnull entry, const char* _Nonnull name, size_t nameLen)
+{
+    ssize_t idx;
+
+    (void) __getenv(name, nameLen, &idx);
+    if (idx < 0) {
+        return __addenv(entry);
+    }
+
+    if (__ownenv(0) < 0) {
+        return -1;
+    }
+
+    environ[idx] = entry;
+    __removeenv(name, nameLen, idx + 1);
+
+    return 0;
 }
 
 // Creates a environment conforming key-value pair of the form 'name=value'. The
@@ -85,66 +168,47 @@ static char* _Nullable __createenventry(const char* _Nonnull name, const char* _
 
 int setenv(const char * _Nonnull name, const char * _Nonnull value, int overwrite)
 {
-    if (name == NULL || *name == '\0' || strchr(name, '=')) {
+    if (name == NULL || *name == '\0' || strchr(name, '=') || value == NULL) {
         errno = EINVAL;
         return -1;
     }
 
 
-    // Check whether at least one entry with 'name' exists
+    // Done if changing an existing entry isn't allowed
     const size_t nameLen = strlen(name);
-    ssize_t idxOfOldEntry;
-    (void) __getenv(name, nameLen, &idxOfOldEntry);
-
-
-    // Done if changing the entry isn't allow (useless feature that is a duplication of calling getenv() yourself)
-    if (overwrite == 0 && idxOfOldEntry >= 0) {
+    ssize_t idx;
+    (void) __getenv(name, nameLen, &idx);
+    if (overwrite == 0 && idx >= 0) {
         return 0;
     }
 
 
-    if (idxOfOldEntry >= 0) {
-        // 'name' exists in the table at least once.
-        
-        // If 'value' doesn't exist then remove all occurrences of 'name' and
-        // return.
-        if (value == NULL || *value == '\0') {
-            __unsetenv(name, nameLen, idxOfOldEntry);
-            return 0;
-        }
-
-
-        // Replace the entry that we found and then remove all old duplicate
-        // entries of 'name'
-        char* entry = __createenventry(name, value);
-        if (entry == NULL) {
-            return -1;
-        }
-
-        __putenvat(entry, idxOfOldEntry);
-        __unsetenv(name, nameLen, idxOfOldEntry + 1);
-    } else {
-        // 'name' doesn't exist in the table. Add it
-        char* entry = __createenventry(name, value);
-
-        if (entry == NULL) {
-            return -1;
-        } 
-        return __addenv(entry);
+    // An empty 'value' sets the variable to the empty string
+    char* entry = __createenventry(name, value);
+    if (entry == NULL) {
+        errno = ENOMEM;
+        return -1;
     }
+
+    if (__setenventry(entry, name, nameLen) != 0) {
+        free(entry);
+        return -1;
+    }
+
+    return 0;
 }
 
 int putenv(char * _Nonnull str)
 {
-    if (str == NULL || *str == '\0') {
+    if (str == NULL || *str == '\0' || *str == '=') {
+        errno = EINVAL;
         return -1;
     }
 
     // Just remove the entry if there's no value associated with it
-    char* sep = strrchr(str, '=');
+    char* sep = strchr(str, '=');
     if (sep == NULL) {
-        __unsetenv(str, strlen(str), 0);
-        return 0;
+        return __unsetenv(str, strlen(str));
     }
 
 
@@ -155,13 +219,8 @@ int putenv(char * _Nonnull str)
     // People who don't like this should fix their code and stop relying on trash
     // as an API.
 
-    // Remove all occurrences of 'name' and add the new entry
-    const char* name = str;
-    const size_t nameLen = sep - name;
-    __unsetenv(name, nameLen, 0);
-    __addenv(str);
-
-    return 0;
+    // The name ends at the first '='. The value may contain more '=' characters
+    return __setenventry(str, str, sep - str);
 }
 
 int unsetenv(const char * _Nonnull name)
@@ -171,6 +230,5 @@ int unsetenv(const char * _Nonnull name)
         return -1;
     }
 
-    __unsetenv(name, strlen(name), 0);
-    return 0;
+    return __unsetenv(name, strlen(name));
 }

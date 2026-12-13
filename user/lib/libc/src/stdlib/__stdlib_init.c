@@ -52,7 +52,7 @@ void __stdlibc_init(proc_ctx_t* _Nonnull pctx)
     mtx_init(&__g_dtoa_mtx[0], mtx_plain);
     mtx_init(&__g_dtoa_mtx[1], mtx_plain);
 
-    __env_init(pctx->envc, pctx->envv);
+    __env_init(pctx->envv);
     __vcpu_init();
     __malloc_init();
     __locale_init();
