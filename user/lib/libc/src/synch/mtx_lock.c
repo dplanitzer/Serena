@@ -9,6 +9,7 @@
 //
 
 #include "__synch.h"
+#include <stddef.h>
 
 errno_t mtx_lock(mtx_t* _Nonnull self)
 {

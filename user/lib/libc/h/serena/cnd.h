@@ -9,7 +9,7 @@
 #ifndef _SERENA_CND_H
 #define _SERENA_CND_H 1
 
-#include <time.h>
+#include <ext/nanotime.h>
 #include <ext/errno.h>
 #include <serena/mtx.h>
 

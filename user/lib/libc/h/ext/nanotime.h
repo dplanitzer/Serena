@@ -11,7 +11,7 @@
 
 #include <_cmndef.h>
 #include <stdint.h>
-#include <kpi/_time.h>
+#include <kpi/_nanotime.h>
 
 
 // 'nanotime_t' represents time as measured in seconds and nanoseconds.

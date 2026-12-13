@@ -50,9 +50,9 @@ extern char *ctime(const time_t *timer);
 
 
 #ifdef _POSIX_SOURCE
-extern struct tm *localtime_r(const time_t *timer, struct tm *buf);
-extern struct tm *gmtime_r(const time_t *timer, struct tm *buf);
-extern char *asctime_r(const struct tm *timeptr, char *buf);
+extern struct tm *localtime_r(const time_t * _Restrict timer, struct tm * _Restrict buf);
+extern struct tm *gmtime_r(const time_t * _Restrict timer, struct tm * _Restrict buf);
+extern char *asctime_r(const struct tm * _Restrict timeptr, char * _Restrict buf);
 extern char *ctime_r(const time_t *timer, char *buf);
 #endif
 

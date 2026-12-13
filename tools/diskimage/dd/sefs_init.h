@@ -10,6 +10,7 @@
 #define sefs_init_h
 
 #include <stdint.h>
+#include <ext/nanotime.h>
 #include <ext/try.h>
 #include <kpi/file.h>
 #include <kpi/types.h>

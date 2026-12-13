@@ -7,6 +7,7 @@
 //
 
 #include "__synch.h"
+#include <stddef.h>
 
 errno_t sem_wait(sem_t* _Nonnull self)
 {

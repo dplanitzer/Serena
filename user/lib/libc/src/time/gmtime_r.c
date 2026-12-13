@@ -10,7 +10,7 @@
 
 
 // XXX implement me
-struct tm *gmtime_r(const time_t *timer, struct tm *buf)
+struct tm *gmtime_r(const time_t * _Restrict timer, struct tm * _Restrict buf)
 {
     return NULL;
 }

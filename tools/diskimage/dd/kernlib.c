@@ -11,7 +11,7 @@
 #include <stdlib.h>
 #include <limits.h>
 #include <ext/atomic.h>
-#include <kpi/_time.h>
+#include <kpi/_nanotime.h>
 
 
 const nanotime_t NANOTIME_ZERO = {0l, 0l};

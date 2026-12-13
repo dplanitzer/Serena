@@ -9,7 +9,7 @@
 #ifndef _KPI_CLOCK_H
 #define _KPI_CLOCK_H 1
 
-#include <kpi/_time.h>
+#include <kpi/_nanotime.h>
 
 // Clock information
 #define CLOCK_INFO_BASIC    1

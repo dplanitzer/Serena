@@ -9,7 +9,7 @@
 #ifndef _KPI_ATTR_H
 #define _KPI_ATTR_H 1
 
-#include <kpi/_time.h>
+#include <kpi/_nanotime.h>
 #include <kpi/fs_perms.h>
 #include <kpi/types.h>
 

@@ -11,7 +11,7 @@
 
 #include <kpi/fd.h>
 #include <kpi/_seek.h>
-#include <kpi/_time.h>
+#include <kpi/_nanotime.h>
 #include <kpi/attr.h>
 #include <serena/types.h>
 

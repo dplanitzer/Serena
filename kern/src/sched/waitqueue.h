@@ -18,7 +18,7 @@
 #include <hal/clock.h>
 #include <kpi/signal.h>
 #include <kpi/synch.h>
-#include <kpi/_time.h>
+#include <kpi/_nanotime.h>
 
 
 struct vcpu;

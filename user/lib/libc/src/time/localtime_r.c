@@ -11,7 +11,7 @@
 #include "gregorian_calendar.h"
 
 
-struct tm *localtime_r(const time_t *timer, struct tm *buf)
+struct tm *localtime_r(const time_t * _Restrict timer, struct tm * _Restrict buf)
 {
     //XXX make this work correctly with negative time values
     int y;

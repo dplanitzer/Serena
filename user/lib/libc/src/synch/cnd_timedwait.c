@@ -9,6 +9,7 @@
 //
 
 #include "__synch.h"
+#include <stddef.h>
 
 errno_t cnd_timedwait(cnd_t* _Nonnull self, mtx_t* _Nonnull mutex, int flags, const nanotime_t* _Nonnull wtp)
 {

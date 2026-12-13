@@ -11,7 +11,7 @@
 #include "gregorian_calendar.h"
 
 
-char *asctime_r(const struct tm *timeptr, char *buf)
+char *asctime_r(const struct tm * _Restrict timeptr, char * _Restrict buf)
 {
     sprintf(buf, "%s %s %3d %.2d:%0.2d:%0.2d %d\n",
                 __gc_abbrev_wday(timeptr->tm_wday % 7),

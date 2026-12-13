@@ -9,6 +9,7 @@
 //
 
 #include "__synch.h"
+#include <stddef.h>
 
 errno_t cnd_wait(cnd_t* _Nonnull self, mtx_t* _Nonnull mutex)
 {
