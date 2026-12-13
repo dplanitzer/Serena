@@ -36,17 +36,23 @@ int __strtou32(const char * _Nonnull _Restrict str, char * _Nonnull _Restrict * 
     }
 
 
-    // Handle optional octal/hex prefix and base == 0
+    // Handle optional octal/hex prefix and base == 0. 'zero_end' points past
+    // the '0' of a "0x"/"0b" prefix. It is the end of the subject sequence if no
+    // digits follow the prefix: "0xg" converts to 0 and ends at the 'x'. A
+    // leading '0' for octal is not skipped. It is converted as an octal digit
+    // so that "0" ends after the '0'.
+    const char* zero_end = NULL;
     if ((base == 0 || base == 16) && (str[0] == '0' && (str[1] == 'x' || str[1] == 'X'))) {
+        zero_end = str + 1;
         str += 2;
         base = 16;
     }
     else if ((base == 0 || base == 2) && (str[0] == '0' && (str[1] == 'b' || str[1] == 'B'))) {
+        zero_end = str + 1;
         str += 2;
         base = 2;
     }
     else if ((base == 0 || base == 8) && *str == '0') {
-        str++;
         base = 8;
     }
     else if (base == 0) {
@@ -92,7 +98,15 @@ int __strtou32(const char * _Nonnull _Restrict str, char * _Nonnull _Restrict * 
     }
 
     if (str_end) {
-        *str_end = (has_some_digits) ? (char*)(str - 1) : orig_str;
+        if (has_some_digits) {
+            *str_end = (char*)(str - 1);
+        }
+        else if (zero_end) {
+            *str_end = (char*)zero_end;
+        }
+        else {
+            *str_end = (char*)orig_str;
+        }
     }
 
     if (overflowed) {

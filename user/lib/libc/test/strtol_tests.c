@@ -44,4 +44,40 @@ void strtol_test(int argc, char *argv[])
     assert_ulong_eq(0, strtoul("0", NULL, 0));
     assert_ulong_eq(ULONG_MAX, strtoul("4294967296", NULL, 10));
     assert_ulong_eq(ULONG_MAX, strtoul("154618822620", NULL, 10));
+
+
+    // strtoll: values beyond 32 bits
+    assert_long_long_eq(5000000000ll, strtoll("5000000000", NULL, 10));
+    assert_long_long_eq(-5000000000ll, strtoll("-5000000000", NULL, 10));
+    assert_long_long_eq(LLONG_MAX, strtoll("9223372036854775807", NULL, 10));
+    assert_long_long_eq(LLONG_MIN, strtoll("-9223372036854775808", NULL, 10));
+    assert_long_long_eq(LLONG_MAX, strtoll("9223372036854775808", NULL, 10));
+
+
+    // strtoull: values beyond 32 bits
+    assert_ulong_long_eq(5000000000ull, strtoull("5000000000", NULL, 10));
+    assert_ulong_long_eq(ULLONG_MAX, strtoull("18446744073709551615", NULL, 10));
+    assert_ulong_long_eq(ULLONG_MAX, strtoull("18446744073709551616", NULL, 10));
+
+
+    // str_end
+    const char* s;
+    char* end;
+
+    s = "0";        assert_long_eq(0, strtol(s, &end, 0));      assert_ptr_eq(s + 1, end);
+    s = "0z";       assert_long_eq(0, strtol(s, &end, 8));      assert_ptr_eq(s + 1, end);
+    s = "017z";     assert_long_eq(017, strtol(s, &end, 0));    assert_ptr_eq(s + 3, end);
+    s = "0xg";      assert_long_eq(0, strtol(s, &end, 0));      assert_ptr_eq(s + 1, end);
+    s = "0x";       assert_long_eq(0, strtol(s, &end, 16));     assert_ptr_eq(s + 1, end);
+    s = "0b2";      assert_long_eq(0, strtol(s, &end, 0));      assert_ptr_eq(s + 1, end);
+    s = "0x1f";     assert_long_eq(0x1f, strtol(s, &end, 0));   assert_ptr_eq(s + 4, end);
+    s = " -12a";    assert_long_eq(-12, strtol(s, &end, 10));   assert_ptr_eq(s + 4, end);
+    s = " +";       assert_long_eq(0, strtol(s, &end, 10));     assert_ptr_eq(s, end);
+    s = "xyz";      assert_long_eq(0, strtol(s, &end, 10));     assert_ptr_eq(s, end);
+    s = "0";        assert_ulong_eq(0, strtoul(s, &end, 0));    assert_ptr_eq(s + 1, end);
+    s = "0xg";      assert_ulong_eq(0, strtoul(s, &end, 0));    assert_ptr_eq(s + 1, end);
+    s = "0";        assert_long_long_eq(0, strtoll(s, &end, 0));    assert_ptr_eq(s + 1, end);
+    s = "0xg";      assert_long_long_eq(0, strtoll(s, &end, 0));    assert_ptr_eq(s + 1, end);
+    s = "0";        assert_ulong_long_eq(0, strtoull(s, &end, 0));  assert_ptr_eq(s + 1, end);
+    s = "0xg";      assert_ulong_long_eq(0, strtoull(s, &end, 0));  assert_ptr_eq(s + 1, end);
 }
