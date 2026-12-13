@@ -16,10 +16,10 @@
 #include <_cmndef.h>
 #include <_absdiv.h>
 #include <_sortsearch.h>
+#include <_noreturn.h>
 #include <_null.h>
 #include <_size.h>
 #include <malloc.h>
-#include <stdnoreturn.h>
 
 __CPP_BEGIN
 

@@ -9,16 +9,13 @@
 #ifndef _STDNORETURN_H
 #define _STDNORETURN_H 1
 
-#ifndef _Noreturn
-#if defined(__VBCC__) && !defined(__IDE__)
-#define _Noreturn __noreturn
-#else
-#define _Noreturn
-#endif
-#endif
+#include <_noreturn.h>
 
+// noreturn is an attribute name in C++ ([[noreturn]]) which this macro would break
+#ifndef __cplusplus
 #ifndef noreturn
 #define noreturn _Noreturn
+#endif
 #endif
 
 #endif /* _STDNORETURN_H */

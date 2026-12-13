@@ -9,7 +9,7 @@
 #ifndef _SERENA_PROCESS_H
 #define _SERENA_PROCESS_H 1
 
-#include <stdnoreturn.h>
+#include <_noreturn.h>
 #include <kpi/process.h>
 #include <kpi/types.h>
 

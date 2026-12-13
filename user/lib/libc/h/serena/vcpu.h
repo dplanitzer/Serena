@@ -10,8 +10,8 @@
 #define _SERENA_VCPU_H 1
 
 #include <_cmndef.h>
+#include <_noreturn.h>
 #include <stdint.h>
-#include <stdnoreturn.h>
 #include <kpi/vcpu.h>
 
 __CPP_BEGIN
