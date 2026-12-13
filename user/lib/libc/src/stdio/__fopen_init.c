@@ -59,6 +59,8 @@ int __fopen_init(FILE* _Nonnull _Restrict self, void* _Nullable context, const F
         self->flags.mode = sm;
         self->flags.direction = __kStreamDirection_Unknown;
         self->flags.orientation = __kStreamOrientation_Unknown;
+        self->flags.hasError = 0;   // C99 7.19.5.4: freopen() clears the error
+        self->flags.hasEof = 0;     // and end-of-file indicators
     }
 
     return 0;

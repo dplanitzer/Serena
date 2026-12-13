@@ -7,6 +7,7 @@
 //
 
 #include "__stdio.h"
+#include <serena/file.h>
 
 
 FILE * _Nullable fdreopen(int fd, const char * _Nonnull _Restrict mode, FILE * _Nonnull _Restrict s)
@@ -19,6 +20,20 @@ FILE * _Nullable fdreopen(int fd, const char * _Nonnull _Restrict mode, FILE * _
         __fclose(s);
 
         r = __fdopen_init((__FD_FILE*)s, fd, sm | __kStreamMode_Reinit);
+        if (r == 0) {
+            // Buffer the stream like fdopen() does: line buffered if it refers
+            // to a terminal or console and fully buffered otherwise (C99
+            // 7.19.3p7). Ignore a memory alloc failure - the stream is
+            // unbuffered then.
+            const int saved_errno = errno;
+            const bool is_terminal = (fd_type(fd) == FD_TYPE_TERMINAL);
+            const int bufmod = (is_terminal) ? _IOLBF : _IOFBF;
+            const size_t bufsiz = (is_terminal) ? 256 : BUFSIZ;
+
+            if (__setvbuf(s, NULL, bufmod, bufsiz) == EOF) {
+                errno = saved_errno;
+            }
+        }
         __funlock(s);
     }
  

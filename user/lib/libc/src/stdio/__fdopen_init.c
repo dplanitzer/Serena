@@ -57,20 +57,22 @@ int __fdopen_init(__FD_FILE* _Nonnull self, int fd, __FILE_Mode sm)
 
     // Make sure that 'mode' lines up with what the descriptor can actually
     // do
-    int ok = 1;
-
     if (((sm & __kStreamMode_Read) != 0) && ((flags & O_RDONLY) == 0)) {
-        ok = 0;
-    }
-    if (((sm & __kStreamMode_Write) != 0) && ((flags & O_WRONLY) == 0)) {
-        ok = 0;
-    }
-    if (((sm & __kStreamMode_Append) != 0) && ((flags & O_APPEND) == 0)) {
-        ok = 0;
-    }
-    if (!ok) {
         errno = EINVAL;
         return EOF;
+    }
+    if (((sm & __kStreamMode_Write) != 0) && ((flags & O_WRONLY) == 0)) {
+        errno = EINVAL;
+        return EOF;
+    }
+
+    // POSIX only requires that the access mode lines up. Append mode is a
+    // status flag. Turn it on if the stream should append and the descriptor
+    // doesn't do it yet.
+    if (((sm & __kStreamMode_Append) != 0) && ((flags & O_APPEND) == 0)) {
+        if (fd_setflags(fd, FD_FOP_ADD, O_APPEND) == -1) {
+            return EOF;
+        }
     }
 
 

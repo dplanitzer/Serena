@@ -35,9 +35,12 @@ FILE * _Nullable fdopen(int fd, const char * _Nonnull mode)
                 bufsiz = BUFSIZ;
             }
 
+            // Ignore a memory alloc failure - just return an unbuffered stream.
+            // Restore errno because fdopen() succeeds (C99 7.5: no library
+            // function sets errno to 0)
+            const int saved_errno = errno;
             if (__setvbuf((FILE*)self, NULL, bufmod, bufsiz) == EOF) {
-                // ignore memory alloc failure - just return an unbuffered stream
-                errno = 0;
+                errno = saved_errno;
             }
 
             __freg_file((FILE*)self);
