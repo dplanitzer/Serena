@@ -16,6 +16,7 @@
                 "__IDE__",
                 "DEBUG=1",
                 "__SERENA__",
+                "_POSIX_SOURCE",
                 "___STDC_HOSTED__=1",
                 "__STDC_WANT_LIB_EXT1__=1"
             ],        

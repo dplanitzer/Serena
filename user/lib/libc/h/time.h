@@ -21,7 +21,7 @@
 __CPP_BEGIN
 
 // ms resolution
-#define CLOCKS_PER_SEC  1000l
+#define CLOCKS_PER_SEC  1000ul
 
 // Calendar time
 struct tm {
@@ -57,7 +57,7 @@ extern char *ctime_r(const time_t *timer, char *buf);
 #endif
 
 
-extern size_t strftime(char * restrict s, size_t maxsize, const char * restrict format, const struct tm * restrict timeptr);
+extern size_t strftime(char * _Restrict s, size_t maxsize, const char * _Restrict format, const struct tm * _Restrict timeptr);
 
 
 extern double difftime(time_t time1, time_t time0);

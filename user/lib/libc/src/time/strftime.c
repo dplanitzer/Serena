@@ -10,7 +10,7 @@
 
 
 // XXX implement me
-size_t strftime(char * restrict s, size_t maxsize, const char * restrict format, const struct tm * restrict timeptr)
+size_t strftime(char * _Restrict s, size_t maxsize, const char * _Restrict format, const struct tm * _Restrict timeptr)
 {
     return 0;
 }
