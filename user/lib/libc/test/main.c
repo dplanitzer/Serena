@@ -71,6 +71,9 @@ extern void scanf_test(int argc, char *argv[]);
 // sem
 extern void sem_test(int argc, char *argv[]);
 
+// setjmp
+extern void setjmp_test(int argc, char *argv[]);
+
 // sig
 extern void sig_send_no_perm_test(int argc, char *argv[]);
 
@@ -150,6 +153,8 @@ static const test_t gTests[] = {
     {"scanf", scanf_test, false},
     
     {"sem", sem_test, true},
+
+    {"setjmp", setjmp_test, false},
 
     {"sig_send_no_perm", sig_send_no_perm_test, false},
 
