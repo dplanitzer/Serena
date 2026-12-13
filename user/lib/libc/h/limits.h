@@ -10,9 +10,8 @@
 #define _LIMITS_H 1
 
 #include <_dmdef.h>
-#include <stddef.h>
 
-#define BOOL_WIDTH  8
+#define BOOL_WIDTH  1
 
 #define CHAR_WIDTH 8
 #define CHAR_BIT 8
@@ -54,28 +53,9 @@
 #define ULLONG_WIDTH __ULLONG_WIDTH
 #define ULLONG_MAX __ULLONG_MAX
 
-#define PTRDIFF_WIDTH __PTRDIFF_WIDTH
-#define PTRDIFF_MIN __PTRDIFF_MIN
-#define PTRDIFF_MAX __PTRDIFF_MAX
-
-#define SIZE_WIDTH __SIZE_WIDTH
-#define SIZE_MAX __SIZE_MAX
-
-#define BITINT_MAXWIDTH __ULLONG_WIDTH
-
-#define SIG_ATOMIC_WIDTH    __INT_WIDTH
-#define SIG_ATOMIC_MIN      __INT_MIN
-#define SIG_ATOMIC_MAX      __INT_MAX
-
-#define MB_LEN_MAX 1
-
-#define WINT_WIDTH  __UINT_WIDTH
-#define WINT_MIN    0
-#define WINT_MAX    UINT_MAX
-
-#define WCHAR_WIDTH 16
-#define WCHAR_MIN   0
-#define WCHAR_MAX   USHRT_MAX
+// Assumes UTF-8 as the multibyte character encoding: a UTF-8 sequence encodes a
+// Unicode code point (U+0000 - U+10FFFF) in at most 4 bytes.
+#define MB_LEN_MAX 4
 
 #define ATEXIT_MAX 32
 

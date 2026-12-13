@@ -7,6 +7,7 @@
 //
 
 #include "kdispatch_priv.h"
+#include <stdint.h>
 #include <string.h>
 #include <process/kerneld.h>
 

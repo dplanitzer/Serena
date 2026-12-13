@@ -29,6 +29,13 @@ extern _Noreturn void abort(void);
 #define EXIT_SUCCESS 0
 #define EXIT_FAILURE 1
 
+
+// Maximum number of bytes in a multibyte character in the current locale. Assumes
+// UTF-8 as the multibyte encoding, which needs at most 4 bytes per Unicode code
+// point. A wchar_t holds the same code point as a UTF-32 value. Must not be
+// greater than MB_LEN_MAX.
+#define MB_CUR_MAX ((size_t)4)
+
 extern int atexit(void (*func)(void));
 extern _Noreturn void exit(int status);
 extern _Noreturn void _Exit(int status);

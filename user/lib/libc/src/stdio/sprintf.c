@@ -8,7 +8,7 @@
 
 #include <stdarg.h>
 #include <stdio.h>
-#include <limits.h>
+#include <stdint.h>
 
 
 int sprintf(char * _Nullable _Restrict buffer, const char * _Nonnull _Restrict format, ...)

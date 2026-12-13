@@ -9,7 +9,6 @@
 #ifndef _STDINT_H
 #define _STDINT_H 1
 
-#include <_cmndef.h>
 #include <_dmdef.h>
 
 #define INT8_WIDTH 8
@@ -105,6 +104,30 @@
 
 #define UINTMAX_MAX __UINTMAX_MAX
 #define UINTPTR_MAX __UINTPTR_MAX
+
+
+// Limits of other integer types (C99 7.18.3)
+#define PTRDIFF_WIDTH __PTRDIFF_WIDTH
+#define PTRDIFF_MIN __PTRDIFF_MIN
+#define PTRDIFF_MAX __PTRDIFF_MAX
+
+#define SIZE_WIDTH __SIZE_WIDTH
+#define SIZE_MAX __SIZE_MAX
+
+// sig_atomic_t is an int
+#define SIG_ATOMIC_WIDTH __INT_WIDTH
+#define SIG_ATOMIC_MIN __INT_MIN
+#define SIG_ATOMIC_MAX __INT_MAX
+
+// wchar_t is an unsigned int (see _wchar.h)
+#define WCHAR_WIDTH __UINT_WIDTH
+#define WCHAR_MIN 0u
+#define WCHAR_MAX __UINT_MAX
+
+// wint_t is an int (see wchar.h)
+#define WINT_WIDTH __INT_WIDTH
+#define WINT_MIN __INT_MIN
+#define WINT_MAX __INT_MAX
 
 
 // These macros must expand to integer constants that are usable in #if

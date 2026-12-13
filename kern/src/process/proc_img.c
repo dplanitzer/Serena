@@ -9,6 +9,7 @@
 #include "proc_img.h"
 #include "ldr_gemdos.h"
 #include "ldr_script.h"
+#include <stdint.h>
 #include <ext/math.h>
 #include <ext/string.h>
 #include <filemanager/FileManager.h>

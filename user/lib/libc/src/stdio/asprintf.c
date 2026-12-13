@@ -8,7 +8,7 @@
 
 #include <stdlib.h>
 #include <errno.h>
-#include <limits.h>
+#include <stdint.h>
 #include <ext/__fmt.h>
 #include "__stdio.h"
 

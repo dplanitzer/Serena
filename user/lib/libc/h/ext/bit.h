@@ -10,8 +10,9 @@
 #define _EXT_BIT_H 1
 
 #include <_cmndef.h>
-#include <ext/limits.h>
 #include <stdbool.h>
+#include <stddef.h>
+#include <ext/limits.h>
 
 __CPP_BEGIN
 

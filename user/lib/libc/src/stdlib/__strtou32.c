@@ -9,6 +9,7 @@
 #include <__itoa.h>
 #include <ctype.h>
 #include <limits.h>
+#include <stddef.h>
 #include <kpi/_errno.h>
 
 

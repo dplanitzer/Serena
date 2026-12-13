@@ -8,7 +8,7 @@
 
 #include <stdarg.h>
 #include "__stdio.h"
-#include <limits.h>
+#include <stdint.h>
 
 
 #ifdef __VBCC__

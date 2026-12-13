@@ -19,12 +19,9 @@
 #include <_size.h>
 #include <_wchar.h>
 #include <_mbstate.h>
+#include <stdint.h>
 
 __CPP_BEGIN
-
-#define WCHAR_MIN   0
-#define WCHAR_MAX   0x3fffff
-#define WCHAR_WIDTH 32
 
 typedef int wint_t;
 
