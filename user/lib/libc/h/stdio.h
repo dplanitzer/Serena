@@ -66,7 +66,8 @@ typedef struct FILE_Callbacks {
 
 // A memory-backed stream
 typedef struct FILE_Memory {
-    // The (initial) memory block. NULL if initialCapacity is 0. The block is
+    // The (initial) memory block. If it is NULL then the stream allocates a block
+    // of initialCapacity bytes (none if initialCapacity is 0). The block is
     // reallocated if necessary and the current capacity is < maximumCapacity.
     // It must be a malloc()'d block in this case. Note that 'base' is stale
     // after a reallocation: use filemem() before fclose() to get the current

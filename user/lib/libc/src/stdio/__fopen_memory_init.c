@@ -183,16 +183,27 @@ int __fopen_memory_init(__Memory_FILE* _Nonnull _Restrict self, FILE_Memory * _N
 {
     __Memory_FILE_Vars* mp = &self->v;
 
-    // A store with a capacity must exist and the initial capacity and EOF must
-    // not exceed the maximum capacity
-    if ((mem->base == NULL && mem->initialCapacity > 0)
-        || mem->initialCapacity > mem->maximumCapacity
-        || mem->initialEof > mem->maximumCapacity) {
+    // The initial capacity and EOF must not exceed the maximum capacity
+    if (mem->initialCapacity > mem->maximumCapacity || mem->initialEof > mem->maximumCapacity) {
         errno = EINVAL;
         return EOF;
     }
 
-    mp->store = mem->base;
+    // Allocate the initial store if the caller didn't provide one. The part up
+    // to the initial EOF reads as zeros like the zero-fill gap.
+    char* store = mem->base;
+    bool didAllocStore = false;
+    if (store == NULL && mem->initialCapacity > 0) {
+        store = malloc(mem->initialCapacity);
+        if (store == NULL) {
+            errno = ENOMEM;
+            return EOF;
+        }
+        memset(store, 0, __min(mem->initialEof, mem->initialCapacity));
+        didAllocStore = true;
+    }
+
+    mp->store = store;
     mp->currentCapacity = mem->initialCapacity;
     mp->maximumCapacity = mem->maximumCapacity;
 
@@ -212,5 +223,12 @@ int __fopen_memory_init(__Memory_FILE* _Nonnull _Restrict self, FILE_Memory * _N
     mp->flags.freeOnClose = ((mem->options & _IOM_FREE_ON_CLOSE) != 0) ? 1 : 0;
     mp->flags.append = ((sm & __kStreamMode_Append) != 0) ? 1 : 0;
 
-    return __fopen_init((FILE*)self, mp, &__FILE_mem_callbacks, sm);
+    if (__fopen_init((FILE*)self, mp, &__FILE_mem_callbacks, sm) != 0) {
+        if (didAllocStore) {
+            free(store);
+        }
+        return EOF;
+    }
+
+    return 0;
 }

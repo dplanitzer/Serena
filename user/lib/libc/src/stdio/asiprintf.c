@@ -51,7 +51,7 @@ int vasiprintf(char * _Nullable * _Nonnull str_ptr, const char * _Nonnull _Restr
     if (str_ptr) {
         *str_ptr = NULL;
         mem.base = NULL;
-        mem.initialCapacity = 0;        // the store is allocated by the first write
+        mem.initialCapacity = 128;
         mem.maximumCapacity = SIZE_MAX;
         mem.initialEof = 0;
         mem.options = 0;
