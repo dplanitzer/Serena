@@ -30,3 +30,8 @@ int iprintf(const char * _Nonnull _Restrict format, ...)
     va_end(ap);
     return r;
 }
+
+int viprintf(const char * _Nonnull _Restrict format, va_list ap)
+{
+    return vfiprintf(stdout, format, ap);
+}

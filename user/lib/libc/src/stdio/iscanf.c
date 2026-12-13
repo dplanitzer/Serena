@@ -21,7 +21,7 @@ int __v2scanf(const char * _Nonnull _Restrict format, ...)
 }
 #endif
 
-int scanf(const char * _Nonnull _Restrict format, ...)
+int iscanf(const char * _Nonnull _Restrict format, ...)
 {
     va_list ap;
     
