@@ -22,7 +22,7 @@
 #define KEI_divmodu64       8   // void _divmodu64(const iu64_t _Nonnull dividend_divisor[2], iu64_t* _Nonnull _Restrict quotient, iu64_t* _Nullable _Restrict remainder)
     
 #define KEI_muls64_64       9   // long long _mulint64(long long x, long long y)
-#define KEI_mulu64_64       10  // long long _muluint64(long long x, long long y)
+#define KEI_mulu64_64       10  // unsigned long long _muluint64(unsigned long long x, unsigned long long y)
 
 #define KEI_memcpy          11  // void* memcpy(void* dst, const void* src, size_t count)
 #define KEI_memmove         12  // void* memmove(void* dst, const void* src, size_t count)

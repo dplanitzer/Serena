@@ -15,6 +15,11 @@ long long _mulint64_020(long long x, long long y)
     return ((long long (*)(long long, long long))__gKeiTab[KEI_muls64_64])(x, y);
 }
 
+long long _mulint64_060(long long x, long long y)
+{
+    return ((long long (*)(long long, long long))__gKeiTab[KEI_muls64_64])(x, y);
+}
+
 
 long long _mulsint64_020(long long x, long long y)
 {

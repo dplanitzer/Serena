@@ -16,7 +16,8 @@
 
 
 ;-------------------------------------------------------------------------------
-; __mulsint64_020(x: d0/d1, y: d2/d3) -> d0/d1
+; long long _mulsint64_020(long long x, long long y) -> d0/d1
+; x and y are passed on the stack
 ;
 ; x, y: 64-bit integer
 ; x_h/x_l: higher/lower 32 bits of x
@@ -65,7 +66,8 @@ __mulsint64_020:
 
 
 ;-------------------------------------------------------------------------------
-; __mulsint64_060(x: d0/d1, y: d2/d3) -> d0/d1
+; long long _mulsint64_060(long long x, long long y) -> d0/d1
+; x and y are passed on the stack
 ; 64bit signed multiplication
 __mulint64_060:
 __mulsint64_060:
@@ -103,7 +105,8 @@ __mulsint64_060:
 
 
 ;-------------------------------------------------------------------------------
-; __muluint64(x: d0/d1, y: d2/d3) -> d0/d1
+; unsigned long long _muluint64_020(unsigned long long x, unsigned long long y) -> d0/d1
+; x and y are passed on the stack
 ; 64bit unsigned multiplication
 __muluint64_020:
     inline
@@ -140,7 +143,8 @@ __muluint64_020:
 
 
 ;-------------------------------------------------------------------------------
-; __muluint64(x: d0/d1, y: d2/d3) -> d0/d1
+; unsigned long long _muluint64_060(unsigned long long x, unsigned long long y) -> d0/d1
+; x and y are passed on the stack
 ; 64bit unsigned multiplication
 __muluint64_060:
     inline
