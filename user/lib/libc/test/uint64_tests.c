@@ -8,6 +8,7 @@
 
 #include <limits.h>
 #include <stdlib.h>
+#include <_udiv.h>
 #include "asserts.h"
 
 extern long long _divuint64_020(long long dividend, long long divisor);

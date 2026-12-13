@@ -19,6 +19,7 @@
 #include <_noreturn.h>
 #include <_null.h>
 #include <_size.h>
+#include <_wchar.h>
 #include <malloc.h>
 
 __CPP_BEGIN
@@ -36,11 +37,13 @@ _Noreturn extern void abort(void);
 // greater than MB_LEN_MAX.
 #define MB_CUR_MAX ((size_t)4)
 
+
 extern int atexit(void (*func)(void));
 _Noreturn extern void exit(int status);
 _Noreturn extern void _Exit(int status);
 
 
+extern double atof(const char *str);
 extern int atoi(const char *str);
 extern long atol(const char *str);
 extern long long atoll(const char *str);
@@ -53,16 +56,21 @@ extern unsigned long long strtoull(const char * _Restrict str, char ** _Restrict
 
 extern float strtof(const char * _Restrict str, char ** _Restrict str_end);
 extern double strtod(const char * _Restrict str, char ** _Restrict str_end);
+extern long double strtold(const char * _Restrict str, char ** _Restrict str_end);
 
 
 #define RAND_MAX 0x7fffffff
 
 extern void srand(unsigned int seed);
 extern int rand(void);
+#ifdef _POSIX_SOURCE
 extern int rand_r(unsigned int *seed);
+#endif
 
 
 extern char *getenv(const char *name);
+
+#ifdef _POSIX_SOURCE
 extern int setenv(const char *name, const char *value, int overwrite);
 extern int unsetenv(const char *name);
 
@@ -71,6 +79,7 @@ extern int unsetenv(const char *name);
 // environment related functions listed above.
 extern char **environ;
 extern int putenv(char *str);
+#endif
 
 extern int system(const char *string);
 

@@ -6,7 +6,7 @@
 //  Copyright © 2023 Dietmar Planitzer. All rights reserved.
 //
 
-#include <_absdiv.h>
+#include <_udiv.h>
 
 #if !defined(__M68K__)
 udiv_t udiv(unsigned int x, unsigned int y)

@@ -10,6 +10,7 @@
 #include <ext/stdlib.h>
 #include <string.h>
 #include <ext/bit.h>
+#include <_udiv.h>
 #include "asserts.h"
 
 
