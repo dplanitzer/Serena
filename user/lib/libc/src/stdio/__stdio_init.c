@@ -92,4 +92,11 @@ void __stdio_init(void)
         __fopen_null_init(_Stderr, __kStreamMode_Write);
     }
 
+
+    // Register the standard streams so that fflush(NULL) and exit() flush them
+    // and fclose() recognizes them as open streams
+    __freg_file(_Stdin);
+    __freg_file(_Stdout);
+    __freg_file(_Stderr);
+
 }

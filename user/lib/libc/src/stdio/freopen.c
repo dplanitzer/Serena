@@ -31,6 +31,8 @@ FILE * _Nullable freopen(const char * _Nullable _Restrict filename, const char *
     }
     
     if (r == 0) {
+        // Register the stream again in case it was closed with fclose() before
+        __freg_file(s);
         return s;
     }
     else {

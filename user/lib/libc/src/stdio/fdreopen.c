@@ -9,7 +9,7 @@
 #include "__stdio.h"
 
 
-FILE * _Nullable fdreopen(int ioc, const char * _Nonnull _Restrict mode, FILE * _Nonnull _Restrict s)
+FILE * _Nullable fdreopen(int fd, const char * _Nonnull _Restrict mode, FILE * _Nonnull _Restrict s)
 {
     __FILE_Mode sm;
     int r = EOF;
@@ -18,11 +18,13 @@ FILE * _Nullable fdreopen(int ioc, const char * _Nonnull _Restrict mode, FILE * 
         __flock(s);
         __fclose(s);
 
-        r = __fdopen_init((__FD_FILE*)s, ioc, sm | __kStreamMode_Reinit);
+        r = __fdopen_init((__FD_FILE*)s, fd, sm | __kStreamMode_Reinit);
         __funlock(s);
     }
  
     if (r == 0) {
+        // Register the stream again in case it was closed with fclose() before
+        __freg_file(s);
         return s;
     }
     else {

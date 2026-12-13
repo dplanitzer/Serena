@@ -122,9 +122,9 @@ extern FILE * _Nullable fopen(const char * _Nonnull _Restrict filename, const ch
 extern FILE * _Nullable freopen(const char * _Nullable _Restrict filename, const char * _Nonnull _Restrict mode, FILE * _Nonnull _Restrict s);
 
 #ifdef _POSIX_SOURCE
-extern FILE * _Nullable fdopen(int ioc, const char * _Nonnull mode);
+extern FILE * _Nullable fdopen(int fd, const char * _Nonnull mode);
 #endif
-extern FILE * _Nullable fdreopen(int ioc, const char * _Nonnull _Restrict mode, FILE * _Nonnull _Restrict s);
+extern FILE * _Nullable fdreopen(int fd, const char * _Nonnull _Restrict mode, FILE * _Nonnull _Restrict s);
 
 // Creates a stream which uses the provided callbacks to implement the read,
 // write, seek and close operations. This function does not associate a buffer

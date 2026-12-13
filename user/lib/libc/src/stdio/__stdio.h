@@ -125,8 +125,12 @@ extern int __fopen_null_init(FILE* _Nonnull self, __FILE_Mode sm);
 extern FILE * _Nullable __fopen_null(const char* mode);
 
 
+// Adds 's' to the list of open streams if it isn't in the list already
 extern void __freg_file(FILE* _Nonnull s);
-extern void __fdreg_file(FILE* _Nonnull s);
+
+// Removes 's' from the list of open streams. Returns false if 's' isn't in the
+// list. 's' is not dereferenced in this case.
+extern bool __fdreg_file(FILE* _Nonnull s);
 extern int __iterate_open_files(__file_func_t _Nonnull f);
 extern int __filemem(FILE * _Nonnull _Restrict s, FILE_MemoryQuery * _Nonnull _Restrict query);
 

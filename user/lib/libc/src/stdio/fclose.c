@@ -12,22 +12,27 @@
 
 int fclose(FILE * _Nonnull s)
 {
-    int r = 0;
-
-    if (s) {
-        // First remove the stream from the global stream list
-        __fdreg_file(s);
-
-        // Now it's safe to destroy the stream
-        __flock(s);
-        r = __fclose(s);
-        __setvbuf(s, NULL, _IONBF, 0);
-        __funlock(s);
-        mtx_destroy(&s->lock);
-
-        if (s->flags.shouldFreeOnClose) {
-            free(s);
-        }
+    // First remove the stream from the global stream list. A stream that isn't
+    // in the list isn't open. E.g. it was closed already. Don't touch it in this
+    // case because it may have been freed.
+    if (s == NULL || !__fdreg_file(s)) {
+        errno = EBADF;
+        return EOF;
     }
+
+
+    // Now it's safe to destroy the stream
+    __flock(s);
+    const int r = __fclose(s);
+    __setvbuf(s, NULL, _IONBF, 0);
+    __funlock(s);
+
+    // A stream that isn't freed (e.g. stdout) keeps its mutex. It is a null
+    // stream now and further operations on it fail instead of crashing
+    if (s->flags.shouldFreeOnClose) {
+        mtx_destroy(&s->lock);
+        free(s);
+    }
+
     return r;
 }

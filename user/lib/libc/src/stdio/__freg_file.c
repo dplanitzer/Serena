@@ -12,6 +12,14 @@
 void __freg_file(FILE* _Nonnull s)
 {
     __open_files_lock();
-    deque_add_last(&__gOpenFiles, &s->qe);
+
+    deque_node_t* it = __gOpenFiles.first;
+    while (it && it != &s->qe) {
+        it = it->next;
+    }
+    if (it == NULL) {
+        deque_add_last(&__gOpenFiles, &s->qe);
+    }
+
     __open_files_unlock();
 }
