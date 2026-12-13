@@ -107,6 +107,16 @@ static int __lconvcmp(const struct lconv* _Nonnull ll, const struct lconv* _Nonn
 
 static locale_t* _Nullable __get_locale_by_lconv(const struct lconv* _Nonnull lconv)
 {
+    // Prefer a libc defined locale so that setlocale() returns e.g. "C" instead
+    // of a user defined name for a combination that is equal to it
+    queue_for_each(&__FIRST_LIBC_LC, locale_t, it,
+        const struct lconv* cl = &it->lc;
+
+        if (!__lconvcmp(cl, lconv)) {
+            return it;
+        }
+    )
+
     queue_for_each(&__FIRST_USER_LC, locale_t, it,
         const struct lconv* cl = &it->lc;
 
@@ -169,7 +179,7 @@ static locale_t* _Nullable __makelocale(int category, const locale_t* _Nonnull b
     const struct lconv* sl = &otherLocale->lc;
     struct lconv* dl = &__TMP_LCONV;
 
-    memcpy(dl, baseLocale, sizeof(struct lconv));
+    memcpy(dl, &baseLocale->lc, sizeof(struct lconv));
     switch (category) {
         case LC_COLLATE:
             __copy_collate_category(dl, sl);
@@ -210,8 +220,9 @@ static locale_t* _Nullable __makelocale(int category, const locale_t* _Nonnull b
     newLocale->qe = QUEUE_NODE_INIT;
     memcpy(&newLocale->lc, dl, sizeof(struct lconv));
 
+    // An unsigned int is at most 8 hex digits. '%' + 8 digits + NUL fits into name
     newLocale->name[0] = '%';
-    itoa(__UNIQUE_ID_LC, &newLocale->name[1], 16);
+    utoa(__UNIQUE_ID_LC++, &newLocale->name[1], 16);
     newLocale->name[__MAX_LOCALE_NAME_LENGTH - 1] = '\0';
 
     queue_add_first(&__FIRST_USER_LC, &newLocale->qe);
@@ -222,6 +233,10 @@ static locale_t* _Nullable __makelocale(int category, const locale_t* _Nonnull b
 char* _Nullable setlocale(int category, const char* _Nullable locale)
 {
     char* r = NULL;
+
+    if (category < LC_ALL || category > _LC_LAST) {
+        return NULL;
+    }
 
     mtx_lock(&__MTX_LC);
 
