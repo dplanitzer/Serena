@@ -9,7 +9,7 @@
 #ifndef __KPI_TIME_H
 #define __KPI_TIME_H 1
 
-// Only the types that <time.h> needs. See <kpi/_nanotime.h> for the Serena
+// Only the types that <time.h> needs. See <kpi/nanotime.h> for the Serena
 // specific time types.
 
 // Big enough to hold a time value of up to a bit more than 49.5 days on LP32 systems

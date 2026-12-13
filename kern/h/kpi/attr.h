@@ -9,8 +9,8 @@
 #ifndef _KPI_ATTR_H
 #define _KPI_ATTR_H 1
 
-#include <kpi/_nanotime.h>
 #include <kpi/fs_perms.h>
+#include <kpi/nanotime.h>
 #include <kpi/types.h>
 
 typedef struct fs_attr {

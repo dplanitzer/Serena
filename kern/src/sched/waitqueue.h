@@ -16,9 +16,9 @@
 #include <ext/nanotime.h>
 #include <ext/try.h>
 #include <hal/clock.h>
+#include <kpi/nanotime.h>
 #include <kpi/signal.h>
 #include <kpi/synch.h>
-#include <kpi/_nanotime.h>
 
 
 struct vcpu;

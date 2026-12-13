@@ -12,7 +12,7 @@
 #include <ext/math.h>
 #include <filesystem/FSContainer.h>
 #include <filesystem/FSUtilities.h>
-#include <kpi/_nanotime.h>
+#include <kpi/nanotime.h>
 
 
 void SfsAllocator_Init(SfsAllocator* _Nonnull self)

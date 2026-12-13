@@ -10,7 +10,7 @@
 #define _KPI_HID_EVENT_H 1
 
 #include <stdint.h>
-#include <kpi/_nanotime.h>
+#include <kpi/nanotime.h>
 #include <kpi/types.h>
 
 

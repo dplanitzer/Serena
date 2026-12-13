@@ -10,7 +10,7 @@
 #define IOLib_h
 
 #include <ext/try.h>
-#include <kpi/_nanotime.h>
+#include <kpi/nanotime.h>
 #include <kpi/vcpu.h>
 
 extern errno_t IOInit(void);

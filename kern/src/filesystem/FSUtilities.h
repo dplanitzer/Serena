@@ -12,7 +12,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <ext/try.h>
-#include <kpi/_nanotime.h>
+#include <kpi/nanotime.h>
 #include <kpi/types.h>
 
 

@@ -9,10 +9,10 @@
 #ifndef _SERENA_FD_H
 #define _SERENA_FD_H 1
 
-#include <kpi/fd.h>
 #include <kpi/_seek.h>
-#include <kpi/_nanotime.h>
 #include <kpi/attr.h>
+#include <kpi/fd.h>
+#include <kpi/nanotime.h>
 #include <serena/types.h>
 
 __CPP_BEGIN

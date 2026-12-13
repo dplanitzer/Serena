@@ -1,5 +1,5 @@
 //
-//  _nanotime.h
+//  nanotime.h
 //  libc, libsc
 //
 //  Created by Dietmar Planitzer on 12/12/26.
