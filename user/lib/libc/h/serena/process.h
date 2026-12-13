@@ -62,7 +62,7 @@ extern int proc_exec(const char* _Nonnull path, const char* _Nullable argv[], co
 
 // Exits the current process. This call is different from exit() in the sense
 // that it does not invoke atexit() callbacks.
-extern _Noreturn void proc_exit(int status);
+_Noreturn extern void proc_exit(int status);
 
 
 extern int proc_terminate(pid_t pid);

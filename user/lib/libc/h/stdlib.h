@@ -23,7 +23,7 @@
 
 __CPP_BEGIN
 
-extern _Noreturn void abort(void);
+_Noreturn extern void abort(void);
 
 
 #define EXIT_SUCCESS 0
@@ -37,8 +37,8 @@ extern _Noreturn void abort(void);
 #define MB_CUR_MAX ((size_t)4)
 
 extern int atexit(void (*func)(void));
-extern _Noreturn void exit(int status);
-extern _Noreturn void _Exit(int status);
+_Noreturn extern void exit(int status);
+_Noreturn extern void _Exit(int status);
 
 
 extern int atoi(const char *str);

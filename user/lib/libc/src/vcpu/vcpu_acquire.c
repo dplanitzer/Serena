@@ -12,7 +12,7 @@
 #include <serena/_syscall.h>
 
 
-static _Noreturn void __vcpu_start(vcpu_t self)
+_Noreturn static void __vcpu_start(vcpu_t self)
 {
     self->func(self->arg);
 

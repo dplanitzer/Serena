@@ -57,7 +57,7 @@ extern void _excpt_return(void);
 // vcpu is still executing inside an earlier sig_urgent injection.
 extern void cpu_inject_sigurgent(excpt_frame_t* _Nonnull efp);
 
-extern _Noreturn void cpu_non_recoverable_error(uint32_t rgb4);
+_Noreturn extern void cpu_non_recoverable_error(uint32_t rgb4);
 
 
 extern uintptr_t usp_get(void);

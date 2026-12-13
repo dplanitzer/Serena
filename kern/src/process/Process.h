@@ -46,7 +46,7 @@ extern uid_t Process_GetUserId(ProcessRef _Nonnull self);
 // notifies the parent process so that it will eventually reap the zombie and
 // free the it for good.
 // @Entry Condition: calling vcpu must belong to the process 'self'
-extern _Noreturn void Process_Terminate(ProcessRef _Nonnull self, int reason, int arg);
+_Noreturn extern void Process_Terminate(ProcessRef _Nonnull self, int reason, int arg);
 
 extern void Process_Stop(ProcessRef _Nonnull self, int reason, int arg, bool notify_parent);
 extern void Process_Continue(ProcessRef _Nonnull self, int reason, int arg, bool notify_parent);
@@ -72,7 +72,7 @@ extern errno_t Process_WaitForState(ProcessRef _Nonnull self, int wstate, int ma
 extern errno_t Process_Exec(ProcessRef _Nonnull self, const char* _Nonnull execPath, const char* _Nullable argv[], const char* _Nullable env[]);
 
 extern errno_t Process_AcquireVirtualProcessor(ProcessRef _Nonnull self, vcpu_func_t _Nonnull func, void* _Nullable arg, const vcpu_attr_t* _Nonnull attr, intptr_t udata, vcpu_t _Nullable * _Nonnull pOutVp);
-extern _Noreturn void Process_RelinquishCurrentVirtualProcessor(ProcessRef _Nonnull self);
+_Noreturn extern void Process_RelinquishCurrentVirtualProcessor(ProcessRef _Nonnull self);
 
 
 extern errno_t Process_SetExceptionHandler(ProcessRef _Nonnull self, const excpt_handler_t* _Nullable handler, excpt_handler_t* _Nullable old_handler);

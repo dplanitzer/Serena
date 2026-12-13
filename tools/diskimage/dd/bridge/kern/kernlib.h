@@ -60,8 +60,8 @@
 #define DIGIT_BUFFER_CAPACITY 67
 
 // defined in diskimage.c
-extern _Noreturn void fatal(const char* _Nonnull format, ...);
-extern _Noreturn void vfatal(const char* _Nonnull format, va_list ap);
+_Noreturn extern void fatal(const char* _Nonnull format, ...);
+_Noreturn extern void vfatal(const char* _Nonnull format, va_list ap);
 
 // 'bufSize' is max string length + 1. All of 'src' has to fit in 'bufSize'.
 // Returns EOK on success; EINVAL if 'bufSize' < 1 and ERANGE if 'src' doesn't

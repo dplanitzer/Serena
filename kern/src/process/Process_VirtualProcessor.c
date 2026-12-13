@@ -21,7 +21,7 @@ _Noreturn void uproc_relinquish_vcpu_self(void)
     /* NOT REACHED */
 }
 
-static _Noreturn void kproc_relinquish_vcpu_self(void)
+_Noreturn static void kproc_relinquish_vcpu_self(void)
 {
     Process_RelinquishCurrentVirtualProcessor(vcpu_current()->proc);
     /* NOT REACHED */

@@ -31,7 +31,7 @@ static void on_shell_termination(void* _Nullable ignore);
 static int gFailedCounter;
 
 
-static _Noreturn void halt_machine(const char* _Nullable msg, const char* _Nullable param)
+_Noreturn static void halt_machine(const char* _Nullable msg, const char* _Nullable param)
 {
     if (msg) {
         fputs(msg, stdout);

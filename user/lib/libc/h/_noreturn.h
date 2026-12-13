@@ -17,12 +17,17 @@
 // vbcc does not support the C11 _Noreturn keyword but offers __noreturn with
 // the same meaning. __IDE__ is defined by the editor configuration (VS Code)
 // which parses the sources with a non-vbcc compiler that would otherwise flag
-// every use of _Noreturn as an error. _Noreturn is also empty in C++ because
-// C++'s [[noreturn]] can not be placed after 'extern' like _Noreturn is used in
-// the Serena headers.
+// every use of _Noreturn as an error.
+//
+// _Noreturn must be placed in front of a declaration, eg
+// '_Noreturn extern void exit(int status);' because that's the only position
+// where C++ accepts [[noreturn]]. C11 accepts _Noreturn there too. Note that
+// vbcc accepts __noreturn but currently ignores it when generating code.
 #ifndef _Noreturn
 #if defined(__VBCC__) && !defined(__IDE__)
 #define _Noreturn __noreturn
+#elif defined(__cplusplus) && __cplusplus >= 201103L
+#define _Noreturn [[noreturn]]
 #else
 #define _Noreturn
 #endif

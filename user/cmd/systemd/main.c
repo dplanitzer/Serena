@@ -19,7 +19,7 @@
 #include <serena/proc_spawn.h>
 
 
-static _Noreturn void halt_machine(void)
+_Noreturn static void halt_machine(void)
 {
     puts("Halting...");
     while (1);
