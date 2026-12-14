@@ -10,7 +10,7 @@
 #include <stdio.h>
 
 
-char *asctime(const struct tm *timeptr)
+char * _Nullable asctime(const struct tm * _Nonnull timeptr)
 {
     static char __gAscTimeBuffer[26];
 

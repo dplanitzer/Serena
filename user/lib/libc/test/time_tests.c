@@ -8,6 +8,7 @@
 
 #include <errno.h>
 #include <limits.h>
+#include <string.h>
 #include <time.h>
 #include "asserts.h"
 
@@ -81,4 +82,19 @@ void time_test(int argc, char *argv[])
     assert_long_eq(-1l, mktime(&tm));
     assert_int_eq(EOVERFLOW, errno);
     assert_int_eq(139, tm.tm_year);
+
+
+    // asctime(): exactly the C99 format in 26 bytes. Out of range fields fail
+    char buf[32];
+    memset(buf, 'x', sizeof(buf));
+    tm = make_tm(1973, 9, 6, 1, 3, 52);
+    (void) mktime(&tm);
+    assert_not_null(asctime_r(&tm, buf));
+    assert_int_eq(0, strcmp(buf, "Thu Sep  6 01:03:52 1973\n"));
+    assert_int_eq('x', buf[26]);
+    tm.tm_mday = 16;
+    tm.tm_wday = 0;
+    assert_int_eq(0, strcmp(asctime(&tm), "Sun Sep 16 01:03:52 1973\n"));
+    tm.tm_mon = -1;
+    assert_null(asctime_r(&tm, buf));
 }
