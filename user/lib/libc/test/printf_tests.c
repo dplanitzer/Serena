@@ -1,0 +1,69 @@
+//
+//  printf_tests.c
+//  C Tests
+//
+//  Created by Dietmar Planitzer on 12/13/26.
+//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+//
+
+#include <stdio.h>
+#include <string.h>
+#include "asserts.h"
+
+
+void printf_test(int argc, char *argv[])
+{
+    #if 1
+    printf("XXX not yet\n");
+    #else
+    char buf[16];
+
+
+    // snprintf() returns the length of the complete output and truncates
+    assert_int_eq(5, snprintf(buf, 4, "hello"));
+    assert_int_eq(0, strcmp(buf, "hel"));
+    assert_int_eq(11, snprintf(buf, 4, "%d-%s", 12345, "abcde"));
+    assert_int_eq(0, strcmp(buf, "123"));
+    assert_int_eq(5, snprintf(NULL, 0, "%d", 12345));
+
+
+    // An incomplete conversion at the end of the format string
+    assert_int_eq(2, snprintf(buf, sizeof(buf), "ab%"));
+    assert_int_eq(0, strcmp(buf, "ab"));
+
+
+    // %.Ns doesn't need a NUL terminated array. A NULL string prints "(null)"
+    static const char arr[3] = {'x', 'y', 'z'};
+    assert_int_eq(3, snprintf(buf, sizeof(buf), "%.3s", arr));
+    assert_int_eq(0, strcmp(buf, "xyz"));
+    assert_int_eq(6, snprintf(buf, sizeof(buf), "%s", (char*)NULL));
+    assert_int_eq(0, strcmp(buf, "(null)"));
+
+
+    // Infinity and NaN
+    volatile double zero = 0.0;
+    snprintf(buf, sizeof(buf), "%f", 1.0 / zero);
+    assert_int_eq(0, strcmp(buf, "inf"));
+    snprintf(buf, sizeof(buf), "%e", -1.0 / zero);
+    assert_int_eq(0, strcmp(buf, "-inf"));
+    snprintf(buf, sizeof(buf), "%G", zero / zero);
+    assert_true(strcmp(buf, "NAN") == 0 || strcmp(buf, "-NAN") == 0);
+
+
+    // A write error returns a negative value and sets the error indicator.
+    // Padding doesn't loop forever when a write fails
+    static char store[4];
+    FILE_Memory mem;
+    mem.base = store;
+    mem.initialEof = 0;
+    mem.initialCapacity = sizeof(store);
+    mem.maximumCapacity = sizeof(store);
+    mem.options = 0;
+
+    FILE* fp = fopen_memory(&mem, "w");
+    assert_not_null(fp);
+    assert_true(fprintf(fp, "%10d", 1) < 0);
+    assert_true(ferror(fp));
+    fclose(fp);
+    #endif
+}

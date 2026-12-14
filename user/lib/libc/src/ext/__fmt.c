@@ -10,6 +10,7 @@
 #include <ext/limits.h>
 #include <ext/math.h>
 #include <string.h>
+#include <ext/string.h>
 
 union s32_64 {
     long long   l64;
@@ -25,42 +26,48 @@ union u32_64 {
 #define FMT_CONT_COUNTING_ON_ERROR(x)   (((x) & __FMT_CONTCNTONERR) == __FMT_CONTCNTONERR)
 
 
+// Nothing is written anymore once a write has failed. In "continue counting"
+// mode (snprintf) the characters are still counted, including the ones whose
+// write failed. This gives snprintf() the length of the complete output.
 void __fmt_write_char(fmt_t* _Nonnull self, char ch)
 {
-    if ((!FMT_HAS_ERROR(self->flags) && self->putc_cb(ch, self->stream) == 1)
-        || (FMT_HAS_ERROR(self->flags) && FMT_CONT_COUNTING_ON_ERROR(self->flags))) {
-        self->chars_written++;
-    }
-    else {
+    if (!FMT_HAS_ERROR(self->flags)) {
+        if (self->putc_cb(ch, self->stream) == 1) {
+            self->chars_written++;
+            return;
+        }
         self->flags |= __FMT_HASERR;
+    }
+
+    if (FMT_CONT_COUNTING_ON_ERROR(self->flags)) {
+        self->chars_written++;
     }
 }
 
 void __fmt_write_string(fmt_t *_Nonnull _Restrict self, const char* _Nonnull _Restrict str, ssize_t len)
 {
-    if ((!FMT_HAS_ERROR(self->flags) && self->write_cb(self->stream, str, len) == len)
-        || (FMT_HAS_ERROR(self->flags) && FMT_CONT_COUNTING_ON_ERROR(self->flags))) {
-        self->chars_written += len;
+    if (len <= 0) {
+        return;
     }
-    else {
+
+    if (!FMT_HAS_ERROR(self->flags)) {
+        if (self->write_cb(self->stream, str, len) == len) {
+            self->chars_written += len;
+            return;
+        }
         self->flags |= __FMT_HASERR;
+    }
+
+    if (FMT_CONT_COUNTING_ON_ERROR(self->flags)) {
+        self->chars_written += len;
     }
 }
 
 void __fmt_write_char_rep(fmt_t* _Nonnull self, char ch, int count)
 {
-    int i = 0;
-
-    while(i < count) {
-        if ((!FMT_HAS_ERROR(self->flags) && self->putc_cb(ch, self->stream) == 1)
-            || (FMT_HAS_ERROR(self->flags) && FMT_CONT_COUNTING_ON_ERROR(self->flags))) {
-            i++;
-        }
-        else {
-            self->flags |= __FMT_HASERR;
-        }
+    while (count-- > 0) {
+        __fmt_write_char(self, ch);
     }
-    self->chars_written += i;
 }
 
 static const char* _Nonnull _parse_length_mod(fmt_t* _Nonnull _Restrict self, const char * _Nonnull _Restrict format)
@@ -311,7 +318,14 @@ static void _format_string(fmt_t* _Nonnull _Restrict self, va_list* _Nonnull _Re
 {
     const fmt_cspec_t* spec = &self->spec;
     const char* str = fmt_arg(ap, const char*);
-    const size_t slen = strlen(str);
+
+    // A NULL string is undefined behavior. Print something useful instead of
+    // crashing. With a precision the array doesn't have to be NUL terminated
+    // (C99 7.19.6.1): look at most at 'prec' characters.
+    if (str == NULL) {
+        str = "(null)";
+    }
+    const size_t slen = (FMT_IS_HASPREC(spec->flags) && spec->prec >= 0) ? strnlen_s(str, spec->prec) : strlen(str);
     const size_t flen = (FMT_IS_HASPREC(spec->flags) || spec->min_field_width > 0) ? slen : 0;
     const size_t adj_flen = FMT_IS_HASPREC(spec->flags) ? __min(flen, spec->prec) : flen;
     const size_t nspaces = (spec->min_field_width > adj_flen) ? spec->min_field_width - adj_flen : 0;
@@ -425,6 +439,12 @@ static void _format_out_nchars(fmt_t* _Nonnull _Restrict self, va_list* _Nonnull
 
 static const char* _Nonnull _format_arg(fmt_t* _Nonnull _Restrict self, const char* _Nonnull _Restrict format, va_list* _Nonnull _Restrict ap)
 {
+    // An incomplete conversion specification at the end of the format string
+    // (e.g. "abc%" or "%5"). Don't step over the terminating NUL
+    if (*format == '\0') {
+        return format;
+    }
+
     switch (*format++) {
         case '%':   __fmt_write_char(self, '%'); break;
         case 'c':   _format_char(self, ap); break;
@@ -474,13 +494,15 @@ int __fmt_print(fmt_t* _Nonnull _Restrict self, const char* _Nonnull _Restrict f
     self->chars_written = 0;
     self->flags &= ~__FMT_HASERR;
 
-    while (!FMT_HAS_ERROR(self->flags)) {
+    // Formatting continues after a write error in "continue counting" mode so
+    // that snprintf() learns the length of the complete output.
+    while (!FMT_HAS_ERROR(self->flags) || FMT_CONT_COUNTING_ON_ERROR(self->flags)) {
         switch (*format) {
             case '\0':
                 if (format != pformat) {
                     __fmt_write_string(self, pformat, format - pformat);
                 }
-                return (int)__min(self->chars_written, INT_MAX);
+                goto done;
 
             case '%':
                 if (format != pformat) {
@@ -497,5 +519,16 @@ int __fmt_print(fmt_t* _Nonnull _Restrict self, const char* _Nonnull _Restrict f
         }
     }
 
-    return (self->chars_written > 0) ? (int)__min(self->chars_written, INT_MAX) : -1;
+done:
+    // C99 7.19.6.1: a negative value on an output error. A write error in
+    // "continue counting" mode is a truncation (snprintf) and not an error.
+    if (FMT_HAS_ERROR(self->flags) && !FMT_CONT_COUNTING_ON_ERROR(self->flags)) {
+        return -1;
+    }
+    if (self->chars_written > INT_MAX) {
+        // The result doesn't fit in an int. Note that this file is also part of
+        // libsc (kernel) which has no errno. So errno isn't set here.
+        return -1;
+    }
+    return (int)self->chars_written;
 }

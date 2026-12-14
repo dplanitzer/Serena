@@ -248,7 +248,9 @@ static const char* _Nonnull __fmt_format_fp(fmt_t* _Nonnull _Restrict self, cons
     _PRINTF_FLOAT_TYPE _fpvalue = 0;
     char sign = '\0';       /* sign prefix (' ', '+', '-', or \0) */
     char softsign;          /* temporary negative sign for floats */
-    int expt;               /* integer value of exponent */
+    int expt = 0;           /* integer value of exponent */
+    bool isSpecial = false; /* infinity or NaN: 'cp' is printed as is */
+    char *dtoaBuf = NULL;   /* result of dtoa(). Must be freed with freedtoa() */
     int expsize = 0;        /* character count for expstr */
     char expstr[MAXEXPLEN]; /* buffer for exponent string */
     int lead = 0;           /* sig figs before decimal or group sep */
@@ -299,6 +301,7 @@ static const char* _Nonnull __fmt_format_fp(fmt_t* _Nonnull _Restrict self, cons
                 else
                     cp = "inf";
                 size = 3;
+                isSpecial = true;
                 self->spec.flags &= ~__FMT_PADZEROS;
                 break;
             }
@@ -310,6 +313,7 @@ static const char* _Nonnull __fmt_format_fp(fmt_t* _Nonnull _Restrict self, cons
                 else
                     cp = "nan";
                 size = 3;
+                isSpecial = true;
                 self->spec.flags &= ~__FMT_PADZEROS;
                 break;
             }
@@ -332,6 +336,7 @@ static const char* _Nonnull __fmt_format_fp(fmt_t* _Nonnull _Restrict self, cons
                 else
                     cp = "inf";
                 size = 3;
+                isSpecial = true;
                 self->spec.flags &= ~__FMT_PADZEROS;
                 break;
             }
@@ -343,6 +348,7 @@ static const char* _Nonnull __fmt_format_fp(fmt_t* _Nonnull _Restrict self, cons
                 else
                     cp = "nan";
                 size = 3;
+                isSpecial = true;
                 self->spec.flags &= ~__FMT_PADZEROS;
                 break;
             }
@@ -374,6 +380,9 @@ static const char* _Nonnull __fmt_format_fp(fmt_t* _Nonnull _Restrict self, cons
 
             //XXX the 'cp' that we pass to cvt() should be a buffer (used for 'A' format)
             cp = cvt (_fpvalue, self->spec.prec, self->spec.flags, &softsign, &expt, ch, &ndig, cp);
+            if (ch != 'a' && ch != 'A') {
+                dtoaBuf = cp;
+            }
 
             if (ch == 'g' || ch == 'G') {
                 if (expt <= -4 || expt > self->spec.prec) {
@@ -494,8 +503,12 @@ static const char* _Nonnull __fmt_format_fp(fmt_t* _Nonnull _Restrict self, cons
     __fmt_write_char_rep (self, '0', dprec - size);
 
     /* the string or number proper */
+    if (isSpecial) {
+        /* "inf" or "nan" */
+        __fmt_write_string (self, cp, size);
+    }
     /* glue together f_p fragments */
-    if (ch >= 'f') {        /* 'f' or 'g' */
+    else if (ch >= 'f') {        /* 'f' or 'g' */
         if (_fpvalue == 0) {
             /* kludge for __dtoa irregularity */
             __fmt_write_char (self, '0');
@@ -552,6 +565,10 @@ static const char* _Nonnull __fmt_format_fp(fmt_t* _Nonnull _Restrict self, cons
             __fmt_write_string (self, cp, 1);
         }
         __fmt_write_string (self, expstr, expsize);
+    }
+
+    if (dtoaBuf) {
+        freedtoa (dtoaBuf);
     }
 
     return format;

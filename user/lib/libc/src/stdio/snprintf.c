@@ -58,7 +58,9 @@ int vsnprintf(char * _Nullable _Restrict buffer, size_t bufsiz, const char * _No
 
     if (r >= 0) {
         if (hasBuffer) {
-            buffer[r] = '\0';
+            // 'r' is the length of the complete output. Only bufsiz - 1
+            // characters fit into the buffer
+            buffer[__min((size_t)r, bufsiz - 1)] = '\0';
         }
         return r;
     }

@@ -67,6 +67,9 @@ extern void mtx_test(int argc, char *argv[]);
 extern void pipe_test(int argc, char *argv[]);
 extern void pipe2_test(int argc, char *argv[]);
 
+// printf
+extern void printf_test(int argc, char *argv[]);
+
 // proc
 extern void proc_exec_test(int argc, char *argv[]);
 extern void proc_exit_test(int argc, char *argv[]);
@@ -162,6 +165,8 @@ static const test_t gTests[] = {
 
     {"pipe", pipe_test, false},
     {"pipe2", pipe2_test, true},
+
+    {"printf", printf_test, false},
 
     {"proc_exec", proc_exec_test, false},
     {"proc_exit", proc_exit_test, true},
