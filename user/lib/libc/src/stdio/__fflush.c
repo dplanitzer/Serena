@@ -64,7 +64,9 @@ ssize_t __ffill(FILE * _Nonnull s)
     return r;
 }
 
-// Flushes the buffered data in stream 's'.
+// Flushes the buffered data in stream 's'. Writes until all buffered data is
+// written because a write may be only partially successful. The data that
+// couldn't be written stays in the buffer if a write fails.
 // Expects:
 // - 's' is not NULL
 // Returns EOF on error; 0 on success or when it didn't do anything
@@ -74,15 +76,27 @@ int __fflush(FILE * _Nonnull s)
         return 0;
     }
 
-    const ssize_t r = s->cb.write(s->context, s->buffer, s->bufferCount);
-    if (r < 0) {
-        return EOF;
+    ssize_t nWritten = 0;
+    while (nWritten < s->bufferCount) {
+        const ssize_t r = s->cb.write(s->context, &s->buffer[nWritten], s->bufferCount - nWritten);
+
+        if (r <= 0) {
+            if (r == 0) {
+                // No progress. Treat it as an error to avoid looping forever
+                errno = EIO;
+            }
+
+            // Keep the data that wasn't written
+            if (nWritten > 0) {
+                s->bufferCount -= nWritten;
+                memmove(s->buffer, &s->buffer[nWritten], s->bufferCount);
+            }
+            return EOF;
+        }
+
+        nWritten += r;
     }
 
-    s->bufferCount -= r;
-    if (s->bufferCount > 0) {
-        // flush was partially successful
-        memmove(s->buffer, &s->buffer[r], s->bufferCount);
-    }
+    s->bufferCount = 0;
     return 0;
 }
