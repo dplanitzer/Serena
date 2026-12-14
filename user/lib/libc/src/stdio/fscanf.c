@@ -26,10 +26,10 @@ int vfscanf(FILE * _Nonnull _Restrict s, const char * _Nonnull _Restrict format,
     int r = EOF;
 
     __flock(s);
-    __fensure_no_err(s);
-    __fensure_writeable(s);
+    __fensure_no_eof(s);
+    __fensure_readable(s);
     __fensure_byte_oriented(s);
-    __fensure_direction(s, __kStreamDirection_Out);
+    __fensure_direction(s, __kStreamDirection_In);
 
     __scn_init_fp(&scn, s, (scn_getc_t)__fgetc, (scn_ungetc_t)__ungetc);
     const int res = __scn_scan(&scn, format, ap);

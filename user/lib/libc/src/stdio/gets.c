@@ -21,7 +21,7 @@ char *_Nullable gets(char * _Nonnull str)
     }
 
     __flock(stdin);
-    __fensure_no_eof_err(stdin);
+    __fensure_no_eof(stdin);
     __fensure_readable(stdin);
     __fensure_byte_oriented(stdin);
     __fensure_direction(stdin, __kStreamDirection_In);

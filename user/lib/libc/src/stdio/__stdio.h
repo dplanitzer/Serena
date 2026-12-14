@@ -176,13 +176,11 @@ if (((__self)->flags.mode & __kStreamMode_Read) == 0) { \
     goto catch; \
 }
 
-#define __fensure_no_eof_err(__self) \
-if ((__self)->flags.hasEof || (__self)->flags.hasError) { \
-    goto catch; \
-}
-
-#define __fensure_no_err(__self) \
-if ((__self)->flags.hasError) { \
+// Read functions return right away if the end-of-file indicator is set (C11
+// 7.21.7.1). The error indicator is sticky but it doesn't stop read or write
+// functions from trying their operation.
+#define __fensure_no_eof(__self) \
+if ((__self)->flags.hasEof) { \
     goto catch; \
 }
 

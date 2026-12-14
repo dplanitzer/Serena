@@ -141,7 +141,6 @@ size_t fwrite(const void * _Nonnull _Restrict buffer, size_t size, size_t count,
     size_t r = 0;
 
     __flock(s);
-    __fensure_no_err(s);
     __fensure_writeable(s);
     __fensure_byte_oriented(s);
     __fensure_direction(s, __kStreamDirection_Out);

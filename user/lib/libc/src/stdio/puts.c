@@ -16,7 +16,6 @@ int puts(const char * _Nonnull str)
     int r = EOF;
 
     __flock(stdout);
-    __fensure_no_err(stdout);
     __fensure_writeable(stdout);
     __fensure_byte_oriented(stdout);
     __fensure_direction(stdout, __kStreamDirection_Out);

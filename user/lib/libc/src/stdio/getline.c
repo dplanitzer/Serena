@@ -36,7 +36,7 @@ ssize_t getdelim(char * _Nullable * _Nonnull _Restrict line, size_t * _Nonnull _
     const unsigned char delim8 = (unsigned char)delimiter;
 
     __flock(s);
-    __fensure_no_eof_err(s);
+    __fensure_no_eof(s);
     __fensure_readable(s);
     __fensure_byte_oriented(s);
     __fensure_direction(s, __kStreamDirection_In);
