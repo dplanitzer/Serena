@@ -11,6 +11,12 @@
 #include <ext/math.h>
 #include <string.h>
 #include <ext/string.h>
+#if ___STDC_HOSTED__ == 1
+// Wide characters (%lc, %ls) are only supported by libc. Not by the kernel
+#include <errno.h>
+#include <ext/__utf8.h>
+#include <_wchar.h>
+#endif
 
 union s32_64 {
     long long   l64;
@@ -346,6 +352,118 @@ static void _format_uint_field(fmt_t* _Nonnull _Restrict self, int base, bool is
     }
 }
 
+#if ___STDC_HOSTED__ == 1
+// Marks the conversion as failed because of an encoding error: a wide
+// character that isn't a valid Unicode code point
+static void _set_encoding_error(fmt_t* _Nonnull self)
+{
+    self->flags |= (__FMT_HASERR | __FMT_ENCERR);
+    errno = EILSEQ;
+}
+
+// Writes 'nspaces' of padding before or after 'nbytes' of UTF-8 encoded wide
+// characters 'wcs'. 'nbytes' must have been determined by _wcs_nbytes()
+static void _write_wcs(fmt_t* _Nonnull _Restrict self, const wchar_t* _Nonnull _Restrict wcs, size_t nbytes)
+{
+    const fmt_cspec_t* spec = &self->spec;
+    const size_t nspaces = (spec->min_field_width > 0 && (size_t)spec->min_field_width > nbytes) ? spec->min_field_width - nbytes : 0;
+    char buf[__UTF8_MAX];
+
+    if (nspaces > 0 && !FMT_IS_LEFTJUST(spec->flags)) {
+        __fmt_write_char_rep(self, ' ', nspaces);
+    }
+
+    while (nbytes > 0) {
+        const int r = __utf8_encode((uint32_t)*wcs++, buf);
+
+        __fmt_write_string(self, buf, r);
+        nbytes -= r;
+    }
+
+    if (nspaces > 0 && FMT_IS_LEFTJUST(spec->flags)) {
+        __fmt_write_char_rep(self, ' ', nspaces);
+    }
+}
+
+// Returns the number of UTF-8 bytes of the wide characters at 'wcs' up to the
+// terminating null wide character but at most 'maxbytes' bytes. A character is
+// never split. Returns -1 if a wide character isn't a valid code point.
+static long _wcs_nbytes(const wchar_t* _Nonnull wcs, size_t maxbytes)
+{
+    size_t n = 0;
+    char buf[__UTF8_MAX];
+
+    // Note that no wide character is read beyond the ones that fit into
+    // 'maxbytes' (C99 7.19.6.1p8)
+    while (n < maxbytes && *wcs != 0) {
+        const int r = __utf8_encode((uint32_t)*wcs++, buf);
+
+        if (r < 0) {
+            return -1;
+        }
+        if (n + r > maxbytes) {
+            break;
+        }
+        n += r;
+    }
+    return (long)n;
+}
+
+// %lc: the wint_t argument is written as a UTF-8 sequence
+static void _format_wchar(fmt_t* _Nonnull _Restrict self, va_list* _Nonnull _Restrict ap)
+{
+    wchar_t wcs[2];
+
+    wcs[0] = (wchar_t)fmt_arg(ap, int);     // wint_t is an int
+    wcs[1] = 0;
+
+    if (wcs[0] == 0) {
+        // A null wide character is written as a NUL byte like %c does
+        const long n = 1;
+        const fmt_cspec_t* spec = &self->spec;
+        const int nspaces = (spec->min_field_width > n) ? spec->min_field_width - n : 0;
+
+        if (nspaces > 0 && !FMT_IS_LEFTJUST(spec->flags)) {
+            __fmt_write_char_rep(self, ' ', nspaces);
+        }
+        __fmt_write_char(self, '\0');
+        if (nspaces > 0 && FMT_IS_LEFTJUST(spec->flags)) {
+            __fmt_write_char_rep(self, ' ', nspaces);
+        }
+        return;
+    }
+
+    const long nbytes = _wcs_nbytes(wcs, __UTF8_MAX);
+    if (nbytes < 0) {
+        _set_encoding_error(self);
+        return;
+    }
+    _write_wcs(self, wcs, (size_t)nbytes);
+}
+
+// %ls: the wide string is written as UTF-8. The precision is the maximum number
+// of bytes. A character that doesn't fit completely isn't written
+static void _format_wstring(fmt_t* _Nonnull _Restrict self, va_list* _Nonnull _Restrict ap)
+{
+    static const wchar_t gNullStr[] = {'(', 'n', 'u', 'l', 'l', ')', 0};
+    const fmt_cspec_t* spec = &self->spec;
+    const wchar_t* wcs = fmt_arg(ap, const wchar_t*);
+
+    // A NULL string is undefined behavior. Print something useful instead
+    if (wcs == NULL) {
+        wcs = gNullStr;
+    }
+
+    const size_t maxbytes = (FMT_IS_HASPREC(spec->flags) && spec->prec >= 0) ? (size_t)spec->prec : (size_t)-1;
+    const long nbytes = _wcs_nbytes(wcs, maxbytes);
+    if (nbytes < 0) {
+        _set_encoding_error(self);
+        return;
+    }
+    _write_wcs(self, wcs, (size_t)nbytes);
+}
+#endif /* ___STDC_HOSTED__ == 1 */
+
 static void _format_char(fmt_t* _Nonnull _Restrict self, va_list* _Nonnull _Restrict ap)
 {
     const fmt_cspec_t* spec = &self->spec;
@@ -496,8 +614,28 @@ static const char* _Nonnull _format_arg(fmt_t* _Nonnull _Restrict self, const ch
 
     switch (*format++) {
         case '%':   __fmt_write_char(self, '%'); break;
+#if ___STDC_HOSTED__ == 1
+        case 'c':
+            if (self->spec.lm == FMT_LM_l) {
+                _format_wchar(self, ap);
+            }
+            else {
+                _format_char(self, ap);
+            }
+            break;
+
+        case 's':
+            if (self->spec.lm == FMT_LM_l) {
+                _format_wstring(self, ap);
+            }
+            else {
+                _format_string(self, ap);
+            }
+            break;
+#else
         case 'c':   _format_char(self, ap); break;
         case 's':   _format_string(self, ap); break;
+#endif
         case 'd':   // fall through
         case 'i':   _format_int(self, ap); break;
         case 'o':   _format_uint(self, 8, false, ap); break;
@@ -569,8 +707,12 @@ int __fmt_print(fmt_t* _Nonnull _Restrict self, const char* _Nonnull _Restrict f
     }
 
 done:
-    // C99 7.19.6.1: a negative value on an output error. A write error in
-    // "continue counting" mode is a truncation (snprintf) and not an error.
+    // C99 7.19.6.1: a negative value on an output or encoding error. A write
+    // error in "continue counting" mode is a truncation (snprintf) and not an
+    // error.
+    if ((self->flags & __FMT_ENCERR) != 0) {
+        return -1;
+    }
     if (FMT_HAS_ERROR(self->flags) && !FMT_CONT_COUNTING_ON_ERROR(self->flags)) {
         return -1;
     }

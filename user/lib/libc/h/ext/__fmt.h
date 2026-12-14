@@ -76,6 +76,7 @@ struct fmt_cspec {
 
 #define __FMT_HASERR        1
 #define __FMT_CONTCNTONERR  2
+#define __FMT_ENCERR        4   /* encoding error (%lc, %ls). Always fails the conversion */
 
 struct fmt {
     void* _Nonnull          stream;

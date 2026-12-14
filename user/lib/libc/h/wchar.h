@@ -48,6 +48,35 @@ extern size_t wcrtomb(char * _Nullable _Restrict s, wchar_t wc, mbstate_t * _Nul
 extern size_t mbsrtowcs(wchar_t * _Nullable _Restrict dst, const char * _Nullable * _Nonnull _Restrict src, size_t len, mbstate_t * _Nullable _Restrict ps);
 extern size_t wcsrtombs(char * _Nullable _Restrict dst, const wchar_t * _Nullable * _Nonnull _Restrict src, size_t len, mbstate_t * _Nullable _Restrict ps);
 
+
+// Wide string functions (C99 7.24.4.2 - 7.24.4.6)
+extern size_t wcslen(const wchar_t * _Nonnull s);
+
+extern wchar_t * _Nonnull wcscpy(wchar_t * _Nonnull _Restrict s1, const wchar_t * _Nonnull _Restrict s2);
+extern wchar_t * _Nonnull wcsncpy(wchar_t * _Nonnull _Restrict s1, const wchar_t * _Nonnull _Restrict s2, size_t n);
+
+extern wchar_t * _Nonnull wcscat(wchar_t * _Nonnull _Restrict s1, const wchar_t * _Nonnull _Restrict s2);
+extern wchar_t * _Nonnull wcsncat(wchar_t * _Nonnull _Restrict s1, const wchar_t * _Nonnull _Restrict s2, size_t n);
+
+extern int wcscmp(const wchar_t * _Nonnull s1, const wchar_t * _Nonnull s2);
+extern int wcsncmp(const wchar_t * _Nonnull s1, const wchar_t * _Nonnull s2, size_t n);
+extern int wcscoll(const wchar_t * _Nonnull s1, const wchar_t * _Nonnull s2);
+extern size_t wcsxfrm(wchar_t * _Nullable _Restrict s1, const wchar_t * _Nonnull _Restrict s2, size_t n);
+
+extern wchar_t * _Nullable wcschr(const wchar_t * _Nonnull s, wchar_t c);
+extern wchar_t * _Nullable wcsrchr(const wchar_t * _Nonnull s, wchar_t c);
+extern size_t wcsspn(const wchar_t * _Nonnull s1, const wchar_t * _Nonnull s2);
+extern size_t wcscspn(const wchar_t * _Nonnull s1, const wchar_t * _Nonnull s2);
+extern wchar_t * _Nullable wcspbrk(const wchar_t * _Nonnull s1, const wchar_t * _Nonnull s2);
+extern wchar_t * _Nullable wcsstr(const wchar_t * _Nonnull s1, const wchar_t * _Nonnull s2);
+extern wchar_t * _Nullable wcstok(wchar_t * _Nullable _Restrict s1, const wchar_t * _Nonnull _Restrict s2, wchar_t * _Nullable * _Nonnull _Restrict ptr);
+
+extern wchar_t * _Nullable wmemchr(const wchar_t * _Nonnull s, wchar_t c, size_t n);
+extern int wmemcmp(const wchar_t * _Nonnull s1, const wchar_t * _Nonnull s2, size_t n);
+extern wchar_t * _Nonnull wmemcpy(wchar_t * _Nonnull _Restrict s1, const wchar_t * _Nonnull _Restrict s2, size_t n);
+extern wchar_t * _Nonnull wmemmove(wchar_t * _Nonnull s1, const wchar_t * _Nonnull s2, size_t n);
+extern wchar_t * _Nonnull wmemset(wchar_t * _Nonnull s, wchar_t c, size_t n);
+
 __CPP_END
 
 #endif /* _WCHAR_H */

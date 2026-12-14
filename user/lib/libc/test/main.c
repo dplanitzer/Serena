@@ -126,6 +126,9 @@ extern void vcpu_scheduling_test(int argc, char *argv[]);
 extern void vcpu_sigkill_test(int argc, char *argv[]);
 extern void vcpu_suspend_test(int argc, char *argv[]);
 
+// wcs
+extern void wcs_test(int argc, char *argv[]);
+
 
 typedef void (*test_func_t)(int argc, char *argv[]);
 
@@ -213,6 +216,8 @@ static const test_t gTests[] = {
     {"vcpu_sched", vcpu_scheduling_test, true},
     {"vcpu_sigkill", vcpu_sigkill_test, true},
     {"vcpu_suspend", vcpu_suspend_test, true},
+
+    {"wcs", wcs_test, false},
 
     {"", NULL}
 };

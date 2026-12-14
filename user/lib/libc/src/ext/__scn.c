@@ -7,7 +7,10 @@
 //
 
 #include <ctype.h>
+#include <errno.h>
 #include <ext/__scn.h>
+#include <ext/__utf8.h>
+#include <_wchar.h>
 #include <ext/limits.h>
 #include <ext/math.h>
 #include <float.h>
@@ -497,6 +500,135 @@ static const char* _scan_set(scn_t* _Nonnull _Restrict self, va_list* _Nonnull _
     return format;
 }
 
+// Wide character conversions (%lc, %ls, %l[). The input is UTF-8 and each
+// character is stored as a wide character. The field width counts characters,
+// not bytes. Whether a character ends the input item is decided from its first
+// byte. This way only that one byte has to be pushed back. Non-ASCII characters
+// are never white space and never a member of a scanset (the scanset is a set
+// of bytes).
+
+// Reads the remaining bytes of the UTF-8 character whose first byte 'b' was
+// already read. Returns false and sets errno to EILSEQ on an encoding error.
+static bool _read_utf8(scn_t* _Nonnull self, int b, uint32_t* _Nonnull pcp)
+{
+    __utf8_state_t st;
+    char ch = (char)b;
+    int r;
+
+    __utf8_state_init(&st);
+    r = __utf8_decode(&st, &ch, 1, pcp);
+    while (r == __UTF8_INCOMPLETE) {
+        const int c = __scn_getc(self);
+
+        if (c == EOF) {
+            r = __UTF8_INVALID;
+            break;
+        }
+        ch = (char)c;
+        r = __utf8_decode(&st, &ch, 1, pcp);
+    }
+
+    if (r == __UTF8_INVALID) {
+        errno = EILSEQ;
+        return false;
+    }
+    return true;
+}
+
+// %lc
+static void _scan_wchars(scn_t* _Nonnull _Restrict self, va_list* _Nonnull _Restrict ap)
+{
+    const bool suppressed = SCN_SUPPRESSED(self->spec.flags);
+    wchar_t* p = (suppressed) ? NULL : scn_arg(ap, wchar_t*);
+    const size_t nchars = (self->spec.max_field_width < 0) ? 1 : self->spec.max_field_width;
+    const size_t start = self->chars_read;
+    size_t n = 0;
+
+    while (n < nchars) {
+        const int b = __scn_getc(self);
+        uint32_t cp;
+
+        if (b == EOF) {
+            break;
+        }
+        if (!_read_utf8(self, b, &cp)) {
+            self->flags |= __SCN_MATCHFAIL;
+            return;
+        }
+
+        if (!suppressed) {
+            *p++ = (wchar_t)cp;
+        }
+        n++;
+    }
+
+    if (n < nchars) {
+        __scn_fail(self, start);
+        return;
+    }
+
+    self->conversions++;
+    if (!suppressed) {
+        self->fields_assigned++;
+    }
+}
+
+// %ls and %l[. 'isSet' selects %l[ with the scanset in 'self' and 'negated'
+static void _scan_wstring(scn_t* _Nonnull _Restrict self, va_list* _Nonnull _Restrict ap, bool isSet, bool negated)
+{
+    const bool suppressed = SCN_SUPPRESSED(self->spec.flags);
+    wchar_t* p = (suppressed) ? NULL : scn_arg(ap, wchar_t*);
+    const size_t nchars = (self->spec.max_field_width < 0) ? INT_MAX : self->spec.max_field_width;
+    size_t n = 0;
+
+    if (!isSet) {
+        __scn_skip_ws(self);
+    }
+    const size_t start = self->chars_read;
+
+    while (n < nchars) {
+        const int b = __scn_getc(self);
+        uint32_t cp;
+        bool isEnd;
+
+        if (b == EOF) {
+            break;
+        }
+
+        if (isSet) {
+            const bool is = (b < 0x80) ? scn_haschar(self, b) : false;
+            isEnd = (!negated && !is) || (negated && is);
+        }
+        else {
+            isEnd = (b < 0x80 && isspace(b));
+        }
+        if (isEnd) {
+            __scn_ungetc(self, b);
+            break;
+        }
+
+        if (!_read_utf8(self, b, &cp)) {
+            self->flags |= __SCN_MATCHFAIL;
+            return;
+        }
+        if (!suppressed) {
+            *p++ = (wchar_t)cp;
+        }
+        n++;
+    }
+
+    if (n == 0) {
+        __scn_fail(self, start);
+        return;
+    }
+
+    self->conversions++;
+    if (!suppressed) {
+        *p = 0;
+        self->fields_assigned++;
+    }
+}
+
 static int _lm_conv_nbits(char lm)
 {
     switch (lm) {
@@ -638,9 +770,35 @@ static const char* _Nonnull _scan_arg(scn_t* _Nonnull _Restrict self, const char
             _match_char(self, '%');
             break;
 
-        case 'c':   _scan_chars(self, ap); break;
-        case 's':   _scan_string(self, ap); break;
-        case '[':   format = _scan_set(self, ap, format); break;
+        case 'c':
+            if (self->spec.lm == SCN_LM_l) {
+                _scan_wchars(self, ap);
+            }
+            else {
+                _scan_chars(self, ap);
+            }
+            break;
+
+        case 's':
+            if (self->spec.lm == SCN_LM_l) {
+                _scan_wstring(self, ap, false, false);
+            }
+            else {
+                _scan_string(self, ap);
+            }
+            break;
+
+        case '[':
+            if (self->spec.lm == SCN_LM_l) {
+                bool negated = false;
+
+                format = _parse_scanset(self, format, &negated);
+                _scan_wstring(self, ap, true, negated);
+            }
+            else {
+                format = _scan_set(self, ap, format);
+            }
+            break;
         case 'd':   _scan_int(self, 10, ap); break;
         case 'i':   _scan_int(self, 0, ap); break;
         case 'o':   _scan_uint(self, 8, ap); break;
