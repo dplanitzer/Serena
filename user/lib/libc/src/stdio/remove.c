@@ -7,10 +7,9 @@
 //
 
 #include <stdio.h>
-#include <serena/_syscall.h>
 #include <serena/file.h>
 
 int remove(const char* _Nonnull path)
 {
-    return (int)_syscall(SC_fs_unlink, -1, path, __FS_ULNK_ANY);
+    return fs_remove(NULL, path);
 }
