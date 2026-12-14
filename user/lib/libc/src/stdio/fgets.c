@@ -13,7 +13,7 @@ char * _Nullable fgets(char * _Nonnull _Restrict str, int count, FILE * _Nonnull
 {
     char* r = NULL;
     char* p = str;
-    int nBytesToRead = count - 1;
+    int nBytesToRead;
     int nBytesRead = 0;
     ssize_t res = 1;
     char ch;
@@ -28,6 +28,7 @@ char * _Nullable fgets(char * _Nonnull _Restrict str, int count, FILE * _Nonnull
         errno = EINVAL;
         goto catch;
     }
+    nBytesToRead = count - 1;   // only now: count - 1 would overflow for INT_MIN
 
     if (nBytesToRead > 0) {
         while (nBytesToRead-- > 0) {
