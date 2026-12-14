@@ -12,6 +12,7 @@
 #include <string.h>
 #include <time.h>
 #include <wchar.h>
+#include <wctype.h>
 #include "asserts.h"
 
 // Wide strings are built as arrays because of vbcc's handling of L"" literals.
@@ -146,5 +147,22 @@ void wcs_test(int argc, char *argv[])
     assert_uint_eq(0x20ac, w[8]);
     assert_uint_eq(0, w[9]);
     assert_size_eq(0, wcsftime(w, 9, gTFmt, &tm));
+
+
+    // wctype.h: only ASCII is classified and mapped
+    assert_true(iswalpha('a'));
+    assert_true(iswdigit('7'));
+    assert_true(iswspace('\t'));
+    assert_true(iswxdigit('F'));
+    assert_false(iswalpha(0xe9));
+    assert_false(iswprint(0x20ac));
+    assert_false(iswalnum(WEOF));
+    assert_uint_eq('A', towupper('a'));
+    assert_uint_eq(0xe9, towupper(0xe9));
+    assert_true(iswctype('x', wctype("lower")));
+    assert_false(iswctype('X', wctype("lower")));
+    assert_uint_eq(0, wctype("foo"));
+    assert_uint_eq('q', towctrans('Q', wctrans("tolower")));
+    assert_uint_eq(0, wctrans("foo"));
     #endif
 }

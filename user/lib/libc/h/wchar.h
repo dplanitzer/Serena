@@ -20,6 +20,7 @@
 #include <_wchar.h>
 #include <_mbstate.h>
 #include <_wchar_minmax.h>
+#include <_wint.h>
 #include <stdarg.h>
 
 __CPP_BEGIN
@@ -30,9 +31,6 @@ typedef __mbstate_t mbstate_t;
 struct tm;
 struct FILE;
 
-typedef int wint_t;
-
-#define WEOF ((wint_t)(-1))
 
 
 // Multibyte/wide character conversion (C99 7.24.6). The multibyte encoding is
