@@ -1108,8 +1108,8 @@ retlow1:
 #endif /* NO_STRTOD_BIGCOMP */
 
 
- double
-strtod(const char * _Nonnull _Restrict s00, char * _Nonnull * _Nullable _Restrict se)
+ static double
+__strtod_impl(const char * _Nonnull _Restrict s00, char * _Nonnull * _Nullable _Restrict se)
 {
 	int bb2, bb5, bbe, bd2, bd5, bbbits, bs2, c, e, e1;
 	int esign, i, j, k, nd, nd0, nf, nz, nz0, nz1, sign;
@@ -2530,3 +2530,16 @@ strtod(const char * _Nonnull _Restrict s00, char * _Nonnull * _Nullable _Restric
 		*se = (char *)s;
 	return sign ? -dval(&rv) : dval(&rv);
 	}
+
+
+// The code above requires that the FPU rounds to double precision (see the
+// comment at the top of __dtoa.h). Serena runs the FPU with extended precision.
+// Without this, a result may be rounded twice and end up off by one bit.
+double strtod(const char * _Nonnull _Restrict s00, char * _Nonnull * _Nullable _Restrict se)
+{
+	const unsigned long fpcr = __fpcr_set_double_prec();
+	const double r = __strtod_impl(s00, se);
+
+	__fpcr_restore(fpcr);
+	return r;
+}

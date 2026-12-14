@@ -158,8 +158,8 @@ freedtoa(char *s)
  *	   calculation.
  */
 
- char *
-__dtoa_r(double dd, int mode, int ndigits, int *decpt, int *sign, char **rve, char *buf, size_t blen)
+ static char *
+__dtoa_r_impl(double dd, int mode, int ndigits, int *decpt, int *sign, char **rve, char *buf, size_t blen)
 {
  /*	Arguments ndigits, decpt, sign are similar to those
 	of ecvt and fcvt; trailing zeros are suppressed from
@@ -1394,6 +1394,20 @@ __dtoa_r(double dd, int mode, int ndigits, int *decpt, int *sign, char **rve, ch
 		clear_inexact();
 #endif
 	return buf;
+	}
+
+ /* The code above requires that the FPU rounds to double precision (see the
+  * comment at the top of __dtoa.h). Serena runs the FPU with extended
+  * precision. Without this, a digit may be wrong because of double rounding.
+  */
+ char *
+__dtoa_r(double dd, int mode, int ndigits, int *decpt, int *sign, char **rve, char *buf, size_t blen)
+{
+	const unsigned long fpcr = __fpcr_set_double_prec();
+	char *r = __dtoa_r_impl(dd, mode, ndigits, decpt, sign, rve, buf, blen);
+
+	__fpcr_restore(fpcr);
+	return r;
 	}
 
  char *

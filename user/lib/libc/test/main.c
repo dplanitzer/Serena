@@ -101,6 +101,9 @@ extern void fopen_memory_edge_cases_test(int argc, char *argv[]);
 // string
 extern void str_test(int argc, char *argv[]);
 
+// strtod
+extern void strtod_test(int argc, char *argv[]);
+
 // strtol
 extern void strtol_test(int argc, char *argv[]);
 
@@ -187,6 +190,7 @@ static const test_t gTests[] = {
     {"stdio2", fopen_memory_variable_size_test, false},
     {"stdio3", fopen_memory_edge_cases_test, false},
 
+    {"strtod", strtod_test, false},
     {"strtol", strtol_test, false},
 
     {"str", str_test, false},

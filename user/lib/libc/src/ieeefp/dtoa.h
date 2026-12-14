@@ -32,6 +32,11 @@ extern char *dtoa(double d, int mode, int ndigits, int *decpt, int *sign, char *
 extern char *__dtoa_r(double dd, int mode, int ndigits, int *decpt, int *sign, char **rve, char *buf, size_t blen);
 extern void freedtoa(char *s);
 
+// Sets the FPU rounding precision to double and returns the old FPCR value.
+// strtod() and dtoa() need double precision rounding (see __dtoa.h).
+extern unsigned long __fpcr_set_double_prec(void);
+extern void __fpcr_restore(unsigned long fpcr);
+
 __CPP_END
 
 #endif /* _DTOA_H */
