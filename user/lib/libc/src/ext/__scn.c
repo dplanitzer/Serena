@@ -150,7 +150,10 @@ static const char* _Nonnull _parse_conv_spec(scn_t* _Nonnull _Restrict self, con
     // Maximum field width
     ch = *format;
     if (ch >= '1' && ch <= '9') {
-        spec->max_field_width = _atoi(format, &format);
+        char* end;
+
+        spec->max_field_width = _atoi(format, &end);
+        format = end;
     }
     
     // Length modifier
@@ -167,6 +170,29 @@ void __scn_skip_ws(scn_t* _Nonnull self)
             __scn_ungetc(self, ch);
             break;
         }
+    }
+}
+
+void __scn_fail(scn_t* _Nonnull self, size_t startPos)
+{
+    if (self->chars_read == startPos && (scn_eof(self) || scn_failed(self))) {
+        self->flags |= __SCN_INPUTFAIL;
+    }
+    else {
+        self->flags |= __SCN_MATCHFAIL;
+    }
+}
+
+// Matches the single character 'fch' of the format string. Pushes a character
+// that doesn't match back (C99 7.19.6.2p6).
+static void _match_char(scn_t* _Nonnull self, unsigned char fch)
+{
+    const size_t start = self->chars_read;
+    const int ch = __scn_getc(self);
+
+    if (ch != fch) {
+        __scn_ungetc(self, ch);
+        __scn_fail(self, start);
     }
 }
 
@@ -291,10 +317,12 @@ static void _scan_chars(scn_t* _Nonnull _Restrict self, va_list* _Nonnull _Restr
     const bool suppressed = SCN_SUPPRESSED(self->spec.flags);
     // A suppressed conversion has no argument
     char* p = (suppressed) ? NULL : scn_arg(ap, char*);
-    size_t nchars = (self->spec.max_field_width < 0) ? 1 : self->spec.max_field_width;
-    bool assigned = false;
+    const size_t nchars = (self->spec.max_field_width < 0) ? 1 : self->spec.max_field_width;
+    const size_t start = self->chars_read;
+    size_t n = 0;
 
-    while (nchars-- > 0) {
+    // C99: matches exactly 'nchars' characters
+    while (n < nchars) {
         const int ch = __scn_getc(self);
 
         if (ch == EOF) {
@@ -303,11 +331,17 @@ static void _scan_chars(scn_t* _Nonnull _Restrict self, va_list* _Nonnull _Restr
         
         if (!suppressed) {
             *p++ = (unsigned char)ch;
-            assigned = true;
         }
+        n++;
     }
 
-    if (assigned) {
+    if (n < nchars) {
+        __scn_fail(self, start);
+        return;
+    }
+
+    self->conversions++;
+    if (!suppressed) {
         self->fields_assigned++;
     }
 }
@@ -317,26 +351,38 @@ static void _scan_string(scn_t* _Nonnull _Restrict self, va_list* _Nonnull _Rest
     const bool suppressed = SCN_SUPPRESSED(self->spec.flags);
     // A suppressed conversion has no argument
     char* p = (suppressed) ? NULL : scn_arg(ap, char*);
-    size_t nchars = (self->spec.max_field_width < 0) ? INT_MAX : self->spec.max_field_width;
-    bool assigned = false;
+    const size_t nchars = (self->spec.max_field_width < 0) ? INT_MAX : self->spec.max_field_width;
+    size_t n = 0;
 
     __scn_skip_ws(self);
+    const size_t start = self->chars_read;
 
-    for (;;) {
+    // The white space character that ends the string remains unread. No
+    // character is read beyond the field width.
+    while (n < nchars) {
         const int ch = __scn_getc(self);
 
-        if (ch == EOF || isspace(ch) || nchars == 0) {
+        if (ch == EOF) {
+            break;
+        }
+        if (isspace(ch)) {
+            __scn_ungetc(self, ch);
             break;
         }
 
-        nchars--;
         if (!suppressed) {
             *p++ = (unsigned char)ch;
-            assigned = true;
         }
+        n++;
     }
 
-    if (assigned) {
+    if (n == 0) {
+        __scn_fail(self, start);
+        return;
+    }
+
+    self->conversions++;
+    if (!suppressed) {
         *p = '\0';
         self->fields_assigned++;
     }
@@ -410,12 +456,14 @@ static const char* _scan_set(scn_t* _Nonnull _Restrict self, va_list* _Nonnull _
     const bool suppressed = SCN_SUPPRESSED(self->spec.flags);
     // A suppressed conversion has no argument
     char* p = (suppressed) ? NULL : scn_arg(ap, char*);
-    size_t nchars = (self->spec.max_field_width < 0) ? INT_MAX : self->spec.max_field_width;
-    bool assigned = false, negated = false;
+    const size_t nchars = (self->spec.max_field_width < 0) ? INT_MAX : self->spec.max_field_width;
+    const size_t start = self->chars_read;
+    bool negated = false;
+    size_t n = 0;
 
     format = _parse_scanset(self, format, &negated);
 
-    while (nchars-- > 0) {
+    while (n < nchars) {
         const int ch = __scn_getc(self);
 
         if (ch == EOF) {
@@ -430,11 +478,18 @@ static const char* _scan_set(scn_t* _Nonnull _Restrict self, va_list* _Nonnull _
 
         if (!suppressed) {
             *p++ = (unsigned char)ch;
-            assigned = true;
         }
+        n++;
     }
 
-    if (assigned) {
+    // C99: an empty match is a failure
+    if (n == 0) {
+        __scn_fail(self, start);
+        return format;
+    }
+
+    self->conversions++;
+    if (!suppressed) {
         *p = '\0';
         self->fields_assigned++;
     }
@@ -457,20 +512,32 @@ static int _lm_conv_nbits(char lm)
 static void _scan_int(scn_t* _Nonnull _Restrict self, int base, va_list* _Nonnull _Restrict ap)
 {
     union s32_64 val;
+    char* end;
 
     __scn_skip_ws(self);
+    const size_t start = self->chars_read;
     _lex_int(self, base);
 
-    if (scn_failed(self) || self->u.digits[0] == '\0' || SCN_SUPPRESSED(self->spec.flags) || self->spec.lm == SCN_LM_L) {
+    if (scn_failed(self)) {
         return;
     }
 
 
+    // The input must contain at least one digit ("-" or "" don't match)
     if (_lm_conv_nbits(self->spec.lm) == 64) {
-        __strtoi64(self->u.digits, NULL, base, &val.l64);
+        __strtoi64((const char*)self->u.digits, &end, base, &val.l64);
     }
     else {
-        __strtoi32(self->u.digits, NULL, base, &val.l32);
+        __strtoi32((const char*)self->u.digits, &end, base, &val.l32);
+    }
+    if (end == (char*)self->u.digits) {
+        __scn_fail(self, start);
+        return;
+    }
+
+    self->conversions++;
+    if (SCN_SUPPRESSED(self->spec.flags) || self->spec.lm == SCN_LM_L) {
+        return;
     }
 
     
@@ -493,20 +560,32 @@ static void _scan_int(scn_t* _Nonnull _Restrict self, int base, va_list* _Nonnul
 static void _scan_uint(scn_t* _Nonnull _Restrict self, int base, va_list* _Nonnull _Restrict ap)
 {
     union u32_64 val;
+    char* end;
 
     __scn_skip_ws(self);
+    const size_t start = self->chars_read;
     _lex_int(self, base);
 
-    if (scn_failed(self) || self->u.digits[0] == '\0' || SCN_SUPPRESSED(self->spec.flags) || self->spec.lm == SCN_LM_L) {
+    if (scn_failed(self)) {
         return;
     }
 
 
+    // The input must contain at least one digit ("-" or "" don't match)
     if (_lm_conv_nbits(self->spec.lm) == 64) {
-        __strtou64(self->u.digits, NULL, base, &val.u64);
+        __strtou64((const char*)self->u.digits, &end, base, &val.u64);
     }
     else {
-        __strtou32(self->u.digits, NULL, base, &val.u32);
+        __strtou32((const char*)self->u.digits, &end, base, &val.u32);
+    }
+    if (end == (char*)self->u.digits) {
+        __scn_fail(self, start);
+        return;
+    }
+
+    self->conversions++;
+    if (SCN_SUPPRESSED(self->spec.flags) || self->spec.lm == SCN_LM_L) {
+        return;
     }
 
     
@@ -528,12 +607,12 @@ static void _scan_uint(scn_t* _Nonnull _Restrict self, int base, va_list* _Nonnu
 
 static void _scan_out_nchars(scn_t* _Nonnull _Restrict self, va_list* _Nonnull _Restrict ap)
 {
-    char* p = scn_arg(ap, char*);
     const size_t n = self->chars_read;
 
     if (SCN_SUPPRESSED(self->spec.flags) || self->spec.lm == SCN_LM_L) {
         return;
     }
+    char* p = scn_arg(ap, char*);
 
     switch (self->spec.lm) {
         case SCN_LM_hh:     *(signed char*)p = __min(n, SCHAR_MAX);   break;
@@ -546,11 +625,17 @@ static void _scan_out_nchars(scn_t* _Nonnull _Restrict self, va_list* _Nonnull _
 
 static const char* _Nonnull _scan_arg(scn_t* _Nonnull _Restrict self, const char* _Nonnull _Restrict format, va_list* _Nonnull _Restrict ap)
 {
+    // An incomplete conversion specification at the end of the format string
+    if (*format == '\0') {
+        self->flags |= __SCN_MATCHFAIL;
+        return format;
+    }
+
     switch (*format++) {
         case '%':
-            if (__scn_getc(self) != '%') {
-                scn_setfailed(self);
-            }
+            // C99 7.19.6.2p8: leading white space is skipped
+            __scn_skip_ws(self);
+            _match_char(self, '%');
             break;
 
         case 'c':   _scan_chars(self, ap); break;
@@ -578,6 +663,10 @@ static const char* _Nonnull _scan_arg(scn_t* _Nonnull _Restrict self, const char
             if (self->scan_cb) {
                 format = self->scan_cb(self, --format, ap);
             }
+            else {
+                // Not supported (e.g. floating point with iscanf())
+                self->flags |= __SCN_MATCHFAIL;
+            }
             break;
     }
 
@@ -604,41 +693,40 @@ int __scn_scan(scn_t* _Nonnull _Restrict self, const char* _Nonnull _Restrict fo
 {
     self->chars_read = 0;
     self->fields_assigned = 0;
+    self->conversions = 0;
     self->flags = 0;
 
-    while (self->flags == 0) {
-        switch (*format) {
-            case '\0':
-                return self->fields_assigned;
+    // Reaching the end of input doesn't stop the scan by itself. E.g. a %n
+    // directive at the end of the format string still needs to be processed.
+    while ((self->flags & (__SCN_HASERR | __SCN_MATCHFAIL | __SCN_INPUTFAIL)) == 0) {
+        const unsigned char fch = *format;
 
-            case '%':
-                format = _scan_arg(self, _parse_conv_spec(self, ++format, &ap), &ap);
-                break;
-
-            case ' ':
-            case '\t':
-            case '\v':
-            case '\n':
-            case '\r':
+        if (fch == '\0') {
+            break;
+        }
+        else if (fch == '%') {
+            format = _scan_arg(self, _parse_conv_spec(self, ++format, &ap), &ap);
+        }
+        else if (isspace(fch)) {
+            // A white space directive matches any amount of white space
+            // including none
+            while (isspace((unsigned char)*format)) {
                 format++;
-                for (;;) {
-                    const int ch = __scn_getc(self);
-
-                    if (ch == EOF || !isspace(ch)) {
-                        __scn_ungetc(self, ch);
-                        break;
-                    }
-                }
-                break;
-
-            default:
-                if ((unsigned char)*format++ != __scn_getc(self)) {
-                    scn_setfailed(self);
-                }
-                break;
+            }
+            __scn_skip_ws(self);
+        }
+        else {
+            format++;
+            _match_char(self, fch);
         }
     }
-    // Parsing failed syntactically or because of a read error
 
-    return (self->fields_assigned == 0) ? -1 : self->fields_assigned;
+
+    // C99 7.19.6.2p16: EOF if an input failure occurs before the first
+    // conversion. Otherwise the number of assigned input items which may be 0
+    // in the event of an early matching failure.
+    if ((self->flags & (__SCN_HASERR | __SCN_INPUTFAIL)) != 0 && self->conversions == 0) {
+        return EOF;
+    }
+    return self->fields_assigned;
 }

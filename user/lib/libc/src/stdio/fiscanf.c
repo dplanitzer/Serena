@@ -47,13 +47,14 @@ int vfiscanf(FILE * _Nonnull _Restrict s, const char * _Nonnull _Restrict format
     const int res = __scn_scan(&scn, format, ap);
     __scn_deinit(&scn);
 
-    if (res >= 0) {
-        r = res;
-    }
-    else if (scn_failed(&scn)) {
+    // A matching failure isn't a stream error. An I/O error sets the error
+    // indicator and reaching the end of the input sets the end-of-file
+    // indicator, no matter how many fields were assigned.
+    r = res;
+    if (scn_failed(&scn)) {
         s->flags.hasError = 1;
     }
-    else if (scn_eof(&scn)) {
+    if (scn_eof(&scn)) {
         s->flags.hasEof = 1;
     }
 

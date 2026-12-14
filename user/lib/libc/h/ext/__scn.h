@@ -63,8 +63,10 @@ struct scn_cspec {
 };
 
 
-#define __SCN_HASERR    1   /* Syntax or I/O error */
-#define __SCN_HASEOF    2
+#define __SCN_HASERR        1   /* I/O error */
+#define __SCN_HASEOF        2   /* end of input was reached */
+#define __SCN_MATCHFAIL     4   /* matching failure: the input doesn't match the directive */
+#define __SCN_INPUTFAIL     8   /* input failure: end of input or I/O error before a directive matched anything */
 
 #define __SCN_SCANSET_SIZE  32  /* Number of bytes needed to store a scanset of 256 characters */
 
@@ -85,6 +87,7 @@ struct scn {
     scn_scan_t _Nullable    scan_cb;
     size_t                  chars_read;
     int                     fields_assigned;
+    int                     conversions;        // number of successful conversions (incl. suppressed ones)
     union {
         unsigned char   digits[__SCN_MAX_DIGITS];     
         unsigned char   scanset[__SCN_SCANSET_SIZE];
@@ -118,13 +121,18 @@ extern int __scn_ungetc(scn_t* _Nonnull self, int ch);
 // Skip white space
 extern void __scn_skip_ws(scn_t* _Nonnull self);
 
+// Marks the current directive as failed. 'startPos' is the value of 'chars_read'
+// at the start of the input item (after skipping white space). It is an input
+// failure if no character was consumed and the end of input or an I/O error was
+// hit. Otherwise it is a matching failure.
+extern void __scn_fail(scn_t* _Nonnull self, size_t startPos);
+
 
 // Returns the next value of type 'ty' from the vararg list 'ap' and updates the
 // list state accordingly.
 #define scn_arg(ap, ty) va_arg(*(ap), ty)
 
-// Marks the scanner as in error-state. Error here means either a syntax or I/O
-// error.
+// Marks the scanner as in error-state. Error here means an I/O error.
 #define scn_setfailed(self) \
 (self)->flags |= __SCN_HASERR
 
@@ -132,7 +140,7 @@ extern void __scn_skip_ws(scn_t* _Nonnull self);
 #define scn_seteof(self) \
 (self)->flags |= __SCN_HASEOF
 
-// Returns true if the scanner is in error state.
+// Returns true if the scanner encountered an I/O error.
 #define scn_failed(self) \
 ((((self)->flags & __SCN_HASERR) == __SCN_HASERR) ? true : false)
 
@@ -159,6 +167,7 @@ extern void __scn_skip_ws(scn_t* _Nonnull self);
 (self)->scan_cb = NULL; \
 (self)->chars_read = 0; \
 (self)->fields_assigned = 0; \
+(self)->conversions = 0; \
 (self)->flags = 0;
 
 __CPP_END
