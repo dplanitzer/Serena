@@ -20,9 +20,11 @@ int __filemem(FILE * _Nonnull _Restrict s, FILE_MemoryQuery * _Nonnull _Restrict
         return 0;
     }
     else {
+        // The stream isn't a memory stream
         query->base = NULL;
         query->eof = 0;
         query->capacity = 0;
+        errno = EBADF;
         return EOF;
     }
 }

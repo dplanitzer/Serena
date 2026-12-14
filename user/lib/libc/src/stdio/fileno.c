@@ -11,8 +11,16 @@
 
 int fileno(FILE * _Nonnull s)
 {
+    int r = EOF;
+
     __flock(s);
-    const int r = (s->cb.read == (FILE_Read)__fd_read) ? ((__FD_FILE*)s)->v.fd : EOF;
+    if (s->cb.read == (FILE_Read)__fd_read) {
+        r = ((__FD_FILE*)s)->v.fd;
+    }
+    else {
+        // The stream isn't associated with a file descriptor (POSIX)
+        errno = EBADF;
+    }
     __funlock(s);
 
     return r;
