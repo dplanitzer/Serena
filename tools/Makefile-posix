@@ -87,6 +87,7 @@ $(OBJS_DIR)/%.o: $(LIBCLAP_SOURCES_DIR)/%.c $(LIBCLAP_H_SOURCES) | $(OBJS_DIR)
 #
 
 EXT_SOURCES_DIR := ../user/lib/libc/src/ext
+EXT_C_SOURCES += $(EXT_SOURCES_DIR)/ckd_llong.c
 EXT_C_SOURCES += $(EXT_SOURCES_DIR)/deque.c
 EXT_C_SOURCES += $(EXT_SOURCES_DIR)/hash.c
 EXT_C_SOURCES += $(EXT_SOURCES_DIR)/log2_ul.c

@@ -8,6 +8,7 @@
 
 #include "Handler.h"
 #include <kpi/_seek.h>
+#include <ext/ckdint.h>
 
 
 errno_t Handler_Create(Class* _Nonnull pClass, int type, fd_flags_t oflags, HandlerRef _Nullable * _Nonnull pOutHandler)
@@ -95,19 +96,18 @@ errno_t do_seek(off_t offset, int whence, off_t endPos, off_t* _Nonnull pos)
     }
     else if(whence == SEEK_CUR || whence == SEEK_END) {
         const off_t refPos = (whence == SEEK_END) ? endPos : *pos;
-        
-        if (offset < 0ll && -offset > refPos) {
+        off_t newPos;
+
+        // off_t is a long long. The new position must be representable and
+        // it must not be negative
+        if (ckd_llong_add(&newPos, refPos, offset)) {
+            return EOVERFLOW;
+        }
+        if (newPos < 0ll) {
             return EINVAL;
         }
-        else {
-            const off_t newOffset = refPos + offset;
 
-            if (newOffset < 0ll) {
-                return EOVERFLOW;
-            }
-
-            *pos = newOffset;
-        }
+        *pos = newPos;
     }
     else {
         return EINVAL;
