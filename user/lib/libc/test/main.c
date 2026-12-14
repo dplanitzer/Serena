@@ -98,6 +98,11 @@ extern void setjmp_test(int argc, char *argv[]);
 // sig
 extern void sig_send_no_perm_test(int argc, char *argv[]);
 
+// signal
+extern void signal_test(int argc, char *argv[]);
+extern void signal_abort_test(int argc, char *argv[]);
+extern void signal_excpt_test(int argc, char *argv[]);
+
 // stdarg
 extern void stdarg_test(int argc, char *argv[]);
 
@@ -207,6 +212,10 @@ static const test_t gTests[] = {
     {"setjmp", setjmp_test, false},
 
     {"sig_send_no_perm", sig_send_no_perm_test, false},
+
+    {"signal", signal_test, false},
+    {"signal_abort", signal_abort_test, false},
+    {"signal_excpt", signal_excpt_test, false},
 
     {"stdarg", stdarg_test, false},
 

@@ -57,5 +57,6 @@ void __stdlibc_init(proc_ctx_t* _Nonnull pctx)
     __malloc_init();
     __locale_init();
     __proc_init();
+    __signal_init();
     __stdio_init();
 }

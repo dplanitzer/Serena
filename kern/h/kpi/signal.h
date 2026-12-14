@@ -9,8 +9,9 @@
 #ifndef _KPI_SIGNAL_H
 #define _KPI_SIGNAL_H 1
 
+#include <kpi/_sig_atomic.h>
+
 typedef unsigned int sigset_t;
-typedef volatile int sig_atomic_t;
 
 // Number of signals that a signal set can hold
 #define SIGSET_SIZE 32
