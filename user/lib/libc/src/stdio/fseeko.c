@@ -7,6 +7,7 @@
 //
 
 #include "__stdio.h"
+#include <ext/ckdint.h>
 
 
 int __fseeko(FILE * _Nonnull s, off_t offset, int whence)
@@ -36,7 +37,11 @@ int __fseeko(FILE * _Nonnull s, off_t offset, int whence)
         if (lp < 0) {
             goto catch;
         }
-        offset += lp;
+        // off_t is a long long. The new position must be representable
+        if (ckd_llong_add(&offset, offset, lp)) {
+            errno = EOVERFLOW;
+            goto catch;
+        }
         whence = SEEK_SET;
     }
 

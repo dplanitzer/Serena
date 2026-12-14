@@ -7,21 +7,22 @@
 //
 
 #include <errno.h>
-#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ext/ckdint.h>
 #include "__malloc.h"
 
 
 void * _Nullable calloc(size_t num, size_t size)
 {
-    // The product must not overflow (C99 7.20.3.1)
-    if (size != 0 && num > SIZE_MAX / size) {
+    size_t len;
+
+    // The product must not overflow (C99 7.20.3.1). size_t is an unsigned long
+    if (ckd_ulong_mul(&len, num, size)) {
         errno = ENOMEM;
         return NULL;
     }
 
-    const size_t len = num * size;
     void *p = malloc(len);
 
     if (p) {
