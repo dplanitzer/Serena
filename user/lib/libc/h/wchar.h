@@ -25,7 +25,10 @@
 
 __CPP_BEGIN
 
+#ifndef _MBSTATE_T_DEFINED
+#define _MBSTATE_T_DEFINED 1
 typedef __mbstate_t mbstate_t;
+#endif
 
 // Incomplete types. Defined in time.h and stdio.h
 struct tm;

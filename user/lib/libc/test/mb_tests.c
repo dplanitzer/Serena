@@ -9,6 +9,7 @@
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+#include <uchar.h>
 #include <wchar.h>
 #include "asserts.h"
 
@@ -132,5 +133,49 @@ void mb_test(int argc, char *argv[])
     assert_size_eq(6, wcstombs(NULL, wstr, 0));
     assert_size_eq(6, wcstombs(mbuf, wstr, sizeof(mbuf)));
     assert_int_eq(0, strcmp(mbuf, "a\xc3\xa9\xe2\x82\xac"));
+
+
+    // uchar.h: mbrtoc16() and c16rtomb() with a surrogate pair for U+1F600
+    char16_t c16;
+    memset(&st, 0, sizeof(st));
+    assert_size_eq(4, mbrtoc16(&c16, "\xf0\x9f\x98\x80", 4, &st));
+    assert_uint_eq(0xd83d, c16);
+    assert_false(mbsinit(&st));
+    assert_size_eq((size_t)-3, mbrtoc16(&c16, "", 0, &st));
+    assert_uint_eq(0xde00, c16);
+    assert_true(mbsinit(&st));
+    assert_size_eq(2, mbrtoc16(&c16, "\xc3\xa9", 2, &st));
+    assert_uint_eq(0xe9, c16);
+
+    assert_size_eq(0, c16rtomb(buf, 0xd83d, &st));
+    assert_size_eq(4, c16rtomb(buf, 0xde00, &st));
+    assert_int_eq(0, memcmp(buf, "\xf0\x9f\x98\x80", 4));
+    assert_size_eq(3, c16rtomb(buf, 0x20ac, &st));
+    assert_size_eq((size_t)-1, c16rtomb(buf, 0xde00, &st));     // unpaired low surrogate
+
+
+    // mbrtoc8() and c8rtomb(): UTF-8 code units one at a time
+    char8_t c8;
+    memset(&st, 0, sizeof(st));
+    assert_size_eq(3, mbrtoc8(&c8, "\xe2\x82\xac", 3, &st));
+    assert_uint_eq(0xe2, c8);
+    assert_size_eq((size_t)-3, mbrtoc8(&c8, "", 0, &st));
+    assert_uint_eq(0x82, c8);
+    assert_size_eq((size_t)-3, mbrtoc8(&c8, "", 0, &st));
+    assert_uint_eq(0xac, c8);
+    assert_true(mbsinit(&st));
+    assert_size_eq((size_t)-1, mbrtoc8(&c8, "\xc0\x80", 2, &st));
+
+    assert_size_eq(0, c8rtomb(buf, 0xe2, &st));
+    assert_size_eq(0, c8rtomb(buf, 0x82, &st));
+    assert_size_eq(3, c8rtomb(buf, 0xac, &st));
+    assert_int_eq(0, memcmp(buf, "\xe2\x82\xac", 3));
+
+
+    // mbrtoc32(), c32rtomb()
+    char32_t c32;
+    assert_size_eq(4, mbrtoc32(&c32, "\xf0\x9f\x98\x80", 4, &st));
+    assert_uint_eq(0x1f600, c32);
+    assert_size_eq(2, c32rtomb(buf, 0xe9, &st));
     #endif
 }
