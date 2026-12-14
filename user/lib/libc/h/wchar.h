@@ -21,7 +21,7 @@
 #include <_mbstate.h>
 #include <_wchar_minmax.h>
 #include <_wint.h>
-#include <stdarg.h>
+#include <_va_list.h>
 
 __CPP_BEGIN
 
@@ -32,7 +32,7 @@ typedef __mbstate_t mbstate_t;
 
 // Incomplete types. Defined in time.h and stdio.h
 struct tm;
-struct FILE;
+struct __FILE;
 
 
 
@@ -97,35 +97,35 @@ extern size_t wcsftime(wchar_t * _Nonnull _Restrict s, size_t maxsize, const wch
 
 // Wide character I/O (C99 7.24.3). A stream is either byte or wide oriented.
 // The stream data of a wide oriented stream is UTF-8.
-extern wint_t fgetwc(struct FILE * _Nonnull s);
-extern wint_t getwc(struct FILE * _Nonnull s);
+extern wint_t fgetwc(struct __FILE * _Nonnull s);
+extern wint_t getwc(struct __FILE * _Nonnull s);
 extern wint_t getwchar(void);
-extern wchar_t * _Nullable fgetws(wchar_t * _Nonnull _Restrict ws, int n, struct FILE * _Nonnull _Restrict s);
+extern wchar_t * _Nullable fgetws(wchar_t * _Nonnull _Restrict ws, int n, struct __FILE * _Nonnull _Restrict s);
 
-extern wint_t fputwc(wchar_t c, struct FILE * _Nonnull s);
-extern wint_t putwc(wchar_t c, struct FILE * _Nonnull s);
+extern wint_t fputwc(wchar_t c, struct __FILE * _Nonnull s);
+extern wint_t putwc(wchar_t c, struct __FILE * _Nonnull s);
 extern wint_t putwchar(wchar_t c);
-extern int fputws(const wchar_t * _Nonnull _Restrict ws, struct FILE * _Nonnull _Restrict s);
+extern int fputws(const wchar_t * _Nonnull _Restrict ws, struct __FILE * _Nonnull _Restrict s);
 
-extern wint_t ungetwc(wint_t c, struct FILE * _Nonnull s);
-extern int fwide(struct FILE * _Nonnull s, int mode);
+extern wint_t ungetwc(wint_t c, struct __FILE * _Nonnull s);
+extern int fwide(struct __FILE * _Nonnull s, int mode);
 
 
 // Formatted wide character I/O (C99 7.24.2). The field width and precision of
 // %c, %s, %lc and %ls in the wprintf functions count wide characters.
-extern int fwprintf(struct FILE * _Nonnull _Restrict s, const wchar_t * _Nonnull _Restrict format, ...);
+extern int fwprintf(struct __FILE * _Nonnull _Restrict s, const wchar_t * _Nonnull _Restrict format, ...);
 extern int wprintf(const wchar_t * _Nonnull _Restrict format, ...);
 extern int swprintf(wchar_t * _Nonnull _Restrict ws, size_t n, const wchar_t * _Nonnull _Restrict format, ...);
-extern int vfwprintf(struct FILE * _Nonnull _Restrict s, const wchar_t * _Nonnull _Restrict format, va_list ap);
-extern int vwprintf(const wchar_t * _Nonnull _Restrict format, va_list ap);
-extern int vswprintf(wchar_t * _Nonnull _Restrict ws, size_t n, const wchar_t * _Nonnull _Restrict format, va_list ap);
+extern int vfwprintf(struct __FILE * _Nonnull _Restrict s, const wchar_t * _Nonnull _Restrict format, __va_list ap);
+extern int vwprintf(const wchar_t * _Nonnull _Restrict format, __va_list ap);
+extern int vswprintf(wchar_t * _Nonnull _Restrict ws, size_t n, const wchar_t * _Nonnull _Restrict format, __va_list ap);
 
-extern int fwscanf(struct FILE * _Nonnull _Restrict s, const wchar_t * _Nonnull _Restrict format, ...);
+extern int fwscanf(struct __FILE * _Nonnull _Restrict s, const wchar_t * _Nonnull _Restrict format, ...);
 extern int wscanf(const wchar_t * _Nonnull _Restrict format, ...);
 extern int swscanf(const wchar_t * _Nonnull _Restrict ws, const wchar_t * _Nonnull _Restrict format, ...);
-extern int vfwscanf(struct FILE * _Nonnull _Restrict s, const wchar_t * _Nonnull _Restrict format, va_list ap);
-extern int vwscanf(const wchar_t * _Nonnull _Restrict format, va_list ap);
-extern int vswscanf(const wchar_t * _Nonnull _Restrict ws, const wchar_t * _Nonnull _Restrict format, va_list ap);
+extern int vfwscanf(struct __FILE * _Nonnull _Restrict s, const wchar_t * _Nonnull _Restrict format, __va_list ap);
+extern int vwscanf(const wchar_t * _Nonnull _Restrict format, __va_list ap);
+extern int vswscanf(const wchar_t * _Nonnull _Restrict ws, const wchar_t * _Nonnull _Restrict format, __va_list ap);
 
 __CPP_END
 

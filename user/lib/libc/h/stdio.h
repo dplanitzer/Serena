@@ -89,7 +89,7 @@ typedef struct FILE_MemoryQuery {
 } FILE_MemoryQuery;
 
 
-typedef struct FILE {
+typedef struct __FILE {
     deque_node_t                qe;
     FILE_Callbacks              cb;
     void* _Nullable             context;

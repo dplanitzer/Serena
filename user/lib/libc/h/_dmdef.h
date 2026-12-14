@@ -31,6 +31,11 @@
 #define __SHORT_MAX_BASE_10_DIGITS 5
 
 
+// A wchar_t holds a UTF-32 character in all data models. Headers that must not
+// expose wchar_t (e.g. inttypes.h) use __wchar32_t
+typedef unsigned int __wchar32_t;
+
+
 // Supported data models:
 // ILP32 (4/4/4): int, long and pointers are 32bit wide
 // LP64  (4/8/8): int is 32bit wide, long and pointers are 64bit wide

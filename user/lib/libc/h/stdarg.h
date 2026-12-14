@@ -9,7 +9,9 @@
 #ifndef _STDARG_H
 #define _STDARG_H 1
 
-typedef unsigned char *va_list;
+#include <_va_list.h>
+
+typedef __va_list va_list;
 
 #define __va_align(type) (__alignof(type)>=4?__alignof(type):4)
 #define __va_do_align(vl,type) ((vl)=(unsigned char *)((((unsigned int)(vl))+__va_align(type)-1)/__va_align(type)*__va_align(type)))

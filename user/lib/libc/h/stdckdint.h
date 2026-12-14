@@ -10,9 +10,7 @@
 #define _STDCKDINT_H 1
 
 #include <_cmndef.h>
-#include <_size.h>
-#include <limits.h>
-#include <stdbool.h>
+#include <_dmdef.h>
 
 __CPP_BEGIN
 
@@ -54,7 +52,10 @@ __CPP_BEGIN
 #define __CKD_SUB   1
 #define __CKD_MUL   2
 
-extern bool __ckd_op(int op, void* _Nonnull result, size_t rsize, bool rsigned, unsigned long long a, bool asigned, unsigned long long b, bool bsigned);
+// The header uses int instead of bool, __INT_MAX instead of INT_MAX and
+// __size_t instead of size_t so that it doesn't expose the names of other
+// headers
+extern int __ckd_op(int op, void* _Nonnull result, __size_t rsize, int rsigned, unsigned long long a, int asigned, unsigned long long b, int bsigned);
 
 // Always 0. Not a constant so that ?: and comparisons that use it are evaluated
 // at runtime (see above)
@@ -67,7 +68,7 @@ extern const int __ckd_zero;
 // comparison which vbcc flags if 'v' was promoted from an unsigned type. No
 // constant arithmetic either (see above)
 #define __ckd_isneg_int(__v) \
-((unsigned int)(__v) > (unsigned int)INT_MAX)
+((unsigned int)(__v) > (unsigned int)__INT_MAX)
 
 // Signedness of a result type narrower than int. Non-destructive: ~x is stored
 // and then x again. A signed type has a negative x or ~x. An unsigned one never
@@ -83,7 +84,7 @@ __ckd_op(__op, (__r), sizeof(*(__r)), __rs, (unsigned long long)(__a), __ckd_iss
 // The signedness of the result type is determined first. Only one of the two
 // calls is executed
 #define __ckd(__op, __r, __a, __b) \
-(__ckd_rsigned(__r) ? __ckd_call(__op, __r, true, __a, __b) : __ckd_call(__op, __r, false, __a, __b))
+(__ckd_rsigned(__r) ? __ckd_call(__op, __r, 1, __a, __b) : __ckd_call(__op, __r, 0, __a, __b))
 
 #define ckd_add(__r, __a, __b) __ckd(__CKD_ADD, __r, __a, __b)
 #define ckd_sub(__r, __a, __b) __ckd(__CKD_SUB, __r, __a, __b)

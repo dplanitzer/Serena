@@ -6,7 +6,9 @@
 //  Copyright © 2026 Dietmar Planitzer. All rights reserved.
 //
 
+#include <stdbool.h>
 #include <stdckdint.h>
+#include <stddef.h>
 #include <stdint.h>
 
 
@@ -110,7 +112,7 @@ static bool _ckd_fits(ckd_val_t v, int nbits, bool isSigned)
 // The exact result is computed as a sign and a magnitude. Its two's complement
 // value reduced to the width of the result type is stored in '*result'. That
 // value only depends on the low 64 bits of the magnitude.
-bool __ckd_op(int op, void* _Nonnull result, size_t rsize, bool rsigned, unsigned long long a, bool asigned, unsigned long long b, bool bsigned)
+int __ckd_op(int op, void* _Nonnull result, size_t rsize, int rsigned, unsigned long long a, int asigned, unsigned long long b, int bsigned)
 {
     const ckd_val_t va = _ckd_from(a, asigned);
     ckd_val_t vb = _ckd_from(b, bsigned);
@@ -141,5 +143,5 @@ bool __ckd_op(int op, void* _Nonnull result, size_t rsize, bool rsigned, unsigne
         default: *(uint64_t*)result = bits; break;
     }
 
-    return !_ckd_fits(r, (int)rsize * 8, rsigned);
+    return (_ckd_fits(r, (int)rsize * 8, rsigned != 0)) ? 0 : 1;
 }
