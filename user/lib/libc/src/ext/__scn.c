@@ -32,7 +32,9 @@ int __scn_getc(scn_t* _Nonnull self)
 
     if (r == 1) {
         self->chars_read++;
-        return (int)ch;
+        // A byte as an unsigned char. Otherwise bytes >= 0x80 would be negative
+        // and the byte 0xff would look like EOF
+        return (int)(unsigned char)ch;
     }
     else if (r == 0) {
         scn_seteof(self);
@@ -175,64 +177,63 @@ void __scn_skip_ws(scn_t* _Nonnull self)
 
 // Scans an integer of the form:
 // [+|-][0b|0B|0x|0X|0](0-9)+
+// The field width limits the number of characters consumed. Redundant leading
+// zeros are consumed but not stored so that they can't push significant digits
+// out of the digit buffer. The buffer keeps up to __SCN_MAX_DIGITS - 1
+// characters which includes the sign, prefix and one carry digit to enable the
+// caller to detect overflow. We continue to consume consecutive digits once the
+// buffer is full until there is no more valid digit.
 static void _lex_int(scn_t* _Nonnull self, int base)
 {
     char* p = self->u.digits;
-    size_t dig_lim = (self->spec.max_field_width < 0) ? INT_MAX : self->spec.max_field_width;
-    int state = __ST_SIGN, i = 0, d;
-    char ch = __scn_getc(self);
+    const int max_n = (self->spec.max_field_width < 0) ? INT_MAX : self->spec.max_field_width;
+    int state = __ST_SIGN, i = 0, n = 0, d;     // i: characters stored, n: characters consumed
+    bool hasDigit = false;                      // a nonzero digit was stored
+    bool hasZero = false;                       // a leading zero was stored
+    int ch = __scn_getc(self);
 
-    while (state < __ST_END && i < dig_lim) {
+    while (state < __ST_END && n < max_n) {
         switch (state) {
             case __ST_SIGN:
                 if (ch == '-' || ch == '+') {
                     p[i++] = ch;
+                    n++;
                     ch = __scn_getc(self);
                 }
                 state = __ST_BASE;
                 break;
 
             case __ST_BASE:
+                state = __ST_NUM;
                 if ((base == 0 || base == 2 || base == 8 || base == 16) && ch == '0') {
-                    if (i == dig_lim) {
-                        state = __ST_END;
+                    // A leading '0' is a digit in any case. It may be followed by
+                    // a 0b or 0x prefix
+                    p[i++] = '0';
+                    n++;
+                    hasZero = true;
+                    ch = __scn_getc(self);
+                    if (n == max_n) {
                         break;
                     }
 
-                    ch = __scn_getc(self);
-
                     if ((base == 0 || base == 2) && (ch == 'b' || ch == 'B')) {
-                        p[i++] = '0';
-                        p[i++] = 'b';
                         base = 2;
-                        state = __ST_NUM;
-                        ch = __scn_getc(self);
                     }
                     else if ((base == 0 || base == 16) && (ch == 'x' || ch == 'X')) {
-                        p[i++] = '0';
-                        p[i++] = 'x';
                         base = 16;
-                        state = __ST_NUM;
-                        ch = __scn_getc(self);
-                    }
-                    else if (base == 0 || base == 8) {
-                        p[i++] = '0';
-                        base = 8;
-                        state = __ST_NUM;
-                        // 'ch' is already the next digit 
-                    }
-                    else if (ch == EOF) {
-                        p[i++] = '0';
-                        base = 10;
-                        state = __ST_END;
                     }
                     else {
-                        base = 10;
-                        state = __ST_NUM;
+                        if (base == 0) {
+                            base = 8;
+                        }
+                        break;
                     }
-                }
-                else {
-                    state = __ST_NUM;
+
+                    // Prefix
+                    p[i++] = (base == 16) ? 'x' : 'b';
+                    n++;
+                    hasZero = false;
+                    ch = __scn_getc(self);
                 }
                 break;
 
@@ -261,12 +262,19 @@ static void _lex_int(scn_t* _Nonnull self, int base)
                     break;
                 }
 
-                // Stores at most __SCN_MAX_DIGITS digits in the buffer. This number
-                // includes the sign, prefix and one carry digit to enable the caller to
-                // detect overflow. We continue to consume consecutive digits once we
-                // hit overflow until there is no more valid digit.
-                if (i < __SCN_MAX_DIGITS) {
+                n++;
+                if (d == 0 && !hasDigit && hasZero) {
+                    // Redundant leading zero
+                }
+                else if (i < __SCN_MAX_DIGITS - 1) {
+                    // Leave room for the trailing NUL
                     p[i++] = ch;
+                    if (d != 0) {
+                        hasDigit = true;
+                    }
+                    else {
+                        hasZero = true;
+                    }
                 }
                 ch = __scn_getc(self);
                 break;
@@ -280,9 +288,10 @@ static void _lex_int(scn_t* _Nonnull self, int base)
 
 static void _scan_chars(scn_t* _Nonnull _Restrict self, va_list* _Nonnull _Restrict ap)
 {
-    char* p = scn_arg(ap, char*);
-    size_t nchars = (self->spec.max_field_width < 0) ? 1 : self->spec.max_field_width;
     const bool suppressed = SCN_SUPPRESSED(self->spec.flags);
+    // A suppressed conversion has no argument
+    char* p = (suppressed) ? NULL : scn_arg(ap, char*);
+    size_t nchars = (self->spec.max_field_width < 0) ? 1 : self->spec.max_field_width;
     bool assigned = false;
 
     while (nchars-- > 0) {
@@ -305,9 +314,10 @@ static void _scan_chars(scn_t* _Nonnull _Restrict self, va_list* _Nonnull _Restr
 
 static void _scan_string(scn_t* _Nonnull _Restrict self, va_list* _Nonnull _Restrict ap)
 {
-    char* p = scn_arg(ap, char*);
-    size_t nchars = (self->spec.max_field_width < 0) ? INT_MAX : self->spec.max_field_width;
     const bool suppressed = SCN_SUPPRESSED(self->spec.flags);
+    // A suppressed conversion has no argument
+    char* p = (suppressed) ? NULL : scn_arg(ap, char*);
+    size_t nchars = (self->spec.max_field_width < 0) ? INT_MAX : self->spec.max_field_width;
     bool assigned = false;
 
     __scn_skip_ws(self);
@@ -377,7 +387,9 @@ static const char* _Nonnull _parse_scanset(scn_t* _Nonnull _Restrict self, const
             const unsigned char lo = ch;
             const unsigned char up = format[2];
 
-            for (unsigned char c = lo; c <= up; c++) {
+            // 'int' because 'c <= up' is always true for an unsigned char if 'up'
+            // is 0xff
+            for (int c = lo; c <= up; c++) {
                 scn_addchar(self, c);
             }
 
@@ -395,9 +407,10 @@ static const char* _Nonnull _parse_scanset(scn_t* _Nonnull _Restrict self, const
 
 static const char* _scan_set(scn_t* _Nonnull _Restrict self, va_list* _Nonnull _Restrict ap, const char* _Nonnull _Restrict format)
 {
-    char* p = scn_arg(ap, char*);
-    size_t nchars = (self->spec.max_field_width < 0) ? INT_MAX : self->spec.max_field_width;
     const bool suppressed = SCN_SUPPRESSED(self->spec.flags);
+    // A suppressed conversion has no argument
+    char* p = (suppressed) ? NULL : scn_arg(ap, char*);
+    size_t nchars = (self->spec.max_field_width < 0) ? INT_MAX : self->spec.max_field_width;
     bool assigned = false, negated = false;
 
     format = _parse_scanset(self, format, &negated);
@@ -466,6 +479,11 @@ static void _scan_int(scn_t* _Nonnull _Restrict self, int base, va_list* _Nonnul
         case SCN_LM_hh:    *(signed char*)p = __clamp(val.l32, SCHAR_MIN, SCHAR_MAX); break;
         case SCN_LM_h:     *(signed short*)p = __clamp(val.l32, SHRT_MIN, SHRT_MAX); break;
         case SCN_LM_none:  *(signed int*)p = val.l32; break;
+#if LONG_WIDTH == 64
+        case SCN_LM_l:     *(signed long*)p = val.l64; break;
+#else
+        case SCN_LM_l:     *(signed long*)p = val.l32; break;
+#endif
         case SCN_LM_ll:    *(signed long long*)p = val.l64; break;
     }
 
@@ -497,6 +515,11 @@ static void _scan_uint(scn_t* _Nonnull _Restrict self, int base, va_list* _Nonnu
         case SCN_LM_hh:    *(unsigned char*)p = __min(val.u32, UCHAR_MAX); break;
         case SCN_LM_h:     *(unsigned short*)p = __min(val.u32, USHRT_MAX); break;
         case SCN_LM_none:  *(unsigned int*)p = val.u32; break;
+#if LONG_WIDTH == 64
+        case SCN_LM_l:     *(unsigned long*)p = val.u64; break;
+#else
+        case SCN_LM_l:     *(unsigned long*)p = val.u32; break;
+#endif
         case SCN_LM_ll:    *(unsigned long long*)p = val.u64; break;
     }
 
@@ -609,7 +632,7 @@ int __scn_scan(scn_t* _Nonnull _Restrict self, const char* _Nonnull _Restrict fo
                 break;
 
             default:
-                if (*format++ != __scn_getc(self)) {
+                if ((unsigned char)*format++ != __scn_getc(self)) {
                     scn_setfailed(self);
                 }
                 break;

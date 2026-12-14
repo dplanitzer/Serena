@@ -38,7 +38,8 @@ static void _lex_ieeefp(scn_t* _Nonnull self, int base)
     char* p = self->u.digits;
     size_t dig_lim = (self->spec.max_field_width < 0) ? INT_MAX : self->spec.max_field_width;
     int state = __ST_MANT_SIGN, i = 0, d;
-    char has_dec_pt = false, ch = __scn_getc(self);
+    char has_dec_pt = false;
+    int ch = __scn_getc(self);
 
     while (state < __ST_END && i < dig_lim) {
         switch (state) {
@@ -120,7 +121,7 @@ static void _lex_ieeefp(scn_t* _Nonnull self, int base)
                 // includes the sign, prefix and one carry digit to enable the caller to
                 // detect overflow. We continue to consume consecutive digits once we
                 // hit overflow until there is no more valid digit.
-                if (i < __SCN_MAX_DIGITS) p[i++] = ch;
+                if (i < __SCN_MAX_DIGITS - 1) p[i++] = ch;   // leave room for the trailing NUL
                 ch = __scn_getc(self);
                 break;
 
@@ -145,7 +146,7 @@ static void _lex_ieeefp(scn_t* _Nonnull self, int base)
 
             case __ST_EXP_SIGN:
                 if (ch == '-' || ch == '+') {
-                    if (i < __SCN_MAX_DIGITS) p[i++] = ch;
+                    if (i < __SCN_MAX_DIGITS - 1) p[i++] = ch;   // leave room for the trailing NUL
                     ch = __scn_getc(self);
                 }
 
@@ -171,7 +172,7 @@ static void _lex_ieeefp(scn_t* _Nonnull self, int base)
                     break;
                 }
 
-                if (i < __SCN_MAX_DIGITS) p[i++] = ch;
+                if (i < __SCN_MAX_DIGITS - 1) p[i++] = ch;   // leave room for the trailing NUL
                 ch = __scn_getc(self);
                 break;
         }
