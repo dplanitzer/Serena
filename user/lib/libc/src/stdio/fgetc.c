@@ -26,7 +26,7 @@ ssize_t __fgetc(char* _Nonnull _Restrict pch, FILE * _Nonnull _Restrict s)
         return s->cb.read(s->context, pch, 1);
     }
 
-    // _IONBF or _IOLBF
+    // _IOFBF or _IOLBF
     if (s->bufferIndex == s->bufferCount) {
         const ssize_t r = __ffill(s);
 
@@ -53,7 +53,8 @@ int fgetc(FILE * _Nonnull s)
     const ssize_t nBytesRead = __fgetc(&ch, s);
 
     if (nBytesRead == 1) {
-        r = (int)ch;
+        // C99 7.19.7.1: the character as an unsigned char converted to an int
+        r = (int)(unsigned char)ch;
     }
     else if (nBytesRead == 0) {
         s->flags.hasEof = 1;
