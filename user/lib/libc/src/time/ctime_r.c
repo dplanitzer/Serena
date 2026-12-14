@@ -10,14 +10,13 @@
 #include <stdio.h>
 
 
-char *ctime_r(const time_t *timer, char *buf)
+// POSIX: returns 'buf' or NULL on failure. 'buf' must be at least 26 bytes long
+char * _Nullable ctime_r(const time_t * _Nonnull _Restrict timer, char * _Nonnull _Restrict buf)
 {
     struct tm lt;
 
-    if (localtime_r(timer, &lt) != NULL) {
-        return asctime_r(&lt, buf);
+    if (localtime_r(timer, &lt) == NULL) {
+        return NULL;
     }
-    else {
-        return "";
-    }
+    return asctime_r(&lt, buf);
 }
