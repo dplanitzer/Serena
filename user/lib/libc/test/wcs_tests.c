@@ -7,8 +7,10 @@
 //
 
 #include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 #include <wchar.h>
 #include "asserts.h"
 
@@ -101,5 +103,48 @@ void wcs_test(int argc, char *argv[])
     assert_int_eq(1, sscanf("a\xc3\xa9\xe2\x82\xac\n", "%l[^\n]", w));
     assert_int_eq(0, wcscmp(w, gAEE));
     assert_int_eq(0, sscanf("\xff", "%ls", w));
+
+
+    // wcstol() and friends: leading white space, end pointer, no conversion
+    static const wchar_t gNum[] = {' ', '\t', '-', '1', '2', '3', 0x20ac, 0};  // " \t-123€"
+    static const wchar_t gHex[] = {'0', 'x', 'g', 0};                         // "0xg"
+    static const wchar_t gNone[] = {' ', 'x', 0};
+    wchar_t* end;
+    assert_long_eq(-123l, wcstol(gNum, &end, 10));
+    assert_ptr_eq(&gNum[6], end);
+    assert_ulong_eq(0ul, wcstoul(gHex, &end, 16));
+    assert_ptr_eq(&gHex[1], end);
+    assert_long_long_eq(0ll, wcstoll(gNone, &end, 0));
+    assert_ptr_eq(gNone, end);
+    errno = 0;
+    static const wchar_t gBig[] = {'9', '9', '9', '9', '9', '9', '9', '9', '9', '9', '9', 0};
+    assert_long_eq(LONG_MAX, wcstol(gBig, NULL, 10));
+    assert_int_eq(ERANGE, errno);
+
+
+    // wcstod(): decimal, hex float and a number longer than the internal buffer
+    static const wchar_t gFlt[] = {'1', '.', '5', 'e', '1', 'x', 0};          // "1.5e1x"
+    static const wchar_t gHexFlt[] = {'0', 'x', '1', '.', '8', 'p', '1', 0};  // "0x1.8p1"
+    wchar_t gLong[100];
+    assert_double_eq(15.0, wcstod(gFlt, &end));
+    assert_ptr_eq(&gFlt[5], end);
+    assert_double_eq(3.0, wcstod(gHexFlt, NULL));
+    wmemset(gLong, '0', 90);
+    gLong[90] = '2';
+    gLong[91] = 0;
+    assert_double_eq(2.0, wcstod(gLong, &end));
+    assert_ptr_eq(&gLong[91], end);
+
+
+    // wcsftime()
+    struct tm tm;
+    time_t t = 116125432;      // Thu Sep  6 01:03:52 1973
+    static const wchar_t gTFmt[] = {'%', 'Y', '-', '%', 'm', ' ', 0x20ac, 0};  // "%Y-%m €"
+    gmtime_r(&t, &tm);
+    assert_size_eq(9, wcsftime(w, 16, gTFmt, &tm));
+    assert_uint_eq('1', w[0]);
+    assert_uint_eq(0x20ac, w[8]);
+    assert_uint_eq(0, w[9]);
+    assert_size_eq(0, wcsftime(w, 9, gTFmt, &tm));
     #endif
 }

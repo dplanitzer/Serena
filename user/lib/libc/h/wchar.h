@@ -80,6 +80,20 @@ extern wchar_t * _Nonnull wmemmove(wchar_t * _Nonnull s1, const wchar_t * _Nonnu
 extern wchar_t * _Nonnull wmemset(wchar_t * _Nonnull s, wchar_t c, size_t n);
 
 
+// Wide string numeric conversion (C99 7.24.4.1)
+extern double wcstod(const wchar_t * _Nonnull _Restrict nptr, wchar_t * _Nonnull * _Nullable _Restrict endptr);
+extern float wcstof(const wchar_t * _Nonnull _Restrict nptr, wchar_t * _Nonnull * _Nullable _Restrict endptr);
+extern long double wcstold(const wchar_t * _Nonnull _Restrict nptr, wchar_t * _Nonnull * _Nullable _Restrict endptr);
+
+extern long wcstol(const wchar_t * _Nonnull _Restrict nptr, wchar_t * _Nonnull * _Nullable _Restrict endptr, int base);
+extern long long wcstoll(const wchar_t * _Nonnull _Restrict nptr, wchar_t * _Nonnull * _Nullable _Restrict endptr, int base);
+extern unsigned long wcstoul(const wchar_t * _Nonnull _Restrict nptr, wchar_t * _Nonnull * _Nullable _Restrict endptr, int base);
+extern unsigned long long wcstoull(const wchar_t * _Nonnull _Restrict nptr, wchar_t * _Nonnull * _Nullable _Restrict endptr, int base);
+
+// Wide character time conversion (C99 7.24.5)
+extern size_t wcsftime(wchar_t * _Nonnull _Restrict s, size_t maxsize, const wchar_t * _Nonnull _Restrict format, const struct tm * _Nonnull _Restrict timeptr);
+
+
 // Wide character I/O (C99 7.24.3). A stream is either byte or wide oriented.
 // The stream data of a wide oriented stream is UTF-8.
 extern wint_t fgetwc(struct FILE * _Nonnull s);

@@ -16,6 +16,7 @@
 #include <_cmndef.h>
 #include <_imaxabsdiv.h>
 #include <stdint.h>
+#include <_wchar.h>
 
 __CPP_BEGIN
 
@@ -267,6 +268,9 @@ __CPP_BEGIN
 
 extern intmax_t strtoimax(const char * _Restrict str, char ** _Restrict str_end, int base);
 extern uintmax_t strtoumax(const char * _Restrict str, char ** _Restrict str_end, int base);
+
+extern intmax_t wcstoimax(const wchar_t * _Nonnull _Restrict nptr, wchar_t * _Nonnull * _Nullable _Restrict endptr, int base);
+extern uintmax_t wcstoumax(const wchar_t * _Nonnull _Restrict nptr, wchar_t * _Nonnull * _Nullable _Restrict endptr, int base);
 
 __CPP_END
 
