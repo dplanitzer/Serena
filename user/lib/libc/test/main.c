@@ -18,6 +18,9 @@
 // atomic
 extern void atomic_test(int argc, char *argv[]);
 
+// ckd
+extern void ckd_test(int argc, char *argv[]);
+
 // console
 extern void interactive_console_test(int argc, char *argv[]);
 
@@ -144,6 +147,8 @@ typedef struct test {
 
 static const test_t gTests[] = {
     {"atomic", atomic_test, false},
+
+    {"ckd", ckd_test, false},
 
     {"console", interactive_console_test, false},
 

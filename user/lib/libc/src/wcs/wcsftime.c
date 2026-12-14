@@ -45,8 +45,12 @@ size_t wcsftime(wchar_t * _Nonnull _Restrict s, size_t maxsize, const wchar_t * 
 
 
     // A result with fewer than 'maxsize' characters needs at most 4 bytes per
-    // character
-    const size_t osize = (maxsize > ((size_t)-1) / 4) ? (size_t)-1 : maxsize * 4;
+    // character. The overflow check is done at runtime: vbcc folds a constant
+    // like ((size_t)-1) / 4 as if it were signed
+    size_t osize = maxsize * 4;
+    if (osize / 4 != maxsize) {
+        osize = (size_t)-1;
+    }
     if (osize > sizeof(obuf) && (mbout = malloc(osize)) == NULL) {
         goto done;
     }
