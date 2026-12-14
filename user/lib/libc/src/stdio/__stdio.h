@@ -154,9 +154,12 @@ if ((__self)->flags.orientation == __kStreamOrientation_Wide) { \
 } \
 (__self)->flags.orientation = __kStreamOrientation_Byte;
 
+// Switching away from the output direction writes the buffered data. A failure
+// to do so is an I/O error and sets the error indicator.
 #define __fensure_direction(__self, dir) \
 if ((__self)->flags.direction != (dir)) { \
     if (__fsetdir(__self, dir) == EOF) { \
+        (__self)->flags.hasError = 1; \
         goto catch; \
     } \
 }

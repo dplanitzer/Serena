@@ -77,8 +77,18 @@ int __setvbuf(FILE * _Nonnull _Restrict s, char * _Nullable _Restrict buffer, in
 
 int setvbuf(FILE * _Nonnull _Restrict s, char * _Nullable _Restrict buffer, int mode, size_t size)
 {
+    int r;
+
     __flock(s);
-    const int r = __setvbuf(s, buffer, mode, size);
+    // Write out unwritten data first. A failure to do so is an I/O error and
+    // sets the error indicator. __setvbuf() only reports it.
+    if (s->flags.direction == __kStreamDirection_Out && __fflush(s) == EOF) {
+        s->flags.hasError = 1;
+        r = EOF;
+    }
+    else {
+        r = __setvbuf(s, buffer, mode, size);
+    }
     __funlock(s);
 
     return r;

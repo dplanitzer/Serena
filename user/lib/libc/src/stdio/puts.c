@@ -24,7 +24,8 @@ int puts(const char * _Nonnull str)
     const size_t len = __min(strlen(str), INT_MAX - 1);
     const ssize_t nCharsWritten = __fwrite(stdout, str, len);
 
-    if (nCharsWritten >= 0 && __fputc('\n', stdout) == 1) {
+    // Success only if the whole string and the newline were written
+    if (nCharsWritten == (ssize_t)len && __fputc('\n', stdout) == 1) {
         r = (int)(nCharsWritten + 1);
     }
     else {

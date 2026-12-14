@@ -33,6 +33,10 @@ static int __fflush_locked(FILE* _Nonnull s)
 {
     __flock(s);
     const int r = __fflush(s);
+    if (r == EOF) {
+        // C99 7.19.5.2: a write error sets the error indicator
+        s->flags.hasError = 1;
+    }
     __funlock(s);
 
     return r;

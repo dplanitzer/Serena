@@ -167,10 +167,9 @@ size_t fwrite(const void * _Nonnull _Restrict buffer, size_t size, size_t count,
         src += res;
     }
 
-    if (nBytesWritten >= 0ull) {
-        r = (size > 1) ? nBytesWritten / size : nBytesWritten;
-    }
-    else {
+    r = (size > 1) ? nBytesWritten / size : nBytesWritten;
+    if (nBytesToWrite > 0) {
+        // C99 7.19.8.2: not everything could be written because of an error
         s->flags.hasError = 1;
     }
 
