@@ -10,6 +10,14 @@
 #include <string.h>
 #include "asserts.h"
 
+// Formats the arguments with snprintf() and compares the result with 'expected'
+#define assert_fmt_eq(expected, ...) do { \
+    snprintf(buf, sizeof(buf), __VA_ARGS__); \
+    if (strcmp(buf, (expected)) != 0) { \
+        Assert(__func__, __LINE__, "'%s' vs '%s'", (expected), buf); \
+    } \
+} while(0)
+
 
 void printf_test(int argc, char *argv[])
 {
@@ -65,5 +73,21 @@ void printf_test(int argc, char *argv[])
     assert_true(fprintf(fp, "%10d", 1) < 0);
     assert_true(ferror(fp));
     fclose(fp);
+
+
+    // Formatting: justification, flags, precision, '*'
+    assert_fmt_eq("[  a][b  ]", "[%3c][%-3c]", 'a', 'b');
+    assert_fmt_eq("[   ab][cd   ]", "[%5s][%-5s]", "ab", "cd");
+    assert_fmt_eq("+1.5| 2.5", "%+.1f|% .1f", 1.5, 2.5);
+    assert_fmt_eq("[0003.1]", "[%06.1f]", 3.14);
+    assert_fmt_eq("[3.1   ]", "[%-6.1f]", 3.14);
+    assert_fmt_eq("1.500000", "%F", 1.5);
+    assert_fmt_eq("0|0|010", "%#x|%#o|%#o", 0, 0, 8);
+    assert_fmt_eq("010", "%#.3o", 8);
+    assert_fmt_eq("[][]", "[%.0o][%.0d]", 0, 0);
+    assert_fmt_eq("[     ]", "[%5.0d]", 0);
+    assert_fmt_eq("[   12345]", "[%8.2x]", 0x12345);
+    assert_fmt_eq("[7   ][7]", "[%*d][%.*d]", -4, 7, -1, 7);
+    assert_fmt_eq("0b101", "%#b", 5);
     #endif
 }

@@ -391,11 +391,10 @@ static const char* _Nonnull __fmt_format_fp(fmt_t* _Nonnull _Restrict self, cons
                     ch = 'g';
                 }
             }
-#ifdef _WANT_IO_C99_FORMATS
             else if (ch == 'F') {
+                /* 'F' is formatted like 'f'. Only inf/nan are upper case */
                 ch = 'f';
             }
-#endif
             if (ch <= 'e') {        /* 'a', 'A', 'e', or 'E' fmt */
                 --expt;
                 expsize = exponent (expstr, expt, ch);
@@ -473,6 +472,17 @@ static const char* _Nonnull __fmt_format_fp(fmt_t* _Nonnull _Restrict self, cons
      * Compute actual size, so we know how much to pad.
      * size excludes decimal prec; realsz includes it.
      */
+    /* C99: '+' forces a sign and ' ' puts a space in front of a value that
+       has no sign. This includes inf and nan */
+    if (sign == '\0') {
+        if (FMT_IS_FORCESIGN(self->spec.flags)) {
+            sign = '+';
+        }
+        else if (FMT_IS_SPACEIFPOS(self->spec.flags)) {
+            sign = ' ';
+        }
+    }
+
     realsz = dprec > size ? dprec : size;
     if (sign) {
         realsz++;
@@ -481,8 +491,9 @@ static const char* _Nonnull __fmt_format_fp(fmt_t* _Nonnull _Restrict self, cons
         realsz+= 2;
     }
 
-    /* right-adjusting blank padding */
-    if (!FMT_IS_LEFTJUST(self->spec.flags)) {
+    /* right-adjusting blank padding. Not with '0' (zero padding) and not with
+       '-' (left-adjusting padding) */
+    if (!FMT_IS_LEFTJUST(self->spec.flags) && !FMT_IS_PADZEROS(self->spec.flags)) {
         __fmt_write_char_rep (self, ' ', self->spec.min_field_width - realsz);
     }
 
@@ -494,8 +505,8 @@ static const char* _Nonnull __fmt_format_fp(fmt_t* _Nonnull _Restrict self, cons
         __fmt_write_string (self, ox, 2);
     }
 
-    /* right-adjusting zero padding */
-    if (FMT_IS_PADZEROS(self->spec.flags)) {
+    /* right-adjusting zero padding. '0' is ignored together with '-' */
+    if (FMT_IS_PADZEROS(self->spec.flags) && !FMT_IS_LEFTJUST(self->spec.flags)) {
         __fmt_write_char_rep (self, '0', self->spec.min_field_width - realsz);
     }
 
@@ -565,6 +576,11 @@ static const char* _Nonnull __fmt_format_fp(fmt_t* _Nonnull _Restrict self, cons
             __fmt_write_string (self, cp, 1);
         }
         __fmt_write_string (self, expstr, expsize);
+    }
+
+    /* left-adjusting padding (always blank) */
+    if (FMT_IS_LEFTJUST(self->spec.flags)) {
+        __fmt_write_char_rep (self, ' ', self->spec.min_field_width - realsz);
     }
 
     if (dtoaBuf) {

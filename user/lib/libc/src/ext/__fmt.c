@@ -178,7 +178,17 @@ static const char* _Nonnull _parse_conv_spec(fmt_t* _Nonnull _Restrict self, con
     // Minimum field width
     ch = *format;
     if (ch == '*') {
-        spec->min_field_width = fmt_arg(ap, int);
+        const int w = fmt_arg(ap, int);
+
+        // C99 7.19.6.1: a negative field width is a '-' flag followed by a
+        // positive field width
+        if (w < 0) {
+            spec->flags |= __FMT_LEFTJUST;
+            spec->min_field_width = (w == INT_MIN) ? INT_MAX : -w;
+        }
+        else {
+            spec->min_field_width = w;
+        }
         format++;
     }
     else if (ch >= '1' && ch <= '9') {
@@ -191,13 +201,22 @@ static const char* _Nonnull _parse_conv_spec(fmt_t* _Nonnull _Restrict self, con
         ch = *format;
 
         if (ch == '*') {
-            spec->prec = fmt_arg(ap, int);
+            const int prec = fmt_arg(ap, int);
+
+            // C99 7.19.6.1: a negative precision is taken as if the precision
+            // were omitted
+            if (prec >= 0) {
+                spec->prec = prec;
+                spec->flags |= __FMT_HASPREC;
+            }
             format++;
         }
-        else if (ch >= '0' && ch <= '9') {
-            spec->prec = _atoi(format, &format);
+        else {
+            if (ch >= '0' && ch <= '9') {
+                spec->prec = _atoi(format, &format);
+            }
+            spec->flags |= __FMT_HASPREC;
         }
-        spec->flags |= __FMT_HASPREC;
     }
     
     // Length modifier
@@ -207,12 +226,14 @@ static const char* _Nonnull _parse_conv_spec(fmt_t* _Nonnull _Restrict self, con
 static void _format_int_field(fmt_t* _Nonnull _Restrict self, const char* _Nonnull _Restrict buf, size_t len)
 {
     const fmt_cspec_t* spec = &self->spec;
-    int nSign = 1;
-    int nDigits = len - 1;
-    int nLeadingZeros = FMT_IS_HASPREC(spec->flags) ? __max(spec->prec - nDigits, 0) : 0;
     const char* sign = buf;
     const char* digits = &buf[1];
-    const bool isEmpty = FMT_IS_HASPREC(spec->flags) && spec->prec == 0 && digits[0] == '0' && nDigits == 1;
+    const int nAllDigits = (int)len - 1;
+    // C99: a value of 0 with a precision of 0 prints no digits
+    const bool isEmpty = FMT_IS_HASPREC(spec->flags) && spec->prec == 0 && digits[0] == '0' && nAllDigits == 1;
+    const int nDigits = (isEmpty) ? 0 : nAllDigits;
+    int nLeadingZeros = FMT_IS_HASPREC(spec->flags) ? __max(spec->prec - nAllDigits, 0) : 0;
+    int nSign = 1;
 
     if (!FMT_IS_FORCESIGN(spec->flags) && *sign == '+') {
         if (FMT_IS_SPACEIFPOS(spec->flags)) {
@@ -227,7 +248,7 @@ static void _format_int_field(fmt_t* _Nonnull _Restrict self, const char* _Nonnu
     int nspaces = (spec->min_field_width > slen) ? spec->min_field_width - slen : 0;
 
     if (FMT_IS_PADZEROS(spec->flags) && !FMT_IS_HASPREC(spec->flags) && !FMT_IS_LEFTJUST(spec->flags)) {
-        nLeadingZeros = nspaces;
+        nLeadingZeros += nspaces;
         nspaces = 0;
     }
 
@@ -238,10 +259,10 @@ static void _format_int_field(fmt_t* _Nonnull _Restrict self, const char* _Nonnu
     if (nSign > 0) {
         __fmt_write_char(self, *sign);
     }
-    if (!isEmpty) {
-        if (nLeadingZeros > 0) {
-            __fmt_write_char_rep(self, '0', nLeadingZeros);
-        }
+    if (nLeadingZeros > 0) {
+        __fmt_write_char_rep(self, '0', nLeadingZeros);
+    }
+    if (nDigits > 0) {
         __fmt_write_string(self, digits, nDigits);
     }
 
@@ -250,28 +271,55 @@ static void _format_int_field(fmt_t* _Nonnull _Restrict self, const char* _Nonnu
     }
 }
 
-static void _format_uint_field(fmt_t* _Nonnull _Restrict self, int base, bool isUppercase, const char* _Nonnull _Restrict buf, size_t len)
+// 'forcePrefix' prints the radix prefix even for a value of 0 (%p).
+static void _format_uint_field(fmt_t* _Nonnull _Restrict self, int base, bool isUppercase, bool forcePrefix, const char* _Nonnull _Restrict buf, size_t len)
 {
     const fmt_cspec_t* spec = &self->spec;
-    int nLeadingZeros = FMT_IS_HASPREC(spec->flags) ? __max(spec->prec - len, 0) : 0;
+    const bool isZero = (len == 1 && buf[0] == '0');
+    // C99: a value of 0 with a precision of 0 prints no digits
+    bool isEmpty = FMT_IS_HASPREC(spec->flags) && spec->prec == 0 && isZero;
+    int nLeadingZeros = FMT_IS_HASPREC(spec->flags) ? __max(spec->prec - (int)len, 0) : 0;
     int nRadixChars = 0;
     const char* radixChars = "";
-    const bool isEmpty = FMT_IS_HASPREC(spec->flags) && spec->prec == 0 && buf[0] == '0' && len == 1;
 
     if (FMT_IS_ALTFORM(spec->flags)) {
         switch (base) {
-            case 2:  nRadixChars = 2; radixChars = (isUppercase) ? "0B" : "0b";
-            case 8:  nRadixChars = 1; radixChars = "0"; break;
-            case 16: nRadixChars = 2; radixChars = (isUppercase) ? "0X" : "0x";
-            default: break;
+            case 2:
+            case 16:
+                // C99: only a nonzero value gets the 0x prefix
+                if (!isZero || forcePrefix) {
+                    nRadixChars = 2;
+                    if (base == 16) {
+                        radixChars = (isUppercase) ? "0X" : "0x";
+                    }
+                    else {
+                        radixChars = (isUppercase) ? "0B" : "0b";
+                    }
+                }
+                break;
+
+            case 8:
+                // C99: increase the precision so that the first digit is a 0.
+                // A value of 0 with a precision of 0 prints a single 0.
+                if (isEmpty) {
+                    isEmpty = false;
+                }
+                else if (nLeadingZeros == 0 && !isZero) {
+                    nLeadingZeros = 1;
+                }
+                break;
+
+            default:
+                break;
         }
     }
 
-    const int slen = nRadixChars + nLeadingZeros + len;
+    const int nDigits = (isEmpty) ? 0 : (int)len;
+    const int slen = nRadixChars + nLeadingZeros + nDigits;
     int nspaces = (spec->min_field_width > slen) ? spec->min_field_width - slen : 0;
 
     if (FMT_IS_PADZEROS(spec->flags) && !FMT_IS_HASPREC(spec->flags) && !FMT_IS_LEFTJUST(spec->flags)) {
-        nLeadingZeros = nspaces;
+        nLeadingZeros += nspaces;
         nspaces = 0;
     }
 
@@ -279,17 +327,12 @@ static void _format_uint_field(fmt_t* _Nonnull _Restrict self, int base, bool is
         __fmt_write_char_rep(self, ' ', nspaces);
     }
 
-    if (!isEmpty) {
-        while (nRadixChars-- > 0) {
-            __fmt_write_char(self, *radixChars++);
-        }
-        if (nLeadingZeros > 0) {
-            __fmt_write_char_rep(self, '0', nLeadingZeros);
-        }
-        __fmt_write_string(self, buf, len);
+    __fmt_write_string(self, radixChars, nRadixChars);
+    if (nLeadingZeros > 0) {
+        __fmt_write_char_rep(self, '0', nLeadingZeros);
     }
-    else if (base == 8) {
-        __fmt_write_char(self, '0');
+    if (nDigits > 0) {
+        __fmt_write_string(self, buf, nDigits);
     }
 
     if (nspaces > 0 && FMT_IS_LEFTJUST(spec->flags)) {
@@ -301,15 +344,16 @@ static void _format_char(fmt_t* _Nonnull _Restrict self, va_list* _Nonnull _Rest
 {
     const fmt_cspec_t* spec = &self->spec;
     const char ch = (unsigned char) fmt_arg(ap, int);
-    const size_t nspaces = (spec->min_field_width > 1) ? spec->min_field_width - 1 : 0;
+    const int nspaces = (spec->min_field_width > 1) ? spec->min_field_width - 1 : 0;
 
-    if (nspaces > 0 && FMT_IS_LEFTJUST(spec->flags)) {
+    // Right-justified by default. Left-justified with the '-' flag
+    if (nspaces > 0 && !FMT_IS_LEFTJUST(spec->flags)) {
         __fmt_write_char_rep(self, ' ', nspaces);
     }
 
     __fmt_write_char(self, ch);
 
-    if (nspaces > 0 && !FMT_IS_LEFTJUST(spec->flags)) {
+    if (nspaces > 0 && FMT_IS_LEFTJUST(spec->flags)) {
         __fmt_write_char_rep(self, ' ', nspaces);
     }
 }
@@ -325,18 +369,17 @@ static void _format_string(fmt_t* _Nonnull _Restrict self, va_list* _Nonnull _Re
     if (str == NULL) {
         str = "(null)";
     }
-    const size_t slen = (FMT_IS_HASPREC(spec->flags) && spec->prec >= 0) ? strnlen_s(str, spec->prec) : strlen(str);
-    const size_t flen = (FMT_IS_HASPREC(spec->flags) || spec->min_field_width > 0) ? slen : 0;
-    const size_t adj_flen = FMT_IS_HASPREC(spec->flags) ? __min(flen, spec->prec) : flen;
-    const size_t nspaces = (spec->min_field_width > adj_flen) ? spec->min_field_width - adj_flen : 0;
+    const size_t len = (FMT_IS_HASPREC(spec->flags) && spec->prec >= 0) ? strnlen_s(str, spec->prec) : strlen(str);
+    const size_t nspaces = (spec->min_field_width > 0 && (size_t)spec->min_field_width > len) ? spec->min_field_width - len : 0;
 
-    if (nspaces > 0 && FMT_IS_LEFTJUST(spec->flags)) {
+    // Right-justified by default. Left-justified with the '-' flag
+    if (nspaces > 0 && !FMT_IS_LEFTJUST(spec->flags)) {
         __fmt_write_char_rep(self, ' ', nspaces);
     }
 
-    __fmt_write_string(self, str, FMT_IS_HASPREC(spec->flags) ? __min(slen, adj_flen) : slen);
+    __fmt_write_string(self, str, len);
 
-    if (nspaces > 0 && !FMT_IS_LEFTJUST(spec->flags)) {
+    if (nspaces > 0 && FMT_IS_LEFTJUST(spec->flags)) {
         __fmt_write_char_rep(self, ' ', nspaces);
     }
 }
@@ -402,7 +445,7 @@ static void _format_uint(fmt_t* _Nonnull _Restrict self, int base, bool isUpperc
         p = __u32toa(val.u32, base, isUppercase, (i32a_t*)&self->i64a);
     }
 
-    _format_uint_field(self, base, isUppercase, p, self->i64a.length);
+    _format_uint_field(self, base, isUppercase, false, p, self->i64a.length);
 }
 
 static void _format_ptr(fmt_t* _Nonnull _Restrict self, va_list* _Nonnull _Restrict ap)
@@ -419,7 +462,7 @@ static void _format_ptr(fmt_t* _Nonnull _Restrict self, va_list* _Nonnull _Restr
     self->spec.prec = 8;
 #endif
 
-    _format_uint_field(self, 16, false, p, self->i64a.length);
+    _format_uint_field(self, 16, false, true, p, self->i64a.length);
 }
 
 static void _format_out_nchars(fmt_t* _Nonnull _Restrict self, va_list* _Nonnull _Restrict ap)
