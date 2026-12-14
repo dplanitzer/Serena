@@ -9,21 +9,36 @@
 #include "__stdio.h"
 #include <errno.h>
 #include <string.h>
-#include <ext/limits.h>
 
 
+// C99 7.19.10.4: writes "str: message\n" to stderr. The prefix is left out if
+// 'str' is NULL or empty.
 void perror(const char * _Nullable str)
 {
-    const size_t slen = (str) ? __min(strlen(str), SSIZE_MAX) : 0;
     const char* es = strerror(errno);
-    const size_t elen = strlen(es);
+    const size_t slen = (str) ? strlen(str) : 0;
+    bool ok = false;
 
-    __flock(stdout);
+    __flock(stderr);
+    __fensure_writeable(stderr);
+    __fensure_byte_oriented(stderr);
+    __fensure_direction(stderr, __kStreamDirection_Out);
+
     if (slen > 0) {
-        __fwrite(stdout, str, slen);
-        __fwrite(stdout, ": ", 2);
+        if (__fwrite_all(stderr, str, slen) != 0 || __fwrite_all(stderr, ": ", 2) != 0) {
+            goto done;
+        }
     }
 
-    __fwrite(stdout, es, elen);
-    __funlock(stdout);
+    if (__fwrite_all(stderr, es, strlen(es)) == 0 && __fputc('\n', stderr) == 1) {
+        ok = true;
+    }
+
+done:
+    if (!ok) {
+        stderr->flags.hasError = 1;
+    }
+
+catch:
+    __funlock(stderr);
 }
