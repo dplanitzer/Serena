@@ -138,7 +138,11 @@ static long long __mem_seek(__Memory_FILE_Vars* _Nonnull mp, long long offset, i
             return EOF;
     }
 
-    if (newOffset < 0 || newOffset > SIZE_MAX) {
+    if (newOffset < 0) {
+        errno = EINVAL;
+        return EOF;
+    }
+    if (newOffset > SIZE_MAX) {
         errno = EOVERFLOW;
         return EOF;
     }

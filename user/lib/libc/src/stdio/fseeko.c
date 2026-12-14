@@ -34,7 +34,6 @@ int __fseeko(FILE * _Nonnull s, off_t offset, int whence)
         const off_t lp = __fgetlogicalpos(s);
 
         if (lp < 0) {
-            s->flags.hasError = 1;
             goto catch;
         }
         offset += lp;
@@ -43,14 +42,13 @@ int __fseeko(FILE * _Nonnull s, off_t offset, int whence)
 
     __fensure_direction(s, __kStreamDirection_Unknown);
 
+    // A seek that fails (e.g. a negative position) doesn't set the error
+    // indicator. C99 only requires a nonzero return value.
     const long long res = s->cb.seek((void*)s->context, (long long)offset, whence);
     if (res >= 0ll) {
         __fdiscard_ugb(s);
         s->flags.hasEof = 0;
         r = 0;
-    }
-    else {
-        s->flags.hasError = 1;
     }
 
 catch:

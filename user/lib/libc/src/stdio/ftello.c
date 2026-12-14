@@ -17,12 +17,10 @@ off_t ftello(FILE * _Nonnull s)
     __flock(s);
     __fensure_seekable(s);
 
+    // A failure to determine the position doesn't set the error indicator
     const off_t lp = __fgetlogicalpos(s);
     if (lp >= 0) {
         r = lp;
-    }
-    else {
-        s->flags.hasError = 1;
     }
 
 catch:

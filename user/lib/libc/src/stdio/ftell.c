@@ -10,26 +10,6 @@
 #include <limits.h>
 
 
-off_t ftello(FILE * _Nonnull s)
-{
-    off_t r = (off_t)EOF;
-
-    __flock(s);
-    __fensure_seekable(s);
-
-    const off_t lp = __fgetlogicalpos(s);
-    if (lp >= 0) {
-        r = lp;
-    }
-    else {
-        s->flags.hasError = 1;
-    }
-
-catch:
-    __funlock(s);
-    return r;
-}
-
 long ftell(FILE * _Nonnull s)
 {
     long r = (long)EOF;
@@ -37,22 +17,19 @@ long ftell(FILE * _Nonnull s)
     __flock(s);
     __fensure_seekable(s);
 
+    // A failure to determine the position doesn't set the error indicator
     const off_t lp = __fgetlogicalpos(s);
     if (lp >= 0ll) {
 #if __LONG_WIDTH == 64
-        r = (long)r;
+        r = (long)lp;
 #else
         if (lp <= (off_t)LONG_MAX) {
             r = (long)lp;
         }
         else {
-            errno = ERANGE;
-            s->flags.hasError = 1;
+            errno = EOVERFLOW;
         }
 #endif
-    }
-    else {
-        s->flags.hasError = 1;
     }
 
 catch:
