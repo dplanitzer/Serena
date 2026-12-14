@@ -64,7 +64,9 @@ static void __generate_rnd_chars(char* _Nonnull buf, unsigned int* _Nonnull rnd_
     }
 }
 
-char * _Nullable __tmpnam_r(char * _Nullable _Restrict filename, int* _Nonnull _Restrict pOutFd)
+// Generates a unique temporary file name in 'filename' (L_tmpnam bytes). Creates
+// the file and returns its descriptor in '*pOutFd' if 'pOutFd' isn't NULL.
+char * _Nullable __tmpnam_r(char * _Nullable _Restrict filename, int* _Nullable _Restrict pOutFd)
 {
     if (filename == NULL) {
         return NULL;
@@ -128,6 +130,8 @@ char * _Nullable __tmpnam_r(char * _Nullable _Restrict filename, int* _Nonnull _
         // Trailing NUL (we've reserved space for this initially)
         *p = '\0';
 
+        // Only try another name if this one exists already. Give up on any other
+        // error (e.g. no permission or no space) instead of retrying TMP_MAX times
         if (pOutFd) {
             const int fd = fs_create_file(NULL, filename, O_EXCL|O_RDWR, 0600);
 
@@ -135,10 +139,13 @@ char * _Nullable __tmpnam_r(char * _Nullable _Restrict filename, int* _Nonnull _
                 *pOutFd = fd;
                 return filename;
             }
+            if (errno != EEXIST) {
+                return NULL;
+            }
         }
         else {
-            if (fs_access(NULL, filename, F_OK) != 0 && errno == ENOENT) {
-                return filename;
+            if (fs_access(NULL, filename, F_OK) != 0) {
+                return (errno == ENOENT) ? filename : NULL;
             }
         }
     }

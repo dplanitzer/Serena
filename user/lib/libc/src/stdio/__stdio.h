@@ -215,7 +215,7 @@ extern int __fflush(FILE* _Nonnull s);
 extern int __setvbuf(FILE * _Restrict s, char * _Restrict buffer, int mode, size_t size);
 extern int __fclose(FILE* _Nonnull s);
 
-extern char * _Nullable __tmpnam_r(char * _Nullable _Restrict filename, int* _Nonnull _Restrict pOutIoc);
+extern char * _Nullable __tmpnam_r(char * _Nullable _Restrict filename, int* _Nullable _Restrict pOutFd);
 
 __CPP_END
 

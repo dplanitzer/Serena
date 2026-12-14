@@ -20,14 +20,18 @@ FILE * _Nullable tmpfile(void)
         return NULL;
     }
 
-    FILE* fp = fdopen(fd, "wb+");
-    if (fp == NULL) {
-        fd_close(fd);
-        return NULL;
-    }
-
+    // Remove the name right away. The open descriptor keeps the file alive
+    // until it is closed. This way no file is left behind if fdopen() fails.
     //XXX tmp - replace with kOpen_Private once the kernel supports this option
     fs_remove(NULL, path);
+
+    FILE* fp = fdopen(fd, "wb+");
+    if (fp == NULL) {
+        const int saved_errno = errno;     // report the fdopen() error
+        fd_close(fd);
+        errno = saved_errno;
+        return NULL;
+    }
 
     return fp;
 }
