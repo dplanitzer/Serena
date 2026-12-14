@@ -57,7 +57,9 @@ typedef struct clap {
 
 extern void _clap_help(clap_t* _Nonnull self, const clap_param_t* _Nonnull param);
 
-#ifndef __SERENA__
+#ifdef __SERENA__
+#include <ext/stdio.h>      // vfiprintf()
+#else
 #define vfiprintf vfprintf
 #endif
 

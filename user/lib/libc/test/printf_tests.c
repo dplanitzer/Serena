@@ -7,8 +7,8 @@
 //
 
 #include <stdint.h>
-#include <stdio.h>
 #include <string.h>
+#include <ext/stdio.h>
 #include "asserts.h"
 
 // Formats the arguments with snprintf() and compares the result with 'expected'

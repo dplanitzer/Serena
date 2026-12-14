@@ -10,8 +10,8 @@
 #include <flowterm.h>
 #include <stdbool.h>
 #include <stdlib.h>
-#include <stdio.h>
 #include <string.h>
+#include <ext/stdio.h>
 #include <serena/file.h>
 #include <serena/process.h>
 #include <serena/proc_wait.h>

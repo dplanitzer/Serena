@@ -6,7 +6,7 @@
 //  Copyright © 2025 Dietmar Planitzer. All rights reserved.
 //
 
-#include <stdio.h>
+#include <ext/stdio.h>
 
 
 char * _Nullable tmpnam(char * _Nullable filename)

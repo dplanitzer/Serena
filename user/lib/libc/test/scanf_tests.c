@@ -8,9 +8,9 @@
 
 #include <limits.h>
 #include <stdint.h>
-#include <stdio.h>
-#include <ext/stdlib.h>
 #include <string.h>
+#include <ext/stdlib.h>
+#include <ext/stdio.h>
 #include "asserts.h"
 
 

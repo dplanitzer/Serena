@@ -8,6 +8,7 @@
 
 #include "Interpreter.h"
 #include "Utilities.h"
+#include <errno.h>
 #include <clap.h>
 #include <ctype.h>
 #include <stdbool.h>

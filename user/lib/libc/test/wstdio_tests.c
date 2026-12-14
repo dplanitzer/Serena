@@ -7,9 +7,9 @@
 //
 
 #include <errno.h>
-#include <stdio.h>
 #include <string.h>
 #include <wchar.h>
+#include <ext/stdio.h>
 #include "asserts.h"
 
 // "aé€\n"

@@ -8,6 +8,7 @@
 
 #include <assert.h>
 #include <stdio.h>
+#include <ext/stdio.h>
 #include <stdlib.h>
 
 

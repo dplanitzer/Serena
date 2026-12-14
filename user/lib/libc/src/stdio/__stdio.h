@@ -10,6 +10,7 @@
 #define __STDIO_H 1
 
 #include <stdio.h>
+#include <ext/stdio.h>
 #include <_wchar.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -20,6 +21,37 @@
 
 
 __CPP_BEGIN
+
+// The definition of FILE. stdio.h only declares it (FILE is opaque outside of
+// libc)
+struct __FILE {
+    deque_node_t                qe;
+    FILE_Callbacks              cb;
+    void* _Nullable             context;
+    mtx_t                       lock;
+    unsigned char* _Nullable    buffer;
+    ssize_t                     bufferCapacity;
+    ssize_t                     bufferCount;
+    ssize_t                     bufferIndex;    // Index of next character to return from the buffer
+    char                        ugb;            // pushed back byte (byte oriented streams)
+    signed char                 ugbCount;
+    signed char                 wugbCount;
+    char                        reserved;
+    unsigned int                wugb;           // pushed back wide character (wide oriented streams)
+    __mbstate_t                 mbstate;
+    struct FILE_Flags {
+        unsigned int mode:3;
+        unsigned int direction:2;
+        unsigned int orientation:2;
+        unsigned int bufferMode:2;
+        unsigned int bufferOwned:1;     // 1 -> buffer owned by stream; 0 -> buffer owned by user
+        unsigned int hasError:1;
+        unsigned int hasEof:1;
+        unsigned int shouldFreeOnClose:1;
+        unsigned int reserved:19;
+    }                           flags;
+};
+
 
 typedef uint32_t __FILE_Mode;
 

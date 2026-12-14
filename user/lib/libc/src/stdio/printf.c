@@ -7,6 +7,7 @@
 //
 
 #include <stdio.h>
+#include <stdarg.h>
 
 
 int printf(const char * _Nonnull _Restrict format, ...)

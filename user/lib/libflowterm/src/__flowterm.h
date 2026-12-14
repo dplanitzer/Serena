@@ -11,6 +11,7 @@
 
 #include <flowterm.h>
 #include <errno.h>
+#include <stdbool.h>
 
 // ft_getevent() generates these special event codes for well-known terminal
 // reports that are handled by flowterm internally. All other terminal reports

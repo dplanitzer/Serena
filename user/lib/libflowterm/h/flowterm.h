@@ -9,7 +9,7 @@
 #ifndef _FLOWTERM_H
 #define _FLOWTERM_H 1
 
-#include <stdio.h>
+#include <ext/stdio.h>
 
 // Event types
 #define FT_EVT_EOF              0
