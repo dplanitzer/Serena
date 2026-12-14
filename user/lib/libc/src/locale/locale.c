@@ -13,7 +13,12 @@
 
 static locale_t* _Nullable __get_locale_by_name(const char* _Nonnull locale)
 {
-    if (*locale == '\0' || (*locale == 'P' && !strcmp(locale, "POSIX"))) {
+    // "", "POSIX", "C.UTF-8" and "C.utf8" are all the "C" locale which uses
+    // UTF-8 as its multibyte encoding
+    if (*locale == '\0'
+        || !strcmp(locale, "POSIX")
+        || !strcmp(locale, "C.UTF-8")
+        || !strcmp(locale, "C.utf8")) {
         locale = "C";
     }
 
