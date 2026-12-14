@@ -324,7 +324,7 @@ static int __fmt_hexfloat(double value, int prec, bool isUppercase, char* _Nonnu
 
 static const char* _Nonnull __fmt_format_fp(fmt_t* _Nonnull _Restrict self, const char* _Nonnull _Restrict format, va_list* _Nonnull _Restrict ap)
 {
-    register char *cp;      /* handy char pointer (short term usage) */ //XXX needs to be defined
+    register char *cp = NULL; /* handy char pointer (short term usage) */
     _PRINTF_FLOAT_TYPE _fpvalue = 0;
     char sign = '\0';       /* sign prefix (' ', '+', '-', or \0) */
     char softsign;          /* temporary negative sign for floats */

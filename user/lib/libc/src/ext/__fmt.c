@@ -192,7 +192,10 @@ static const char* _Nonnull _parse_conv_spec(fmt_t* _Nonnull _Restrict self, con
         format++;
     }
     else if (ch >= '1' && ch <= '9') {
-        spec->min_field_width = _atoi(format, &format);
+        char* end;
+
+        spec->min_field_width = _atoi(format, &end);
+        format = end;
     }
 
     // Precision
@@ -213,7 +216,10 @@ static const char* _Nonnull _parse_conv_spec(fmt_t* _Nonnull _Restrict self, con
         }
         else {
             if (ch >= '0' && ch <= '9') {
-                spec->prec = _atoi(format, &format);
+                char* end;
+
+                spec->prec = _atoi(format, &end);
+                format = end;
             }
             spec->flags |= __FMT_HASPREC;
         }
