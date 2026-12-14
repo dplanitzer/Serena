@@ -57,7 +57,7 @@ extern char * _Nullable ctime_r(const time_t * _Nonnull _Restrict timer, char * 
 #endif
 
 
-extern size_t strftime(char * _Restrict s, size_t maxsize, const char * _Restrict format, const struct tm * _Restrict timeptr);
+extern size_t strftime(char * _Nonnull _Restrict s, size_t maxsize, const char * _Nonnull _Restrict format, const struct tm * _Nonnull _Restrict timeptr);
 
 
 extern double difftime(time_t time1, time_t time0);
