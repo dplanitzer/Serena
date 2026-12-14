@@ -77,6 +77,7 @@ struct fmt_cspec {
 #define __FMT_HASERR        1
 #define __FMT_CONTCNTONERR  2
 #define __FMT_ENCERR        4   /* encoding error (%lc, %ls). Always fails the conversion */
+#define __FMT_WIDE          8   /* wprintf: field width and precision of %c, %s, %lc, %ls count characters (libc only) */
 
 struct fmt {
     void* _Nonnull          stream;

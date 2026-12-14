@@ -88,6 +88,7 @@ struct scn {
     size_t                  chars_read;
     int                     fields_assigned;
     int                     conversions;        // number of successful conversions (incl. suppressed ones)
+    bool                    isWide;             // wscanf: field widths and %n count characters. %c, %s, %[ read characters
     union {
         unsigned char   digits[__SCN_MAX_DIGITS];     
         unsigned char   scanset[__SCN_SCANSET_SIZE];
@@ -168,6 +169,7 @@ extern void __scn_fail(scn_t* _Nonnull self, size_t startPos);
 (self)->chars_read = 0; \
 (self)->fields_assigned = 0; \
 (self)->conversions = 0; \
+(self)->isWide = false; \
 (self)->flags = 0;
 
 __CPP_END

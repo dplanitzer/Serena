@@ -10,6 +10,7 @@
 #define __STDIO_H 1
 
 #include <stdio.h>
+#include <_wchar.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <errno.h>
@@ -218,6 +219,10 @@ if ((__self)->cb.seek == NULL) { \
 #define __FWC_ENCERR    (-2)
 extern int __fgetwc(FILE * _Nonnull _Restrict s, unsigned int * _Nonnull _Restrict pwc);
 extern int __fputwc(unsigned int wc, FILE * _Nonnull s);
+
+// Converts the wide format string of a wprintf/wscanf function to UTF-8
+extern char * _Nullable __wfmt_to_mb(const wchar_t * _Nonnull wfmt, char * _Nonnull buf, size_t bufsize);
+extern void __wfmt_free(char * _Nullable mbfmt, char * _Nonnull buf);
 
 // Returns the pushed back character. Expects that 's' ugbCount > 0
 extern int __fget_ugb(char* _Nonnull _Restrict pch, FILE * _Nonnull _Restrict s);

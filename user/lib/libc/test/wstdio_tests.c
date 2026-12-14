@@ -102,5 +102,65 @@ void wstdio_test(int argc, char *argv[])
     assert_int_eq(WEOF, fgetwc(fp));
     assert_true(ferror(fp));
     fclose(fp);
+
+
+    // swprintf(): wide output. Field width and precision count wide characters.
+    // Truncation is an error
+    static const wchar_t gFmt1[] = {'%', 'd', '-', '%', '4', 'l', 's', '|', 0};    // "%d-%4ls|"
+    static const wchar_t gFmt2[] = {'[', '%', '-', '3', 's', ']', 0};             // "[%-3s]"
+    static const wchar_t gFmt3[] = {'%', '.', '2', 'l', 's', 0};                  // "%.2ls"
+    static const wchar_t gAE[] = {'a', 0xe9, 0};
+    assert_int_eq(8, swprintf(w, 16, gFmt1, 12, gAE));           // "12-  aé|"
+    assert_uint_eq('1', w[0]);
+    assert_uint_eq(' ', w[3]);
+    assert_uint_eq(0xe9, w[6]);
+    assert_uint_eq('|', w[7]);
+    assert_uint_eq(0, w[8]);
+    assert_int_eq(5, swprintf(w, 16, gFmt2, "\xc3\xa9"));      // "[é  ]"
+    assert_int_eq(2, swprintf(w, 16, gFmt3, gLine));           // "aé"
+    assert_uint_eq(0xe9, w[1]);
+    assert_true(swprintf(w, 3, gFmt1, 12, gAE) < 0);
+    assert_uint_eq(0, w[2]);
+
+
+    // fwprintf() returns the number of wide characters
+    fp = open_mem(store, sizeof(store), 0, "w");
+    assert_not_null(fp);
+    assert_int_eq(5, fwprintf(fp, gFmt2, "\xc3\xa9"));
+    fclose(fp);
+    assert_int_eq(0, memcmp(store, "[\xc3\xa9  ]", 6));
+
+
+    // swscanf(), fwscanf() including a wide character pushed back by ungetwc()
+    static const wchar_t gIn[] = {'4', '2', ' ', 0x20ac, 'x', 0};                 // "42 €x"
+    static const wchar_t gFmt4[] = {'%', 'd', ' ', '%', 'l', 'c', 0};             // "%d %lc"
+    int ival;
+    wchar_t wc;
+    assert_int_eq(2, swscanf(gIn, gFmt4, &ival, &wc));
+    assert_int_eq(42, ival);
+    assert_uint_eq(0x20ac, wc);
+
+    memcpy(store, "7 \xe2\x82\xac", 5);
+    fp = open_mem(store, sizeof(store), 5, "r");
+    assert_not_null(fp);
+    assert_int_eq('7', fgetwc(fp));
+    assert_int_eq('7', ungetwc('7', fp));
+    assert_int_eq(2, fwscanf(fp, gFmt4, &ival, &wc));
+    assert_int_eq(7, ival);
+    assert_uint_eq(0x20ac, wc);
+    fclose(fp);
+
+
+    // Wide mode: %s, %c and %[ read characters and store their UTF-8 bytes. The
+    // field width and %n count characters
+    static const wchar_t gIn2[] = {0xe9, 'a', 0x20ac, 'b', 0};                    // "éa€b"
+    static const wchar_t gFmt5[] = {'%', '2', 's', '%', 'n', '%', 'c', 0};       // "%2s%n%c"
+    char cbuf[16];
+    char cbuf2[8];
+    memset(cbuf2, 0, sizeof(cbuf2));
+    assert_int_eq(2, swscanf(gIn2, gFmt5, cbuf, &ival, cbuf2));
+    assert_int_eq(0, strcmp(cbuf, "\xc3\xa9" "a"));
+    assert_int_eq(2, ival);
+    assert_int_eq(0, strcmp(cbuf2, "\xe2\x82\xac"));
     #endif
 }

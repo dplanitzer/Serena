@@ -34,7 +34,11 @@ int __scn_getc(scn_t* _Nonnull self)
     const ssize_t r = self->getc_cb(&ch, self->stream);
 
     if (r == 1) {
-        self->chars_read++;
+        // Wide mode counts characters: the continuation bytes of a UTF-8
+        // sequence don't count
+        if (!self->isWide || !__utf8_iscont(ch)) {
+            self->chars_read++;
+        }
         // A byte as an unsigned char. Otherwise bytes >= 0x80 would be negative
         // and the byte 0xff would look like EOF
         return (int)(unsigned char)ch;
@@ -56,7 +60,7 @@ int __scn_ungetc(scn_t* _Nonnull self, int ch)
     if (r == -1 && ch != -1) {
         scn_setfailed(self);
     }
-    if (ch != -1) {
+    if (ch != -1 && (!self->isWide || !__utf8_iscont(ch))) {
         self->chars_read--;
     }
 
@@ -535,11 +539,29 @@ static bool _read_utf8(scn_t* _Nonnull self, int b, uint32_t* _Nonnull pcp)
     return true;
 }
 
-// %lc
-static void _scan_wchars(scn_t* _Nonnull _Restrict self, va_list* _Nonnull _Restrict ap)
+// Stores the character 'cp' either as a wide character or as its UTF-8 bytes
+static void _store_char(void* _Nonnull * _Nonnull pp, uint32_t cp, bool storeWide)
+{
+    if (storeWide) {
+        wchar_t* p = *pp;
+
+        *p++ = (wchar_t)cp;
+        *pp = p;
+    }
+    else {
+        char* p = *pp;
+
+        p += __utf8_encode(cp, p);
+        *pp = p;
+    }
+}
+
+// %lc. Also %c in wide mode with 'storeWide' false: the characters are stored
+// as UTF-8 bytes then
+static void _scan_wchars(scn_t* _Nonnull _Restrict self, va_list* _Nonnull _Restrict ap, bool storeWide)
 {
     const bool suppressed = SCN_SUPPRESSED(self->spec.flags);
-    wchar_t* p = (suppressed) ? NULL : scn_arg(ap, wchar_t*);
+    void* p = (suppressed) ? NULL : scn_arg(ap, void*);
     const size_t nchars = (self->spec.max_field_width < 0) ? 1 : self->spec.max_field_width;
     const size_t start = self->chars_read;
     size_t n = 0;
@@ -557,7 +579,7 @@ static void _scan_wchars(scn_t* _Nonnull _Restrict self, va_list* _Nonnull _Rest
         }
 
         if (!suppressed) {
-            *p++ = (wchar_t)cp;
+            _store_char(&p, cp, storeWide);
         }
         n++;
     }
@@ -573,11 +595,13 @@ static void _scan_wchars(scn_t* _Nonnull _Restrict self, va_list* _Nonnull _Rest
     }
 }
 
-// %ls and %l[. 'isSet' selects %l[ with the scanset in 'self' and 'negated'
-static void _scan_wstring(scn_t* _Nonnull _Restrict self, va_list* _Nonnull _Restrict ap, bool isSet, bool negated)
+// %ls and %l[. 'isSet' selects %l[ with the scanset in 'self' and 'negated'.
+// Also %s and %[ in wide mode with 'storeWide' false: the characters are stored
+// as UTF-8 bytes then
+static void _scan_wstring(scn_t* _Nonnull _Restrict self, va_list* _Nonnull _Restrict ap, bool isSet, bool negated, bool storeWide)
 {
     const bool suppressed = SCN_SUPPRESSED(self->spec.flags);
-    wchar_t* p = (suppressed) ? NULL : scn_arg(ap, wchar_t*);
+    void* p = (suppressed) ? NULL : scn_arg(ap, void*);
     const size_t nchars = (self->spec.max_field_width < 0) ? INT_MAX : self->spec.max_field_width;
     size_t n = 0;
 
@@ -612,7 +636,7 @@ static void _scan_wstring(scn_t* _Nonnull _Restrict self, va_list* _Nonnull _Res
             return;
         }
         if (!suppressed) {
-            *p++ = (wchar_t)cp;
+            _store_char(&p, cp, storeWide);
         }
         n++;
     }
@@ -624,7 +648,7 @@ static void _scan_wstring(scn_t* _Nonnull _Restrict self, va_list* _Nonnull _Res
 
     self->conversions++;
     if (!suppressed) {
-        *p = 0;
+        _store_char(&p, 0, storeWide);
         self->fields_assigned++;
     }
 }
@@ -770,9 +794,11 @@ static const char* _Nonnull _scan_arg(scn_t* _Nonnull _Restrict self, const char
             _match_char(self, '%');
             break;
 
+        // In wide mode (wscanf) %c, %s and %[ read characters and store them as
+        // UTF-8 bytes. The field width counts characters
         case 'c':
-            if (self->spec.lm == SCN_LM_l) {
-                _scan_wchars(self, ap);
+            if (self->spec.lm == SCN_LM_l || self->isWide) {
+                _scan_wchars(self, ap, self->spec.lm == SCN_LM_l);
             }
             else {
                 _scan_chars(self, ap);
@@ -780,8 +806,8 @@ static const char* _Nonnull _scan_arg(scn_t* _Nonnull _Restrict self, const char
             break;
 
         case 's':
-            if (self->spec.lm == SCN_LM_l) {
-                _scan_wstring(self, ap, false, false);
+            if (self->spec.lm == SCN_LM_l || self->isWide) {
+                _scan_wstring(self, ap, false, false, self->spec.lm == SCN_LM_l);
             }
             else {
                 _scan_string(self, ap);
@@ -789,11 +815,11 @@ static const char* _Nonnull _scan_arg(scn_t* _Nonnull _Restrict self, const char
             break;
 
         case '[':
-            if (self->spec.lm == SCN_LM_l) {
+            if (self->spec.lm == SCN_LM_l || self->isWide) {
                 bool negated = false;
 
                 format = _parse_scanset(self, format, &negated);
-                _scan_wstring(self, ap, true, negated);
+                _scan_wstring(self, ap, true, negated, self->spec.lm == SCN_LM_l);
             }
             else {
                 format = _scan_set(self, ap, format);

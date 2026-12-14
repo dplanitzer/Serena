@@ -361,106 +361,144 @@ static void _set_encoding_error(fmt_t* _Nonnull self)
     errno = EILSEQ;
 }
 
-// Writes 'nspaces' of padding before or after 'nbytes' of UTF-8 encoded wide
-// characters 'wcs'. 'nbytes' must have been determined by _wcs_nbytes()
-static void _write_wcs(fmt_t* _Nonnull _Restrict self, const wchar_t* _Nonnull _Restrict wcs, size_t nbytes)
+// In wide mode (__FMT_WIDE, the wprintf functions) the field width and the
+// precision of %c, %s, %lc and %ls count wide characters. Otherwise they count
+// bytes (C99 7.19.6.1 and 7.24.2.1).
+#define FMT_IS_WIDE(self) \
+(((self)->flags & __FMT_WIDE) == __FMT_WIDE)
+
+// Writes the padding for a field with 'nbytes' bytes and 'nchars' characters
+static void _write_padding(fmt_t* _Nonnull self, size_t nbytes, size_t nchars)
 {
     const fmt_cspec_t* spec = &self->spec;
-    const size_t nspaces = (spec->min_field_width > 0 && (size_t)spec->min_field_width > nbytes) ? spec->min_field_width - nbytes : 0;
-    char buf[__UTF8_MAX];
+    const size_t len = (FMT_IS_WIDE(self)) ? nchars : nbytes;
 
-    if (nspaces > 0 && !FMT_IS_LEFTJUST(spec->flags)) {
-        __fmt_write_char_rep(self, ' ', nspaces);
-    }
-
-    while (nbytes > 0) {
-        const int r = __utf8_encode((uint32_t)*wcs++, buf);
-
-        __fmt_write_string(self, buf, r);
-        nbytes -= r;
-    }
-
-    if (nspaces > 0 && FMT_IS_LEFTJUST(spec->flags)) {
-        __fmt_write_char_rep(self, ' ', nspaces);
+    if (spec->min_field_width > 0 && (size_t)spec->min_field_width > len) {
+        __fmt_write_char_rep(self, ' ', (int)(spec->min_field_width - len));
     }
 }
 
-// Returns the number of UTF-8 bytes of the wide characters at 'wcs' up to the
-// terminating null wide character but at most 'maxbytes' bytes. A character is
-// never split. Returns -1 if a wide character isn't a valid code point.
-static long _wcs_nbytes(const wchar_t* _Nonnull wcs, size_t maxbytes)
+// Writes the first 'nchars' wide characters of 'wcs' as UTF-8 with padding.
+// 'nbytes' and 'nchars' must have been determined by _wcs_prefix()
+static void _write_wcs(fmt_t* _Nonnull _Restrict self, const wchar_t* _Nonnull _Restrict wcs, size_t nbytes, size_t nchars)
 {
-    size_t n = 0;
     char buf[__UTF8_MAX];
 
-    // Note that no wide character is read beyond the ones that fit into
-    // 'maxbytes' (C99 7.19.6.1p8)
-    while (n < maxbytes && *wcs != 0) {
+    if (!FMT_IS_LEFTJUST(self->spec.flags)) {
+        _write_padding(self, nbytes, nchars);
+    }
+
+    for (size_t i = 0; i < nchars; i++) {
+        const int r = __utf8_encode((uint32_t)wcs[i], buf);
+
+        __fmt_write_string(self, buf, r);
+    }
+
+    if (FMT_IS_LEFTJUST(self->spec.flags)) {
+        _write_padding(self, nbytes, nchars);
+    }
+}
+
+// Determines how many wide characters of 'wcs' are written: up to the
+// terminating null wide character but at most 'maxlen' bytes (or characters in
+// wide mode). A character is never split. No wide character is read beyond the
+// ones that are written (C99 7.19.6.1p8). Returns false if a wide character
+// isn't a valid code point.
+static bool _wcs_prefix(fmt_t* _Nonnull _Restrict self, const wchar_t* _Nonnull _Restrict wcs, size_t maxlen, size_t* _Nonnull pnbytes, size_t* _Nonnull pnchars)
+{
+    const bool isWide = FMT_IS_WIDE(self);
+    size_t nbytes = 0, nchars = 0;
+    char buf[__UTF8_MAX];
+
+    while (((isWide) ? nchars : nbytes) < maxlen && *wcs != 0) {
         const int r = __utf8_encode((uint32_t)*wcs++, buf);
 
         if (r < 0) {
-            return -1;
+            return false;
         }
-        if (n + r > maxbytes) {
+        if (!isWide && nbytes + r > maxlen) {
             break;
         }
-        n += r;
+        nbytes += r;
+        nchars++;
     }
-    return (long)n;
+
+    *pnbytes = nbytes;
+    *pnchars = nchars;
+    return true;
 }
 
 // %lc: the wint_t argument is written as a UTF-8 sequence
 static void _format_wchar(fmt_t* _Nonnull _Restrict self, va_list* _Nonnull _Restrict ap)
 {
     wchar_t wcs[2];
+    size_t nbytes, nchars;
 
     wcs[0] = (wchar_t)fmt_arg(ap, int);     // wint_t is an int
     wcs[1] = 0;
 
     if (wcs[0] == 0) {
         // A null wide character is written as a NUL byte like %c does
-        const long n = 1;
-        const fmt_cspec_t* spec = &self->spec;
-        const int nspaces = (spec->min_field_width > n) ? spec->min_field_width - n : 0;
-
-        if (nspaces > 0 && !FMT_IS_LEFTJUST(spec->flags)) {
-            __fmt_write_char_rep(self, ' ', nspaces);
+        if (!FMT_IS_LEFTJUST(self->spec.flags)) {
+            _write_padding(self, 1, 1);
         }
         __fmt_write_char(self, '\0');
-        if (nspaces > 0 && FMT_IS_LEFTJUST(spec->flags)) {
-            __fmt_write_char_rep(self, ' ', nspaces);
+        if (FMT_IS_LEFTJUST(self->spec.flags)) {
+            _write_padding(self, 1, 1);
         }
         return;
     }
 
-    const long nbytes = _wcs_nbytes(wcs, __UTF8_MAX);
-    if (nbytes < 0) {
+    if (!_wcs_prefix(self, wcs, (size_t)-1, &nbytes, &nchars)) {
         _set_encoding_error(self);
         return;
     }
-    _write_wcs(self, wcs, (size_t)nbytes);
+    _write_wcs(self, wcs, nbytes, nchars);
 }
 
 // %ls: the wide string is written as UTF-8. The precision is the maximum number
-// of bytes. A character that doesn't fit completely isn't written
+// of bytes (characters in wide mode). A character that doesn't fit completely
+// isn't written
 static void _format_wstring(fmt_t* _Nonnull _Restrict self, va_list* _Nonnull _Restrict ap)
 {
     static const wchar_t gNullStr[] = {'(', 'n', 'u', 'l', 'l', ')', 0};
     const fmt_cspec_t* spec = &self->spec;
     const wchar_t* wcs = fmt_arg(ap, const wchar_t*);
+    size_t nbytes, nchars;
 
     // A NULL string is undefined behavior. Print something useful instead
     if (wcs == NULL) {
         wcs = gNullStr;
     }
 
-    const size_t maxbytes = (FMT_IS_HASPREC(spec->flags) && spec->prec >= 0) ? (size_t)spec->prec : (size_t)-1;
-    const long nbytes = _wcs_nbytes(wcs, maxbytes);
-    if (nbytes < 0) {
+    const size_t maxlen = (FMT_IS_HASPREC(spec->flags) && spec->prec >= 0) ? (size_t)spec->prec : (size_t)-1;
+    if (!_wcs_prefix(self, wcs, maxlen, &nbytes, &nchars)) {
         _set_encoding_error(self);
         return;
     }
-    _write_wcs(self, wcs, (size_t)nbytes);
+    _write_wcs(self, wcs, nbytes, nchars);
+}
+
+// Wide mode %s: returns the number of bytes of the UTF-8 string 'str' that
+// form at most 'maxchars' characters. Reads no byte beyond those characters
+static size_t _mbs_prefix(const char* _Nonnull str, size_t maxchars, size_t* _Nonnull pnchars)
+{
+    const unsigned char* p = (const unsigned char*)str;
+    size_t n = 0, nchars = 0;
+
+    while (nchars < maxchars && p[n] != '\0') {
+        // The sequence length follows from the lead byte
+        int k = (p[n] < 0xc0) ? 1 : ((p[n] < 0xe0) ? 2 : ((p[n] < 0xf0) ? 3 : 4));
+
+        n++;
+        while (--k > 0 && p[n] != '\0' && __utf8_iscont(p[n])) {
+            n++;
+        }
+        nchars++;
+    }
+
+    *pnchars = nchars;
+    return n;
 }
 #endif /* ___STDC_HOSTED__ == 1 */
 
@@ -493,8 +531,20 @@ static void _format_string(fmt_t* _Nonnull _Restrict self, va_list* _Nonnull _Re
     if (str == NULL) {
         str = "(null)";
     }
-    const size_t len = (FMT_IS_HASPREC(spec->flags) && spec->prec >= 0) ? strnlen_s(str, spec->prec) : strlen(str);
-    const size_t nspaces = (spec->min_field_width > 0 && (size_t)spec->min_field_width > len) ? spec->min_field_width - len : 0;
+    size_t len, nchars;
+
+#if ___STDC_HOSTED__ == 1
+    if (FMT_IS_WIDE(self)) {
+        // The precision and the field width count characters
+        len = _mbs_prefix(str, (FMT_IS_HASPREC(spec->flags) && spec->prec >= 0) ? (size_t)spec->prec : (size_t)-1, &nchars);
+    }
+    else
+#endif
+    {
+        len = (FMT_IS_HASPREC(spec->flags) && spec->prec >= 0) ? strnlen_s(str, spec->prec) : strlen(str);
+        nchars = len;
+    }
+    const size_t nspaces = (spec->min_field_width > 0 && (size_t)spec->min_field_width > nchars) ? spec->min_field_width - nchars : 0;
 
     // Right-justified by default. Left-justified with the '-' flag
     if (nspaces > 0 && !FMT_IS_LEFTJUST(spec->flags)) {
