@@ -41,17 +41,17 @@ extern clock_t clock(void);
 extern time_t time(time_t * _Nullable timer);
 
 
-extern time_t mktime(struct tm *timeptr);
+extern time_t mktime(struct tm * _Nonnull timeptr);
 
-extern struct tm *localtime(const time_t *timer);
-extern struct tm *gmtime(const time_t *timer);
+extern struct tm * _Nullable localtime(const time_t * _Nonnull timer);
+extern struct tm * _Nullable gmtime(const time_t * _Nonnull timer);
 extern char *asctime(const struct tm *timeptr);
 extern char *ctime(const time_t *timer);
 
 
 #ifdef _POSIX_SOURCE
-extern struct tm *localtime_r(const time_t * _Restrict timer, struct tm * _Restrict buf);
-extern struct tm *gmtime_r(const time_t * _Restrict timer, struct tm * _Restrict buf);
+extern struct tm * _Nullable localtime_r(const time_t * _Nonnull _Restrict timer, struct tm * _Nonnull _Restrict buf);
+extern struct tm * _Nullable gmtime_r(const time_t * _Nonnull _Restrict timer, struct tm * _Nonnull _Restrict buf);
 extern char *asctime_r(const struct tm * _Restrict timeptr, char * _Restrict buf);
 extern char *ctime_r(const time_t *timer, char *buf);
 #endif

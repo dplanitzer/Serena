@@ -9,7 +9,7 @@
 #include <time.h>
 
 
-struct tm *gmtime(const time_t *timer)
+struct tm * _Nullable gmtime(const time_t * _Nonnull timer)
 {
     static struct tm gGmTimeBuffer;
 

@@ -9,7 +9,7 @@
 #include <time.h>
 
 
-struct tm *localtime(const time_t *timer)
+struct tm * _Nullable localtime(const time_t * _Nonnull timer)
 {
     static struct tm gLocaltimeBuffer;
 
