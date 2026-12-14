@@ -30,6 +30,9 @@ IEEEFP_OBJS_DIR := $(LIBC_OBJS_DIR)/ieeefp
 LOCALE_SOURCES_DIR := $(LIBC_SOURCES_DIR)/locale
 LOCALE_OBJS_DIR := $(LIBC_OBJS_DIR)/locale
 
+MB_SOURCES_DIR := $(LIBC_SOURCES_DIR)/mb
+MB_OBJS_DIR := $(LIBC_OBJS_DIR)/mb
+
 MALLOC_SOURCES_DIR := $(LIBC_SOURCES_DIR)/malloc
 MALLOC_OBJS_DIR := $(LIBC_OBJS_DIR)/malloc
 MALLOC_SC_OBJS_DIR := $(LIBSC_OBJS_DIR)/malloc
@@ -97,6 +100,7 @@ $(LIBSC_OBJS_DIR):
 -include $(IEEEFP_SOURCES_DIR)/package.mk
 -include $(LOCALE_SOURCES_DIR)/package.mk
 -include $(MALLOC_SOURCES_DIR)/package.mk
+-include $(MB_SOURCES_DIR)/package.mk
 -include $(PATH_SOURCES_DIR)/package.mk
 -include $(PROC_SOURCES_DIR)/package.mk
 -include $(STDIO_SOURCES_DIR)/package.mk
@@ -114,7 +118,7 @@ $(LIBC_FILE): $(ARCH_M68K_OBJS) $(ARCH_M68K_VBCC_OBJS) $(EXT_OBJS) \
 			  $(IEEEFP_OBJS) $(LOCALE_OBJS) $(MALLOC_OBJS) $(STDIO_OBJS) \
 			  $(STDLIB_OBJS) $(STRING_OBJS) $(SYNCH_OBJS) $(SERENA_OBJS) \
 			  $(SIGNAL_OBJS) $(TIME_OBJS) $(FS_OBJS) $(HOST_OBJS) \
-			  $(PATH_OBJS) $(PROC_OBJS) $(VCPU_OBJS)
+			  $(PATH_OBJS) $(PROC_OBJS) $(VCPU_OBJS) $(MB_OBJS)
 	@echo Making libc.a
 	$(LIBTOOL) create $@ $^
 

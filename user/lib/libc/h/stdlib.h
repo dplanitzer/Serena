@@ -83,6 +83,17 @@ extern int putenv(char * _Nonnull str);
 
 extern int system(const char * _Nullable string);
 
+
+// Multibyte/wide character conversion (C99 7.20.7, 7.20.8). The multibyte
+// encoding is UTF-8 and a wchar_t holds a UTF-32 code point. UTF-8 isn't a
+// state-dependent encoding.
+extern int mblen(const char * _Nullable s, size_t n);
+extern int mbtowc(wchar_t * _Nullable _Restrict pwc, const char * _Nullable _Restrict s, size_t n);
+extern int wctomb(char * _Nullable s, wchar_t wc);
+
+extern size_t mbstowcs(wchar_t * _Nullable _Restrict pwcs, const char * _Nonnull _Restrict s, size_t n);
+extern size_t wcstombs(char * _Nullable _Restrict s, const wchar_t * _Nonnull _Restrict pwcs, size_t n);
+
 __CPP_END
 
 #endif /* _STDLIB_H */

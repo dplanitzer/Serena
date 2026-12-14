@@ -50,7 +50,8 @@ EXT_SC_SOURCES := $(EXT_SOURCES_DIR)/_divmod64.c \
 				  $(EXT_SOURCES_DIR)/pow2_ul.c \
 				  $(EXT_SOURCES_DIR)/pow2_ull.c \
 				  $(EXT_SOURCES_DIR)/queue.c \
-				  $(EXT_SOURCES_DIR)/__fmt.c
+				  $(EXT_SOURCES_DIR)/__fmt.c \
+				  $(EXT_SOURCES_DIR)/__utf8.c
 
 EXT_SC_OBJS := $(patsubst $(EXT_SOURCES_DIR)/%.c,$(EXT_SC_OBJS_DIR)/%.o,$(EXT_SC_SOURCES))
 EXT_SC_DEPS := $(EXT_SC_OBJS:.o=.d)

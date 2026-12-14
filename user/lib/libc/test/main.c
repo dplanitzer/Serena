@@ -54,6 +54,9 @@ extern void kern_test(int argc, char *argv[]);
 // malloc
 extern void malloc_test(int argc, char *argv[]);
 
+// mb
+extern void mb_test(int argc, char *argv[]);
+
 // mem
 extern void memcmp_test(int argc, char *argv[]);
 extern void memcpy_test(int argc, char *argv[]);
@@ -161,6 +164,8 @@ static const test_t gTests[] = {
     {"kern", kern_test, false},
 
     {"malloc", malloc_test, false},
+
+    {"mb", mb_test, false},
 
     {"memcmp", memcmp_test, false},
     {"memcpy", memcpy_test, false},

@@ -32,6 +32,22 @@ typedef int wint_t;
 
 #define WEOF ((wint_t)(-1))
 
+
+// Multibyte/wide character conversion (C99 7.24.6). The multibyte encoding is
+// UTF-8 and a wchar_t holds a UTF-32 code point. A NULL mbstate_t pointer
+// selects an internal state that is private to each function.
+extern wint_t btowc(int c);
+extern int wctob(wint_t c);
+
+extern int mbsinit(const mbstate_t * _Nullable ps);
+
+extern size_t mbrlen(const char * _Nullable _Restrict s, size_t n, mbstate_t * _Nullable _Restrict ps);
+extern size_t mbrtowc(wchar_t * _Nullable _Restrict pwc, const char * _Nullable _Restrict s, size_t n, mbstate_t * _Nullable _Restrict ps);
+extern size_t wcrtomb(char * _Nullable _Restrict s, wchar_t wc, mbstate_t * _Nullable _Restrict ps);
+
+extern size_t mbsrtowcs(wchar_t * _Nullable _Restrict dst, const char * _Nullable * _Nonnull _Restrict src, size_t len, mbstate_t * _Nullable _Restrict ps);
+extern size_t wcsrtombs(char * _Nullable _Restrict dst, const wchar_t * _Nullable * _Nonnull _Restrict src, size_t len, mbstate_t * _Nullable _Restrict ps);
+
 __CPP_END
 
 #endif /* _WCHAR_H */
