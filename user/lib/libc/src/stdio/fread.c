@@ -119,14 +119,17 @@ size_t fread(void * _Nonnull _Restrict buffer, size_t size, size_t count, FILE *
     }
 
 
-    if (nBytesRead > 0ull) {
-        r = (size > 1) ? nBytesRead / size : nBytesRead;
-    }
-    else if (res == 0) {
-        s->flags.hasEof = 1;
-    }
-    else {
-        s->flags.hasError = 1;
+    r = (size > 1) ? nBytesRead / size : nBytesRead;
+
+    // C99 7.19.8.1: the caller tells end-of-file and a read error apart with
+    // feof()/ferror(). So set the indicator even if some bytes were read.
+    if (nBytesToRead > 0) {
+        if (res == 0) {
+            s->flags.hasEof = 1;
+        }
+        else {
+            s->flags.hasError = 1;
+        }
     }
 
 catch:

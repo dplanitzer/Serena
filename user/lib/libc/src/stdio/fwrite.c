@@ -86,12 +86,19 @@ static ssize_t __fwrite_lbf(FILE * _Nonnull _Restrict s, const void * _Restrict 
         const char ch = *src++;
 
         if (ch == '\n') {
-            r = __fwrite_bf(s, psrc, src - psrc);
+            const ssize_t nChunk = src - psrc;
+
+            r = __fwrite_bf(s, psrc, nChunk);
             if (r < 0) {
                 return (nwritten > 0) ? nwritten : -1;
             }
 
             nwritten += r;
+            if (r < nChunk) {
+                // Only part of the line was written. Stop here so that the
+                // caller continues right after the last byte that was written
+                return nwritten;
+            }
             psrc = src;
 
             r = __fflush(s);
@@ -107,7 +114,7 @@ static ssize_t __fwrite_lbf(FILE * _Nonnull _Restrict s, const void * _Restrict 
         if (r < 0) {
             return (nwritten > 0) ? nwritten : -1;
         }
-        nwritten += r;
+        nwritten += r;      // a short write is returned as is
     }
 
     return nwritten;
@@ -133,6 +140,10 @@ ssize_t __fwrite(FILE * _Nonnull _Restrict s, const void * _Restrict buffer, ssi
 
         case _IOFBF:
             return __fwrite_bf(s, buffer, nbytes);
+
+        default:
+            errno = EINVAL;
+            return -1;
     }
 }
 
