@@ -25,19 +25,17 @@ ssize_t __fputc(char ch, FILE * _Nonnull s)
     }
 
     if (ch == '\n' && bufMode == _IOLBF) {
-        // Put the newline into the buffer if possible so that we can flush
-        // the line together with its terminating \n in one go. That way a
-        // line-based reader can pick up the whole line quicker.
-        const int doOpt = (s->bufferCount < s->bufferCapacity);
-
-        if (doOpt) s->buffer[s->bufferCount++] = '\n';
-
-        if (__fflush(s) == EOF) {
+        // Put the newline into the buffer so that we can flush the line
+        // together with its terminating \n in one go. That way a line-based
+        // reader can pick up the whole line quicker. Make room first if the
+        // buffer is full. The line is always transmitted including the \n
+        // (C99 7.19.3p3).
+        if (s->bufferCount == s->bufferCapacity && __fflush(s) == EOF) {
             return -1;
         }
 
-        if (!doOpt) s->buffer[s->bufferCount++] = '\n';
-        return 1;
+        s->buffer[s->bufferCount++] = '\n';
+        return (__fflush(s) == EOF) ? -1 : 1;
     }
     else if (s->bufferCount == s->bufferCapacity) {
         if (__fflush(s) == EOF) {
@@ -63,7 +61,8 @@ int fputc(int ch, FILE * _Nonnull s)
     const ssize_t nBytesWritten = __fputc(ch8, s);
 
     if (nBytesWritten == 1) {
-        r = (int)ch8;
+        // C99 7.19.7.3: the character written as an unsigned char converted to an int
+        r = (int)(unsigned char)ch8;
     }
     else {
         s->flags.hasError = 1;
