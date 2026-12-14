@@ -147,6 +147,15 @@ mtx_lock(&(__self)->lock)
 mtx_unlock(&(__self)->lock)
 
 
+// Wide oriented streams. Using a byte function on a wide oriented stream and
+// vice versa is an error (C99 7.19.2p4)
+#define __fensure_wide_oriented(__self) \
+if ((__self)->flags.orientation == __kStreamOrientation_Byte) { \
+    (__self)->flags.hasError = 1; \
+    goto catch; \
+} \
+(__self)->flags.orientation = __kStreamOrientation_Wide;
+
 #define __fensure_byte_oriented(__self) \
 if ((__self)->flags.orientation == __kStreamOrientation_Wide) { \
     (__self)->flags.hasError = 1; \
@@ -192,11 +201,23 @@ if ((__self)->cb.seek == NULL) { \
 
 
 #define __fdiscard_ugb(__self) \
-(__self)->ugbCount = 0
+(__self)->ugbCount = 0; \
+(__self)->wugbCount = 0
 
 #define __fdiscard_buf(__self) \
 (__self)->bufferCount = 0; \
 (__self)->bufferIndex = 0
+
+// Wide characters. The stream data is UTF-8. Results:
+// 1: success; 0: EOF before the first byte of a character; -1: I/O error;
+// -2: encoding error (invalid UTF-8 or EOF in the middle of a character, wide
+// character that isn't a valid code point). errno is EILSEQ then.
+// Don't set the stream indicators.
+#define __FWC_EOF       0
+#define __FWC_IOERR     (-1)
+#define __FWC_ENCERR    (-2)
+extern int __fgetwc(FILE * _Nonnull _Restrict s, unsigned int * _Nonnull _Restrict pwc);
+extern int __fputwc(unsigned int wc, FILE * _Nonnull s);
 
 // Returns the pushed back character. Expects that 's' ugbCount > 0
 extern int __fget_ugb(char* _Nonnull _Restrict pch, FILE * _Nonnull _Restrict s);

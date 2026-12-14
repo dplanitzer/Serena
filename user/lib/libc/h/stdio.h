@@ -98,9 +98,11 @@ typedef struct FILE {
     ssize_t                     bufferCapacity;
     ssize_t                     bufferCount;
     ssize_t                     bufferIndex;    // Index of next character to return from the buffer
-    char                        ugb;
+    char                        ugb;            // pushed back byte (byte oriented streams)
     signed char                 ugbCount;
-    char                        reserved[2];
+    signed char                 wugbCount;
+    char                        reserved;
+    unsigned int                wugb;           // pushed back wide character (wide oriented streams)
     __mbstate_t                 mbstate;
     struct FILE_Flags {
         unsigned int mode:3;

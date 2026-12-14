@@ -25,8 +25,9 @@ __CPP_BEGIN
 
 typedef __mbstate_t mbstate_t;
 
-// Incomplete type. Defined in time.h
+// Incomplete types. Defined in time.h and stdio.h
 struct tm;
+struct FILE;
 
 typedef int wint_t;
 
@@ -76,6 +77,22 @@ extern int wmemcmp(const wchar_t * _Nonnull s1, const wchar_t * _Nonnull s2, siz
 extern wchar_t * _Nonnull wmemcpy(wchar_t * _Nonnull _Restrict s1, const wchar_t * _Nonnull _Restrict s2, size_t n);
 extern wchar_t * _Nonnull wmemmove(wchar_t * _Nonnull s1, const wchar_t * _Nonnull s2, size_t n);
 extern wchar_t * _Nonnull wmemset(wchar_t * _Nonnull s, wchar_t c, size_t n);
+
+
+// Wide character I/O (C99 7.24.3). A stream is either byte or wide oriented.
+// The stream data of a wide oriented stream is UTF-8.
+extern wint_t fgetwc(struct FILE * _Nonnull s);
+extern wint_t getwc(struct FILE * _Nonnull s);
+extern wint_t getwchar(void);
+extern wchar_t * _Nullable fgetws(wchar_t * _Nonnull _Restrict ws, int n, struct FILE * _Nonnull _Restrict s);
+
+extern wint_t fputwc(wchar_t c, struct FILE * _Nonnull s);
+extern wint_t putwc(wchar_t c, struct FILE * _Nonnull s);
+extern wint_t putwchar(wchar_t c);
+extern int fputws(const wchar_t * _Nonnull _Restrict ws, struct FILE * _Nonnull _Restrict s);
+
+extern wint_t ungetwc(wint_t c, struct FILE * _Nonnull s);
+extern int fwide(struct FILE * _Nonnull s, int mode);
 
 __CPP_END
 
