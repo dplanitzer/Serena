@@ -53,14 +53,12 @@ int fgetpos(FILE * _Nonnull _Restrict s, fpos_t * _Nonnull _Restrict pos)
     __flock(s);
     __fensure_seekable(s);
 
+    // A failure to determine the position doesn't set the error indicator
     const off_t lp = __fgetlogicalpos(s);
     if (lp >= 0ll) {
         pos->offset = lp;
         pos->mbstate = s->mbstate;
         r = 0;
-    }
-    else {
-        s->flags.hasError = 1;
     }
 
 catch:

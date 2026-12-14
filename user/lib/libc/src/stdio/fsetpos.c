@@ -17,15 +17,14 @@ int fsetpos(FILE * _Nonnull s, const fpos_t * _Nonnull pos)
     __fensure_seekable(s);
     __fensure_direction(s, __kStreamDirection_Unknown);
 
+    // A seek that fails doesn't set the error indicator. C99 only requires a
+    // nonzero return value.
     const long long res = s->cb.seek((void*)s->context, pos->offset, SEEK_SET);
     if (res >= 0ll) {
         __fdiscard_ugb(s);
         s->flags.hasEof = 0;
         s->mbstate = pos->mbstate;
         r = 0;
-    }
-    else {
-        s->flags.hasError = 1;
     }
 
 catch:
