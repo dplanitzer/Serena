@@ -24,6 +24,9 @@ int fclose(FILE * _Nonnull s)
     // Now it's safe to destroy the stream
     __flock(s);
     const int r = __fclose(s);
+    // Discard what __fclose() couldn't write so that __setvbuf() always frees
+    // the buffer
+    __fdiscard_buf(s);
     __setvbuf(s, NULL, _IONBF, 0);
     __funlock(s);
 

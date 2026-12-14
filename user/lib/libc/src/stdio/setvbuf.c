@@ -29,6 +29,20 @@ int __setvbuf(FILE * _Nonnull _Restrict s, char * _Nullable _Restrict buffer, in
         return EOF;
     }
 
+
+    // C99 7.19.5.6 only allows setvbuf() before any other operation on the
+    // stream. Don't lose buffered data if it is called later anyway: write out
+    // unwritten data and refuse to replace a buffer that holds unread data.
+    if (s->flags.direction == __kStreamDirection_Out) {
+        if (__fflush(s) == EOF) {
+            return EOF;
+        }
+    }
+    else if (s->flags.direction == __kStreamDirection_In && s->bufferIndex < s->bufferCount) {
+        errno = EINVAL;
+        return EOF;
+    }
+
     
     if (s->flags.bufferOwned) {
         free(s->buffer);
