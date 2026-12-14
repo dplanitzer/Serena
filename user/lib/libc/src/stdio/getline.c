@@ -18,13 +18,22 @@ ssize_t getline(char * _Nullable * _Nonnull _Restrict line, size_t * _Nonnull _R
     return getdelim(line, n, '\n', s);
 }
 
+// POSIX: *line is grown with realloc() as needed; *n is ignored if *line is NULL.
+// The line includes the delimiter (if one was read) and is NUL terminated.
+// Returns the number of characters stored (without the NUL) or -1 on end of
+// file before any character was read or on an error.
 ssize_t getdelim(char * _Nullable * _Nonnull _Restrict line, size_t * _Nonnull _Restrict n, int delimiter, FILE * _Nonnull _Restrict s)
 {
+    if (line == NULL || n == NULL) {
+        errno = EINVAL;
+        return -1;
+    }
+
     ssize_t r = -1;
     char* buf = *line;
-    ssize_t bufSize = __min(*n, SSIZE_MAX);
-    ssize_t i = 0, res;
-    char ch;
+    size_t bufSize = (buf) ? *n : 0;
+    size_t i = 0;
+    const unsigned char delim8 = (unsigned char)delimiter;
 
     __flock(s);
     __fensure_no_eof_err(s);
@@ -33,50 +42,60 @@ ssize_t getdelim(char * _Nullable * _Nonnull _Restrict line, size_t * _Nonnull _
     __fensure_direction(s, __kStreamDirection_In);
 
     for (;;) {
-        res = __fgetc(&ch, s);
+        char ch;
+        const ssize_t res = __fgetc(&ch, s);
 
-        if (res == 1) {
-            if ((i == bufSize - 1) || (buf == NULL)) {
-                const size_t newBufSize = (bufSize > 0) ? bufSize * 2 : 160;
-                char* newBuf = realloc(buf, newBufSize);
-
-                if (newBuf == NULL) {
-                    res = -1;
-                    break;
-                }
-
-                buf = newBuf;
-                bufSize = newBufSize;
-            }
-
-            buf[i++] = (char)ch;
+        if (res == 0) {
+            // End of file. The indicator is set even if some characters were read
+            s->flags.hasEof = 1;
+            break;
+        }
+        if (res < 0) {
+            s->flags.hasError = 1;
+            goto error;
         }
 
-        if (ch == delimiter || res <= 0) {
-            // Stashing the 0 in at the last buffer index is safe because (above)
-            // we expand the buffer already when i == bufSize-1
-            buf[i] = '\0';
+
+        // Make room for the character and the terminating NUL
+        if (i + 1 >= bufSize) {
+            if (bufSize > SSIZE_MAX / 2) {
+                errno = EOVERFLOW;
+                s->flags.hasError = 1;
+                goto error;
+            }
+
+            const size_t newBufSize = (bufSize > 0) ? bufSize * 2 : 160;
+            char* newBuf = realloc(buf, newBufSize);
+
+            if (newBuf == NULL) {
+                errno = ENOMEM;
+                s->flags.hasError = 1;
+                goto error;
+            }
+
+            buf = newBuf;
+            bufSize = newBufSize;
+        }
+
+        buf[i++] = ch;
+        if ((unsigned char)ch == delim8) {
             break;
         }
     }
 
-    if (res < 0 && buf) {
-        *buf = '\0';
+    if (i > 0) {
+        buf[i] = '\0';
+        r = (ssize_t)i;
     }
 
+error:
+    // Terminate what was read so far if there's room. The caller gets the
+    // (possibly reallocated) buffer back in any case
+    if (r < 0 && buf && i < bufSize) {
+        buf[i] = '\0';
+    }
     *line = buf;
     *n = bufSize;
-
-    
-    if (i > 0) {
-        r = i;
-    }
-    else if (res == 0) {
-        s->flags.hasEof = 1;
-    }
-    else {
-        s->flags.hasError = 1;
-    }
 
 catch:
     __funlock(s);

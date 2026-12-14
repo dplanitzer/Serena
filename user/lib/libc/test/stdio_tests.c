@@ -213,6 +213,55 @@ void fopen_memory_edge_cases_test(int argc, char *argv[])
     fclose(fp);
 
 
+    // getline() returns each line including the '\n'. The last line has no '\n'
+    static char text[] = "ab\ncd";
+    static char text2[] = "x\xE9y";
+    FILE_Memory tm;
+    char* line = NULL;
+    size_t n = 0;
+
+    tm.base = text;
+    tm.initialEof = 5;
+    tm.initialCapacity = 5;
+    tm.maximumCapacity = 5;
+    tm.options = 0;
+    fp = fopen_memory(&tm, "r");
+    assert_not_null(fp);
+    assert_ssize_eq(3, getline(&line, &n, fp));
+    assert_int_eq(0, strcmp(line, "ab\n"));
+    assert_ssize_eq(2, getline(&line, &n, fp));
+    assert_int_eq(0, strcmp(line, "cd"));
+    assert_true(feof(fp));
+    assert_ssize_eq(-1, getline(&line, &n, fp));
+    fclose(fp);
+    free(line);
+
+    // A NULL line on an empty stream: no buffer is allocated and *n is ignored
+    line = NULL;
+    n = 12345;
+    tm.initialEof = 0;
+    fp = fopen_memory(&tm, "r");
+    assert_not_null(fp);
+    assert_ssize_eq(-1, getline(&line, &n, fp));
+    assert_null(line);
+    assert_true(feof(fp));
+    fclose(fp);
+
+    // A buffer with *n == 0 is grown. A delimiter >= 128 is found
+    line = malloc(0);
+    n = 0;
+    tm.base = text2;
+    tm.initialEof = 3;
+    tm.initialCapacity = 3;
+    tm.maximumCapacity = 3;
+    fp = fopen_memory(&tm, "r");
+    assert_not_null(fp);
+    assert_ssize_eq(2, getdelim(&line, &n, 0xE9, fp));
+    assert_int_eq(0, memcmp(line, "x\xE9", 3));
+    fclose(fp);
+    free(line);
+
+
     // asprintf() allocates the string
     char* str = NULL;
     assert_int_eq(2, asprintf(&str, "%d", 42));
