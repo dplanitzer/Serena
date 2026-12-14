@@ -16,6 +16,16 @@ typedef void (*swap_t)(void* _Nonnull, void* _Nonnull, size_t);
 // Partitions with fewer elements are sorted with insertion sort
 #define INSERTION_SORT_THRESHOLD    8
 
+// The 32 bit swaps are used if the array address has these low bits cleared
+// and the element size is a multiple of 4. The 68020 and newer CPUs access 32
+// bit values efficiently at any even address. Other CPUs may need a 4 byte
+// alignment.
+#if defined(__M68K__)
+#define SWAP_4B_ALIGN_MASK  0x01
+#else
+#define SWAP_4B_ALIGN_MASK  0x03
+#endif
+
 
 static void __swap_1b(void* _Nonnull a, void* _Nonnull b, size_t size)
 {
@@ -169,7 +179,7 @@ void qsort(void * _Nonnull values, size_t count, size_t size, int (* _Nonnull co
     if (count > 1 && size > 0 && comp && values) {
         swap_t swap;
 
-        if (((uintptr_t)values & 0x03) == 0 && (size & 0x03) == 0) {
+        if (((uintptr_t)values & SWAP_4B_ALIGN_MASK) == 0 && (size & 0x03) == 0) {
             swap = (size == 4) ? __swap_4b_exactly : __swap_4b;
         }
         else {
