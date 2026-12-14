@@ -38,7 +38,7 @@ struct tm {
 
 
 extern clock_t clock(void);
-extern time_t time(time_t *timer);
+extern time_t time(time_t * _Nullable timer);
 
 
 extern time_t mktime(struct tm *timeptr);
