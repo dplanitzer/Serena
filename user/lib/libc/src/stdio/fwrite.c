@@ -136,6 +136,32 @@ ssize_t __fwrite(FILE * _Nonnull _Restrict s, const void * _Restrict buffer, ssi
     }
 }
 
+// Writes all 'nbytes' bytes. Calls __fwrite() repeatedly because it may write
+// only part of the bytes. Doesn't set the error indicator.
+// Expects:
+// - 's' is not NULL
+// - 's' direction is out
+// - 's' is writeable
+// - 's' is byte-oriented
+// Returns 0 on success and EOF on error
+int __fwrite_all(FILE * _Nonnull _Restrict s, const void * _Restrict buffer, size_t nbytes)
+{
+    const char* src = buffer;
+
+    while (nbytes > 0) {
+        const ssize_t r = __fwrite(s, src, (ssize_t)__min(nbytes, (size_t)SSIZE_MAX));
+
+        if (r <= 0) {
+            return EOF;
+        }
+
+        src += r;
+        nbytes -= (size_t)r;
+    }
+
+    return 0;
+}
+
 size_t fwrite(const void * _Nonnull _Restrict buffer, size_t size, size_t count, FILE * _Nonnull _Restrict s)
 {
     size_t r = 0;

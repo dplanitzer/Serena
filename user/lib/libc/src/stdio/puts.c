@@ -20,12 +20,12 @@ int puts(const char * _Nonnull str)
     __fensure_byte_oriented(stdout);
     __fensure_direction(stdout, __kStreamDirection_Out);
 
-    const size_t len = __min(strlen(str), INT_MAX - 1);
-    const ssize_t nCharsWritten = __fwrite(stdout, str, len);
+    // Success only if the whole string and the newline were written. The return
+    // value is the (nonnegative) number of characters, clamped to INT_MAX.
+    const size_t len = strlen(str);
 
-    // Success only if the whole string and the newline were written
-    if (nCharsWritten == (ssize_t)len && __fputc('\n', stdout) == 1) {
-        r = (int)(nCharsWritten + 1);
+    if (__fwrite_all(stdout, str, len) == 0 && __fputc('\n', stdout) == 1) {
+        r = (int)__min(len, (size_t)(INT_MAX - 1)) + 1;
     }
     else {
         stdout->flags.hasError = 1;

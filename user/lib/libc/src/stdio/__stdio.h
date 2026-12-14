@@ -203,6 +203,7 @@ extern int __fget_ugb(char* _Nonnull _Restrict pch, FILE * _Nonnull _Restrict s)
 extern int __ungetc(int ch, FILE * _Nonnull s);
 
 extern ssize_t __fwrite(FILE * _Nonnull _Restrict s, const void * _Restrict buffer, ssize_t nbytes);
+extern int __fwrite_all(FILE * _Nonnull _Restrict s, const void * _Restrict buffer, size_t nbytes);
 extern ssize_t __fgetc(char* _Nonnull _Restrict pch, FILE * _Nonnull _Restrict sm);
 extern ssize_t __fputc(char ch, FILE * _Nonnull s);
 extern off_t __fgetlogicalpos(FILE * _Nonnull s);
