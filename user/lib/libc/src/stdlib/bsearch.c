@@ -21,7 +21,7 @@ void * _Nullable bsearch(const void * _Nonnull key, const void * _Nonnull ptr, s
     size_t r = count;
 
     while (l < r) {
-        const size_t m = (l + r) >> 1;
+        const size_t m = l + (r - l) / 2;     // can't overflow
         const char* mptr = ((const char*)ptr) + (m * size);
         const int t = comp(key, mptr);
 
