@@ -40,15 +40,19 @@ char *_Nullable gets(char * _Nonnull str)
         *p++ = (char)ch;
     }
 
-    if (nBytesRead > 0) {
-        *p = '\0';
-        r = str;
-    }
-    else if (res == 0) {
-        stdin->flags.hasEof = 1;
+    if (res < 0) {
+        // C99: the array contents are indeterminate and NULL is returned on a
+        // read error, even if some characters were read
+        stdin->flags.hasError = 1;
     }
     else {
-        stdin->flags.hasError = 1;
+        if (res == 0) {
+            stdin->flags.hasEof = 1;
+        }
+        if (nBytesRead > 0) {
+            *p = '\0';
+            r = str;
+        }
     }
     
 catch:
