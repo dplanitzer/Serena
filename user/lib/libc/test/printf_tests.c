@@ -6,6 +6,7 @@
 //  Copyright © 2026 Dietmar Planitzer. All rights reserved.
 //
 
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include "asserts.h"
@@ -24,7 +25,7 @@ void printf_test(int argc, char *argv[])
     #if 1
     printf("XXX not yet\n");
     #else
-    char buf[16];
+    char buf[32];
 
 
     // snprintf() returns the length of the complete output and truncates
@@ -89,5 +90,22 @@ void printf_test(int argc, char *argv[])
     assert_fmt_eq("[   12345]", "[%8.2x]", 0x12345);
     assert_fmt_eq("[7   ][7]", "[%*d][%.*d]", -4, 7, -1, 7);
     assert_fmt_eq("0b101", "%#b", 5);
+
+
+    // %a/%A: exact digits, rounding, '#', width, denormals
+    union { uint32_t w[2]; double d; } denorm;
+    denorm.w[0] = 0;
+    denorm.w[1] = 1;    // smallest denormal: 2^-1074
+    assert_fmt_eq("0x1p+0|0x1p-1", "%a|%a", 1.0, 0.5);
+    assert_fmt_eq("0X1.FEP+7", "%A", 255.0);
+    assert_fmt_eq("-0x0p+0", "%a", -zero);     // -0.0 computed at runtime
+    assert_fmt_eq("0x1.5555555555555p-2", "%a", 1.0 / 3.0);
+    assert_fmt_eq("0x1.5p-2", "%.1a", 1.0 / 3.0);
+    assert_fmt_eq("0x2p+0", "%.0a", 1.5);
+    assert_fmt_eq("0x1.p+0", "%#.0a", 1.0);
+    assert_fmt_eq("0x1.000000000000000p+0", "%.15a", 1.0);
+    assert_fmt_eq("[      0x1p+0]", "[%12a]", 1.0);
+    assert_fmt_eq("0x00000001p+0", "%013a", 1.0);
+    assert_fmt_eq("0x1p-1074", "%a", denorm.d);
     #endif
 }

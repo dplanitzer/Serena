@@ -208,11 +208,7 @@ exponent(char *p0, int exp, int fmtch)
 {
     register char *p, *t;
     char expbuf[MAXEXPLEN];
-#ifdef _WANT_IO_C99_FORMATS
     const int isa = (fmtch == 'a' || fmtch == 'A');
-#else
-    const int isa = 0;
-#endif
 
     p = p0;
     *p++ = isa ? 'p' - 'a' + fmtch : fmtch;
@@ -242,6 +238,90 @@ exponent(char *p0, int exp, int fmtch)
     return p - p0;
 }
 
+// Converts the finite value 'value' to the digits of the C99 %a/%A format. It
+// works on the bits of the value and doesn't need dtoa() or the FPU, which makes
+// it exact. 'buf' receives the leading digit followed by the fraction digits.
+// 'prec' is the number of fraction digits or -1 for the exact number of digits
+// (trailing zeros removed). A rounded fraction is rounded to nearest, ties to
+// even. A carry may turn the leading 1 into a 2 (allowed by C99). Fraction
+// digits beyond the 13 that a double has are returned in '*pTrailingZeros'
+// instead of being stored in 'buf' (16 bytes). '*pexp' receives the binary
+// exponent and '*psign' a '-' if the value is negative and '\0' otherwise.
+// Returns the number of digits in 'buf'.
+static int __fmt_hexfloat(double value, int prec, bool isUppercase, char* _Nonnull buf, int* _Nonnull pexp, char* _Nonnull psign, int* _Nonnull pTrailingZeros)
+{
+    union { uint64_t u; double f; } v;
+    const char* digits = (isUppercase) ? "0123456789ABCDEF" : "0123456789abcdef";
+    const uint64_t fracMask = 0x000fffffffffffffull;
+    int e, lead, nfrac = 13;
+
+    v.f = value;
+    *psign = ((v.u >> 63) != 0) ? '-' : '\0';
+    *pTrailingZeros = 0;
+
+    e = (int)((v.u >> 52) & 0x7ff);
+    uint64_t m = v.u & fracMask;        // 52 fraction bits = 13 hex digits
+
+    if (e == 0) {
+        if (m == 0) {
+            // Zero: 0x0p+0
+            lead = 0;
+        }
+        else {
+            // Denormal: normalize it so that the leading digit is 1
+            e = -1022;
+            while ((m & (fracMask + 1)) == 0) {
+                m <<= 1;
+                e--;
+            }
+            m &= fracMask;
+            lead = 1;
+        }
+    }
+    else {
+        lead = 1;
+        e -= 1023;
+    }
+
+
+    if (prec >= 0 && prec < 13) {
+        const int shift = (13 - prec) * 4;
+        const uint64_t rem = m & ((1ull << shift) - 1);
+        const uint64_t half = 1ull << (shift - 1);
+
+        m >>= shift;
+        const bool isOdd = (prec > 0) ? ((m & 1) != 0) : ((lead & 1) != 0);
+        if (rem > half || (rem == half && isOdd)) {
+            m++;
+            if ((m >> (prec * 4)) != 0) {
+                // Carry into the leading digit
+                m &= (1ull << (prec * 4)) - 1;
+                lead++;
+            }
+        }
+        nfrac = prec;
+    }
+    else if (prec < 0) {
+        while (nfrac > 0 && (m & 0xf) == 0) {
+            m >>= 4;
+            nfrac--;
+        }
+    }
+    else {
+        *pTrailingZeros = prec - 13;
+    }
+
+
+    char* p = buf;
+    *p++ = digits[lead];
+    for (int i = nfrac - 1; i >= 0; i--) {
+        *p++ = digits[(int)((m >> (i * 4)) & 0xf)];
+    }
+
+    *pexp = (lead == 0) ? 0 : e;
+    return 1 + nfrac;
+}
+
 static const char* _Nonnull __fmt_format_fp(fmt_t* _Nonnull _Restrict self, const char* _Nonnull _Restrict format, va_list* _Nonnull _Restrict ap)
 {
     register char *cp;      /* handy char pointer (short term usage) */ //XXX needs to be defined
@@ -250,6 +330,8 @@ static const char* _Nonnull __fmt_format_fp(fmt_t* _Nonnull _Restrict self, cons
     char softsign;          /* temporary negative sign for floats */
     int expt = 0;           /* integer value of exponent */
     bool isSpecial = false; /* infinity or NaN: 'cp' is printed as is */
+    char hexbuf[16];        /* digits of the %a/%A format */
+    int trailingZeros = 0;  /* %a/%A: zeros that follow the digits in 'hexbuf' */
     char *dtoaBuf = NULL;   /* result of dtoa(). Must be freed with freedtoa() */
     int expsize = 0;        /* character count for expstr */
     char expstr[MAXEXPLEN]; /* buffer for exponent string */
@@ -354,24 +436,23 @@ static const char* _Nonnull __fmt_format_fp(fmt_t* _Nonnull _Restrict self, cons
             }
 #endif /* !_NO_LONGDBL */
 
-#ifdef _WANT_IO_C99_FORMATS
             if (ch == 'a' || ch == 'A') {
+                /* C99 hexadecimal floating point: [-]0xh.hhhp+d */
                 ox[0] = '0';
-                ox[1] = ch == 'a' ? 'x' : 'X';
+                ox[1] = (ch == 'a') ? 'x' : 'X';
                 doHexPrefix = 1;
-                if (self->spec.prec >= BUF)
-                {
-                    //XXX fix me
-                    if ((malloc_buf = (char *)_malloc_r (data, self->spec.prec + 1)) == NULL) {
-                        fp->_flags |= __SERR;
-                        goto error;
-                    }
-                    cp = malloc_buf;
+                ndig = __fmt_hexfloat((double)_fpvalue, FMT_IS_HASPREC(self->spec.flags) ? self->spec.prec : -1, ch == 'A', hexbuf, &expt, &softsign, &trailingZeros);
+                cp = hexbuf;
+                if (softsign) {
+                    sign = '-';
                 }
-                else
-                    cp = buf;
-            } else
-#endif /* _WANT_IO_C99_FORMATS */
+                expsize = exponent (expstr, expt, ch);
+                size = expsize + ndig + trailingZeros;
+                if (ndig > 1 || (self->spec.flags & __FMT_ALTFORM) != 0) {
+                    size += decp_len;
+                }
+                break;
+            }
             if (!FMT_IS_HASPREC(self->spec.flags)) {
                 self->spec.prec = DEFPREC;
             } else if ((ch == 'g' || ch == 'G') && self->spec.prec == 0) {
@@ -572,6 +653,7 @@ static const char* _Nonnull __fmt_format_fp(fmt_t* _Nonnull _Restrict self, cons
                 /* __dtoa irregularity */
                 __fmt_write_char_rep (self, '0', ndig - 1);
             }
+            __fmt_write_char_rep (self, '0', trailingZeros);   /* %a/%A */
         } else {  /* XeYYY */
             __fmt_write_string (self, cp, 1);
         }
