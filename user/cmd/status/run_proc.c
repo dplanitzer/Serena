@@ -26,12 +26,13 @@ struct cpu_data {
 
 static deque_t  g_run_procs;    //XXX change to hashtable keyed on pid
 static size_t   g_run_proc_count;
-const char*     g_run_proc_state_name[5] = {
+static const char* g_run_proc_state_name[] = {
     "running",      // RUN_PROC_RUNNING
     "sleeping",     // RUN_PROC_SLEEPING
     "stopped",      // RUN_PROC_STOPPED
     "zombie",       // RUN_PROC_TERMINATED
 };
+#define RUN_PROC_STATE_COUNT    (sizeof(g_run_proc_state_name) / sizeof(g_run_proc_state_name[0]))
 
 static run_procs_info_t g_info;
 static cpuid_t          g_cpu_ids[_CPU_MAX + 1];
@@ -50,10 +51,11 @@ int run_procs_setup(void)
         while (g_cpu_ids[i] > 0) {
           //  cpu_info(g_cpu_ids[i], CPU_INFO_BASIC, &basic_info);
 
-            cpu_info(g_cpu_ids[i], CPU_INFO_UTILIZATION, &util_info);
-            g_cpu_data[i].prev_usr_time = util_info.user_time;
-            g_cpu_data[i].prev_sys_time = util_info.system_time;
-            g_cpu_data[i].prev_idle_time = util_info.idle_time;
+            if (cpu_info(g_cpu_ids[i], CPU_INFO_UTILIZATION, &util_info) == 0) {
+                g_cpu_data[i].prev_usr_time = util_info.user_time;
+                g_cpu_data[i].prev_sys_time = util_info.system_time;
+                g_cpu_data[i].prev_idle_time = util_info.idle_time;
+            }
 
             i++;
         }
@@ -64,7 +66,7 @@ int run_procs_setup(void)
 
 const char* _Nonnull run_proc_state_name(int state)
 {
-    if (state >= 0 && state < 5) {
+    if (state >= 0 && state < (int)RUN_PROC_STATE_COUNT) {
         return g_run_proc_state_name[state];
     }
     else {
@@ -89,6 +91,10 @@ static run_proc_t* _Nullable run_proc_acquire(pid_t pid)
     
     if (rp == NULL) {
         rp = calloc(1, sizeof(struct run_proc));
+        if (rp == NULL) {
+            return NULL;
+        }
+
         rp->pid = pid;
         deque_add_last(&g_run_procs, &rp->pid_node);
         g_run_proc_count++;
@@ -135,11 +141,9 @@ static void run_proc_sample(pid_t pid)
     }
 
 
-    errno = 0;
-    proc_info(pid, PROC_INFO_BASIC, &basic);
-    proc_info(pid, PROC_INFO_TIMES, &times);
-
-    if (errno != 0) {
+    // The process may have terminated and been reaped since we got its pid
+    if (proc_info(pid, PROC_INFO_BASIC, &basic) != 0
+        || proc_info(pid, PROC_INFO_TIMES, &times) != 0) {
         run_proc_relinquish(rp);
         return;
     }
@@ -169,7 +173,7 @@ static void run_proc_sample(pid_t pid)
     g_info.vcpu_count += basic.vcpu_count;
 }
 
-static const pid_t* _Nonnull get_all_proc_pids(void)
+static const pid_t* _Nullable get_all_proc_pids(void)
 {
 #define INIT_PID_BUF_SIZE   128
     static pid_t* pid_buf = NULL;
@@ -184,7 +188,17 @@ static const pid_t* _Nonnull get_all_proc_pids(void)
         pid_buf_size = INIT_PID_BUF_SIZE;
     }
 
-    while (host_processes(pid_buf, pid_buf_size) == 1) {
+    for (;;) {
+        const int r = host_processes(pid_buf, pid_buf_size);
+
+        if (r == 0) {
+            break;
+        }
+        if (r != 1) {
+            // Error: the buffer contents are not valid
+            return NULL;
+        }
+
         size_t new_pid_buf_size = pid_buf_size * 2;
         pid_t* new_pid_buf = realloc(pid_buf, new_pid_buf_size * sizeof(pid_t));
 
@@ -235,7 +249,10 @@ void run_procs_sample(void)
     
     i = 0;
     while (g_cpu_ids[i] > 0) {
-        cpu_info(g_cpu_ids[i], CPU_INFO_UTILIZATION, &util_info);
+        if (cpu_info(g_cpu_ids[i], CPU_INFO_UTILIZATION, &util_info) != 0) {
+            i++;
+            continue;
+        }
 
         nanotime_sub(&t_delta, &util_info.user_time, &g_cpu_data[i].prev_usr_time);
         sum_usr_ns += nanotime_ns(&t_delta);
@@ -252,9 +269,17 @@ void run_procs_sample(void)
         i++;
     }
 
+    // sum_all_ns is 0 if no time has passed since the last sample (e.g. both
+    // samples fell into the same scheduler tick)
     const int64_t sum_all_ns = sum_usr_ns + sum_sys_ns + sum_idle_ns;
-    g_info.usr_cpu_usage = (int)(sum_usr_ns * 100 / sum_all_ns);
-    g_info.sys_cpu_usage = (int)(sum_sys_ns * 100 / sum_all_ns);
+    if (sum_all_ns > 0) {
+        g_info.usr_cpu_usage = (int)(sum_usr_ns * 100 / sum_all_ns);
+        g_info.sys_cpu_usage = (int)(sum_sys_ns * 100 / sum_all_ns);
+    }
+    else {
+        g_info.usr_cpu_usage = 0;
+        g_info.sys_cpu_usage = 0;
+    }
     g_info.idle_cpu_usage = 100 - g_info.usr_cpu_usage - g_info.sys_cpu_usage;
 
 

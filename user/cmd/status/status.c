@@ -12,6 +12,7 @@
 #include <ext/stdlib.h>
 #include <flowterm.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <ext/math.h>
 #include <ext/nanotime.h>
@@ -31,7 +32,11 @@
 #define COL_PPID    8
 
 
-static char num_buf[FMT_MEM_SIZE_BUFFER_SIZE];
+// Big enough for any (unsigned) int value
+#define NUM_BUFFER_SIZE 12
+
+static char num_buf[NUM_BUFFER_SIZE];
+static char mem_buf[FMT_MEM_SIZE_BUFFER_SIZE];
 static char dur_buf[FMT_DURATION_BUFFER_SIZE];
 static run_proc_t** g_rps;
 static size_t       g_rps_capacity;
@@ -95,41 +100,45 @@ CLAP_DECL(params,
 );
 
 
-static int sort_rp(run_proc_t** prp0, run_proc_t** prp1)
+// Compares two values without the overflow/truncation problems of a subtraction
+#define CMP(a, b)   (((a) > (b)) - ((a) < (b)))
+
+// Sorts in descending order
+static int sort_rp(const void* p0, const void* p1)
 {
-    const run_proc_t* rp0 = *prp0;
-    const run_proc_t* rp1 = *prp1;
+    const run_proc_t* rp0 = *(run_proc_t* const *)p0;
+    const run_proc_t* rp1 = *(run_proc_t* const *)p1;
 
     switch (g_sort_by) {
         case COL_PID:
-            return rp1->pid - rp0->pid;
+            return CMP(rp1->pid, rp0->pid);
 
         case COL_COMMAND:
             return strcmp(rp1->name, rp0->name);
 
         case COL_TIME:
-            return rp1->run_time.tv_sec - rp0->run_time.tv_sec;
+            return CMP(rp1->run_time.tv_sec, rp0->run_time.tv_sec);
 
         case COL_NVCPU:
-            return rp1->vcpu_count - rp0->vcpu_count;
+            return CMP(rp1->vcpu_count, rp0->vcpu_count);
 
         case COL_MEM:
-            return rp1->vm_size - rp0->vm_size;
+            return CMP(rp1->vm_size, rp0->vm_size);
 
         case COL_STATE:
-            return rp1->state - rp0->state;
+            return CMP(rp1->state, rp0->state);
 
         case COL_UID:
-            return rp1->uid - rp0->uid;
+            return CMP(rp1->uid, rp0->uid);
 
         case COL_PGRP:
-            return rp1->pgrp - rp0->pgrp;
+            return CMP(rp1->pgrp, rp0->pgrp);
 
         case COL_PPID:
-            return rp1->ppid - rp0->ppid;
+            return CMP(rp1->ppid, rp0->ppid);
 
         default:
-            return -1;
+            return 0;
     }
 }
 
@@ -151,13 +160,13 @@ static const char* _Nonnull display_rp(void* ctx, int row, int col)
             return itoa(rp->vcpu_count, num_buf, 10);
 
         case COL_MEM:
-            return (rp->pid > 1) ? fmt_mem_size(rp->vm_size, num_buf) : "-";
+            return (rp->pid > 1) ? fmt_mem_size(rp->vm_size, mem_buf) : "-";
 
         case COL_STATE:
             return run_proc_state_name(rp->state);
 
         case COL_UID:
-            return itoa(rp->uid, num_buf, 10);
+            return utoa(rp->uid, num_buf, 10);
 
         case COL_PGRP:
             return itoa(rp->pgrp, num_buf, 10);
@@ -199,7 +208,7 @@ static void display_status(void)
 
 
     run_procs_get_all(rps, nprocs);
-    qsort(rps, nprocs, sizeof(run_proc_t*), (int (*)(const void*, const void*))sort_rp);
+    qsort(rps, nprocs, sizeof(run_proc_t*), sort_rp);
 
 
     table_set_row_count(g_table, nprocs);
@@ -209,16 +218,20 @@ static void display_status(void)
     printf("CPU usage: %d%% user, %d%% sys, %d%% idle\n", rp_info->usr_cpu_usage, rp_info->sys_cpu_usage, rp_info->idle_cpu_usage);
     printf("Processes: %zu total, %zu running, %zu sleeping\n", rp_info->proc_count, rp_info->run_proc_count, rp_info->slp_proc_count);
     printf("VCPUs: %zu acquired, %zu pooled    CPUs: %zu\n", rp_info->vcpu_count, rp_info->vcpu_pool_size, rp_info->cpu_count);
-    printf("RAM: %s total\n\n", fmt_mem_size(rp_info->phys_mem_size, num_buf));
+    printf("RAM: %s total\n\n", fmt_mem_size(rp_info->phys_mem_size, mem_buf));
     
     table_draw(g_table);
 
     ft_flush();
 }
 
-static bool init(void)
+// Returns NULL on success and an error message otherwise
+static const char* _Nullable init(void)
 {    
-    ft_init(0);
+    if (ft_init(0) != 0) {
+        return "unable to initialize the terminal";
+    }
+
     ft_cursor(FT_OFF);
     ft_flush();
 
@@ -228,19 +241,19 @@ static bool init(void)
     
 
     if (run_procs_setup() != 0) {
-        return false;
+        return "unable to get the CPU information";
     }
 
     g_table = table_create(g_table_cols, sizeof(g_table_cols) / sizeof(table_column_t));
     if (g_table == NULL) {
-        return false;
+        return "out of memory";
     }
 
-    table_set_cell_func(g_table, (table_cell_func_t)display_rp, NULL);
+    table_set_cell_func(g_table, display_rp, NULL);
     table_set_viewport(g_table, 0, h - 7); 
     table_set_fill_viewport(g_table, true);
     
-    return true;
+    return NULL;
 }
 
 static void cleanup(void)
@@ -259,8 +272,9 @@ static void main_loop(void)
         clock_sleep(CLOCK_MONOTONIC, 0, &wt);
 
 
+        // EOF: the input has reached its end or an error occurred
         const int ch = ft_getchar(FT_NONBLOCKING);
-        if (ch == 'q' || ch == 'Q' || ch == 'x' || ch == 'X') {
+        if (ch == 'q' || ch == 'Q' || ch == 'x' || ch == 'X' || ch == EOF) {
             break;
         }
 
@@ -277,10 +291,16 @@ int main(int argc, char* argv[])
 {
     clap_parse(0, params, argc, argv);
 
-    if (init()) {
+    const char* err = init();
+    if (err == NULL) {
         main_loop();
     }
     cleanup();
+
+    if (err) {
+        fprintf(stderr, "%s: %s\n", argv[0], err);
+        return EXIT_FAILURE;
+    }
 
     return EXIT_SUCCESS;
 }

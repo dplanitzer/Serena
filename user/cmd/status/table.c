@@ -131,7 +131,7 @@ static void _draw_cell(table_t* _Nonnull t, int col, const char* _Nonnull str)
 #define BLANK_LINE  0
 #define DASH_LINE   1
 
-void _draw_h_line(int width, int type)
+static void _draw_h_line(int width, int type)
 {
 #define N_DASHES    20
     static const char* g_dashes = "--------------------";

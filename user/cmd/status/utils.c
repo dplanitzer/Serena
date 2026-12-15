@@ -20,7 +20,7 @@ char* fmt_mem_size(uint64_t msize, char* _Nonnull buf)
     int i = 0;
 
     for (;;) {
-        if (unit_size < 1024ull || i == N_UNITS) {
+        if (unit_size < 1024ull || i == N_UNITS - 1) {
             // Round up if needed. Because i.e. a little bit of RAM may be used 
             // by the firmware/boot services and we don't want to show 1MB when
             // there's really 2MB and firmware uses 16KB of it...
@@ -44,7 +44,9 @@ char* fmt_mem_size(uint64_t msize, char* _Nonnull buf)
 
 char* _Nonnull fmt_duration(const nanotime_t* _Nonnull dur, char* _Nonnull buf)
 {
-    time_t secs = dur->tv_sec;
+    // A negative duration (e.g. a process created after the current time was
+    // sampled) is shown as 0
+    time_t secs = (dur->tv_sec > 0) ? dur->tv_sec : 0;
     time_t hours = secs / 3600;
     secs -= hours * 3600;
     time_t mins = secs / 60;
@@ -63,7 +65,7 @@ char* _Nonnull fmt_duration(const nanotime_t* _Nonnull dur, char* _Nonnull buf)
     buf[2] = ':';
     buf[3] = '0' + md.quot;
     buf[4] = '0' + md.rem;
-    buf[5] = '.';
+    buf[5] = ':';
     buf[6] = '0' + sd.quot;
     buf[7] = '0' + sd.rem;
     buf[8] = '\0';

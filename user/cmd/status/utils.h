@@ -12,7 +12,8 @@
 #include <stdint.h>
 #include <ext/nanotime.h>
 
-#define FMT_MEM_SIZE_BUFFER_SIZE    8
+// Large enough for any uint64_t value plus the unit postfix
+#define FMT_MEM_SIZE_BUFFER_SIZE    24
 #define FMT_DURATION_BUFFER_SIZE    9
 
 extern char* _Nonnull fmt_mem_size(uint64_t msize, char* _Nonnull buf);
