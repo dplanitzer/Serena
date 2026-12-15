@@ -15,6 +15,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/types.h>  // Must come before sys/stat.h on Windows
+#include <sys/stat.h>
 
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -181,6 +183,41 @@ static void fwrite_require(const void* data, size_t size, FILE* s, const char* p
     }
 }
 
+// Largest uid/gid that fits into the 6 digit wide ar header fields
+#define AR_MAX_ID   999999u
+
+// Sets the modification time, user id and group id of 'pMember' to the ones of
+// the file at 'path'. The modification time is in seconds since 1970-01-01
+// 00:00:00 UTC and 0 for times before 1970. The user and group ids are always 0
+// on Windows since it has no POSIX ids. An id that doesn't fit into the ar
+// header field is recorded as 0.
+static void setAttributesFromFile(ArchiveMember* pMember, const char* path)
+{
+#if defined(_WIN32)
+    struct _stat64 st;
+
+    if (_stat64(path, &st) != 0) {
+        fatal("%s: %s", path, strerror(errno));
+        // NOT REACHED
+    }
+
+    pMember->uid = 0;
+    pMember->gid = 0;
+#else
+    struct stat st;
+
+    if (stat(path, &st) != 0) {
+        fatal("%s: %s", path, strerror(errno));
+        // NOT REACHED
+    }
+
+    pMember->uid = (st.st_uid <= AR_MAX_ID) ? (unsigned int)st.st_uid : 0;
+    pMember->gid = (st.st_gid <= AR_MAX_ID) ? (unsigned int)st.st_gid : 0;
+#endif
+
+    pMember->mtime = (st.st_mtime > 0) ? (unsigned long long)st.st_mtime : 0;
+}
+
 static char* createFilenameFromPath(const char* path)
 {
     const char* pathFilename = strrchr(path, '/');
@@ -205,10 +242,8 @@ ArchiveMember* ArchiveMember_CreateFromPath(const char* objPath)
     
     pMember->name = createFilenameFromPath(objPath);
     pMember->longStringOffset = 0;
-    pMember->mtime = 0;
-    pMember->uid = 0;
-    pMember->gid = 0;
     pMember->mode = AR_DEFAULT_MODE;
+    setAttributesFromFile(pMember, objPath);
 
     FILE* s = open_require(objPath, "rb");
     const int r0 = fseek(s, 0, SEEK_END);

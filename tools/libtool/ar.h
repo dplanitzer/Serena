@@ -77,7 +77,8 @@ typedef struct Archive {
 
 
 // Creates an archive member from the contents of the file at 'objPath'. The
-// member name is the filename of 'objPath'.
+// member name is the filename of 'objPath'. The member modification time, user
+// id and group id are taken from the file (the ids are 0 on Windows).
 extern ArchiveMember* ArchiveMember_CreateFromPath(const char* objPath);
 
 // Creates an empty archive
