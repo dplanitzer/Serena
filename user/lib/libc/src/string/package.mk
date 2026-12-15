@@ -23,6 +23,7 @@ STRING_C_SOURCES := $(STRING_SOURCES_DIR)/ctype.c \
 					 $(STRING_SOURCES_DIR)/strncpy.c \
 					 $(STRING_SOURCES_DIR)/strncpy_x.c \
 					 $(STRING_SOURCES_DIR)/strndup.c \
+					 $(STRING_SOURCES_DIR)/strnlen.c \
 					 $(STRING_SOURCES_DIR)/strnlen_s.c \
 					 $(STRING_SOURCES_DIR)/strrchr.c \
 					 $(STRING_SOURCES_DIR)/strstr.c \
@@ -77,6 +78,7 @@ STRING_SC_SOURCES := $(STRING_SOURCES_DIR)/ctype.c \
 					 $(STRING_SOURCES_DIR)/strncmp.c \
 					 $(STRING_SOURCES_DIR)/strncpy.c \
 					 $(STRING_SOURCES_DIR)/strncpy_x.c \
+					 $(STRING_SOURCES_DIR)/strnlen.c \
 					 $(STRING_SOURCES_DIR)/strnlen_s.c \
 					 $(STRING_SOURCES_DIR)/strrchr.c \
 					 $(STRING_SOURCES_DIR)/strstr.c

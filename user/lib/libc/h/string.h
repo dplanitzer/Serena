@@ -16,6 +16,9 @@
 __CPP_BEGIN
 
 extern size_t strlen(const char * _Nonnull str);
+#ifdef _POSIX_SOURCE
+extern size_t strnlen(const char * _Nonnull str, size_t maxlen);
+#endif
 
 extern char * _Nonnull strcpy(char * _Nonnull _Restrict dst, const char * _Nonnull _Restrict src);
 extern char * _Nonnull strncpy(char * _Nonnull _Restrict dst, const char * _Nonnull _Restrict src, size_t n);

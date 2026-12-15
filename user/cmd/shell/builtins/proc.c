@@ -76,14 +76,16 @@ static int print_com_strings(pid_t pid, const proc_basic_info_t* _Nonnull info, 
     const char* p = buf;
     const char* ep = buf + blksiz;
     while (p < ep) {
-        const char* nul = memchr(p, '\0', ep - p);
+        const size_t len = strnlen(p, ep - p);
 
-        if (nul == NULL || nul == p) {
+        // Stop at the terminating empty string or at a string that is not
+        // terminated inside the buffer
+        if (len == 0 || len == (size_t)(ep - p)) {
             break;
         }
 
         puts(p);
-        p = nul + 1;
+        p += (len + 1);
     }
 
     free(buf);
