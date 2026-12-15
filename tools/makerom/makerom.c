@@ -7,6 +7,7 @@
 //
 
 #include <assert.h>
+#include <errno.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -16,14 +17,8 @@
 #include <clap.h>
 
 
-// To compile on Windows:
-// - open a Visual Studio Command Line environment
-// - cl makerom.c
-//
-// To compile on POSIX:
-// - open a terminal window
-// - gcc makerom.c -o makerom
-//
+// makerom is built together with the other host tools by tools/Makefile.
+// See tools/README.md.
 
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -34,9 +29,23 @@
 
 static const char* gArgv_Zero = "";
 
+// Path of the ROM file while it is being written. fatal() deletes it so that a
+// failed run does not leave a partial ROM image behind that make would consider
+// up to date.
+static const char* gRomPath = NULL;
+static FILE* gRomFile = NULL;
+
 static void vfatal(const char* fmt, va_list ap)
 {
     clap_verror(gArgv_Zero, fmt, ap);
+
+    if (gRomPath) {
+        if (gRomFile) {
+            fclose(gRomFile);
+        }
+        remove(gRomPath);
+    }
+
     exit(EXIT_FAILURE);
     // NOT REACHED
 }
@@ -56,7 +65,7 @@ static FILE* open_require(const char* filename, const char* mode)
     FILE* s = fopen(filename, mode);
 
     if (s == NULL) {
-        fatal("Unable to open '%s'", filename);
+        fatal("Unable to open '%s': %s", filename, strerror(errno));
         // NOT REACHED
     }
     return s;
@@ -65,32 +74,23 @@ static FILE* open_require(const char* filename, const char* mode)
 static void fwrite_require(const void* data, size_t size, FILE* s)
 {
     if (fwrite(data, size, 1, s) < 1) {
-        fatal("I/O error");
+        fatal("%s: write error: %s", gRomPath, strerror(errno));
         // NOT REACHED
     }
 }
 
-static void fputc_require(int ch, FILE* s)
-{
-    if (fputc(ch, s) == EOF) {
-        fatal("I/O error");
-        // NOT REACHED
-    }
-}
-
-static size_t getFileSize(FILE* s)
+static size_t getFileSize(FILE* s, const char* path)
 {
     const long origpos = ftell(s);
-    const int r0 = fseek(s, 0, SEEK_END);
-    const long r = ftell(s);
+    const int r0 = (origpos != -1) ? fseek(s, 0, SEEK_END) : -1;
+    const long r = (r0 == 0) ? ftell(s) : -1;
 
-    if (r == -1 || r0 != 0 || origpos == -1) {
-        fatal("I/O error");
+    if (r == -1 || fseek(s, origpos, SEEK_SET) != 0) {
+        fatal("%s: I/O error: %s", path, strerror(errno));
         // NOT REACHED
     }
 
-    fseek(s, origpos, SEEK_SET);
-    return r;
+    return (size_t)r;
 }
 
 #define BLOCK_SIZE  8192
@@ -114,13 +114,13 @@ static void appendBytes(const char* bytes, size_t size, FILE* s)
     fwrite_require(bytes, size, s);
 }
 
-static void appendContentsOfFile(FILE* src_s, FILE* s)
+static void appendContentsOfFile(FILE* src_s, const char* src_path, FILE* s)
 {
     while (!feof(src_s)) {
         const size_t nBytesRead = fread(gBlock, 1, BLOCK_SIZE, src_s);
 
         if (nBytesRead < BLOCK_SIZE && ferror(src_s)) {
-            fatal("I/O error");
+            fatal("%s: read error: %s", src_path, strerror(errno));
             // NOT REACHED
         }
 
@@ -135,7 +135,7 @@ static void appendContentsOfFile(FILE* src_s, FILE* s)
 // main
 ////////////////////////////////////////////////////////////////////////////////
 
-clap_string_array_t paths = {NULL, 0};
+static clap_string_array_t paths = {NULL, 0};
 
 CLAP_DECL(params,
     CLAP_VERSION("1.0"),
@@ -169,22 +169,25 @@ int main(int argc, char* argv[])
     size_t romSize = 0;
 
     FILE* romFile = open_require(paths.strings[0], "wb");
+    gRomPath = paths.strings[0];
+    gRomFile = romFile;
     setvbuf(romFile, NULL, _IOFBF, 8192);
 
 
     // Add the input files to the ROM
-    for (int i = 1; i < paths.count; i++) {
+    for (size_t i = 1; i < paths.count; i++) {
         FILE* fp = open_require(paths.strings[i], "rb");
-        const size_t fileSize = getFileSize(fp);
-        const size_t nb = 4 - (fileSize & 0x03);
+        setvbuf(fp, NULL, _IONBF, 0);
+
+        const size_t fileSize = getFileSize(fp, paths.strings[i]);
+        const size_t nb = (4 - (fileSize & 0x03)) & 0x03;
 
         if (romSize + fileSize + nb > romCapacity) {
             fatal("ROM image too big");
             // NOT REACHED
         }
 
-        setvbuf(fp, NULL, _IONBF, 0);
-        appendContentsOfFile(fp, romFile);
+        appendContentsOfFile(fp, paths.strings[i], romFile);
         if (nb > 0) {
             appendByFilling(0, nb, romFile);
         }
@@ -199,7 +202,11 @@ int main(int argc, char* argv[])
     appendByFilling(0, romCapacity - romSize, romFile);
     appendBytes(autovec, sizeof(autovec), romFile);
 
-    fclose(romFile);
+    gRomFile = NULL;
+    if (fclose(romFile) != 0) {
+        fatal("%s: write error: %s", gRomPath, strerror(errno));
+        // NOT REACHED
+    }
 
     return EXIT_SUCCESS;
 }
