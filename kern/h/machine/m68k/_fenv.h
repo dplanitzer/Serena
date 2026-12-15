@@ -14,9 +14,9 @@
 #define FE_INVALID      0x20
 #define FE_OVERFLOW     0x10
 #define FE_UNDERFLOW    0x08
-#define FE_ALL_EXCEPT   FE_DIVBYZERO | FE_INEXACT | \
-                        FE_INVALID | FE_OVERFLOW | \
-                        FE_UNDERFLOW
+#define FE_ALL_EXCEPT   (FE_DIVBYZERO | FE_INEXACT | \
+                         FE_INVALID | FE_OVERFLOW | \
+                         FE_UNDERFLOW)
 
 typedef struct fenv {
     unsigned int    __fpcr;

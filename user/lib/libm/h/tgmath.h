@@ -46,9 +46,8 @@
 
 #define __tg_isf(x)     (sizeof((x) + *(unsigned long long*)0) == sizeof(float))
 
-// long double is the same as double on vbcc and math.h does not declare the
-// long double functions for vbcc. A long double argument selects the double
-// function, which is exact.
+// long double is the same as double on vbcc. A long double argument selects
+// the double function, which is exact.
 #define __tg_fn1(fn, x) \
     (__tg_isf(x) ? fn##f(x) : fn(x))
 #define __tg_fn1x(fn, x, a) \
@@ -122,9 +121,6 @@
 #define scalbn(x, e)    __tg_fn1x(scalbn, x, e)
 #define remquo(x, y, q) __tg_fn2x(remquo, x, y, q)
 
-// math.h does not declare nexttoward() and nexttowardf() for vbcc
-#ifndef __VBCC__
 #define nexttoward(x, y) __tg_fn1x(nexttoward, x, y)
-#endif
 
 #endif /* _TGMATH_H */

@@ -30,8 +30,9 @@ void tgmath_test(int argc, char *argv[])
     assert_int_eq(sizeof(double), sizeof(fmax(1.0f, 2.0)));
     assert_int_eq(sizeof(float), sizeof(fma(1.0f, 2.0f, 3.0f)));
     assert_int_eq(sizeof(double), sizeof(fma(1.0f, 2.0f, 3)));
-    // libm doesn't define ldexp()/ldexpf() for vbcc yet (see libm audit)
-    //assert_int_eq(sizeof(float), sizeof(ldexp(1.0f, 3)));
+    assert_int_eq(sizeof(float), sizeof(ldexp(1.0f, 3)));
+    assert_int_eq(sizeof(float), sizeof(nexttoward(1.0f, 2.0L)));
+    assert_int_eq(sizeof(double), sizeof(nexttoward(1.0, 2.0L)));
     assert_int_eq(sizeof(float), sizeof(frexp(8.0f, &e)));
 
     // Values
@@ -39,7 +40,7 @@ void tgmath_test(int argc, char *argv[])
     assert_true(sqrt(4) == 2.0);
     assert_true(fmax(1.0f, 2) == 2.0);
     assert_true(fma(2.0f, 3.0f, 4.0f) == 10.0f);
-    //assert_true(ldexp(1.0f, 3) == 8.0f);
+    assert_true(ldexp(1.0f, 3) == 8.0f);
     assert_true(frexp(8.0f, &e) == 0.5f);
     assert_int_eq(4, e);
     assert_true(remquo(7.0f, 2.0f, &q) == -1.0f);

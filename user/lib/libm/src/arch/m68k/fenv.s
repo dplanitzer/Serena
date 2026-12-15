@@ -45,6 +45,15 @@ _FE_BSUN        equ     $80
 FE_ALL_EXCEPT   equ     (FE_DIVBYZERO | FE_INEXACT | FE_INVALID | FE_OVERFLOW | FE_UNDERFLOW)
 _FE_ALL_EXCEPT  equ     (FE_ALL_EXCEPT | _FE_INEX1 | _FE_SNAN | _FE_BSUN)
 
+; The FE_XXX values use the bit layout of the FPSR exception status byte and
+; the FPCR exception enable byte (shifted down by 8 bits). The C exception
+; flags correspond to the FPSR accrued exception byte (bits 7 - 0) which uses
+; a different layout:
+;   FE_XXX:  OPERR $20, OVFL $10, UNFL $08, DZ $04, INEX2 $02
+;   accrued: IOP   $80, OVFL $40, UNFL $20, DZ $10, INEX  $08
+; Thus 'accrued bits = FE_XXX << _FE_ACCRUED_SHIFT'.
+_FE_ACCRUED_SHIFT   equ 2
+
 FE_DOWNWARD         equ 2
 FE_TONEAREST        equ 0
 FE_TOWARDZERO       equ 1
@@ -60,10 +69,10 @@ _feclearexcept:
 
     move.l  fece_excepts(sp), d0
     and.l   #FE_ALL_EXCEPT, d0
-    cmp.b   #FE_ALL_EXCEPT, d0
+    cmp.l   #FE_ALL_EXCEPT, d0
     bne.s   .1
 
-    ; clear all exceptions including 'internal' exception bits
+    ; clear all exceptions including the exception status byte
     fmove.l fpsr, d0
     clr.w   d0
     fmove.l d0, fpsr
@@ -71,27 +80,31 @@ _feclearexcept:
     rts
 
 .1:
-    ; clear specific exceptions
-    not.b   d0
-    bfins   d0, d1{24:8}        ; clear accrued and non-accrued exceptions
-    bfins   d0, d1{16:8}
-    fmove.l fpsr, d0
-    and.w   d1, d0
-    fmove.l d0, fpsr
+    ; clear specific accrued exceptions
+    lsl.l   #_FE_ACCRUED_SHIFT, d0
+    not.l   d0
+    fmove.l fpsr, d1
+    and.l   d0, d1
+    fmove.l d1, fpsr
     moveq.l #0, d0
     rts
 
 
 ;-------------------------------------------------------------------------------
 ; int feraiseexcept(int excepts)
+; int fesetexcept(int excepts)
+; Note that this sets the accrued exception flags without triggering a trap.
 _feraiseexcept:
+_fesetexcept:
     cargs fere_excepts.l
 
     move.l  fere_excepts(sp), d0
-    move.l  d0, -(sp)
-    move.l  d0, -(sp)
-    bsr.s   _fesetexceptflag    ; fesetexcptflag(&copy_of_excepts, excepts)
-    addq.l  #8, sp
+    and.l   #FE_ALL_EXCEPT, d0
+    lsl.l   #_FE_ACCRUED_SHIFT, d0
+    fmove.l fpsr, d1
+    or.l    d0, d1
+    fmove.l d1, fpsr
+    moveq.l #0, d0
     rts
 
 
@@ -105,7 +118,8 @@ _fegetexceptflag:
     move.l  fegef_flagp(sp), a0
 
     fmove.l fpsr, d1
-    and.w   d0, d1          ; get accrued exceptions
+    lsr.l   #_FE_ACCRUED_SHIFT, d1  ; accrued exceptions -> FE_XXX
+    and.l   d0, d1
     move.w  d1, (a0)
 
     moveq.l #0, d0
@@ -113,29 +127,27 @@ _fegetexceptflag:
 
 
 ;-------------------------------------------------------------------------------
-; fesetexceptflag(const fexcept_t* _Nonnull flagp, int excepts)
+; int fesetexceptflag(const fexcept_t* _Nonnull flagp, int excepts)
 _fesetexceptflag:
     cargs fesef_flagp.l, fesef_excepts.l
 
     move.l  fesef_excepts(sp), d0
     and.l   #FE_ALL_EXCEPT, d0
+    move.l  fesef_flagp(sp), a0
+    moveq.l #0, d1
+    move.w  (a0), d1
+    and.l   d0, d1                  ; d1 = *flagp & excepts
+    lsl.l   #_FE_ACCRUED_SHIFT, d0
+    lsl.l   #_FE_ACCRUED_SHIFT, d1
+    not.l   d0
+
     move.l  d2, -(sp)
-
-    not.b   d0
-    bfins   d0, d1{24:8}
-    bfins   d0, d1{16:8}
-
     fmove.l fpsr, d2
-    and.w   d1, d2          ; fpsr &= ~excepts for exception and accrued exception bits
-
-    not.b   d0              ; get back the original excepts
-    and.w   fesef_flagp(sp), d0     ; d0.w = *flagp & excepts
-    bfins   d0, d1{24:8}            ; set accrued and non-accrued exceptions
-    bfins   d0, d1{16:8}
-    or.w    d1, d2          ; fpsr |= d0.w
+    and.l   d0, d2                  ; fpsr.accrued &= ~excepts
+    or.l    d1, d2                  ; fpsr.accrued |= *flagp & excepts
     fmove.l d2, fpsr
-    
     move.l  (sp)+, d2
+
     moveq.l #0, d0
     rts
 
@@ -148,7 +160,8 @@ _fetestexcept:
     move.l  fete_excepts(sp), d0
     and.l   #FE_ALL_EXCEPT, d0
     fmove.l fpsr, d1
-    and.l   d1, d0          ; test accrued exceptions
+    lsr.l   #_FE_ACCRUED_SHIFT, d1  ; accrued exceptions -> FE_XXX
+    and.l   d1, d0
     rts
 
 
@@ -167,7 +180,7 @@ _fesetround:
     cargs fesr_round.l
 
     move.l  fesr_round(sp), d0
-    cmp     #FE_NUMROUNDINGMODES, d0
+    cmp.l   #FE_NUMROUNDINGMODES, d0
     bhs.s   .1
 
     fmove.l fpcr, d1
@@ -203,8 +216,8 @@ _feholdexcept:
     move.l  d0, 0(a0)
     fmove.l fpsr, d1
     move.l  d1, 4(a0)
-    and.w   #$00ff, d0      ; disable all exceptions
-    and.w   #$0000, d1      ; clear accrued and non-accrued exceptions
+    and.w   #$00ff, d0      ; disable all exception traps
+    clr.w   d1              ; clear exception status and accrued exceptions
     fmove.l d0, fpcr
     fmove.l d1, fpsr
     moveq.l #0, d0
@@ -230,37 +243,19 @@ _feupdateenv:
 
     move.l  feue_envp(sp), a0
 
-    move.l  d2, -(sp)
-    fmove.l fpsr, d2
+    ; remember the currently raised exceptions in FE_XXX format
+    fmove.l fpsr, d1
+    lsr.l   #_FE_ACCRUED_SHIFT, d1
+    and.l   #FE_ALL_EXCEPT, d1
 
-    move.l  a0, -(sp)
-    bsr.s   _fesetenv       ; fesetenv(envp)
+    ; install the new environment
+    fmove.l 0(a0), fpcr
+    fmove.l 4(a0), fpsr
+
+    ; feraiseexcept(saved exceptions)
+    move.l  d1, -(sp)
+    bsr     _feraiseexcept
     addq.l  #4, sp
-
-    and.l   #FE_ALL_EXCEPT, d2
-    move.l  d2, -(sp)
-    jsr     _feraiseexcept  ; feraiseexcept(fpsr.accrued_except & FE_ALL_EXCEPT)
-    addq.l  #4, sp
-
-    move.l  (sp)+, d2
-    moveq.l #0, d0
-    rts
-
-
-;-------------------------------------------------------------------------------
-; int fesetexcept(int excepts)
-_fesetexcept:
-    cargs fese_excepts.l
-
-    move.l  fese_excepts(sp), d0
-    and.l   #FE_ALL_EXCEPT, d0
-    
-    bfins   d0, d1{24:8}            ; set accrued and non-accrued exceptions
-    bfins   d0, d1{16:8}
-
-    fmove.l fpsr, d0
-    or.w    d1, d0
-    fmove.l d0, fpsr
 
     moveq.l #0, d0
     rts
@@ -273,7 +268,8 @@ _fetestexceptflag:
 
     move.l  fetef_excepts(sp), d0
     move.l  fetef_flagp(sp), a0
-    move.l  (a0), d1
+    moveq.l #0, d1
+    move.w  (a0), d1        ; fexcept_t is 16 bits wide
     and.l   d1, d0
     and.l   #FE_ALL_EXCEPT, d0
     rts
@@ -293,7 +289,7 @@ _fegetmode:
 
 
 ;-------------------------------------------------------------------------------
-; int fesetmode(femode_t* _Nonnull modep)
+; int fesetmode(const femode_t* _Nonnull modep)
 _fesetmode:
     cargs fesm_modep.l
 
@@ -309,6 +305,7 @@ _fesetmode:
 
 ;-------------------------------------------------------------------------------
 ; int feenableexcept(int excepts)
+; Returns the previously enabled exceptions.
 _feenableexcept:
     cargs feee_excepts.l
 
@@ -319,7 +316,7 @@ _feenableexcept:
     fmove.l fpcr, d1
     move.l  d1, d2
     lsl.l   #8, d0
-    or.w    d0, d1
+    or.l    d0, d1
     fmove.l d1, fpcr
 
     lsr.l   #8, d2
@@ -332,17 +329,18 @@ _feenableexcept:
 
 ;-------------------------------------------------------------------------------
 ; int fedisableexcept(int excepts)
+; Returns the previously enabled exceptions.
 _fedisableexcept:
     cargs fede_excepts.l
 
     move.l  fede_excepts(sp), d0
     and.l   #FE_ALL_EXCEPT, d0
-    not.l   d0
+    lsl.l   #8, d0
+    not.l   d0              ; ~(excepts << 8): keeps the rounding and precision mode
     
     move.l  d2, -(sp)
     fmove.l fpcr, d1
     move.l  d1, d2
-    lsl.l   #8, d0
     and.l   d0, d1
     fmove.l d1, fpcr
 

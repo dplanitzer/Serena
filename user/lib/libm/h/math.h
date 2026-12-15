@@ -14,13 +14,30 @@
  * $FreeBSD: src/lib/msun/src/openlibm.h,v 1.82 2011/11/12 19:55:48 theraven Exp $
  */
 
-#include <_cmndef.h>
-
-#define OPENLIBM_ONLY_THREAD_SAFE 1
-#define __BSD_VISIBLE 1
-
 #ifndef _MATH_H
 #define	_MATH_H
+
+#include <_cmndef.h>
+
+// Serena: the BSD/XSI extensions (M_PI, j0(), sincos(), etc) are only visible
+// if _POSIX_SOURCE is defined. The C standard does not allow math.h to declare
+// these names.
+#ifndef __BSD_VISIBLE
+#ifdef _POSIX_SOURCE
+#define __BSD_VISIBLE 1
+#else
+#define __BSD_VISIBLE 0
+#endif
+#endif
+
+// Serena: vbcc does not support symbol aliases. The long double functions are
+// instead implemented as wrappers around the double functions (long double ==
+// double on vbcc; see src/vbcc). Make the openlibm alias macros expand to a
+// harmless declaration when libm itself is compiled.
+#if defined(__VBCC__) && defined(__LIBM_BUILD__)
+#define openlibm_weak_reference(sym, alias)     extern int __olm_no_alias
+#define openlibm_strong_reference(sym, alias)   extern int __olm_no_alias
+#endif
 
 #if (defined(_WIN32) || defined (_MSC_VER)) && !defined(__WIN32__)
     #define __WIN32__
@@ -73,8 +90,10 @@ extern const union __nan_un {
 #endif
 
 #if __ISO_C_VISIBLE >= 1999
-#define	FP_ILOGB0	(-INT_MAX)
-#define	FP_ILOGBNAN	INT_MAX
+// Serena: literal values because math.h may not depend on limits.h (int is 32
+// bits wide)
+#define	FP_ILOGB0	(-2147483647)
+#define	FP_ILOGBNAN	2147483647
 
 #ifdef __MATH_BUILTIN_CONSTANTS
 #define	HUGE_VALF	__builtin_huge_valf()
@@ -90,7 +109,7 @@ extern const union __nan_un {
 #else
 #define	INFINITY	HUGE_VALF
 //#define	NAN		(__nan.__uf)
-#define NAN         (0f/0f)
+#define NAN         (0.0f/0.0f)
 #endif
 #endif /* __MATH_BUILTIN_CONSTANTS */
 
@@ -98,7 +117,7 @@ extern const union __nan_un {
 #define	MATH_ERREXCEPT  2
 #define	math_errhandling	MATH_ERREXCEPT
 
-#define	FP_FAST_FMAF	1
+// Serena: fma() and fmaf() are implemented in software
 #ifdef __ia64__
 #define	FP_FAST_FMA	1
 #define	FP_FAST_FMAL	1
@@ -154,9 +173,11 @@ extern const union __nan_un {
     : (sizeof (x) == sizeof (double)) ? __signbit(x)	\
     : __signbitl(x))
 
-//VBS
-//typedef	__double_t	double_t;
-//typedef	__float_t	float_t;
+// Serena: FLT_EVAL_METHOD is 2 (expressions are evaluated in the 68881/68882
+// extended precision registers) and thus both types are long double. Note that
+// long double == double on vbcc.
+typedef long double float_t;
+typedef long double double_t;
 #endif /* __ISO_C_VISIBLE >= 1999 */
 
 /*
@@ -179,9 +200,8 @@ extern const union __nan_un {
 
 #define	MAXFLOAT	((float)3.40282346638528860e+38)
 
-#ifndef OPENLIBM_ONLY_THREAD_SAFE
-extern int signgam;
-#endif
+// Serena: libm is built with OPENLIBM_ONLY_THREAD_SAFE and does not provide
+// 'signgam'. Use lgamma_r() instead.
 #endif /* __BSD_VISIBLE || __XSI_VISIBLE */
 
 #if __BSD_VISIBLE
@@ -418,7 +438,7 @@ extern void	sincosf(float, float *, float *);
 /*
  * long double versions of ISO/POSIX math functions
  */
-#if __ISO_C_VISIBLE >= 1999 && !defined(__VBCC__)
+#if __ISO_C_VISIBLE >= 1999
 extern long double	acoshl(long double);
 extern long double	acosl(long double);
 extern long double	asinhl(long double);
@@ -481,7 +501,7 @@ extern long double	truncl(long double);
 #endif /* __ISO_C_VISIBLE >= 1999 */
 
 /* Reentrant version of lgammal. */
-#if __BSD_VISIBLE && !defined(__VBCC__)
+#if __BSD_VISIBLE
 extern long double	lgammal_r(long double, int *);
 
 /*

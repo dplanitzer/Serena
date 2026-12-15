@@ -44,6 +44,23 @@
 #define DBL_WIDTH       64
 
 
+#ifdef __VBCC__
+// vbcc: long double is the same type as double
+#define LDBL_MANT_DIG   DBL_MANT_DIG
+#define LDBL_EPSILON    2.2204460492503131e-16L
+#define LDBL_DIG        DBL_DIG
+
+#define LDBL_MIN_EXP    DBL_MIN_EXP
+#define LDBL_MIN        2.2250738585072014e-308L
+#define LDBL_MIN_10_EXP DBL_MIN_10_EXP
+
+#define LDBL_MAX_EXP    DBL_MAX_EXP
+#define LDBL_MAX        1.7976931348623157e+308L
+#define LDBL_MAX_10_EXP DBL_MAX_10_EXP
+
+#define LDBL_WIDTH      DBL_WIDTH
+#else
+// 68881/68882 extended precision
 #define LDBL_MANT_DIG   64
 #define LDBL_EPSILON    1.0842021724855044340e-19L
 #define LDBL_DIG        18
@@ -57,6 +74,7 @@
 #define LDBL_MAX_10_EXP 4932
 
 #define LDBL_WIDTH      96
+#endif
 
 
 #if defined(__M68K__) || defined(__i386__)

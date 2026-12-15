@@ -57,7 +57,9 @@ extern int fesetenv(const fenv_t* _Nonnull envp);
 extern int feupdateenv(const fenv_t* _Nonnull envp);
 
 
-#if __BSD_VISIBLE
+// Extensions: enable/disable exception traps. Return the previously enabled
+// exceptions.
+#ifdef _POSIX_SOURCE
 extern int feenableexcept(int excepts);
 extern int fedisableexcept(int excepts);
 #endif
