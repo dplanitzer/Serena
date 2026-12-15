@@ -11,20 +11,14 @@
 #include <errno.h>
 #include <flowterm.h>
 #include <limits.h>
+#include <stdarg.h>
 #include <stdbool.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <stdnoreturn.h>
 #include <string.h>
-#include <time.h>
-#include <serena/dir.h>
-#include <serena/fd.h>
 #include <serena/file.h>
-#include <serena/disk.h>
-#include <serena/filesystem.h>
-#include <serena/process.h>
 #include <serena/uid.h>
-#include "sefs_init.h"
+#include "cmds.h"
 
 typedef struct di_permissions_spec {
     fs_perms_t  p;
@@ -39,7 +33,6 @@ typedef struct di_owner_spec {
 
 
 
-static char path_buf[PATH_MAX];
 static const char* gArgv_Zero = "";
 
 _Noreturn static void vfatal(const char* _Nonnull fmt, va_list ap)
@@ -56,320 +49,6 @@ _Noreturn static void fatal(const char* _Nonnull fmt, ...)
     va_start(ap, fmt);
     vfatal(fmt, ap);
     va_end(ap);
-}
-
-
-////////////////////////////////////////////////////////////////////////////////
-// MARK: -
-// MARK: Commands
-////////////////////////////////////////////////////////////////////////////////
-
-static errno_t block_write(intptr_t fd, const void* _Nonnull buf, blkno_t blockAddr, size_t blockSize)
-{
-    // Note that sefs_init() writes the blocks in ascending order starting at
-    // block #0 and thus 'blockAddr' always matches the current file position
-    if (fwrite(buf, blockSize, 1, (FILE*)fd) == 1) {
-        return EOK;
-    }
-    else {
-        return errno;
-    }
-}
-
-// The functions below follow the standard C error model: they return 0 on
-// success and -1 with errno set on failure. Cleanup code that runs after a
-// failure saves and restores errno since it may overwrite it.
-
-static int wipe_disk(int ioc, const disk_info_t* _Nonnull ip)
-{
-    const size_t trackCount = ip->cylinders * ip->heads;
-    bool didShowProgress = false;
-    int r = 0;
-    
-    ft_cursor(FT_OFF);
-    ft_flush();
-
-    // Try format_disk() first
-    if (fd_cntl(ioc, IOCMD_DISK_FORMAT, 0) != 0) {
-        if (errno == ENOTSUP) {
-            // Try formatting individual tracks next
-            r = (fd_seek(ioc, 0ll, SEEK_SET) < 0) ? -1 : 0;
-            didShowProgress = (r == 0 && trackCount > 0);
-
-            for (size_t t = 0; r == 0 && t < trackCount; t++) {
-                printf("Formatting track: %u of %u\r", (unsigned)(t + 1), (unsigned)trackCount);
-                ft_flush();
-        
-                r = fd_cntl(ioc, IOCMD_DISK_FORMAT_TRACK, 0);
-            }
-        }
-        else {
-            r = -1;
-        }
-    }
-
-    const errno_t saved_err = errno;
-    if (didShowProgress) {
-        // Move past the progress line
-        putchar('\n');
-    }
-    ft_cursor(FT_ON);
-    ft_flush();
-    errno = saved_err;
-
-    return (r == 0) ? 0 : -1;
-}
-
-static int cmd_format(bool bQuick, fs_perms_t rootDirPerms, uid_t rootDirUid, gid_t rootDirGid, const char* _Nonnull label, const char* _Nonnull diskPath)
-{
-    FILE* fp = fopen(diskPath, "r+");
-    disk_info_t info;
-    int r = 0;
-
-    if (fp == NULL) {
-        return -1;
-    }
-
-    const int fd = fileno(fp);
-    setbuf(fp, NULL);
-
-    if (fd_cntl(fd, IOCMD_DISK_SENSE) != 0 || fd_cntl(fd, IOCMD_DISK_MEDIA, &info) != 0) {
-        r = -1;
-    }
-
-    if (r == 0 && !bQuick) {
-        r = wipe_disk(fd, &info);
-        if (r == 0 && fd_seek(fd, 0ll, SEEK_SET) < 0) {
-            r = -1;
-        }
-    }
-
-    if (r == 0) {
-        nanotime_t now;
-
-        // XXX consider switching to the clock API for more precision
-        now.tv_sec = time(NULL);
-        now.tv_nsec = 0;
-
-        puts("Initializing filesystem...");
-        const errno_t err = sefs_init((intptr_t)fp, block_write, info.sectorsPerTrack * info.heads * info.cylinders, info.sectorSize, &now, rootDirUid, rootDirGid, rootDirPerms, label);
-        if (err != EOK) {
-            errno = err;
-            r = -1;
-        }
-    }
-
-    if (r == 0) {
-        r = (fclose(fp) == 0) ? 0 : -1;
-    }
-    else {
-        const errno_t saved_err = errno;
-        fclose(fp);
-        errno = saved_err;
-    }
-
-    if (r == 0) {
-        puts("Done");
-    }
-
-    return r;
-}
-
-
-// Returns the fsid of the current working directory if 'path' is an empty string
-// and of the filesystem that owns path otherwise.
-static int get_fsid(const char* _Nonnull path, fsid_t* _Nonnull pOutFsid)
-{
-    fs_attr_t attr;
-    const char* p = path;
-
-    if (*p == '\0') {
-        if (proc_cwd(path_buf, PATH_MAX) != 0) {
-            return -1;
-        }
-        p = path_buf;
-    }
-
-
-    if (fs_attr(NULL, p, &attr) != 0) {
-        return -1;
-    }
-
-    *pOutFsid = attr.fsid;
-    return 0;
-}
-
-static int cmd_fsid(const char* _Nonnull path)
-{
-    fsid_t fsid;
-
-    if (get_fsid(path, &fsid) != 0) {
-        return -1;
-    }
-
-    printf("%u\n", fsid);
-    return 0;
-}
-
-
-static int print_reg_info(const fs_basic_info_t* _Nonnull info)
-{
-    const uint64_t size = (uint64_t)info->capacity * (uint64_t)info->blockSize;
-    // XXX round up to the next %
-    const unsigned fullPerc = (info->capacity > 0) ? (unsigned)((uint64_t)info->count * 100ull / (uint64_t)info->capacity) : 0;
-    const char* status;
-    char diskName[32];
-    char volLabel[64];
-
-    if (fs_property(info->fsid, FS_PROP_DISKPATH, diskName, sizeof(diskName)) != 0) {
-        return -1;
-    }
-    if (fs_property(info->fsid, FS_PROP_LABEL, volLabel, sizeof(volLabel)) != 0) {
-        return -1;
-    }
-
-
-    if ((info->flags & FS_FLAG_READ_ONLY) == FS_FLAG_READ_ONLY) {
-        status = "Read Only";
-    }
-    else {
-        status = "Read/Write";
-    }
-
-
-    // XX formatting
-    puts("Disk ID Size   Used   Free Full Status Type Name");
-    printf("%s %u %lluK %zu %zu %u%% %s %s %s\n", diskName, info->fsid, size / 1024ull, info->count, info->capacity - info->count, fullPerc, status, info->type, volLabel);
-
-    return 0;
-}
-
-static int print_cat_info(const fs_basic_info_t* _Nonnull info)
-{
-    char catName[32];
-
-    if (fs_property(info->fsid, FS_PROP_CATALOG, catName, sizeof(catName)) != 0) {
-        return -1;
-    }
-
-    puts("Catalog ID");
-    printf("%s       %u\n", catName, info->fsid);
-
-    return 0;
-}
-
-static int cmd_info(const char* _Nonnull path)
-{
-    fs_basic_info_t info;
-    fsid_t fsid;
-
-    if (get_fsid(path, &fsid) != 0) {
-        return -1;
-    }
-    if (fs_info(fsid, FS_INFO_BASIC, &info) != 0) {
-        return -1;
-    }
-
-    if ((info.flags & FS_FLAG_CATALOG) == FS_FLAG_CATALOG) {
-        return print_cat_info(&info);
-    }
-    else {
-        return print_reg_info(&info);
-    }
-}
-
-
-static int cmd_geometry(const char* _Nonnull path)
-{
-    char buf[32];
-    disk_info_t di;
-    bool isRawDisk = false;
-    int r;
-
-    // An empty path selects the filesystem of the current working directory
-    if (*path != '\0') {
-        fs_attr_t attr;
-
-        if (fs_attr(NULL, path, &attr) != 0) {
-            return -1;
-        }
-        isRawDisk = (attr.file_type == FS_FTYPE_DEV);
-    }
-
-    if (isRawDisk) {
-        const int fd = fs_open(NULL, path, O_RDONLY);
-
-        if (fd < 0) {
-            return -1;
-        }
-
-        r = fd_cntl(fd, IOCMD_DISK_MEDIA, &di);
-        const errno_t saved_err = errno;
-        fd_close(fd);
-        errno = saved_err;
-    }
-    else {
-        fsid_t fsid;
-
-        if (get_fsid(path, &fsid) != 0) {
-            return -1;
-        }
-
-        if (fs_property(fsid, FS_PROP_DISKPATH, buf, sizeof(buf)) != 0) {
-            return -1;
-        }
-        path = buf;
-
-        r = fs_info(fsid, FS_INFO_DISK, &di);
-    }
-
-
-    // XX formatting
-    if (r == 0) {
-        puts("Disk Cylinders Heads Sectors/Track Sectors/Disk Sector Size");
-        printf("%s  %zu  %zu  %zu  %zu  %zu\n", path, di.cylinders, di.heads, di.sectorsPerTrack, di.sectorsPerDisk, di.sectorSize);
-    }
-    else if (errno == ENOMEDIUM) {
-        puts("Disk");
-        printf("%s  no disk in drive\n", path);
-    }
-    else {
-        return -1;
-    }
-
-    return 0;
-}
-
-
-static void sense_disk(const char* _Nonnull diskPath)
-{
-    const int fd = fs_open(NULL, diskPath, O_RDONLY);
-
-    if (fd >= 0) {
-        fd_cntl(fd, IOCMD_DISK_SENSE);
-        fd_close(fd);
-    }
-}
-
-static int cmd_mount(const char* _Nonnull diskPath, const char* _Nonnull atPath)
-{
-    // Best effort: update the drive state in case the disk was changed. The
-    // mount below reports any problem with the disk.
-    sense_disk(diskPath);
-
-    return fs_mount(FS_MOUNT_SEFS, diskPath, atPath, "");
-}
-
-
-static int cmd_unmount(const char* _Nonnull atPath, bool doForce)
-{
-    int flags = 0;
-
-    if (doForce) {
-        flags |= FS_UNMOUNT_FORCE;
-    }
-
-    return fs_unmount(atPath, flags);
 }
 
 
@@ -587,7 +266,7 @@ int main(int argc, char* argv[])
     }
 
 
-    const errno_t err = errno;
+    const int err = errno;
     ft_cleanup();
 
     if (r != 0) {
