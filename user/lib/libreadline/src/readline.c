@@ -120,7 +120,7 @@ static void rl_set_max_history_count(rl_t _Nonnull self, size_t capacity)
     rl_delete_history(self);
 
     self->history = calloc(capacity, sizeof(char*));
-    self->historyCapacity = capacity;
+    self->historyCapacity = (self->history) ? capacity : 0;
     self->historyCount = 0;
     self->historyIndex = 0;
 }
@@ -196,7 +196,7 @@ static void rl_push_history(rl_t _Nonnull self, char* _Nonnull pLine)
     // Only add 'pLine' if it isn't empty or purely whitespace
     bool isUseful = false;
     for (size_t i = 0; pLine[i] != '\0'; i++) {
-        if (!isspace(pLine[i])) {
+        if (!isspace((unsigned char)pLine[i])) {
             isUseful = true;
             break;
         }
@@ -257,7 +257,9 @@ static void rl_history_down(rl_t _Nonnull self)
     if (self->historyIndex < self->historyCount) {
         rl_set_line(self, self->history[self->historyIndex]);
     } else {
-        rl_set_line(self, self->savedLine);
+        // 'savedLine' is NULL if the line was empty and unchanged when the user
+        // moved up into the history
+        rl_set_line(self, (self->savedLine) ? self->savedLine : "");
         free(self->savedLine);
         self->savedLine = NULL;
     }
@@ -270,7 +272,8 @@ static void rl_save_line_if_dirty(rl_t _Nonnull self)
 {
     if (self->isDirty) {
         free(self->savedLine);
-        self->savedLine = strdup(self->line);
+        // The line buffer is padded with spaces: save just the text
+        self->savedLine = strndup(self->line, self->textLastCol + 1);
         self->isDirty = false;
     }
 }
@@ -330,7 +333,8 @@ static void rl_cursor_bol(rl_t _Nonnull self)
 static void rl_cursor_eol(rl_t _Nonnull self)
 {
     self->cursorX = __min(self->textLastCol + 1, self->lineLastCol);
-    ft_movetox(self->inputAreaFirstCol + self->textLastCol + 1 + 1);}
+    ft_movetox(self->inputAreaFirstCol + self->cursorX + 1);
+}
 
 static void rl_cursor_left(rl_t _Nonnull self)
 {
@@ -456,27 +460,27 @@ static int rl_layout(rl_t _Nonnull self)
 
     self->inputAreaFirstCol = self->promptX + self->promptWidth;
 
-    const int lineLength = ((self->lrWidth >= 0) ? self->lrWidth : w) - self->promptWidth;
-    const size_t lineCapacity = lineLength + 1;
+    // The input area is at least one column wide, even if the prompt is as
+    // wide as the line reader or wider (the input area is then off-screen)
+    int lineLength = ((self->lrWidth >= 0) ? self->lrWidth : w) - self->promptWidth;
+    if (lineLength < 1) {
+        lineLength = 1;
+    }
+    const int lineCapacity = lineLength + 1;
 
     if (lineCapacity > 2048) {
         errno = EINVAL;
         return -1;
     }
 
-    if (self->line) {
-        if (self->lineCapacity < lineCapacity) {
-            self->line = realloc(self->line, lineCapacity);
-            self->lineCapacity = lineCapacity;
+    if (self->lineCapacity < lineCapacity) {
+        char* nl = realloc(self->line, lineCapacity);
+
+        if (nl == NULL) {
+            errno = ENOMEM;
+            return -1;
         }
-    }
-    else if (lineCapacity > 0) {
-        self->line = malloc(lineCapacity);
-        self->lineCapacity = lineCapacity;
-    }
-    else {
-        free(self->line);
-        self->line = NULL;
+        self->line = nl;
         self->lineCapacity = lineCapacity;
     }
 
@@ -501,15 +505,15 @@ const char* _Nonnull rl_readline(rl_t _Nonnull self)
     }
 
     // Clear the input line
-    if (self->lineCapacity > 0) {
-        memset(self->line, ' ', self->lineLastCol);
-        self->line[self->lineLastCol + 1] = '\0';
-    }
+    memset(self->line, ' ', self->lineLastCol + 1);
+    self->line[self->lineLastCol + 1] = '\0';
     self->cursorX = 0;
     self->textLastCol = -1;
 
     self->isDirty = false;
     self->historyIndex = self->historyCount;
+    free(self->savedLine);
+    self->savedLine = NULL;
 
 
     // Replace mode, auto-wrap off, cursor on, reset character attributes
@@ -530,6 +534,7 @@ const char* _Nonnull rl_readline(rl_t _Nonnull self)
 
         switch (ch) {
             case '\n':
+            case FT_CHAR_KEYPAD_ENTER:
             case EOF:
                 done = true;
                 break;
@@ -593,7 +598,6 @@ const char* _Nonnull rl_readline(rl_t _Nonnull self)
             case FT_CHAR_KEYPAD_1:
             case FT_CHAR_KEYPAD_2:
             case FT_CHAR_KEYPAD_3:
-            case FT_CHAR_KEYPAD_ENTER:
             case FT_CHAR_KEYPAD_0:
             case FT_CHAR_KEYPAD_PERIOD:
             case FT_CHAR_KEYPAD_MUL:
@@ -602,7 +606,8 @@ const char* _Nonnull rl_readline(rl_t _Nonnull self)
                 break;
 
             default:
-                if (isprint(ch)) {
+                // flowterm returns special keys as Unicode PUA code points
+                if (ch >= 0 && ch < 256 && isprint(ch)) {
                     rl_input_char(self, ch);
                 }
                 break;
