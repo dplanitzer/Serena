@@ -7,7 +7,10 @@
 //
 
 #include <clap.h>
+#include <errno.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <serena/host.h>
 
 
@@ -24,16 +27,30 @@ static void print_68k(cpu_subtype_t subtype)
     static const char* g_68k_cpu_name[k68k_family_count] = {
         "68000", "68010", "68020", "68030", "68040", "68060"
     };
-    const int family = cpu_68k_family(subtype) - 1;
-    const char* ipu_str = (family < k68k_family_count) ? g_68k_cpu_name[family] : "??";
+    const int family = cpu_68k_family(subtype);
+    const int fpu = cpu_68k_fpu(subtype);
+    const char* ipu_str;
+
+    if (family == CPU_FAMILY_68040 && fpu == CPU_FPU_NONE) {
+        ipu_str = "68LC040";
+    }
+    else if (family == CPU_FAMILY_68060 && fpu == CPU_FPU_NONE) {
+        ipu_str = "68LC060";
+    }
+    else if (family >= 1 && family <= k68k_family_count) {
+        ipu_str = g_68k_cpu_name[family - 1];
+    }
+    else {
+        ipu_str = "??";
+    }
 
 
     #define k68k_fpu_count 5
     static const char* g_68k_fpu_name[k68k_fpu_count] = {
         "", "68881", "68882", "", ""
     };
-    const int fpu = cpu_68k_fpu(subtype);
-    const char* fpu_str = (fpu < k68k_fpu_count) ? g_68k_fpu_name[fpu] : "??";
+    // The 68040 and 68060 FPUs are built into the CPU and thus not listed
+    const char* fpu_str = (fpu >= 0 && fpu < k68k_fpu_count) ? g_68k_fpu_name[fpu] : "??";
 
     fputs(ipu_str, stdout);
     if (*fpu_str != '\0') {
@@ -50,6 +67,7 @@ int main(int argc, char* argv[])
     clap_parse(0, params, argc, argv);
 
     if (host_info(HOST_INFO_BASIC, &info) != 0) {
+        clap_error(argv[0], "%s", strerror(errno));
         return EXIT_FAILURE;
     }
 
