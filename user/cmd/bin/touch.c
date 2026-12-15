@@ -9,6 +9,7 @@
 #include <clap.h>
 #include <errno.h>
 #include <stdbool.h>
+#include <stdlib.h>
 #include <string.h>
 #include <serena/dir.h>
 #include <serena/file.h>
@@ -52,11 +53,16 @@ static int touch(const char* _Nonnull path)
     }
     else if (errno == ENOENT) {
         // File does not exist. Create one
-        int fd = fs_create_file(NULL, path, O_EXCL|O_RDWR, 0666);
+        const int fd = fs_create_file(NULL, path, O_EXCL|O_WRONLY, 0666);
 
         if (fd >= 0) {
             fd_close(fd);
             return 0;
+        }
+        else if (errno == EEXIST) {
+            // Someone else created the file in the meantime. Update its
+            // timestamp(s) instead
+            return fs_settimes(NULL, path, times);
         }
         else {
             return -1;
@@ -76,7 +82,6 @@ int main(int argc, char* argv[])
     for (size_t i = 0; i < paths.count; i++) {
         const char* path = paths.strings[i];
 
-        errno = 0;
         if (touch(path) != 0) {
             clap_error(argv[0], "%s: %s", path, strerror(errno));
             hasError = true;
