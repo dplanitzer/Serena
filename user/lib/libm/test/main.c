@@ -6,6 +6,7 @@
 //  Copyright © 2026 Dietmar Planitzer. All rights reserved.
 //
 
+#include <stdbool.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -15,6 +16,7 @@ extern void fenv_arith_test(int argc, char *argv[]);
 extern void fenv_env_test(int argc, char *argv[]);
 extern void fenv_except_test(int argc, char *argv[]);
 extern void fenv_flag_test(int argc, char *argv[]);
+extern void fenv_raise_trap_test(int argc, char *argv[]);
 extern void fenv_round_test(int argc, char *argv[]);
 extern void fenv_traps_test(int argc, char *argv[]);
 extern void m_bsd_test(int argc, char *argv[]);
@@ -29,23 +31,25 @@ typedef void (*test_func_t)(int argc, char *argv[]);
 typedef struct test {
     const char* name;
     test_func_t func;
+    bool        inAll;  // false -> test ends the process; run it only by name
 } test_t;
 
 
 static const test_t gTests[] = {
-    {"bsd", m_bsd_test},
-    {"fenv_arith", fenv_arith_test},
-    {"fenv_env", fenv_env_test},
-    {"fenv_except", fenv_except_test},
-    {"fenv_flag", fenv_flag_test},
-    {"fenv_round", fenv_round_test},
-    {"fenv_traps", fenv_traps_test},
-    {"ldexp", m_ldexp_test},
-    {"long_double", m_long_double_test},
-    {"nexttoward", m_nexttoward_test},
-    {"types", m_types_test},
+    {"bsd", m_bsd_test, true},
+    {"fenv_arith", fenv_arith_test, true},
+    {"fenv_env", fenv_env_test, true},
+    {"fenv_except", fenv_except_test, true},
+    {"fenv_flag", fenv_flag_test, true},
+    {"fenv_raise_trap", fenv_raise_trap_test, false},
+    {"fenv_round", fenv_round_test, true},
+    {"fenv_traps", fenv_traps_test, true},
+    {"ldexp", m_ldexp_test, true},
+    {"long_double", m_long_double_test, true},
+    {"nexttoward", m_nexttoward_test, true},
+    {"types", m_types_test, true},
 
-    {"", NULL}
+    {"", NULL, false}
 };
 
 
@@ -71,8 +75,10 @@ int main(int argc, char *argv[])
 
     if (!strcmp(name, "all")) {
         while(test->func) {
-            printf("Running Test: %s\n", test->name);
-            test->func(argc, argv);
+            if (test->inAll) {
+                printf("Running Test: %s\n", test->name);
+                test->func(argc, argv);
+            }
             test++;
         }
 

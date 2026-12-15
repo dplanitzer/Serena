@@ -92,13 +92,65 @@ _feclearexcept:
 
 ;-------------------------------------------------------------------------------
 ; int feraiseexcept(int excepts)
-; int fesetexcept(int excepts)
-; Note that this sets the accrued exception flags without triggering a trap.
+; Raises the exceptions by executing FPU operations that trigger them. Thus an
+; exception whose trap is enabled (feenableexcept()) traps. The exceptions are
+; raised in the order invalid, divide-by-zero, overflow, underflow, inexact.
+; Raising overflow or underflow also raises inexact. Operands are loaded from
+; memory because FPU immediate operands are not supported by the 68060. Every
+; operation is followed by a FNOP to force the FPU to report a pending trap
+; right here rather than at some later FPU instruction in the caller.
+; Uses only the scratch registers d0 and fp0.
 _feraiseexcept:
-_fesetexcept:
     cargs fere_excepts.l
 
     move.l  fere_excepts(sp), d0
+
+    btst    #5, d0                  ; FE_INVALID: 0 / 0
+    beq.s   .1
+    fmove.x __FeXZero, fp0
+    fdiv.x  fp0, fp0
+    fnop
+
+.1:
+    btst    #2, d0                  ; FE_DIVBYZERO: 1 / 0
+    beq.s   .2
+    fmove.x __FeXOne, fp0
+    fdiv.x  __FeXZero, fp0
+    fnop
+
+.2:
+    btst    #4, d0                  ; FE_OVERFLOW: max * max
+    beq.s   .3
+    fmove.x __FeXMax, fp0
+    fmul.x  fp0, fp0
+    fnop
+
+.3:
+    btst    #3, d0                  ; FE_UNDERFLOW: min * min
+    beq.s   .4
+    fmove.x __FeXMin, fp0
+    fmul.x  fp0, fp0
+    fnop
+
+.4:
+    btst    #1, d0                  ; FE_INEXACT: 1 / 3
+    beq.s   .5
+    fmove.x __FeXOne, fp0
+    fdiv.x  __FeXThree, fp0
+    fnop
+
+.5:
+    moveq.l #0, d0
+    rts
+
+
+;-------------------------------------------------------------------------------
+; int fesetexcept(int excepts)
+; Sets the accrued exception flags without triggering a trap.
+_fesetexcept:
+    cargs fese_excepts.l
+
+    move.l  fese_excepts(sp), d0
     and.l   #FE_ALL_EXCEPT, d0
     lsl.l   #_FE_ACCRUED_SHIFT, d0
     fmove.l fpsr, d1
@@ -359,3 +411,16 @@ __FeDflMode:
 
 __FeDflEnv:
     dc.l    0, 0
+
+; Extended precision operands for feraiseexcept()
+    cnop    0, 4
+__FeXZero:
+    dc.l    $00000000, $00000000, $00000000
+__FeXOne:
+    dc.l    $3fff0000, $80000000, $00000000
+__FeXThree:
+    dc.l    $40000000, $c0000000, $00000000
+__FeXMax:                           ; largest finite extended value
+    dc.l    $7ffe0000, $ffffffff, $ffffffff
+__FeXMin:                           ; smallest normalized extended value
+    dc.l    $00010000, $80000000, $00000000

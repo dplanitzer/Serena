@@ -9,6 +9,9 @@
 #include <fenv.h>
 #include <float.h>
 #include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <serena/exception.h>
 #include "asserts.h"
 
 static const int gExcepts[] = {
@@ -16,6 +19,13 @@ static const int gExcepts[] = {
 };
 #define EXCEPT_COUNT    (sizeof(gExcepts) / sizeof(gExcepts[0]))
 
+
+// feraiseexcept() executes real FPU operations and thus overflow and underflow
+// also raise inexact
+static int _raised(int e)
+{
+    return (e & (FE_OVERFLOW | FE_UNDERFLOW)) ? e | FE_INEXACT : e;
+}
 
 // Raising, testing and clearing individual exceptions. Each one must map to
 // its own FPSR accrued exception bit.
@@ -31,20 +41,21 @@ void fenv_except_test(int argc, char *argv[])
         assert_int_eq(0, fetestexcept(FE_ALL_EXCEPT));
 
         assert_int_eq(0, feraiseexcept(e));
-        assert_int_eq(e, fetestexcept(FE_ALL_EXCEPT));
+        assert_int_eq(_raised(e), fetestexcept(FE_ALL_EXCEPT));
         assert_int_eq(e, fetestexcept(e));
 
-        assert_int_eq(0, feclearexcept(e));
+        assert_int_eq(0, feclearexcept(FE_ALL_EXCEPT));
         assert_int_eq(0, fetestexcept(FE_ALL_EXCEPT));
 
+        // fesetexcept() sets exactly the requested flags
         assert_int_eq(0, fesetexcept(e));
         assert_int_eq(e, fetestexcept(FE_ALL_EXCEPT));
     }
 
     // Clearing one exception keeps the others
     feclearexcept(FE_ALL_EXCEPT);
-    feraiseexcept(FE_INVALID | FE_OVERFLOW);
-    feclearexcept(FE_OVERFLOW);
+    feraiseexcept(FE_INVALID | FE_DIVBYZERO);
+    feclearexcept(FE_DIVBYZERO);
     assert_int_eq(FE_INVALID, fetestexcept(FE_ALL_EXCEPT));
 
     feclearexcept(FE_ALL_EXCEPT);
@@ -153,7 +164,7 @@ void fenv_env_test(int argc, char *argv[])
     // fegetenv()/fesetenv()
     feclearexcept(FE_ALL_EXCEPT);
     fesetround(FE_UPWARD);
-    feraiseexcept(FE_OVERFLOW);
+    fesetexcept(FE_OVERFLOW);
     assert_int_eq(0, fegetenv(&env));
     fesetround(FE_TONEAREST);
     feclearexcept(FE_ALL_EXCEPT);
@@ -182,4 +193,45 @@ void fenv_env_test(int argc, char *argv[])
     assert_int_eq(FE_DOWNWARD, fegetround());
 
     fesetenv(FE_DFL_ENV);
+}
+
+
+static int _fenv_trap_handler(void* arg, const excpt_info_t* _Nonnull ei)
+{
+    if (ei->code == EXCPT_FLT_DIVIDE_BY_ZERO) {
+        printf("trapped: code: %d, cpu_code: %d, PC: %p\n", ei->code, ei->cpu_code, ei->pc);
+        puts("ok");
+
+        // Exit instead of returning because the FPU would re-trap on return
+        // unless the handler clears the pending exception in the FPU state
+        _Exit(EXIT_SUCCESS);
+        /* NOT REACHED */
+    }
+
+    return EXCPT_ABORT_EXECUTION;
+}
+
+// feraiseexcept() must trap if the trap for the exception is enabled. This test
+// ends the process from inside the exception handler and is thus not part of
+// 'all'.
+void fenv_raise_trap_test(int argc, char *argv[])
+{
+    excpt_handler_t h;
+
+    h.func = _fenv_trap_handler;
+    h.arg = NULL;
+    assert_ok(excpt_sethandler(0, &h, NULL));
+
+    feclearexcept(FE_ALL_EXCEPT);
+    feenableexcept(FE_DIVBYZERO);
+
+    // Must not trap: only fesetexcept() is used
+    fesetexcept(FE_DIVBYZERO);
+    feclearexcept(FE_ALL_EXCEPT);
+
+    feraiseexcept(FE_DIVBYZERO);
+
+    // -> should not get here
+    fedisableexcept(FE_ALL_EXCEPT);
+    Assert(__func__, __LINE__, "feraiseexcept(FE_DIVBYZERO) did not trap");
 }

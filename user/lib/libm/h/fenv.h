@@ -44,6 +44,11 @@ extern const fenv_t _FeDflEnv;
 
 extern int feclearexcept(int excepts);
 extern int fegetexceptflag(fexcept_t* _Nonnull flagp, int excepts);
+// Raises the exceptions by executing FPU operations that trigger them. An
+// exception whose trap is enabled with feenableexcept() traps and is reported
+// to the process as an EXCPT_FLT_XXX exception. Raising FE_OVERFLOW or
+// FE_UNDERFLOW also raises FE_INEXACT. Use fesetexcept() to set the exception
+// flags without triggering traps.
 extern int feraiseexcept(int excepts);
 extern int fesetexceptflag(const fexcept_t* _Nonnull flagp, int excepts);
 extern int fetestexcept(int excepts);
