@@ -14,6 +14,10 @@
 #include <string.h>
 #include <time.h>
 #include <clap.h>
+#if defined(_WIN32)
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 
 // libtool is built together with the other host tools by tools/Makefile.
@@ -83,6 +87,95 @@ static void cmd_add(const char* libPath, const char** objPaths, size_t nObjPaths
     }
 
     Archive_Write(pArchive, libPath, longNameFormat);
+    Archive_Destroy(pArchive);
+}
+
+// Like cmd_add() but replaces an existing member only if the object file is
+// newer than the member. Object files with a member that is as new or newer
+// are ignored. Object files without a member are appended. The library is only
+// rewritten if at least one member was added or replaced.
+static void cmd_update(const char* libPath, const char** objPaths, size_t nObjPaths, LongNameFormat longNameFormat)
+{
+    Archive* pArchive = NULL;
+    bool isChanged = false;
+    FILE* s = fopen(libPath, "rb");
+
+    if (s) {
+        fclose(s);
+        pArchive = Archive_CreateFromPath(libPath);
+    }
+    else if (errno == ENOENT) {
+        pArchive = Archive_Create();
+        isChanged = true;
+    }
+    else {
+        fatal("Unable to open '%s': %s", libPath, strerror(errno));
+        // NOT REACHED
+    }
+
+    for (size_t i = 0; i < nObjPaths; i++) {
+        ArchiveMember* pNewMember = ArchiveMember_CreateFromPath(objPaths[i]);
+        const ArchiveMember* pOldMember = Archive_FindMember(pArchive, pNewMember->name);
+
+        if (pOldMember == NULL || pNewMember->mtime > pOldMember->mtime) {
+            Archive_AddOrReplaceMember(pArchive, pNewMember);
+            isChanged = true;
+        }
+        else {
+            ArchiveMember_Destroy(pNewMember);
+        }
+    }
+
+    if (isChanged) {
+        Archive_Write(pArchive, libPath, longNameFormat);
+    }
+    Archive_Destroy(pArchive);
+}
+
+// Writes the contents of 'pMember' to stdout
+static void print_member(const ArchiveMember* pMember)
+{
+    if (pMember->size > 0 && fwrite(pMember->data, pMember->size, 1, stdout) != 1) {
+        fatal("write error: %s", strerror(errno));
+        // NOT REACHED
+    }
+}
+
+// Writes the raw contents of the named members, or of all members if 'nNames'
+// is 0, of the library at 'libPath' to stdout. Fails before writing anything if
+// a named member doesn't exist.
+static void cmd_print(const char* libPath, const char** names, size_t nNames)
+{
+    Archive* pArchive = Archive_CreateFromPath(libPath);
+
+    for (size_t i = 0; i < nNames; i++) {
+        if (Archive_FindMember(pArchive, names[i]) == NULL) {
+            fatal("%s: no such member in '%s'", names[i], libPath);
+            // NOT REACHED
+        }
+    }
+
+#if defined(_WIN32)
+    // Don't let the C runtime translate '\n' to '\r\n' in the binary data
+    (void)_setmode(_fileno(stdout), _O_BINARY);
+#endif
+
+    if (nNames > 0) {
+        for (size_t i = 0; i < nNames; i++) {
+            print_member(Archive_FindMember(pArchive, names[i]));
+        }
+    }
+    else {
+        for (size_t i = 0; i < pArchive->count; i++) {
+            print_member(pArchive->members[i]);
+        }
+    }
+
+    if (fflush(stdout) != 0) {
+        fatal("write error: %s", strerror(errno));
+        // NOT REACHED
+    }
+
     Archive_Destroy(pArchive);
 }
 
@@ -251,7 +344,11 @@ CLAP_DECL(params,
         CLAP_VARARG(&paths),
     CLAP_REQUIRED_COMMAND("remove", &cmd_id, "<lib_path> <obj_path ...>", "Removes object files from the library file. Only the filename of an object file path is used to find the member to remove."),
         CLAP_VARARG(&paths),
+    CLAP_REQUIRED_COMMAND("update", &cmd_id, "<lib_path> <obj_path ...>", "Like add but replaces a member only if the object file is newer than the member. Older or equally old object files are ignored."),
+        CLAP_VARARG(&paths),
     CLAP_REQUIRED_COMMAND("extract", &cmd_id, "<lib_path> <member_name ...>", "Extracts the named members, or all members if none are named, from the library file into the current directory. Replaces existing files."),
+        CLAP_VARARG(&paths),
+    CLAP_REQUIRED_COMMAND("print", &cmd_id, "<lib_path> <member_name ...>", "Writes the raw contents of the named members, or of all members if none are named, to standard output."),
         CLAP_VARARG(&paths),
     CLAP_REQUIRED_COMMAND("list", &cmd_id, "<lib_path>", "Lists all object files stored in the library file."),
         CLAP_VARARG(&paths)
@@ -284,12 +381,26 @@ int main(int argc, char* argv[])
         }
         cmd_remove(paths.strings[0], &paths.strings[1], paths.count - 1, kLongNameFormat_BSD);
     }
+    else if (!strcmp("update", cmd_id)) {
+        if (paths.count < 2) {
+            fatal("expected a library name and at least one object file");
+            // not reached
+        }
+        cmd_update(paths.strings[0], &paths.strings[1], paths.count - 1, kLongNameFormat_BSD);
+    }
     else if (!strcmp("extract", cmd_id)) {
         if (paths.count < 1) {
             fatal("expected a library name");
             // not reached
         }
         cmd_extract(paths.strings[0], &paths.strings[1], paths.count - 1);
+    }
+    else if (!strcmp("print", cmd_id)) {
+        if (paths.count < 1) {
+            fatal("expected a library name");
+            // not reached
+        }
+        cmd_print(paths.strings[0], &paths.strings[1], paths.count - 1);
     }
     else if (!strcmp("list", cmd_id)) {
         if (paths.count < 1) {

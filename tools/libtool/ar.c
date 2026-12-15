@@ -439,7 +439,7 @@ static bool ArchiveMember_IsSymbolTable(ArchiveMember* pMember)
     return !strcmp(pMember->name, AR_SYMBOLS_MEMBER_NAME_BSD) || !strcmp(pMember->name, AR_SYMBOLS_MEMBER_NAME_ELF);
 }
 
-static void ArchiveMember_Destroy(ArchiveMember* pMember)
+void ArchiveMember_Destroy(ArchiveMember* pMember)
 {
     if (pMember) {
         free(pMember->name);

@@ -81,6 +81,9 @@ typedef struct Archive {
 // id and group id are taken from the file (the ids are 0 on Windows).
 extern ArchiveMember* ArchiveMember_CreateFromPath(const char* objPath);
 
+// Frees a member that isn't owned by an archive
+extern void ArchiveMember_Destroy(ArchiveMember* pMember);
+
 // Creates an empty archive
 extern Archive* Archive_Create(void);
 
