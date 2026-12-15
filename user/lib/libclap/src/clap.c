@@ -13,12 +13,13 @@
 #include <string.h>
 
 
-static void clap_analyze_params(clap_t* _Nonnull self, clap_param_t* params);
+static bool clap_analyze_params(clap_t* _Nonnull self, clap_param_t* params);
 static void clap_set_params(clap_t* _Nonnull self, int cmdIdx);
 static clap_status_t clap_enforce_required_params(clap_t* _Nonnull self);
 
 
-static void clap_init(clap_t* _Nonnull self, clap_param_t* _Nonnull params, int argc, const char** argv)
+// Returns false if the parser could not be initialized (out of memory)
+static bool clap_init(clap_t* _Nonnull self, clap_param_t* _Nonnull params, int argc, const char** argv)
 {
     memset(self, 0, sizeof(clap_t));
     self->arg_idx = 1;
@@ -29,8 +30,11 @@ static void clap_init(clap_t* _Nonnull self, clap_param_t* _Nonnull params, int 
     self->end_param.long_label = "";
     self->end_param.help = "";
 
-    clap_analyze_params(self, params);
+    if (!clap_analyze_params(self, params)) {
+        return false;
+    }
     clap_set_params(self, -1);
+    return true;
 }
 
 static void clap_deinit(clap_t* _Nullable self)
@@ -44,8 +48,9 @@ static void clap_deinit(clap_t* _Nullable self)
 
 // Analyzes the provided parameter list and figures out which commands it defines.
 // It creates a command table and finds the sections in the parameter list that
-// correspond to the global and per-command parameters. 
-static void clap_analyze_params(clap_t* _Nonnull self, clap_param_t* _Nonnull params)
+// correspond to the global and per-command parameters. Returns false if the
+// command table could not be allocated.
+static bool clap_analyze_params(clap_t* _Nonnull self, clap_param_t* _Nonnull params)
 {
     clap_param_t* p = params;
     const int max_param_count = INT_MAX;
@@ -90,6 +95,9 @@ static void clap_analyze_params(clap_t* _Nonnull self, clap_param_t* _Nonnull pa
     // Collect the command entries
     if (nCmds > 0) {
         self->cmd.entries = calloc(nCmds, sizeof(clap_command_entry_t));
+        if (self->cmd.entries == NULL) {
+            return false;
+        }
         self->cmd.entries_count = nCmds;
         self->cmd.required = isCmdRequired;
 
@@ -112,6 +120,8 @@ static void clap_analyze_params(clap_t* _Nonnull self, clap_param_t* _Nonnull pa
             }
         }
     }
+
+    return true;
 }
 
 // Sets the currently active parameters and command. Sets the global parameters
@@ -195,16 +205,26 @@ static clap_status_t clap_update_int_param_value(clap_t* _Nonnull self, clap_par
     }
 
 
-    errno = 0;
-    *(int*)param->value = (int)strtol(vptr, NULL, 10);
+    char* ep;
 
+    errno = 0;
+    const long val = strtol(vptr, &ep, 10);
+
+    if (ep == vptr || *ep != '\0') {
+        clap_param_error(self->argv[0], param, eo, "expected an integer instead of '%s'", vptr);
+        return EXIT_FAILURE;
+    }
+#if LONG_MAX > INT_MAX
+    if (errno == ERANGE || val < INT_MIN || val > INT_MAX) {
+#else
     if (errno == ERANGE) {
+#endif
         clap_param_error(self->argv[0], param, eo, "integer %s is out of range", vptr);
         return EXIT_FAILURE;
     }
-    else {
-        return EXIT_SUCCESS;
-    }
+
+    *(int*)param->value = (int)val;
+    return EXIT_SUCCESS;
 }
 
 static clap_status_t clap_update_string_param_value(clap_t* _Nonnull self, clap_param_t* _Nonnull param, unsigned int eo, const char* _Nullable eq)
@@ -296,7 +316,9 @@ static clap_status_t clap_update_string_array_param_value(clap_t* _Nonnull self,
     array->count = endIdx - startIdx;
 
     if (array->count == 0) {
-        return EXIT_SUCCESS;
+        // E.g. only a '--' or a label right after the array label
+        clap_param_error(self->argv[0], param, eo, "expected at least one string");
+        return EXIT_FAILURE;
     }
 
     if (dashDashIdx < startIdx || dashDashIdx >= endIdx) {
@@ -308,8 +330,11 @@ static clap_status_t clap_update_string_array_param_value(clap_t* _Nonnull self,
         int j = 0;
 
         array->count--;
+        // Note that this array is never freed (see CLAP_STRING_ARRAY in clap.h)
         array->strings = malloc(sizeof(char*) * array->count);
         if (array->strings == NULL) {
+            array->count = 0;
+            clap_param_error(self->argv[0], param, eo, "out of memory");
             return EXIT_FAILURE;
         }
 
@@ -332,6 +357,8 @@ static clap_status_t clap_update_enum_param_value(clap_t* _Nonnull self, clap_pa
 
     param->value = &user_str;
     const clap_status_t status = clap_update_string_param_value(self, param, eo, eq);
+    param->value = iptr;
+
     if (status != 0) {
         return status;
     }
@@ -347,7 +374,6 @@ static clap_status_t clap_update_enum_param_value(clap_t* _Nonnull self, clap_pa
 
     if (*enum_strs) {
         *iptr = i;
-        param->value = iptr;
         return EXIT_SUCCESS;
     }
     else {
@@ -474,21 +500,25 @@ static clap_status_t clap_parse_long_label_param(clap_t* _Nonnull self)
     const char* label = self->argv[self->arg_idx++];
     const char* label_to_match = label + 2;
 
-    // Parse --no-foo forms for boolean parameters
-    if (!strncmp(label_to_match, "no-", 3)) {
-        label_to_match += 3;
-        isUnset = true;
-    }
-
     // Parse --foo=x forms for value-accepting parameters
     const char* eq = strchr(label_to_match, '=');
     const size_t label_to_match_len = (eq) ? eq - label_to_match : strlen(label_to_match);
     const size_t label_len = (eq) ? eq - label : strlen(label);
 
-    // Find the parameter for the label
+    // Find the parameter for the label. Try --no-foo forms for boolean
+    // parameters if the label as a whole doesn't match
     clap_param_t* param = clap_find_param_by_long_label(self, label_to_match, label_to_match_len);
-    if (param == NULL || (param && isUnset && param->type != clap_type_boolean)) {
-        clap_error(self->argv[0], "unknown option '%.*s'", label_len, label);
+    if (param == NULL && label_to_match_len > 3 && !strncmp(label_to_match, "no-", 3)) {
+        param = clap_find_param_by_long_label(self, label_to_match + 3, label_to_match_len - 3);
+        if (param && param->type == clap_type_boolean) {
+            isUnset = true;
+        }
+        else {
+            param = NULL;
+        }
+    }
+    if (param == NULL) {
+        clap_error(self->argv[0], "unknown option '%.*s'", (int)label_len, label);
         return EXIT_FAILURE;
     }
 
@@ -545,8 +575,8 @@ static void clap_activate_next_positional_param(clap_t* _Nonnull self)
                 if (p->short_label == '\0' && (p->long_label == NULL || *p->long_label == '\0')) {
                     self->cur_pos_param_idx = i;
                     return;
-            }
-            break;
+                }
+                break;
 
             default:
                 break;
@@ -616,7 +646,11 @@ static clap_status_t clap_parse_positional_param(clap_t* _Nonnull self)
             self->should_interpret_args = false;
         }
 
-        clap_update_positional_param_value(self, p);
+        const clap_status_t status = clap_update_positional_param_value(self, p);
+        if (status != 0) {
+            return status;
+        }
+
         clap_activate_next_positional_param(self);
         didConsume = true;
     }
@@ -654,22 +688,16 @@ static clap_status_t clap_enforce_required_params(clap_t* _Nonnull self)
         const uint8_t flags = param->flags;
 
         switch (param->type) {
-            case clap_type_command:
-                if (self->cmd.required && !self->cmd.appeared) {
-                    clap_error(self->argv[0], "required command missing");
-                    return EXIT_FAILURE;
-                }
-                break;
-
             case clap_type_boolean:
             case clap_type_integer:
             case clap_type_string:
             case clap_type_string_array:
             case clap_type_enum:
+            case clap_type_value:
             case clap_type_vararg:
                 if ((flags & clap_flag_required) == clap_flag_required && (flags & clap_flag_appeared) == 0) {
                     const char* label = NULL;
-                    const char* label_prefix = NULL;
+                    const char* label_prefix = "";
 
                     if (param->long_label && *param->long_label != '\0') {
                         label = param->long_label;
@@ -684,7 +712,7 @@ static clap_status_t clap_enforce_required_params(clap_t* _Nonnull self)
                         clap_error(self->argv[0], "required option '%s%s' missing", label_prefix, label);
                     }
                     else if (param->help && *param->help != '\0') {
-                        clap_error(self->argv[0], param->help);
+                        clap_error(self->argv[0], "%s", param->help);
                     }
                     else {
                         clap_error(self->argv[0], "expected an argument");
@@ -696,6 +724,13 @@ static clap_status_t clap_enforce_required_params(clap_t* _Nonnull self)
             default:
                 break;
         }
+    }
+
+    // Command declarations are not part of the global parameter list. Check
+    // here that a required command was selected
+    if (self->cur_cmd_idx == -1 && self->cmd.required && !self->cmd.appeared) {
+        clap_error(self->argv[0], "required command missing");
+        return EXIT_FAILURE;
     }
 
     return EXIT_SUCCESS;
@@ -750,9 +785,15 @@ static clap_status_t clap_parse_args(clap_t* _Nonnull self)
 int clap_parse(unsigned int options, clap_param_t* _Nonnull params, int argc, const char** argv)
 {
     clap_t clap;
+    clap_status_t status;
 
-    clap_init(&clap, params, argc, argv);
-    const clap_status_t status = clap_parse_args(&clap);
+    if (clap_init(&clap, params, argc, argv)) {
+        status = clap_parse_args(&clap);
+    }
+    else {
+        clap_error(argv[0], "out of memory");
+        status = EXIT_FAILURE | 0x100;
+    }
     clap_deinit(&clap);
 
     if (clap_should_exit(status)) {

@@ -28,21 +28,13 @@ static void _clap_print_app_name(const char* _Nonnull proc_name)
     }
 #elif _WIN32
     if (*proc_name != '\0') {
+        // Strip the path and the extension. The extension starts at the last
+        // '.' in the file name (a '.' in a directory name doesn't count)
         const char* sp = strrchr(proc_name, '\\');
-        const char* ep = strrchr(proc_name, '.');
+        app_name = (sp) ? sp + 1 : proc_name;
 
-        if (sp && ep) {
-            app_name = sp + 1;
-            app_name_len = ep - 1 - sp;
-        }
-        else if (sp == NULL && ep) {
-            app_name = proc_name;
-            app_name_len = ep - 1 - app_name;
-        }
-        else {
-            app_name = proc_name;
-            app_name_len = (int) strlen(app_name);
-        }
+        const char* ep = strrchr(app_name, '.');
+        app_name_len = (ep) ? (int)(ep - app_name) : (int) strlen(app_name);
     }
 #else
     // XXX

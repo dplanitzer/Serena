@@ -197,6 +197,10 @@ clap_param_t __params_name[] = { __VA_ARGS__, CLAP_END() }
 // backing store is owned by libclap and is guaranteed to exist through the
 // lifetime of the process. You should not attempt to modify the array. Copy it
 // if you want to add/remove/replace array entries.
+// The array usually points into argv. If a '--' appears in the middle of the
+// array then libclap copies the entries into a malloc()'d block instead. This
+// block is never freed. Each clap_parse() call that produces such an array
+// leaks one block (this matters for repeated calls with clap_option_no_exit).
 #define CLAP_STRING_ARRAY(__short_label, __long_label, __saptr, __help) \
 {clap_type_string_array, 0, __short_label, __long_label, __help, (void*)__saptr}
 

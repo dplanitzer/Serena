@@ -153,6 +153,9 @@ SNAKE_FILE := $(PRODUCT_DEMO_DIR)/snake
 C_TEST_PROJECT_DIR := $(LIBC_PROJECT_DIR)/test
 C_TEST_FILE := $(PRODUCT_DEMO_DIR)/ctest
 
+CLAP_TEST_PROJECT_DIR := $(LIBCLAP_PROJECT_DIR)/test
+CLAP_TEST_FILE := $(PRODUCT_DEMO_DIR)/libclap_tests
+
 DQ_TEST_PROJECT_DIR := $(LIBDISPATCH_PROJECT_DIR)/test
 DQ_TEST_FILE := $(PRODUCT_DEMO_DIR)/dqtest
 
@@ -273,6 +276,7 @@ include $(CMD_BIN_PROJECT_DIR)/project.mk
 include $(HELLODISPATCH_PROJECT_DIR)/project.mk
 include $(SNAKE_PROJECT_DIR)/project.mk
 include $(C_TEST_PROJECT_DIR)/project.mk
+include $(CLAP_TEST_PROJECT_DIR)/project.mk
 include $(DQ_TEST_PROJECT_DIR)/project.mk
 include $(FLOWTERM_TEST_PROJECT_DIR)/project.mk
 
@@ -286,7 +290,7 @@ build-all-cmds:	$(SH_FILE) $(SYSTEMD_FILE) $(DISKTOOL_FILE) \
 				$(STATUS_FILE) $(TOUCH_FILE) $(TYPE_FILE)
 
 build-all-demos: $(HELLODISPATCH_FILE) $(SNAKE_FILE) $(C_TEST_FILE) \
-				 $(DQ_TEST_FILE) $(FLOWTERM_TEST_FILE)
+				 $(CLAP_TEST_FILE) $(DQ_TEST_FILE) $(FLOWTERM_TEST_FILE)
 
 $(BOOT_DMG_FILE): build-all-libs build-all-cmds build-all-demos
 	@echo Making boot_disk.adf
@@ -304,6 +308,7 @@ $(BOOT_DMG_FILE): build-all-libs build-all-cmds build-all-demos
 	$(DISKIMAGE) -d $(BOOT_DMG_FILE) push -m=rwxr-xr-x $(PRODUCT_CMD_DIR)/* /System/Commands/
 
 	$(DISKIMAGE) -d $(BOOT_DMG_FILE) push -m=rwxr-x--- -o=1000:1000 $(C_TEST_FILE) /Users/admin/
+#	$(DISKIMAGE) -d $(BOOT_DMG_FILE) push -m=rwxr-x--- -o=1000:1000 $(CLAP_TEST_FILE) /Users/admin/
 	$(DISKIMAGE) -d $(BOOT_DMG_FILE) push -m=rwxr-x--- -o=1000:1000 $(DQ_TEST_FILE) /Users/admin/
 	$(DISKIMAGE) -d $(BOOT_DMG_FILE) push -m=rwxr-x--- -o=1000:1000 $(FLOWTERM_TEST_FILE) /Users/admin/
 	$(DISKIMAGE) -d $(BOOT_DMG_FILE) push -m=rwxr-x--- -o=1000:1000 $(DEMOS_DIR)/fibonacci.sh /Users/admin/
