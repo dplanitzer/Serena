@@ -124,6 +124,9 @@ extern void strtol_test(int argc, char *argv[]);
 // time
 extern void time_test(int argc, char *argv[]);
 
+// tgmath
+extern void tgmath_test(int argc, char *argv[]);
+
 // uint32
 extern void uint32_test(int argc, char *argv[]);
 
@@ -229,6 +232,8 @@ static const test_t gTests[] = {
     {"str", str_test, false},
 
     {"time", time_test, false},
+
+    {"tgmath", tgmath_test, false},
 
     {"uint32", uint32_test, false},
     {"uint64", uint64_test, false},
