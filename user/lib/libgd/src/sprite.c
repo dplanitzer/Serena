@@ -13,18 +13,17 @@
 
 #define MAX_SPRITE_COUNT    8
 
-void gdAcquireSprites(gd_device_t _Nonnull device, int basePriority, size_t count, gd_sprite_t _Nullable * _Nonnull pOutSprites)
+int gdAcquireSprites(gd_device_t _Nonnull device, int basePriority, size_t count, gd_sprite_t _Nullable * _Nonnull pOutSprites)
 {
     struct gd_device* dp = device;
-    size_t undo_count = 0;
     int sprite_ids[MAX_SPRITE_COUNT];
 
     if (count == 0) {
-        return;
+        return 0;
     }
     if (count > MAX_SPRITE_COUNT) {    //XX define per-platform constant or so
         errno = EINVAL;
-        return;
+        return -1;
     }
 
     
@@ -34,7 +33,7 @@ void gdAcquireSprites(gd_device_t _Nonnull device, int basePriority, size_t coun
 
 
     if (fd_cntl(dp->fd, GDC_ACQUIRE_SPRITES, basePriority, count, &sprite_ids[0]) < 0) {
-        return;
+        return -1;
     }
 
 
@@ -42,8 +41,15 @@ void gdAcquireSprites(gd_device_t _Nonnull device, int basePriority, size_t coun
         struct gd_sprite* sp = calloc(1, sizeof(struct gd_sprite));
 
         if (sp == NULL) {
-            undo_count = i;
-            break;
+            // Undo everything: free the sprite objects created so far and
+            // release all sprites that the driver has handed out to us
+            for (size_t j = 0; j < i; j++) {
+                free(pOutSprites[j]);
+                pOutSprites[j] = NULL;
+            }
+            fd_cntl(dp->fd, GDC_RELEASE_SPRITES, &sprite_ids[0], count);
+            errno = ENOMEM;
+            return -1;
         }
 
         sp->dev_d = dp->fd;
@@ -51,13 +57,7 @@ void gdAcquireSprites(gd_device_t _Nonnull device, int basePriority, size_t coun
         pOutSprites[i] = sp;
     }
 
-
-    if (undo_count > 0) {
-        for (size_t i = 0; i < undo_count; i++) {
-            free(pOutSprites[i]);
-            pOutSprites[i] = NULL;
-        }
-    }
+    return 0;
 }
 
 void gdReleaseSprites(gd_sprite_t _Nullable * _Nonnull sprites, size_t count)
@@ -66,7 +66,7 @@ void gdReleaseSprites(gd_sprite_t _Nullable * _Nonnull sprites, size_t count)
 
     for (size_t i = 0; i < count; i++) {
         if (sp[i]) {
-            fd_cntl(sp[i]->dev_d, GDC_RELEASE_SPRITES, &(sp[i]->sprite_d), 1);
+            fd_cntl(sp[i]->dev_d, GDC_RELEASE_SPRITES, &(sp[i]->sprite_d), (size_t)1);
             free(sp[i]);
         }
     }
@@ -78,14 +78,15 @@ gd_sprite_t _Nullable gdAcquireSprite(gd_device_t _Nonnull device, int priority)
     struct gd_device* dp = device;
     int sprite_id[1];
 
-    if (fd_cntl(dp->fd, GDC_ACQUIRE_SPRITES, priority, 1, &sprite_id[0]) < 0) {
+    if (fd_cntl(dp->fd, GDC_ACQUIRE_SPRITES, priority, (size_t)1, &sprite_id[0]) < 0) {
         return NULL;
     }
 
 
     struct gd_sprite* sp = calloc(1, sizeof(struct gd_sprite));
     if (sp == NULL) {
-        fd_cntl(dp->fd, GDC_RELEASE_SPRITES, &sprite_id[0], 1);
+        fd_cntl(dp->fd, GDC_RELEASE_SPRITES, &sprite_id[0], (size_t)1);
+        errno = ENOMEM;
         return NULL;
     }
 
@@ -100,15 +101,15 @@ void gdReleaseSprite(gd_sprite_t _Nullable sprite)
     struct gd_sprite* sp = sprite;
 
     if (sp) {
-        fd_cntl(sp->dev_d, GDC_DESTROY_IMAGE, sp->sprite_d);
+        fd_cntl(sp->dev_d, GDC_RELEASE_SPRITES, &sp->sprite_d, (size_t)1);
         free(sp);
     }
 }
 
 
-void gdGetSpriteConstraints(gd_device_t _Nonnull device, gd_sprite_constraints_t* _Nonnull constraints)
+int gdGetSpriteConstraints(gd_device_t _Nonnull device, gd_sprite_constraints_t* _Nonnull constraints)
 {
     struct gd_device* dp = device;
 
-    fd_cntl(dp->fd, GDC_SPRITE_CONSTRAINTS, constraints);
+    return fd_cntl(dp->fd, GDC_SPRITE_CONSTRAINTS, constraints);
 }

@@ -10,6 +10,7 @@
 #define _GD_PRIV_H 1
 
 #include <gd/types.h>
+#include <stdbool.h>
 #include <kpi/gd_core.h>
 #include <serena/fd.h>
 
@@ -37,6 +38,7 @@ struct gd_cmdbuf {
     char* _Nonnull  base_addr;      // first byte in the command buffer
     char* _Nonnull  end_addr;       // first byte after end of command buffer
     char* _Nonnull  next_addr;      // where tp lay down the next command
+    bool            overflowed;     // true if a command did not fit into the buffer since the last gdCmdBegin()
 };
 
 #endif /* _GD_PRIV_H */

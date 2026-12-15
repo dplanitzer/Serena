@@ -39,23 +39,23 @@ void gdDestroyImage(gd_image_t _Nullable image)
     }
 }
 
-void gdGetImageInfo(gd_image_t _Nonnull image, gd_image_info_t* _Nonnull pOutInfo)
+int gdGetImageInfo(gd_image_t _Nonnull image, gd_image_info_t* _Nonnull pOutInfo)
 {
     struct gd_image* ip = image;
 
-    fd_cntl(ip->dev_d, GDC_GET_IMAGE_INFO, ip->img_d, pOutInfo);
+    return fd_cntl(ip->dev_d, GDC_GET_IMAGE_INFO, ip->img_d, pOutInfo);
 }
 
-void gdMapImage(gd_image_t _Nonnull image, int mode, gd_image_data_t* _Nonnull pOutMapping)
+int gdMapImage(gd_image_t _Nonnull image, int mode, gd_image_data_t* _Nonnull pOutMapping)
 {
     struct gd_image* ip = image;
 
-    fd_cntl(ip->dev_d, GDC_MAP_IMAGE, ip->img_d, mode, pOutMapping);
+    return fd_cntl(ip->dev_d, GDC_MAP_IMAGE, ip->img_d, mode, pOutMapping);
 }
 
-void gdUnmapImage(gd_image_t _Nonnull image)
+int gdUnmapImage(gd_image_t _Nonnull image)
 {
     struct gd_image* ip = image;
 
-    fd_cntl(ip->dev_d, GDC_UNMAP_IMAGE, ip->img_d);
+    return fd_cntl(ip->dev_d, GDC_UNMAP_IMAGE, ip->img_d);
 }

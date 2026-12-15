@@ -176,6 +176,7 @@ int8_t _gdGetPlaneCount(gd_pixfmt_t format)
             return 5;
 
         case GD_RGB_HAM_6:
+        case GD_RGB_EHB_6:
         case GD_COLOR_INDEX6:
             return 6;
 

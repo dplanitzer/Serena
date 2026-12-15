@@ -13,21 +13,27 @@
 #include <gd/types.h>
 
 
+// All functions that return an int return 0 on success and -1 with errno set
+// on failure.
+
 //
 // CLUT
 //
 
-extern void gdClut(gd_device_t _Nonnull device, size_t idx, size_t count, const gd_rgb32_t* _Nonnull entries);
-extern void gdGetClut(gd_device_t _Nonnull device, size_t idx, size_t count, gd_rgb32_t* _Nonnull entries);
-extern void gdGetClutInfo(gd_device_t _Nonnull device, gd_clut_info_t* _Nonnull info);
+extern int gdClut(gd_device_t _Nonnull device, size_t idx, size_t count, const gd_rgb32_t* _Nonnull entries);
+extern int gdGetClut(gd_device_t _Nonnull device, size_t idx, size_t count, gd_rgb32_t* _Nonnull entries);
+extern int gdGetClutInfo(gd_device_t _Nonnull device, gd_clut_info_t* _Nonnull info);
 
 
 //
 // Display
 //
 
-extern void gdDisplayMode(gd_device_t _Nonnull device, const gd_display_mode_t* _Nonnull mode, const gd_display_params_t* _Nullable params, int op);
-extern void gdGetDisplayInfo(gd_device_t _Nonnull device, int flavor, gd_display_info_ref _Nonnull pOutInfo);
+extern int gdDisplayMode(gd_device_t _Nonnull device, const gd_display_mode_t* _Nonnull mode, const gd_display_params_t* _Nullable params, int op);
+extern int gdGetDisplayInfo(gd_device_t _Nonnull device, int flavor, gd_display_info_ref _Nonnull pOutInfo);
+
+// Returns the display mode with index 'index'. Returns false with errno set to
+// 0 at the end of the list and false with errno set to the error on failure.
 extern bool gdEnumDisplayModes(gd_device_t _Nonnull device, int index, gd_display_mode_t* _Nonnull pOutMode);
 
 #endif /* _GD_DISPLAY_H */

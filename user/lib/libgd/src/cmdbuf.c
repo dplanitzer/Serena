@@ -8,6 +8,7 @@
 
 #include "gd_priv.h"
 #include <gd/cmdbuf.h>
+#include <errno.h>
 #include <stdlib.h>
 
 
@@ -48,9 +49,15 @@ void gdDestroyCommandBuffer(gd_cmdbuf_t _Nullable cmdbuf)
     }
 }
 
-void gdSubmitCommandBuffer(gd_cmdbuf_t _Nonnull cmdbuf, int queue_id)
+int gdSubmitCommandBuffer(gd_cmdbuf_t _Nonnull cmdbuf, int queue_id)
 {
     struct gd_cmdbuf* cbp = cmdbuf;
 
-    fd_cntl(cbp->dev_d, GDC_SUBMIT_CMDBUF, queue_id, cbp->cmdbuf_d);
+    // Never submit an incomplete command stream
+    if (cbp->overflowed) {
+        errno = ENOSPC;
+        return -1;
+    }
+
+    return fd_cntl(cbp->dev_d, GDC_SUBMIT_CMDBUF, queue_id, cbp->cmdbuf_d);
 }

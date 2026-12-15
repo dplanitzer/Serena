@@ -1,0 +1,82 @@
+//
+//  main.c
+//  libgd tests
+//
+//  Created by Dietmar Planitzer on 12/14/26.
+//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+//
+
+#include <stdlib.h>
+#include <stdio.h>
+#include <string.h>
+
+
+extern void gd_cmdbuf_overflow_test(int argc, char *argv[]);
+extern void gd_enum_modes_test(int argc, char *argv[]);
+extern void gd_sprite_test(int argc, char *argv[]);
+extern void gd_write_pixels_size_test(int argc, char *argv[]);
+
+
+typedef void (*test_func_t)(int argc, char *argv[]);
+
+typedef struct test {
+    const char* name;
+    test_func_t func;
+} test_t;
+
+
+static const test_t gTests[] = {
+    {"cmdbuf_overflow", gd_cmdbuf_overflow_test},
+    {"enum_modes", gd_enum_modes_test},
+    {"sprite", gd_sprite_test},
+    {"write_pixels_size", gd_write_pixels_size_test},
+
+    {"", NULL}
+};
+
+
+int main(int argc, char *argv[])
+{
+    if (argc < 2) {
+        puts("Need a test name, 'all' or 'list'");
+        exit(1);
+    }
+
+    const char* name = argv[1];
+    const test_t* test = gTests;
+
+
+    if (!strcmp(name, "list")) {
+        while(test->func) {
+            puts(test->name);
+            test++;
+        }
+
+        exit(0);
+    }
+
+    if (!strcmp(name, "all")) {
+        while(test->func) {
+            printf("Running Test: %s\n", test->name);
+            test->func(argc, argv);
+            test++;
+        }
+
+        puts("ok");
+        exit(0);
+    }
+
+
+    while (test->func) {
+        if (!strcmp(test->name, name)) {
+            printf("Running Test: %s\n", name);
+            test->func(argc, argv);
+            puts("ok");
+            exit(0);
+        }
+        test++;
+    }
+
+    printf("Unknown test '%s'\n", name);
+    exit(1);
+}

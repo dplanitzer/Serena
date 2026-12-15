@@ -14,6 +14,9 @@
 extern gd_cmdbuf_t _Nullable gdCreateCommandBuffer(gd_device_t _Nonnull device, size_t byteSize);
 extern void gdDestroyCommandBuffer(gd_cmdbuf_t _Nullable cmdbuf);
 
-extern void gdSubmitCommandBuffer(gd_cmdbuf_t _Nonnull cmdbuf, int queue_id);
+// Submits the command buffer to the queue 'queue_id'. Fails with ENOSPC if a
+// command did not fit into the buffer since the last gdCmdBegin().
+// Returns 0 on success and -1 with errno set on failure.
+extern int gdSubmitCommandBuffer(gd_cmdbuf_t _Nonnull cmdbuf, int queue_id);
 
 #endif /* _GD_CMDBUF_H */

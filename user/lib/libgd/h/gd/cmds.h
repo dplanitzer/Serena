@@ -13,6 +13,12 @@
 #include <stdint.h>
 #include <gd/types.h>
 
+// Commands are recorded between gdCmdBegin() and gdCmdEnd(). A command that
+// does not fit into the command buffer is not recorded. It sets errno to ENOSPC
+// and marks the buffer as overflowed. gdSubmitCommandBuffer() refuses to submit
+// an overflowed buffer. gdCmdBegin() clears the overflow state. Space for the
+// end command is always reserved.
+
 //
 // Universal Commands
 //
