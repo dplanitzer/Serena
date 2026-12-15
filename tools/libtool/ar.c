@@ -740,7 +740,7 @@ bool ArchiveMember_IsSafeFilename(const ArchiveMember* pMember)
     return true;
 }
 
-void ArchiveMember_Extract(const ArchiveMember* pMember)
+void ArchiveMember_Extract(const ArchiveMember* pMember, bool restoreModificationTime)
 {
     const char* path = pMember->name;
 
@@ -763,6 +763,9 @@ void ArchiveMember_Extract(const ArchiveMember* pMember)
     }
     gOutPath = NULL;
 
-    // Restore the modification time that was recorded in the archive
-    setFileModificationTime(path, pMember->mtime);
+    // Restore the modification time that was recorded in the archive if
+    // requested. Otherwise the file keeps its creation time
+    if (restoreModificationTime) {
+        setFileModificationTime(path, pMember->mtime);
+    }
 }

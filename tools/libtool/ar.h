@@ -117,8 +117,10 @@ extern bool ArchiveMember_IsSafeFilename(const ArchiveMember* pMember);
 
 // Writes the contents of the member to a file in the current directory whose
 // name is the member name. Replaces an existing file. The file gets the member
-// modification time as its access and modification time.
-extern void ArchiveMember_Extract(const ArchiveMember* pMember);
+// modification time as its access and modification time if
+// 'restoreModificationTime' is true. Otherwise it keeps the time at which it
+// was written.
+extern void ArchiveMember_Extract(const ArchiveMember* pMember, bool restoreModificationTime);
 
 // Deletes a partially written file if Archive_Write() or ArchiveMember_Extract()
 // is in progress.

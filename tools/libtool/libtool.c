@@ -181,8 +181,10 @@ static void cmd_print(const char* libPath, const char** names, size_t nNames)
 
 // Extracts the named members, or all members if 'nNames' is 0, from the library
 // at 'libPath' into the current directory. Fails before writing any file if a
-// named member doesn't exist or a member name isn't a plain filename.
-static void cmd_extract(const char* libPath, const char** names, size_t nNames)
+// named member doesn't exist or a member name isn't a plain filename. The
+// extracted files get the member modification times if 'restoreModificationTime'
+// is true.
+static void cmd_extract(const char* libPath, const char** names, size_t nNames, bool restoreModificationTime)
 {
     Archive* pArchive = Archive_CreateFromPath(libPath);
 
@@ -201,7 +203,7 @@ static void cmd_extract(const char* libPath, const char** names, size_t nNames)
         }
 
         for (size_t i = 0; i < nNames; i++) {
-            ArchiveMember_Extract(Archive_FindMember(pArchive, names[i]));
+            ArchiveMember_Extract(Archive_FindMember(pArchive, names[i]), restoreModificationTime);
         }
     }
     else {
@@ -213,7 +215,7 @@ static void cmd_extract(const char* libPath, const char** names, size_t nNames)
         }
 
         for (size_t i = 0; i < pArchive->count; i++) {
-            ArchiveMember_Extract(pArchive->members[i]);
+            ArchiveMember_Extract(pArchive->members[i], restoreModificationTime);
         }
     }
 
@@ -332,6 +334,7 @@ static void cmd_list(const char* libPath)
 
 static clap_string_array_t paths = {NULL, 0};
 static const char* cmd_id = "";
+static bool use_original_mtime = false;
 
 CLAP_DECL(params,
     CLAP_VERSION("1.0"),
@@ -347,6 +350,7 @@ CLAP_DECL(params,
     CLAP_REQUIRED_COMMAND("update", &cmd_id, "<lib_path> <obj_path ...>", "Like add but replaces a member only if the object file is newer than the member. Older or equally old object files are ignored."),
         CLAP_VARARG(&paths),
     CLAP_REQUIRED_COMMAND("extract", &cmd_id, "<lib_path> <member_name ...>", "Extracts the named members, or all members if none are named, from the library file into the current directory. Replaces existing files."),
+        CLAP_BOOL('o', "original", &use_original_mtime, "Give the extracted files the modification times stored in the library instead of the current time"),
         CLAP_VARARG(&paths),
     CLAP_REQUIRED_COMMAND("print", &cmd_id, "<lib_path> <member_name ...>", "Writes the raw contents of the named members, or of all members if none are named, to standard output."),
         CLAP_VARARG(&paths),
@@ -393,7 +397,7 @@ int main(int argc, char* argv[])
             fatal("expected a library name");
             // not reached
         }
-        cmd_extract(paths.strings[0], &paths.strings[1], paths.count - 1);
+        cmd_extract(paths.strings[0], &paths.strings[1], paths.count - 1, use_original_mtime);
     }
     else if (!strcmp("print", cmd_id)) {
         if (paths.count < 1) {
