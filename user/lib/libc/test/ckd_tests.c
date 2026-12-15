@@ -15,7 +15,6 @@
 
 void ckd_test(int argc, char *argv[])
 {
-    #if 1
     int i;
     unsigned int u;
     long l;
@@ -83,5 +82,4 @@ void ckd_test(int argc, char *argv[])
     assert_false(ckd_mul(&ull, ULLONG_MAX, 1));
     assert_true(ckd_mul(&ll, ULLONG_MAX, 1));
     assert_long_long_eq(-1ll, ll);
-    #endif
 }

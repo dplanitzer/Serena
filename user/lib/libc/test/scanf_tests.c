@@ -16,9 +16,6 @@
 
 void scanf_test(int argc, char *argv[])
 {
-    #if 1
-    printf("XXX not yet\n");
-    #else
     char ch[8];
     int ival, ival2;
     double dval;
@@ -199,5 +196,4 @@ void scanf_test(int argc, char *argv[])
     strcpy(&buf[82], "15e82");
     assert_int_eq(1, sscanf(buf, "%lf", &dval));
     assert_double_eq(1.5, dval);
-    #endif
 }

@@ -24,9 +24,6 @@ static const wchar_t gWorld[] = {'w', 'o', 'r', 'l', 'd', 0};
 
 void wcs_test(int argc, char *argv[])
 {
-    #if 1
-    printf("XXX not yet\n");
-    #else
     wchar_t w[16];
     wchar_t* p;
     char buf[32];
@@ -164,5 +161,4 @@ void wcs_test(int argc, char *argv[])
     assert_uint_eq(0, wctype("foo"));
     assert_uint_eq('q', towctrans('Q', wctrans("tolower")));
     assert_uint_eq(0, wctrans("foo"));
-    #endif
 }

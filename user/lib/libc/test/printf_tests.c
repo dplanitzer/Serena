@@ -22,9 +22,6 @@
 
 void printf_test(int argc, char *argv[])
 {
-    #if 1
-    printf("XXX not yet\n");
-    #else
     char buf[32];
 
 
@@ -107,5 +104,4 @@ void printf_test(int argc, char *argv[])
     assert_fmt_eq("[      0x1p+0]", "[%12a]", 1.0);
     assert_fmt_eq("0x00000001p+0", "%013a", 1.0);
     assert_fmt_eq("0x1p-1074", "%a", denorm.d);
-    #endif
 }

@@ -32,7 +32,6 @@ static void (* volatile gJump)(int) = clobber_and_jump;
 
 void setjmp_test(int argc, char *argv[])
 {
-    #if 0
     volatile int r = -1;
     volatile int count = 0;
     char buf[8];
@@ -61,5 +60,4 @@ void setjmp_test(int argc, char *argv[])
     assert_true(strcmp(buf, "serena") == 0);
     assert_double_eq(1.5, x);
     assert_double_eq(3.0, x * 2.0);
-    #endif
 }

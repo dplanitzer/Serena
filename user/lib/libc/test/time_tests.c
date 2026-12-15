@@ -46,9 +46,6 @@ static struct tm make_tm(int year, int mon, int mday, int hour, int min, int sec
 
 void time_test(int argc, char *argv[])
 {
-    #if 1
-    printf("XXX not yet\n");
-    #else
     struct tm tm;
 
     // gmtime_r() including negative times and the limits of time_t
@@ -133,5 +130,4 @@ void time_test(int argc, char *argv[])
     tm.tm_mon = -3;
     strftime(sbuf, sizeof(sbuf), "%a %B", &tm);
     assert_int_eq(0, strcmp(sbuf, "? ?"));
-    #endif
 }

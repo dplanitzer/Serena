@@ -116,7 +116,6 @@ static ssize_t cb_read(void* self, void* buf, ssize_t n)
 
 void fopen_memory_edge_cases_test(int argc, char *argv[])
 {
-    #if 0
     static char area[32];
     char buf[32];
     FILE_Memory mem;
@@ -269,5 +268,4 @@ void fopen_memory_edge_cases_test(int argc, char *argv[])
     assert_not_null(str);
     assert_int_eq(0, strcmp(str, "42"));
     free(str);
-    #endif
 }

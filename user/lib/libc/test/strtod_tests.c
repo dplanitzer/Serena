@@ -34,7 +34,6 @@ static uint32_t float_bits(float f)
 
 void strtod_test(int argc, char *argv[])
 {
-    #if 0
     union { double d; uint32_t w[2]; } u;
     const char* s;
     char* end;
@@ -74,5 +73,4 @@ void strtod_test(int argc, char *argv[])
     errno = 0;
     assert_uint_eq(0, float_bits(strtof("1e-50", NULL)));
     assert_int_eq(ERANGE, errno);
-    #endif
 }

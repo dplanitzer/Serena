@@ -16,9 +16,6 @@
 
 void mb_test(int argc, char *argv[])
 {
-    #if 1
-    printf("XXX not yet\n");
-    #else
     mbstate_t st;
     wchar_t wc;
     char buf[8];
@@ -177,5 +174,4 @@ void mb_test(int argc, char *argv[])
     assert_size_eq(4, mbrtoc32(&c32, "\xf0\x9f\x98\x80", 4, &st));
     assert_uint_eq(0x1f600, c32);
     assert_size_eq(2, c32rtomb(buf, 0xe9, &st));
-    #endif
 }

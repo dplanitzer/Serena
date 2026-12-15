@@ -30,9 +30,6 @@ static FILE* open_mem(char* store, size_t capacity, size_t eof, const char* mode
 
 void wstdio_test(int argc, char *argv[])
 {
-    #if 1
-    printf("XXX not yet\n");
-    #else
     static char store[32];
     wchar_t w[16];
     FILE* fp;
@@ -162,5 +159,4 @@ void wstdio_test(int argc, char *argv[])
     assert_int_eq(0, strcmp(cbuf, "\xc3\xa9" "a"));
     assert_int_eq(2, ival);
     assert_int_eq(0, strcmp(cbuf2, "\xe2\x82\xac"));
-    #endif
 }

@@ -47,7 +47,6 @@ static bool is_sorted(const int* p, int n)
 
 void qsort_test(int argc, char *argv[])
 {
-    #if 0
     unsigned int seed = 1;
 
 
@@ -104,5 +103,4 @@ void qsort_test(int argc, char *argv[])
     key = -1;
     assert_null(bsearch(&key, gValues, N, sizeof(int), cmp_int));
     assert_null(bsearch(&key, gValues, 0, sizeof(int), cmp_int));
-    #endif
 }
