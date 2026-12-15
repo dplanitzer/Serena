@@ -10,6 +10,7 @@
 #include <assert.h>
 #include <ctype.h>
 #include <errno.h>
+#include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -86,10 +87,11 @@ static void utoa_unterminated(size_t val, int radix, char* buffer, size_t bufsiz
 }
 
 // Copies the fixed width, not NUL terminated archive header field 'field' of
-// width 'len' to a NUL terminated buffer and parses it as a decimal number.
-// Trailing spaces are ignored. Returns false if the field doesn't
-// hold a valid number.
-static bool parse_field(const char* field, size_t len, size_t* pOutVal)
+// width 'len' to a NUL terminated buffer and parses it as a number in the
+// given radix. Trailing spaces are ignored. Returns false if the field doesn't
+// hold a valid number. A field that is all spaces is accepted and returns 0 if
+// 'allowBlank' is true.
+static bool parse_number_field(const char* field, size_t len, int radix, bool allowBlank, unsigned long long* pOutVal)
 {
     char buf[AR_MAX_MEMBER_NAME_LENGTH + 1];
     char* ep;
@@ -102,17 +104,48 @@ static bool parse_field(const char* field, size_t len, size_t* pOutVal)
     while (len > 0 && buf[len - 1] == ' ') {
         buf[--len] = '\0';
     }
+    if (len == 0 && allowBlank) {
+        *pOutVal = 0;
+        return true;
+    }
     if (len == 0 || !isdigit((unsigned char)buf[0])) {
         return false;
     }
 
     errno = 0;
-    const unsigned long val = strtoul(buf, &ep, 10);
+    const unsigned long long val = strtoull(buf, &ep, radix);
     if (*ep != '\0' || errno == ERANGE) {
         return false;
     }
 
+    *pOutVal = val;
+    return true;
+}
+
+// Parses a decimal size field. Returns false if the field doesn't hold a valid
+// number or the number doesn't fit into a size_t.
+static bool parse_field(const char* field, size_t len, size_t* pOutVal)
+{
+    unsigned long long val;
+
+    if (!parse_number_field(field, len, 10, false, &val) || val > SIZE_MAX) {
+        return false;
+    }
+
     *pOutVal = (size_t)val;
+    return true;
+}
+
+// Parses an uid, gid or mode field. Blank fields are treated as 0.
+static bool parse_uint_field(const char* field, size_t len, int radix, unsigned int* pOutVal)
+{
+    unsigned long long val;
+
+    if (!parse_number_field(field, len, radix, true, &val) || val > UINT_MAX) {
+        return false;
+    }
+
+    *pOutVal = (unsigned int)val;
     return true;
 }
 
@@ -172,6 +205,10 @@ ArchiveMember* ArchiveMember_CreateFromPath(const char* objPath)
     
     pMember->name = createFilenameFromPath(objPath);
     pMember->longStringOffset = 0;
+    pMember->mtime = 0;
+    pMember->uid = 0;
+    pMember->gid = 0;
+    pMember->mode = AR_DEFAULT_MODE;
 
     FILE* s = open_require(objPath, "rb");
     const int r0 = fseek(s, 0, SEEK_END);
@@ -203,6 +240,17 @@ static size_t _ArchiveMember_ParseHeader(ArchiveMember* pMember, Archive* pArchi
         // NOT REACHED
     }
     pMember->size = hdrSize;
+
+
+    // Get the meta data. Some ar implementations leave these fields blank for
+    // the special members
+    if (!parse_number_field(hdr->mtime, AR_MTIME_LENGTH, 10, true, &pMember->mtime)
+        || !parse_uint_field(hdr->uid, AR_UID_LENGTH, 10, &pMember->uid)
+        || !parse_uint_field(hdr->gid, AR_GID_LENGTH, 10, &pMember->gid)
+        || !parse_uint_field(hdr->mode, AR_MODE_LENGTH, 8, &pMember->mode)) {
+        fatal("%s: corrupt library file", path);
+        // NOT REACHED
+    }
 
 
     // Get the member name. Note that the pMember->size may have to be reduced
@@ -465,6 +513,7 @@ static void Archive_GenerateLongStrings(Archive* pArchive)
         ArchiveMember* pMember = (ArchiveMember*) malloc_require(sizeof(ArchiveMember), true);
         pMember->name = stralloc_require(AR_LONG_STRINGS_MEMBER_NAME, strlen(AR_LONG_STRINGS_MEMBER_NAME));
         pMember->longStringOffset = 0;
+        pMember->mode = AR_DEFAULT_MODE;
         pMember->data = pLongStrings;
         pMember->size = count;
         pArchive->longStrings = pMember;
@@ -517,10 +566,10 @@ static void ArchiveMember_Write(ArchiveMember* pMember, FILE* s, const char* pat
             break;
     }
 
-    utoa_unterminated(0, 10, hdr.mtime, AR_MTIME_LENGTH);
-    utoa_unterminated(0, 10, hdr.uid, AR_UID_LENGTH);
-    utoa_unterminated(0, 10, hdr.gid, AR_GID_LENGTH);
-    utoa_unterminated(0644, 8, hdr.mode, AR_MODE_LENGTH);   // The mode is stored as an octal number
+    utoa_unterminated((size_t)pMember->mtime, 10, hdr.mtime, AR_MTIME_LENGTH);
+    utoa_unterminated(pMember->uid, 10, hdr.uid, AR_UID_LENGTH);
+    utoa_unterminated(pMember->gid, 10, hdr.gid, AR_GID_LENGTH);
+    utoa_unterminated(pMember->mode, 8, hdr.mode, AR_MODE_LENGTH);   // The mode is stored as an octal number
     utoa_unterminated(memberSize, 10, hdr.size, AR_SIZE_LENGTH);
     memcpy(hdr.eol, AR_EOL, AR_EOL_LENGTH);
 

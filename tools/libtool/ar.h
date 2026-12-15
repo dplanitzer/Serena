@@ -30,6 +30,9 @@
 #define AR_SIZE_LENGTH              10
 #define AR_EOL_LENGTH               2
 
+// Mode of the members that libtool creates
+#define AR_DEFAULT_MODE             0644
+
 // How to write long names
 typedef enum LongNameFormat {
     kLongNameFormat_SystemV4 = 0,
@@ -57,6 +60,11 @@ typedef struct ArchiveMember {
     
     char*   data;               // Without padding \n
     size_t  size;
+
+    unsigned long long  mtime;  // Modification time in seconds since 1970-01-01 00:00:00 UTC
+    unsigned int        uid;
+    unsigned int        gid;
+    unsigned int        mode;   // Unix file type and permission bits
 } ArchiveMember;
 
 typedef struct Archive {

@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <clap.h>
 
 
@@ -56,31 +57,89 @@ static void cmd_create(const char* libPath, const char** objPaths, size_t nObjPa
     Archive_Destroy(pArchive);
 }
 
+// Formats 't' like "Mon Dec 15 10:35:20 2026". Returns 'buf' or NULL on failure.
+static char* format_time(time_t t, char* buf, size_t bufsiz)
+{
+    static const char* const days[7] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
+    static const char* const months[12] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                                            "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+    const struct tm* tm = localtime(&t);
+
+    if (tm == NULL || tm->tm_wday < 0 || tm->tm_wday > 6 || tm->tm_mon < 0 || tm->tm_mon > 11) {
+        return NULL;
+    }
+
+    const int n = snprintf(buf, bufsiz, "%s %s %2d %02d:%02d:%02d %d",
+                           days[tm->tm_wday], months[tm->tm_mon], tm->tm_mday,
+                           tm->tm_hour, tm->tm_min, tm->tm_sec, tm->tm_year + 1900);
+
+    return (n > 0 && (size_t)n < bufsiz) ? buf : NULL;
+}
+
+// Formats the permission bits of 'mode' like "rwxr-xr-x"
+static void format_permissions(unsigned int mode, char buf[10])
+{
+    static const char chars[3] = { 'r', 'w', 'x' };
+
+    for (int i = 0; i < 9; i++) {
+        buf[i] = (mode & (0400u >> i)) ? chars[i % 3] : '-';
+    }
+    buf[9] = '\0';
+}
+
+// Returns the number of decimal digits of 'val'
+static int ndigits(unsigned long long val)
+{
+    int n = 1;
+
+    while (val >= 10ull) {
+        val /= 10ull;
+        n++;
+    }
+    return n;
+}
+
 static void cmd_list(const char* libPath)
 {
     Archive* pArchive = Archive_CreateFromPath(libPath);
-    size_t nameLenMax = 0;
+    int uid_w = 1, gid_w = 1, size_w = 1;
 
+    // Calculate the column widths so that numbers are right aligned
     for (size_t i = 0; i < pArchive->count; i++) {
-        ArchiveMember* pMember = pArchive->members[i];
-        const size_t nameLen = strlen(pMember->name);
+        const ArchiveMember* pMember = pArchive->members[i];
+        int w;
 
-        if (nameLen > nameLenMax) {
-            nameLenMax = nameLen;
-        }
+        w = ndigits(pMember->uid);
+        if (w > uid_w) uid_w = w;
+        w = ndigits(pMember->gid);
+        if (w > gid_w) gid_w = w;
+        w = ndigits(pMember->size);
+        if (w > size_w) size_w = w;
     }
 
     for (size_t i = 0; i < pArchive->count; i++) {
-        ArchiveMember* pMember = pArchive->members[i];
-        const size_t nameLen = strlen(pMember->name);
-        const size_t nSpaces = nameLenMax - nameLen + 3;
+        const ArchiveMember* pMember = pArchive->members[i];
+        char perms[10];
+        char date[32];
 
-        fputs(pMember->name, stdout);
-        for (size_t j = 0; j < nSpaces; j++) {
-            fputc(' ', stdout);
+        // The mtime field holds at most 12 decimal digits which fits into the
+        // 64 bit time_t of all supported hosts. localtime() fails for values
+        // that it can not represent
+        format_permissions(pMember->mode, perms);
+        if (format_time((time_t)pMember->mtime, date, sizeof(date)) == NULL) {
+            strcpy(date, "??? ??? ?? ??:??:?? ????");
         }
-        printf("(%zu bytes)\n", pMember->size);
+
+        printf("%s  %*u %*u  %*zu  %s  %s\n",
+            perms,
+            uid_w, pMember->uid,
+            gid_w, pMember->gid,
+            size_w, pMember->size,
+            date,
+            pMember->name);
     }
+
+    printf("Members: %zu\n", pArchive->count);
 
     Archive_Destroy(pArchive);
 }
