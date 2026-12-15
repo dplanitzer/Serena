@@ -7,6 +7,7 @@
 //
 
 #include <assert.h>
+#include <errno.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -17,14 +18,8 @@
 #include <clap.h>
 
 
-// To compile on Windows:
-// - open a Visual Studio Command Line environment
-// - cl /D_CRT_SECURE_NO_WARNINGS /D_CRT_NONSTDC_NO_WARNINGS libtool.c
-//
-// To compile on POSIX:
-// - open a terminal window
-// - gcc libtool.c -o libtool
-//
+// libtool is built together with the other host tools by tools/Makefile.
+// See tools/README.md.
 
 
 // An 'ar' without all the legacy stuff and things that aren't relevant to the
@@ -89,9 +84,23 @@ typedef struct Archive {
 
 static const char* gArgv_Zero = "";
 
+// Path of the library file while it is being written. fatal() deletes it so
+// that a failed run does not leave a partial library behind that make would
+// consider up to date.
+static const char* gOutPath = NULL;
+static FILE* gOutFile = NULL;
+
 static void vfatal(const char* fmt, va_list ap)
 {
     clap_verror(gArgv_Zero, fmt, ap);
+
+    if (gOutPath) {
+        if (gOutFile) {
+            fclose(gOutFile);
+        }
+        remove(gOutPath);
+    }
+
     exit(EXIT_FAILURE);
     // NOT REACHED
 }
@@ -108,7 +117,8 @@ static void fatal(const char* fmt, ...)
 
 static void* malloc_require(size_t size, bool doClear)
 {
-    void* p = malloc(size);
+    // Never ask for 0 bytes: malloc(0) may legally return NULL
+    void* p = malloc((size > 0) ? size : 1);
 
     if (p == NULL) {
         fatal("Out of memory");
@@ -137,21 +147,50 @@ static char* stralloc_require(const char* str, size_t len)
     return p;
 }
 
-static void itoa_unterminated(int val, char* buffer, int bufsiz)
+// Writes 'val' in the given radix (8 or 10) to 'buffer' without a terminating
+// NUL. 'bufsiz' is the width of the ar header field.
+static void utoa_unterminated(size_t val, int radix, char* buffer, size_t bufsiz)
 {
-    char digits[11];
+    char digits[24];
+    const int ndigits = snprintf(digits, sizeof(digits), (radix == 8) ? "%zo" : "%zu", val);
 
-    sprintf(digits, "%d", val);
-    
-    const int ndigits = (int)strlen(digits);
-    if (ndigits > bufsiz) {
-        fatal("Overflow");
+    if (ndigits < 0 || (size_t)ndigits > bufsiz) {
+        fatal("Value %zu does not fit into an archive header field", val);
         // NOT REACHED
     }
 
-    for (int i = 0; i < ndigits; i++) {
-        buffer[i] = digits[i];
+    memcpy(buffer, digits, (size_t)ndigits);
+}
+
+// Copies the fixed width, not NUL terminated archive header field 'field' of
+// width 'len' to a NUL terminated buffer and parses it as a decimal number.
+// Trailing spaces are ignored. Returns false if the field doesn't
+// hold a valid number.
+static bool parse_field(const char* field, size_t len, size_t* pOutVal)
+{
+    char buf[AR_MAX_MEMBER_NAME_LENGTH + 1];
+    char* ep;
+
+    assert(len < sizeof(buf));
+    memcpy(buf, field, len);
+    buf[len] = '\0';
+
+    // Trim trailing spaces
+    while (len > 0 && buf[len - 1] == ' ') {
+        buf[--len] = '\0';
     }
+    if (len == 0 || !isdigit((unsigned char)buf[0])) {
+        return false;
+    }
+
+    errno = 0;
+    const unsigned long val = strtoul(buf, &ep, 10);
+    if (*ep != '\0' || errno == ERANGE) {
+        return false;
+    }
+
+    *pOutVal = (size_t)val;
+    return true;
 }
 
 static FILE* open_require(const char* filename, const char* mode)
@@ -159,24 +198,29 @@ static FILE* open_require(const char* filename, const char* mode)
     FILE* s = fopen(filename, mode);
 
     if (s == NULL) {
-        fatal("Unable to open '%s'", filename);
+        fatal("Unable to open '%s': %s", filename, strerror(errno));
         // NOT REACHED
     }
     return s;
 }
 
-static void fread_require(void* data, size_t size, FILE* s)
+static void fread_require(void* data, size_t size, FILE* s, const char* path)
 {
-    if (fread(data, size, 1, s) < 1) {
-        fatal("I/O error");
+    if (size > 0 && fread(data, size, 1, s) < 1) {
+        if (feof(s)) {
+            fatal("%s: unexpected end of file", path);
+        }
+        else {
+            fatal("%s: read error: %s", path, strerror(errno));
+        }
         // NOT REACHED
     }
 }
 
-static void fwrite_require(const void* data, size_t size, FILE* s)
+static void fwrite_require(const void* data, size_t size, FILE* s, const char* path)
 {
-    if (fwrite(data, size, 1, s) < 1) {
-        fatal("I/O error");
+    if (size > 0 && fwrite(data, size, 1, s) < 1) {
+        fatal("%s: write error: %s", path, strerror(errno));
         // NOT REACHED
     }
 }
@@ -207,57 +251,69 @@ static ArchiveMember* ArchiveMember_CreateFromPath(const char* objPath)
     pMember->longStringOffset = 0;
 
     FILE* s = open_require(objPath, "rb");
-    fseek(s, 0, SEEK_END);
-    pMember->size = ftell(s);
-    rewind(s);
+    const int r0 = fseek(s, 0, SEEK_END);
+    const long size = (r0 == 0) ? ftell(s) : -1;
+    if (size < 0 || fseek(s, 0, SEEK_SET) != 0) {
+        fatal("%s: I/O error: %s", objPath, strerror(errno));
+        // NOT REACHED
+    }
+
+    pMember->size = (size_t)size;
     pMember->data = malloc_require(pMember->size, false);
-    fread_require(pMember->data, pMember->size, s);
+    fread_require(pMember->data, pMember->size, s, objPath);
+    fclose(s);
 
     return pMember;
 }
 
-static void _ArchiveMember_ParseHeader(ArchiveMember* pMember, Archive* pArchive, const ArMemberHeader* hdr, FILE* s)
+// Parses the member header 'hdr'. Returns the size of the member as recorded
+// in the header (including a BSD long name but without the padding byte).
+static size_t _ArchiveMember_ParseHeader(ArchiveMember* pMember, Archive* pArchive, const ArMemberHeader* hdr, FILE* s, const char* path)
 {
     size_t nameLen;
     const char* pName;
+    size_t hdrSize;
 
     // Get the data size
-    pMember->size = strtoul(hdr->size, NULL, 10);
-    if (pMember->size == 0) {
-        fatal("Corrupt library file");
+    if (!parse_field(hdr->size, AR_SIZE_LENGTH, &hdrSize)) {
+        fatal("%s: corrupt library file", path);
         // NOT REACHED
     }
+    pMember->size = hdrSize;
 
 
     // Get the member name. Note that the pMember->size may have to be reduced
     // by the member name length in some cases
-    if (pArchive->longStrings && hdr->name[0] == '/' && isdigit(hdr->name[1])) {
+    if (pArchive->longStrings && hdr->name[0] == '/' && isdigit((unsigned char)hdr->name[1])) {
         // System V.4 long name
-        pMember->longStringOffset = strtoul(&hdr->name[1], NULL, 10);
-        if (pMember->longStringOffset >= pArchive->longStrings->size - 2) {
-            fatal("Corrupt library file");
+        const ArchiveMember* ls = pArchive->longStrings;
+
+        if (!parse_field(&hdr->name[1], AR_MAX_MEMBER_NAME_LENGTH - 1, &pMember->longStringOffset)
+            || pMember->longStringOffset >= ls->size) {
+            fatal("%s: corrupt library file", path);
             // NOT REACHED
         }
 
-        // System V.4 is '/\n' and Windows (COFF) is '\0'
-        char* p = &pArchive->longStrings->data[pMember->longStringOffset];
-        char* ep = p;
-        while ((*(ep + 0) != '/' && *(ep + 1) != '\012') || (*ep == '\0')) {
+        // System V.4 terminates a name with '/\n' and Windows (COFF) with '\0'
+        const char* p = &ls->data[pMember->longStringOffset];
+        const char* pEnd = &ls->data[ls->size];
+        const char* ep = p;
+        while (ep < pEnd && *ep != '\0' && !(*ep == '/' && ep + 1 < pEnd && *(ep + 1) == '\012')) {
             ep++;
         }
         nameLen = ep - p;
         pName = p;
     }
-    else if (hdr->name[0] == '#' && hdr->name[1] == '1' && hdr->name[2] == '/' && isdigit(hdr->name[3])) {
+    else if (hdr->name[0] == '#' && hdr->name[1] == '1' && hdr->name[2] == '/' && isdigit((unsigned char)hdr->name[3])) {
         // BSD long name
-        nameLen = strtoul(&hdr->name[3], NULL, 10);
-        if (nameLen == 0 || nameLen >= pMember->size) {
-            fatal("Corrupt library file");
+        if (!parse_field(&hdr->name[3], AR_MAX_MEMBER_NAME_LENGTH - 3, &nameLen)
+            || nameLen == 0 || nameLen > pMember->size) {
+            fatal("%s: corrupt library file", path);
             // NOT REACHED
         }
 
         pMember->name = (char*) malloc_require(nameLen + 1, false);
-        fread_require(pMember->name, nameLen, s);
+        fread_require(pMember->name, nameLen, s, path);
         pMember->name[nameLen] = '\0';
         pMember->longStringOffset = 0;
         pMember->size -= nameLen;
@@ -269,7 +325,7 @@ static void _ArchiveMember_ParseHeader(ArchiveMember* pMember, Archive* pArchive
         // Short name or one of the special names
         pMember->longStringOffset = 0;
         nameLen = AR_MAX_MEMBER_NAME_LENGTH;
-        for (int i = 15; i >= 0; i--) {
+        for (int i = AR_MAX_MEMBER_NAME_LENGTH - 1; i >= 0; i--) {
             if (hdr->name[i] != ' ') {
                 if (hdr->name[i] == '/') {
                     if (i == 0 || (i == 1 && hdr->name[0] == '/')) {
@@ -288,15 +344,17 @@ static void _ArchiveMember_ParseHeader(ArchiveMember* pMember, Archive* pArchive
 
     if (pName) {
         if (nameLen == 0) {
-            fatal("Corrupt library file");
+            fatal("%s: corrupt library file", path);
             // NOT REACHED
         }
 
         pMember->name = stralloc_require(pName, nameLen);
     }
+
+    return hdrSize;
 }
 
-static ArchiveMember* ArchiveMember_CreateFromArchive(Archive* pArchive, FILE* s)
+static ArchiveMember* ArchiveMember_CreateFromArchive(Archive* pArchive, FILE* s, const char* path)
 {
     ArMemberHeader  hdr;
 
@@ -305,12 +363,12 @@ static ArchiveMember* ArchiveMember_CreateFromArchive(Archive* pArchive, FILE* s
         if (feof(s)) {
             return NULL;
         } else {
-            fatal("I/O error");
+            fatal("%s: read error: %s", path, strerror(errno));
             // NOT REACHED
         }
     }
     if (strncmp(hdr.eol, AR_EOL, 2)) {
-        fatal("Corrupt library file");
+        fatal("%s: corrupt library file", path);
         // NOT REACHED
     }
 
@@ -318,12 +376,21 @@ static ArchiveMember* ArchiveMember_CreateFromArchive(Archive* pArchive, FILE* s
 
 
     // Parse the meta information from the archive member header.
-    _ArchiveMember_ParseHeader(pMember, pArchive, &hdr, s);
+    const size_t hdrSize = _ArchiveMember_ParseHeader(pMember, pArchive, &hdr, s, path);
 
 
     // Get the data
     pMember->data = malloc_require(pMember->size, false);
-    fread_require(pMember->data, pMember->size, s);
+    fread_require(pMember->data, pMember->size, s, path);
+
+
+    // Skip the padding byte that follows a member with an odd size
+    if (AR_PADDED_SIZE(hdrSize) > hdrSize) {
+        if (fgetc(s) == EOF && ferror(s)) {
+            fatal("%s: read error: %s", path, strerror(errno));
+            // NOT REACHED
+        }
+    }
 
     return pMember;
 }
@@ -391,9 +458,9 @@ static Archive* Archive_CreateFromPath(const char* path)
     ArFileHeader hdr;
 
     // Read the header
-    fread_require(&hdr, sizeof(hdr), s);
+    fread_require(&hdr, sizeof(hdr), s, path);
     if (strncmp(hdr.magic, AR_MAGIC, 8)) {
-        fatal("Not a library file");
+        fatal("%s: not a library file", path);
         // NOT REACHED
     }
 
@@ -402,7 +469,7 @@ static Archive* Archive_CreateFromPath(const char* path)
 
     // Read the archive members
     for (;;) {
-        ArchiveMember* pMember = ArchiveMember_CreateFromArchive(pArchive, s);
+        ArchiveMember* pMember = ArchiveMember_CreateFromArchive(pArchive, s, path);
 
         if (pMember == NULL) {
             break;
@@ -430,9 +497,11 @@ static void Archive_Destroy(Archive* pArchive)
             ArchiveMember_Destroy(pArchive->members[i]);
             pArchive->members[i] = NULL;
         }
-        free(pArchive->longStrings);
+        free(pArchive->members);
+        pArchive->members = NULL;
+        ArchiveMember_Destroy(pArchive->longStrings);
         pArchive->longStrings = NULL;
-        free(pArchive->symbolTable);
+        ArchiveMember_Destroy(pArchive->symbolTable);
         pArchive->symbolTable = NULL;
         free(pArchive);
     }
@@ -479,7 +548,7 @@ static void Archive_GenerateLongStrings(Archive* pArchive)
     }
 }
 
-static void ArchiveMember_Write(ArchiveMember* pMember, FILE* s, LongNameFormat longNameFormat)
+static void ArchiveMember_Write(ArchiveMember* pMember, FILE* s, const char* path, LongNameFormat longNameFormat)
 {
     ArMemberHeader hdr;
     const size_t nameLen = strlen(pMember->name);
@@ -491,7 +560,8 @@ static void ArchiveMember_Write(ArchiveMember* pMember, FILE* s, LongNameFormat 
     switch (longNameFormat) {
         case kLongNameFormat_SystemV4:
             if (nameLen > AR_MAX_MEMBER_NAME_LENGTH) {
-                sprintf(hdr.name, "/%zu", pMember->longStringOffset);
+                hdr.name[0] = '/';
+                utoa_unterminated(pMember->longStringOffset, 10, &hdr.name[1], AR_MAX_MEMBER_NAME_LENGTH - 1);
             } else {
                 memcpy(&hdr.name, pMember->name, nameLen);
                 if (nameLen < AR_MAX_MEMBER_NAME_LENGTH) {
@@ -502,15 +572,15 @@ static void ArchiveMember_Write(ArchiveMember* pMember, FILE* s, LongNameFormat 
 
         case kLongNameFormat_BSD: {
             bool hasSpace = false;
-            for (int i = 0; i < nameLen; i++) {
-                if (isspace(pMember->name[i])) {
+            for (size_t i = 0; i < nameLen; i++) {
+                if (isspace((unsigned char)pMember->name[i])) {
                     hasSpace = true;
                     break;
                 }
             }
             if (hasSpace || nameLen > AR_MAX_MEMBER_NAME_LENGTH) {
                 memcpy(hdr.name, "#1/", 3);
-                itoa_unterminated((int)nameLen, &hdr.name[3], AR_MAX_MEMBER_NAME_LENGTH - 3);
+                utoa_unterminated(nameLen, 10, &hdr.name[3], AR_MAX_MEMBER_NAME_LENGTH - 3);
                 memberSize += nameLen;
                 isExtendedName = true;
             } else {
@@ -524,22 +594,22 @@ static void ArchiveMember_Write(ArchiveMember* pMember, FILE* s, LongNameFormat 
             break;
     }
 
-    itoa_unterminated(0, hdr.mtime, AR_MTIME_LENGTH);
-    itoa_unterminated(0, hdr.uid, AR_UID_LENGTH);
-    itoa_unterminated(0, hdr.gid, AR_GID_LENGTH);
-    itoa_unterminated(0600, hdr.mode, AR_MODE_LENGTH);
-    itoa_unterminated((int)memberSize, hdr.size, AR_SIZE_LENGTH);
+    utoa_unterminated(0, 10, hdr.mtime, AR_MTIME_LENGTH);
+    utoa_unterminated(0, 10, hdr.uid, AR_UID_LENGTH);
+    utoa_unterminated(0, 10, hdr.gid, AR_GID_LENGTH);
+    utoa_unterminated(0644, 8, hdr.mode, AR_MODE_LENGTH);   // The mode is stored as an octal number
+    utoa_unterminated(memberSize, 10, hdr.size, AR_SIZE_LENGTH);
     memcpy(hdr.eol, AR_EOL, AR_EOL_LENGTH);
 
-    fwrite_require(&hdr, sizeof(hdr), s);
+    fwrite_require(&hdr, sizeof(hdr), s, path);
 
     if (longNameFormat == kLongNameFormat_BSD && isExtendedName) {
-        fwrite_require(pMember->name, nameLen, s);
+        fwrite_require(pMember->name, nameLen, s, path);
     }
 
-    fwrite_require(pMember->data, pMember->size, s);
+    fwrite_require(pMember->data, pMember->size, s, path);
     if (AR_PADDED_SIZE(memberSize) > memberSize) {
-        fwrite_require("\012", 1, s);
+        fwrite_require("\012", 1, s, path);
     }
 }
 
@@ -549,8 +619,11 @@ static void Archive_Write(Archive* pArchive, const char* libPath, LongNameFormat
     FILE* s = open_require(libPath, "wb");
     ArFileHeader hdr;
 
+    gOutPath = libPath;
+    gOutFile = s;
+
     memcpy(hdr.magic, AR_MAGIC, 8);
-    fwrite_require(&hdr, sizeof(hdr), s);
+    fwrite_require(&hdr, sizeof(hdr), s, libPath);
 
     // XXX add support for symbol tables one day
 
@@ -560,15 +633,20 @@ static void Archive_Write(Archive* pArchive, const char* libPath, LongNameFormat
         }
 
         if (pArchive->longStrings) {
-            ArchiveMember_Write(pArchive->longStrings, s, longNameFormat);
+            ArchiveMember_Write(pArchive->longStrings, s, libPath, longNameFormat);
         }
     }
 
     for (size_t i = 0; i < pArchive->count; i++) {
-        ArchiveMember_Write(pArchive->members[i], s, longNameFormat);
+        ArchiveMember_Write(pArchive->members[i], s, libPath, longNameFormat);
     }
 
-    fclose(s);
+    gOutFile = NULL;
+    if (fclose(s) != 0) {
+        fatal("%s: write error: %s", libPath, strerror(errno));
+        // NOT REACHED
+    }
+    gOutPath = NULL;
 }
 
 
@@ -627,8 +705,8 @@ static void listLibrary(const char* libPath)
 // main
 ////////////////////////////////////////////////////////////////////////////////
 
-clap_string_array_t paths = {NULL, 0};
-const char* cmd_id = "";
+static clap_string_array_t paths = {NULL, 0};
+static const char* cmd_id = "";
 
 CLAP_DECL(params,
     CLAP_VERSION("1.0"),
@@ -655,6 +733,10 @@ int main(int argc, char* argv[])
         createLibrary(paths.strings[0], &paths.strings[1], paths.count - 1, kLongNameFormat_BSD);
     }
     else if (!strcmp("list", cmd_id)) {
+        if (paths.count < 1) {
+            fatal("expected at least one library file");
+            // not reached
+        }
         for (size_t i = 0; i < paths.count; i++) {
             if (paths.count > 1) {
                 if (i > 0) {
