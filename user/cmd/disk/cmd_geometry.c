@@ -61,14 +61,29 @@ int cmd_geometry(const char* _Nonnull path)
     }
 
 
-    // XX formatting
     if (r == 0) {
-        puts("Disk Cylinders Heads Sectors/Track Sectors/Disk Sector Size");
-        printf("%s  %zu  %zu  %zu  %zu  %zu\n", path, di.cylinders, di.heads, di.sectorsPerTrack, di.sectorsPerDisk, di.sectorSize);
+        char cylBuf[12], headsBuf[12], sptBuf[12], spdBuf[12];
+        char sectorSizeBuf[FMT_BYTE_SIZE_BUFFER_SIZE];
+
+        sprintf(cylBuf, "%zu", di.cylinders);
+        sprintf(headsBuf, "%zu", di.heads);
+        sprintf(sptBuf, "%zu", di.sectorsPerTrack);
+        sprintf(spdBuf, "%zu", di.sectorsPerDisk);
+
+        const char* labels[] = {
+            "Disk", "Cylinders", "Heads", "Sectors/Track", "Sectors/Disk", "Sector Size"
+        };
+        const char* values[] = {
+            path, cylBuf, headsBuf, sptBuf, spdBuf, fmt_byte_size(di.sectorSize, sectorSizeBuf)
+        };
+
+        print_table(labels, values, sizeof(labels) / sizeof(labels[0]));
     }
     else if (errno == ENOMEDIUM) {
-        puts("Disk");
-        printf("%s  no disk in drive\n", path);
+        const char* labels[] = { "Disk", "Status" };
+        const char* values[] = { path, "no disk in drive" };
+
+        print_table(labels, values, sizeof(labels) / sizeof(labels[0]));
     }
     else {
         return -1;

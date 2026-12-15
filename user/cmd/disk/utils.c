@@ -1,0 +1,69 @@
+//
+//  utils.c
+//  cmd/disk
+//
+//  Created by Dietmar Planitzer on 12/15/26.
+//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+//
+
+#include "cmds.h"
+#include <stdio.h>
+#include <string.h>
+#include <ext/stdlib.h>
+
+
+char* _Nonnull fmt_byte_size(uint64_t msize, char* _Nonnull buf)
+{
+#define N_UNITS 5
+    static const char* postfix[N_UNITS] = { "", "K", "M", "G", "T" };
+    uint64_t unit_size = msize;
+    int i = 0;
+
+    for (;;) {
+        if (unit_size < 1024ull || i == N_UNITS - 1) {
+            // Round up if needed. Because i.e. a little bit of RAM may be used 
+            // by the firmware/boot services and we don't want to show 1MB when
+            // there's really 2MB and firmware uses 16KB of it...
+            const uint64_t tmp_size = unit_size << (i * 10);
+
+            if (tmp_size < msize) {
+                unit_size++;
+            }
+            
+            ulltoa(unit_size, buf, 10);
+            strcat(buf, postfix[i]);
+            break;
+        }
+
+        unit_size >>= 10ull;
+        i++;
+    }
+
+    return buf;
+}
+
+
+void print_table(const char* _Nonnull labels[], const char* _Nonnull values[], int count)
+{
+    for (int pass = 0; pass < 2; pass++) {
+        const bool isLabels = (pass == 0);
+        const char** strs = (isLabels) ? labels : values;
+
+        for (int i = 0; i < count; i++) {
+            const size_t llen = strlen(labels[i]);
+            const size_t vlen = strlen(values[i]);
+            const int width = (int)((llen > vlen) ? llen : vlen);
+            const char* sep = (i < count - 1) ? "  " : "\n";
+
+            if (isLabels) {
+                // Labels are left aligned. No trailing padding after the last
+                // column
+                printf("%-*s%s", (i < count - 1) ? width : 0, strs[i], sep);
+            }
+            else {
+                // Values are right aligned
+                printf("%*s%s", width, strs[i], sep);
+            }
+        }
+    }
+}

@@ -10,6 +10,7 @@
 #define CMDS_H 1
 
 #include <stdbool.h>
+#include <stdint.h>
 #include <kpi/file.h>
 #include <kpi/types.h>
 
@@ -27,5 +28,22 @@ extern int cmd_unmount(const char* _Nonnull atPath, bool doForce);
 // Returns the fsid of the current working directory if 'path' is an empty
 // string and of the filesystem that owns 'path' otherwise (cmd_fsid.c).
 extern int get_fsid(const char* _Nonnull path, fsid_t* _Nonnull pOutFsid);
+
+
+
+// Utilities (utils.c)
+
+// Large enough for any uint64_t value plus the unit postfix
+#define FMT_BYTE_SIZE_BUFFER_SIZE   24
+
+// Formats 'size' as a byte count with a K, M, G or T unit postfix. Rounds up to
+// the next full unit. Returns 'buf'.
+extern char* _Nonnull fmt_byte_size(uint64_t size, char* _Nonnull buf);
+
+// Prints a table with a header line made up of the column labels and a single
+// line of column values. Every column is as wide as the wider of its label and
+// value. Labels are left aligned and values are right aligned. Columns are
+// separated by two spaces.
+extern void print_table(const char* _Nonnull labels[], const char* _Nonnull values[], int count);
 
 #endif /* CMDS_H */
