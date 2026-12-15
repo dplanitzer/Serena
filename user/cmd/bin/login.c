@@ -11,7 +11,9 @@
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ext/nanotime.h>
 #include <ext/stdio.h>
+#include <serena/clock.h>
 #include <serena/file.h>
 #include <serena/process.h>
 #include <serena/proc_wait.h>
@@ -44,7 +46,10 @@ _Noreturn static void halt_machine(const char* _Nullable msg, const char* _Nulla
     puts("Halting...");
     fflush(stdout);
 
-    while (1);
+    // Sleep instead of spinning so that we do not burn CPU time forever
+    for (;;) {
+        (void)clock_sleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &NANOTIME_INF);
+    }
     /* NOT REACHED */
 }
 
