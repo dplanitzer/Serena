@@ -15,8 +15,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <sys/types.h>  // Must come before sys/stat.h on Windows
 #include <sys/stat.h>
+#if defined(_WIN32)
+#include <sys/utime.h>
+#else
+#include <utime.h>
+#endif
 
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -216,6 +222,28 @@ static void setAttributesFromFile(ArchiveMember* pMember, const char* path)
 #endif
 
     pMember->mtime = (st.st_mtime > 0) ? (unsigned long long)st.st_mtime : 0;
+}
+
+// Sets the access and modification time of the file at 'path' to 'mtime'
+// (seconds since 1970-01-01 00:00:00 UTC)
+static void setFileModificationTime(const char* path, unsigned long long mtime)
+{
+#if defined(_WIN32)
+    struct __utimbuf64 tb;
+
+    tb.actime = (__time64_t)mtime;
+    tb.modtime = (__time64_t)mtime;
+    if (_utime64(path, &tb) != 0) {
+#else
+    struct utimbuf tb;
+
+    tb.actime = (time_t)mtime;
+    tb.modtime = (time_t)mtime;
+    if (utime(path, &tb) != 0) {
+#endif
+        fatal("%s: unable to set the modification time: %s", path, strerror(errno));
+        // NOT REACHED
+    }
 }
 
 static char* createFilenameFromPath(const char* path)
@@ -447,6 +475,49 @@ void Archive_AddMember(Archive* pArchive, ArchiveMember* pMember)
     Archive_InsertMemberAt(pArchive, pMember, pArchive->count);
 }
 
+void Archive_AddOrReplaceMember(Archive* pArchive, ArchiveMember* pMember)
+{
+    for (size_t i = 0; i < pArchive->count; i++) {
+        if (!strcmp(pArchive->members[i]->name, pMember->name)) {
+            ArchiveMember_Destroy(pArchive->members[i]);
+            pArchive->members[i] = pMember;
+            return;
+        }
+    }
+
+    Archive_AddMember(pArchive, pMember);
+}
+
+bool Archive_RemoveMemberForPath(Archive* pArchive, const char* objPath)
+{
+    char* name = createFilenameFromPath(objPath);
+    bool found = false;
+
+    for (size_t i = 0; i < pArchive->count; i++) {
+        if (!strcmp(pArchive->members[i]->name, name)) {
+            ArchiveMember_Destroy(pArchive->members[i]);
+            memmove(&pArchive->members[i], &pArchive->members[i + 1], (pArchive->count - i - 1) * sizeof(void*));
+            pArchive->count--;
+            found = true;
+            break;
+        }
+    }
+
+    free(name);
+    return found;
+}
+
+ArchiveMember* Archive_FindMember(Archive* pArchive, const char* name)
+{
+    for (size_t i = 0; i < pArchive->count; i++) {
+        if (!strcmp(pArchive->members[i]->name, name)) {
+            return pArchive->members[i];
+        }
+    }
+
+    return NULL;
+}
+
 Archive* Archive_Create(void)
 {
     Archive* pArchive = malloc_require(sizeof(Archive), true);
@@ -654,4 +725,44 @@ void Archive_Write(Archive* pArchive, const char* libPath, LongNameFormat longNa
         // NOT REACHED
     }
     gOutPath = NULL;
+}
+
+bool ArchiveMember_IsSafeFilename(const ArchiveMember* pMember)
+{
+    const char* name = pMember->name;
+
+    if (*name == '\0' || !strcmp(name, ".") || !strcmp(name, "..")) {
+        return false;
+    }
+    if (strchr(name, '/') || strchr(name, '\\') || strchr(name, ':')) {
+        return false;
+    }
+    return true;
+}
+
+void ArchiveMember_Extract(const ArchiveMember* pMember)
+{
+    const char* path = pMember->name;
+
+    if (!ArchiveMember_IsSafeFilename(pMember)) {
+        fatal("'%s': member name is not a plain filename", path);
+        // NOT REACHED
+    }
+
+    FILE* s = open_require(path, "wb");
+
+    gOutPath = path;
+    gOutFile = s;
+
+    fwrite_require(pMember->data, pMember->size, s, path);
+
+    gOutFile = NULL;
+    if (fclose(s) != 0) {
+        fatal("%s: write error: %s", path, strerror(errno));
+        // NOT REACHED
+    }
+    gOutPath = NULL;
+
+    // Restore the modification time that was recorded in the archive
+    setFileModificationTime(path, pMember->mtime);
 }

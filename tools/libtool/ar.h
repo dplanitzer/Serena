@@ -92,10 +92,33 @@ extern void Archive_Destroy(Archive* pArchive);
 // Appends 'pMember' to the archive. The archive takes ownership of the member
 extern void Archive_AddMember(Archive* pArchive, ArchiveMember* pMember);
 
+// Replaces the member with the same name as 'pMember' or appends 'pMember' if
+// the archive has no member with this name. The archive takes ownership of the
+// member
+extern void Archive_AddOrReplaceMember(Archive* pArchive, ArchiveMember* pMember);
+
+// Removes the member whose name is the filename of 'objPath'. Returns true if
+// the member was found and removed and false if the archive has no such member
+extern bool Archive_RemoveMemberForPath(Archive* pArchive, const char* objPath);
+
+// Returns the first member with the name 'name' or NULL if there is none
+extern ArchiveMember* Archive_FindMember(Archive* pArchive, const char* name);
+
 // Writes the archive to the file at 'libPath', replacing an existing file
 extern void Archive_Write(Archive* pArchive, const char* libPath, LongNameFormat longNameFormat);
 
-// Deletes a partially written archive file if Archive_Write() is in progress.
+// Returns true if the member name is a plain filename that can be safely used
+// to create a file in the current directory: not empty, not '.' or '..' and
+// without path separators or drive letters.
+extern bool ArchiveMember_IsSafeFilename(const ArchiveMember* pMember);
+
+// Writes the contents of the member to a file in the current directory whose
+// name is the member name. Replaces an existing file. The file gets the member
+// modification time as its access and modification time.
+extern void ArchiveMember_Extract(const ArchiveMember* pMember);
+
+// Deletes a partially written file if Archive_Write() or ArchiveMember_Extract()
+// is in progress.
 // Called by fatal() so that a failed run doesn't leave a partial library
 // behind that make would consider up to date.
 extern void Archive_DiscardPartialWrite(void);
