@@ -14,6 +14,8 @@
 #include <dispatch.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <flowterm.h>
 #include <time.h>
 #include <ext/math.h>
@@ -24,11 +26,31 @@
 
 #define INFO_HEIGHT 5
 
+// The game is won once the snake has reached this length
+#define MAXSNAKELENGTH          100
+
+#define MAX_PLAYFIELD_WIDTH     40
+#define MAX_PLAYFIELD_HEIGHT    22
+#define MIN_PLAYFIELD_WIDTH     4
+#define MIN_PLAYFIELD_HEIGHT    4
+
+// Column of the score value in the info area (after "Score: ")
+#define SCORE_X                 8
+
 #define DRAW_FULL_FRAME         1
 #define DRAW_SNAKE_MOVE         2
 #define DRAW_SNAKE_GROWTH       4
 #define DRAW_FRUIT_PLACEMENT    8
 #define DRAW_SCORE_CHANGE       16
+#define DRAW_PAUSE_CHANGE       32
+
+
+enum {
+    GAME_RUNNING = 0,
+    GAME_QUIT,          // user quit the game
+    GAME_WON,
+    GAME_LOST
+};
 
 
 static ft_event_t event;
@@ -38,7 +60,7 @@ static int playfield_x, playfield_y;
 static int playfield_width, playfield_height;
 
 static int snake_len;
-static int snake_x[100], snake_y[100];
+static int snake_x[MAXSNAKELENGTH], snake_y[MAXSNAKELENGTH];
 static int snake_old_tail_x, snake_old_tail_y;
 
 static int fruit_x, fruit_y;
@@ -46,46 +68,74 @@ static int fruit_x, fruit_y;
 static int dx, dy;
 static int prev_dx, prev_dy;
 static int score;
-static bool game_over;
+static int game_state;
 static bool game_paused;
 static int draw_flags;
 
 
-static void place_fruit(void)
+// Places the fruit on a random cell that is not occupied by the snake. Returns
+// false if there is no free cell left.
+static bool place_fruit(void)
 {
-    bool done = false;
+    static bool occupied[MAX_PLAYFIELD_WIDTH * MAX_PLAYFIELD_HEIGHT];
+    const int free_cells = playfield_width * playfield_height - snake_len;
 
-    while (!done) {
-        fruit_x = rand() % playfield_width;
-        fruit_y = rand() % playfield_height;
-        done = true;
+    if (free_cells <= 0) {
+        return false;
+    }
+
+    memset(occupied, 0, sizeof(occupied));
+    for (int i = 0; i < snake_len; i++) {
+        occupied[snake_y[i] * playfield_width + snake_x[i]] = true;
+    }
 
 
-        for (int i = 0; i < snake_len; i++) {
-            if (fruit_x == snake_x[i] && fruit_y == snake_y[i]) {
-                done = false;
-                break;
+    // Pick the n-th free cell. This always terminates, no matter how much of
+    // the playfield the snake covers.
+    int n = rand() % free_cells;
+
+    for (int i = 0; i < playfield_width * playfield_height; i++) {
+        if (!occupied[i]) {
+            if (n == 0) {
+                fruit_x = i % playfield_width;
+                fruit_y = i / playfield_width;
+                draw_flags |= DRAW_FRUIT_PLACEMENT;
+                return true;
             }
+            n--;
         }
     }
 
-    draw_flags |= DRAW_FRUIT_PLACEMENT;
+    return false;
 }
 
 static void setup(void)
 {
-    ft_init(0);
-    ft_cursor(FT_OFF);
-    ft_flush();
+    if (ft_init(0) != 0) {
+        fputs("snake: unable to initialize the terminal\n", stderr);
+        exit(EXIT_FAILURE);
+    }
 
     int screen_width, screen_height;
     ft_screensize(&screen_width, &screen_height);
+
+    // -2 for the playfield border
+    playfield_width = __min(MAX_PLAYFIELD_WIDTH, screen_width - 2);
+    playfield_height = __min(screen_height, MAX_PLAYFIELD_HEIGHT + 2 + INFO_HEIGHT) - 2 - INFO_HEIGHT;
+
+    if (playfield_width < MIN_PLAYFIELD_WIDTH || playfield_height < MIN_PLAYFIELD_HEIGHT) {
+        ft_cleanup();
+        fputs("snake: the terminal window is too small\n", stderr);
+        exit(EXIT_FAILURE);
+    }
+
+    ft_cursor(FT_OFF);
+    ft_mousecntl(FT_ENABLED);
+    ft_flush();
     setvbuf(stdout, NULL, _IOFBF, screen_width * screen_height);
 
-    playfield_width = __min(40, screen_width - 2);
-    playfield_height = __min(screen_height, 22 + INFO_HEIGHT) - 2 - INFO_HEIGHT;
-
-    game_over = false;
+    game_state = GAME_RUNNING;
+    game_paused = false;
     dx = 0;
     dy = 0;
     prev_dx = 0;
@@ -103,7 +153,7 @@ static void setup(void)
 
     srand(time(NULL));
     
-    place_fruit();
+    (void) place_fruit();
 
     draw_flags |= DRAW_FULL_FRAME;
 }
@@ -120,15 +170,16 @@ static void handle_key(const ft_event_t* _Nonnull evt)
     case 3:     // Ctrl-C
     case 17:    // Ctrl-Q
     case FT_CHAR_ESCAPE:
-        game_over = true;
+        game_state = GAME_QUIT;
         break;
 
     case ' ':
         game_paused = !game_paused;
+        draw_flags |= DRAW_PAUSE_CHANGE;
         break;
     }
 
-    if (game_paused || game_over) {
+    if (game_paused || game_state != GAME_RUNNING) {
         return;
     }
 
@@ -172,21 +223,44 @@ static void handle_key(const ft_event_t* _Nonnull evt)
     }
 }
 
+// Steers the snake towards the mouse location along the axis with the larger
+// distance
 static void handle_mouse(const ft_event_t* _Nonnull evt)
 {
-    const int vec_x = evt->data.mouse.x - snake_x[0];
-    const int vec_y = evt->data.mouse.y - snake_y[0];
+    if (game_paused || game_state != GAME_RUNNING) {
+        return;
+    }
+
+
+    // Mouse coordinates are 1-based screen coordinates. Convert them to 0-based
+    // playfield coordinates (+2: see draw_delta_frame())
+    const int vec_x = (evt->data.mouse.x - (playfield_x + 2)) - snake_x[0];
+    const int vec_y = (evt->data.mouse.y - (playfield_y + 2)) - snake_y[0];
+    int new_dx, new_dy;
+
+    if (vec_x == 0 && vec_y == 0) {
+        return;
+    }
 
     if (__abs(vec_x) >= __abs(vec_y)) {
         // X axis
-        dx = (vec_x < 0) ? -1 : 1;
-        dy = 0;
+        new_dx = (vec_x < 0) ? -1 : 1;
+        new_dy = 0;
     }
     else {
         // Y axis
-        dx = 0;
-        dy = (vec_y < 0) ? -1 : 1;
+        new_dx = 0;
+        new_dy = (vec_y < 0) ? -1 : 1;
     }
+
+
+    // The snake can not reverse its direction (same rule as for the keys)
+    if (new_dx == -prev_dx && new_dy == -prev_dy) {
+        return;
+    }
+
+    dx = new_dx;
+    dy = new_dy;
 }
 
 static void input(void)
@@ -194,8 +268,16 @@ static void input(void)
     prev_dx = dx;
     prev_dy = dy;
 
-    if (!ft_getevent(FT_ANY, FT_NONBLOCKING, &event)) {
+    // Process all pending events so that the snake reacts to the most recent
+    // input. prev_dx/prev_dy hold the direction of the last move and thus the
+    // snake can not reverse into itself even if multiple keys are pressed
+    // between two moves.
+    while (game_state == GAME_RUNNING && ft_getevent(FT_ANY, FT_NONBLOCKING, &event) == 0) {
         switch (event.type) {
+            case FT_EVT_EOF:
+                game_state = GAME_QUIT;
+                break;
+
             case FT_EVT_CHAR:
                 handle_key(&event);
                 break;
@@ -273,23 +355,27 @@ static void draw_delta_frame(int flags)
     }
 
 
-    if ((flags & DRAW_SCORE_CHANGE) != 0) {
+    if ((flags & (DRAW_SCORE_CHANGE|DRAW_PAUSE_CHANGE)) != 0) {
+        // The score never decreases and thus the new score text always fully
+        // covers the old one
         ft_fgcolor(&ft_ansi_green);
-        ft_moveto(7 + 1, playfield_height + 4);
-        ft_iprintf("%d", score);
+        ft_moveto(SCORE_X, playfield_height + 4);
+        ft_iprintf("%d  %s", score, (game_paused) ? "(paused)" : "        ");
     }
 }
 
 static void draw(void)
 {
-    if (game_paused || game_over) {
+    // A lost game is not drawn because the snake head may be outside the
+    // playfield
+    if (game_state == GAME_LOST || game_state == GAME_QUIT) {
         return;
     }
 
     if ((draw_flags & DRAW_FULL_FRAME) != 0) {
         draw_full_frame();
     }
-    else if ((draw_flags & (DRAW_SCORE_CHANGE|DRAW_SNAKE_MOVE|DRAW_SNAKE_GROWTH|DRAW_FRUIT_PLACEMENT)) != 0) {
+    else if (draw_flags != 0) {
         draw_delta_frame(draw_flags);
     }
 
@@ -297,9 +383,33 @@ static void draw(void)
     ft_flush();
 }
 
+// Prints 'msg' framed by a line of spaces above and below in the center of the
+// playfield. This keeps the message readable while most of the playfield stays
+// visible.
+static void draw_game_over_message(const char* _Nonnull msg)
+{
+    const int w = (int)strlen(msg) + 2;
+    const int x = __max(1, playfield_x + 2 + (playfield_width - w) / 2);
+    const int y = __max(1, playfield_y + 2 + (playfield_height - 3) / 2);
+
+    ft_fgcolor(&ft_ansi_white);
+    ft_moveto(x, y);
+    ft_iprintf("%*s", w, "");
+    ft_moveto(x, y + 1);
+    ft_iprintf(" %s ", msg);
+    ft_moveto(x, y + 2);
+    ft_iprintf("%*s", w, "");
+
+    // Move the cursor below the info area so that the shell prompt doesn't
+    // overwrite the playfield
+    ft_moveto(1, playfield_y + playfield_height + 2 + INFO_HEIGHT);
+    ft_putc('\n');
+    ft_flush();
+}
+
 static void logic(void)
 {
-    if (game_paused || game_over || (dx == 0 && dy == 0)) {
+    if (game_paused || game_state != GAME_RUNNING || (dx == 0 && dy == 0)) {
         return;
     }
 
@@ -326,7 +436,8 @@ static void logic(void)
 
     // Snake head hits a wall -> game over
     if (snake_x[0] < 0 || snake_x[0] >= playfield_width || snake_y[0] < 0 || snake_y[0] >= playfield_height) {
-        game_over = true;
+        game_state = GAME_LOST;
+        return;
     }
     
 
@@ -336,27 +447,30 @@ static void logic(void)
 
     for (int i = 1; i < snake_len; i++) {
         if (hx == snake_x[i] && hy == snake_y[i]) {
-            game_over = true;
-            break;
+            game_state = GAME_LOST;
+            return;
         }
-    }
-
-    if (game_over) {
-        return;
     }
 
 
     // Snake head hits fruit -> increase score and grow snake
     if (hx == fruit_x && hy == fruit_y) {
-        place_fruit();
-
         score += 10;
-        snake_len++;
-        snake_x[snake_len - 1] = snake_x[snake_len - 2];
-        snake_y[snake_len - 1] = snake_y[snake_len - 2];
 
-        //draw_flags |= DRAW_SNAKE_GROWTH;  //XXX leaves artifacts on the screen
-        draw_flags |= DRAW_SCORE_CHANGE;
+        // The new tail segment occupies the cell that the old tail just left.
+        // The DRAW_SNAKE_GROWTH flag tells draw_delta_frame() to not erase it.
+        snake_x[snake_len] = snake_old_tail_x;
+        snake_y[snake_len] = snake_old_tail_y;
+        snake_len++;
+
+        draw_flags |= DRAW_SNAKE_GROWTH | DRAW_SCORE_CHANGE;
+
+
+        // Place the fruit after growing the snake so that it can not end up
+        // under the new tail segment
+        if (snake_len >= MAXSNAKELENGTH || !place_fruit()) {
+            game_state = GAME_WON;
+        }
     }
 }
 
@@ -366,9 +480,22 @@ static void game_loop(void* ctx)
     logic();
     draw();
     
-    if (game_over) {
+    if (game_state != GAME_RUNNING) {
+        switch (game_state) {
+            case GAME_WON:
+                draw_game_over_message("Game Won!");
+                break;
+
+            case GAME_LOST:
+                draw_game_over_message("Game Lost!");
+                break;
+
+            default:
+                break;
+        }
+
         cleanup();
-        exit(0);
+        exit(EXIT_SUCCESS);
     }
 }
 
@@ -377,7 +504,12 @@ int main(int argc, char *argv[])
 {
     setup();
 
-    dispatch_repeating(dispatch_main_queue(), 0, &NANOTIME_ZERO, &game_loop_delay, (dispatch_async_func_t)game_loop, NULL);
+    if (dispatch_repeating(dispatch_main_queue(), 0, &NANOTIME_ZERO, &game_loop_delay, game_loop, NULL) != 0) {
+        cleanup();
+        perror("snake");
+        exit(EXIT_FAILURE);
+    }
+
     dispatch_run_main_queue();
     /* NOT REACHED */
     return 0;
