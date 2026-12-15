@@ -9,6 +9,7 @@
 #include "diskimage.h"
 #include <dd/dd.h>
 #include <errno.h>
+#include <string.h>
 
 
 static int create_directory(dd_disk_t _Nonnull disk, const char* _Nonnull path, fs_perms_t perms, uid_t uid, gid_t gid)
@@ -20,41 +21,67 @@ static int create_directory(dd_disk_t _Nonnull disk, const char* _Nonnull path, 
             return 0;
         }
 
+        const int saved = errno;
         dd_remove(disk, path);
+        errno = saved;
     }
     return -1;
+}
+
+// Like create_directory() but an existing directory at 'path' is not an error
+static int create_directory_if_needed(dd_disk_t _Nonnull disk, const char* _Nonnull path, fs_perms_t perms, uid_t uid, gid_t gid)
+{
+    if (create_directory(disk, path, perms, uid, gid) == 0) {
+        return 0;
+    }
+    if (errno != EEXIST) {
+        return -1;
+    }
+
+    switch (dd_path_kind(disk, path)) {
+        case DD_KIND_DIRECTORY:
+            errno = 0;
+            return 0;
+
+        case DD_KIND_ERROR:
+            return -1;
+
+        default:
+            // The "directory" is actually a file
+            errno = ENOTDIR;
+            return -1;
+    }
 }
 
 static int create_directory_recursively(dd_disk_t _Nonnull disk, const char* _Nonnull path, fs_perms_t permissions, uid_t uid, gid_t gid)
 {
     dd_path_iter_t it = DD_PATH_ITER_INITIALIZER;
+    char buf[DD_PATH_MAX];
+    const size_t len = strlen(path);
 
-    // Iterate through the path string
-    while (!dd_path_next(&it, path)) {
+    // Work on a copy since the path is temporarily cut off after each component
+    if (len >= sizeof(buf)) {
+        errno = ENAMETOOLONG;
+        return -1;
+    }
+    memcpy(buf, path, len + 1);
+
+    // Create every component of the path, the last one included, that doesn't
+    // exist yet. Existing directories are fine, like with mkdir -p.
+    while (!dd_path_next(&it, buf)) {
         char* p = (char*)it.end;
+        const char ch = *p;
 
-        if (*p == '/') {
-            *p = '\0';
+        *p = '\0';
+        const int r = create_directory_if_needed(disk, buf, permissions, uid, gid);
+        *p = ch;
 
-            if (create_directory(disk, path, permissions, uid, gid) < 0) {
-                // Stop if the intermediate "directory" is actually a file
-                if (errno == EEXIST && dd_path_kind(disk, path) == DD_KIND_OTHER) {
-                    errno = ENOTDIR;
-                    break;
-                }
-            }
-
-            *p = '/';
-            errno = 0;
+        if (r < 0) {
+            return -1;
         }
     }
 
-    // Create the final target directory
-    if (errno == 0) {
-        create_directory(disk, path, permissions, uid, gid);
-    }
-
-    return (errno == 0) ? 0 : -1;
+    return 0;
 }
 
 

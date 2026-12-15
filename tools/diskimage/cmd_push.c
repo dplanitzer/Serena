@@ -59,6 +59,9 @@ static int copy_file(dd_disk_t _Nonnull disk, fs_perms_t fsperms, uid_t uid, gid
             const size_t nBytesRead = fread(g_copy_buf, 1, sizeof(g_copy_buf), sp);
 
             if (nBytesRead == 0) {
+                if (ferror(sp) && errno == 0) {
+                    errno = EIO;
+                }
                 break;
             }
 
@@ -71,7 +74,11 @@ static int copy_file(dd_disk_t _Nonnull disk, fs_perms_t fsperms, uid_t uid, gid
     }
     fclose(sp);
 
-    return (errno == 0) ? 0 : -1;
+    if (errno != 0) {
+        di_note_error_path(src_path);
+        return -1;
+    }
+    return 0;
 }
 
 static int create_directory(dd_disk_t _Nonnull disk, const char *path, int *created)
@@ -123,11 +130,14 @@ static int copy_file_hierarchy(dd_disk_t _Nonnull disk, fs_perms_t fsperms, uid_
         }
 
         g_cp_tmp[0] = '\0';
-        dd_path_append(g_cp_tmp, sizeof(g_cp_tmp), dst_path);
-        dd_path_append(g_cp_tmp, sizeof(g_cp_tmp), e->rel_path);
+        if (dd_path_append(g_cp_tmp, sizeof(g_cp_tmp), dst_path) < 0
+            || dd_path_append(g_cp_tmp, sizeof(g_cp_tmp), e->rel_path) < 0) {
+            di_note_error_path(e->full_path);
+            break;
+        }
         const char *src = e->full_path;
         const char* dst = g_cp_tmp;
-        int r;
+        int r = 0;
 
         switch (e->type) {
         case HD_RDIR_TYPE_BEGIN_DIRECTORY:
@@ -139,10 +149,12 @@ static int copy_file_hierarchy(dd_disk_t _Nonnull disk, fs_perms_t fsperms, uid_
             break;
 
         default:
+            // Links and other special files are skipped
             break;
         }
 
         if (r < 0) {
+            di_note_error_path(src);
             break;
         }
     }
@@ -237,17 +249,18 @@ int cmd_push(const char* _Nonnull dmgPath, fs_perms_t fsperms, uid_t uid, gid_t 
     }
 
     const char* dst_path = paths->strings[paths->count - 1];
-    for (size_t i = 0; i < paths->count - 1; i++) {
+    r = dd_validate_path(dst_path);
+
+    for (size_t i = 0; r == 0 && i < paths->count - 1; i++) {
         const char* src_path = paths->strings[i];
 
         r = hd_validate_path(src_path);
-        if (r < 0) {
-            break;
+        if (r == 0) {
+            r = do_copy(disk, fsperms, uid, gid, src_path, dst_path, bRecursive);
         }
-
-        do_copy(disk, fsperms, uid, gid, src_path, dst_path, bRecursive);
         if (r < 0) {
-            break;
+            // A no-op if a more specific path was already recorded
+            di_note_error_path(src_path);
         }
     }
 

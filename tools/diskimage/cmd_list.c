@@ -11,20 +11,8 @@
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
-#include <inttypes.h>
-#include <ext/math.h>
-#define ___STDC_HOSTED__ 1
-#include <ext/stdlib.h>
-#undef ___STDC_HOSTED__
 #include <kpi/fs_perms.h>
 
-
-#define PINID   PRIu32
-//#define PINID   PRIu64
-
-
-// Buffer holding directory entries
-#define ENTBUF_COUNT 16
 
 // Buffer used for various conversions
 #define BUF_SIZE    32
@@ -68,6 +56,14 @@ static void file_permissions_to_text(fs_perms_t perms, char* _Nonnull buf)
     }
 }
 
+// Returns 'width' or the width of the formatted value, whichever is larger
+static int max_width(int width, int valueWidth)
+{
+    return (valueWidth > width) ? valueWidth : width;
+}
+
+// The attribute values are explicitly converted to the types that the format
+// strings expect since the host's attribute types may differ from Serena's
 static int format_inode(list_ctx_t* _Nonnull self, const char* _Nonnull path, const char* _Nonnull entryName)
 {
     fs_attr_t attr;
@@ -76,16 +72,11 @@ static int format_inode(list_ctx_t* _Nonnull self, const char* _Nonnull path, co
         return -1;
     }
     
-    itoa(attr.nlink, self->buf, 10);
-    self->linkCountWidth = __max(self->linkCountWidth, strlen(self->buf));
-    itoa(attr.uid, self->buf, 10);
-    self->uidWidth = __max(self->uidWidth, strlen(self->buf));
-    itoa(attr.gid, self->buf, 10);
-    self->gidWidth = __max(self->gidWidth, strlen(self->buf));
-    lltoa(attr.size, self->buf, 10);
-    self->sizeWidth = __max(self->sizeWidth, strlen(self->buf));
-    itoa(attr.ino, self->buf, 10);
-    self->inodeIdWidth = __max(self->inodeIdWidth, strlen(self->buf));
+    self->linkCountWidth = max_width(self->linkCountWidth, snprintf(NULL, 0, "%d", (int)attr.nlink));
+    self->uidWidth = max_width(self->uidWidth, snprintf(NULL, 0, "%u", (unsigned int)attr.uid));
+    self->gidWidth = max_width(self->gidWidth, snprintf(NULL, 0, "%u", (unsigned int)attr.gid));
+    self->sizeWidth = max_width(self->sizeWidth, snprintf(NULL, 0, "%lld", (long long)attr.size));
+    self->inodeIdWidth = max_width(self->inodeIdWidth, snprintf(NULL, 0, "%llu", (unsigned long long)attr.ino));
 
     return 0;
 }
@@ -118,13 +109,13 @@ static int print_inode(list_ctx_t* _Nonnull self, const char* _Nonnull path, con
     file_permissions_to_text(fs_perms_get(attr.permissions, FS_CLS_OTH), &self->buf[7]);
     self->buf[PERMISSIONS_STRING_LENGTH - 1] = '\0';
 
-    printf("%s %*d  %*u %*u  %*lld %*" PINID " %s\n",
+    printf("%s %*d  %*u %*u  %*lld %*llu %s\n",
         self->buf,
-        self->linkCountWidth, attr.nlink,
-        self->uidWidth, attr.uid,
-        self->gidWidth, attr.gid,
-        self->sizeWidth, attr.size,
-        self->inodeIdWidth, attr.ino,
+        self->linkCountWidth, (int)attr.nlink,
+        self->uidWidth, (unsigned int)attr.uid,
+        self->gidWidth, (unsigned int)attr.gid,
+        self->sizeWidth, (long long)attr.size,
+        self->inodeIdWidth, (unsigned long long)attr.ino,
         entryName
     );
 
@@ -132,23 +123,31 @@ static int print_inode(list_ctx_t* _Nonnull self, const char* _Nonnull path, con
 }
 
 
-static void concat_path(char* _Nonnull path, const char* _Nonnull dir, const char* _Nonnull fileName)
+// Fails with ENAMETOOLONG if the combined path doesn't fit in 'pathbuf'
+static int concat_path(list_ctx_t* _Nonnull self, const char* _Nonnull dir, const char* _Nonnull fileName)
 {
-    strcpy(path, dir);
-    strcat(path, "/");
-    strcat(path, fileName);
+    self->pathbuf[0] = '\0';
+    if (dd_path_append(self->pathbuf, sizeof(self->pathbuf), dir) < 0
+        || dd_path_append(self->pathbuf, sizeof(self->pathbuf), fileName) < 0) {
+        return -1;
+    }
+    return 0;
 }
 
 static int format_dir_entry(list_ctx_t* _Nonnull self, const char* _Nonnull dirPath, const char* _Nonnull entryName)
 {
-    concat_path(self->pathbuf, dirPath, entryName);
+    if (concat_path(self, dirPath, entryName) < 0) {
+        return -1;
+    }
 
     return format_inode(self, self->pathbuf, entryName);
 }
 
 static int print_dir_entry(list_ctx_t* _Nonnull self, const char* _Nonnull dirPath, const char* _Nonnull entryName)
 {
-    concat_path(self->pathbuf, dirPath, entryName);
+    if (concat_path(self, dirPath, entryName) < 0) {
+        return -1;
+    }
 
     return print_inode(self, self->pathbuf, entryName);
 }
@@ -184,7 +183,7 @@ static int list_dir(list_ctx_t* _Nonnull self, const char* _Nonnull path)
 
         if (!r) {
             dd_rewinddir(dir);
-            iterate_dir(self, dir, path, print_dir_entry);
+            r = iterate_dir(self, dir, path, print_dir_entry);
         }
     
         dd_closedir(dir);
@@ -213,7 +212,7 @@ static bool is_dir(list_ctx_t* _Nonnull self, const char* _Nonnull path)
 
 static list_ctx_t g_list_ctx;
 
-int cmd_list(const char* _Nonnull dmgPath, const clap_string_array_t* _Nonnull paths)
+int cmd_list(const char* _Nonnull dmgPath, bool printAll, const clap_string_array_t* _Nonnull paths)
 {
     int r;
 
@@ -237,7 +236,7 @@ int cmd_list(const char* _Nonnull dmgPath, const clap_string_array_t* _Nonnull p
 
         memset(&g_list_ctx, 0, sizeof(list_ctx_t));
         g_list_ctx.disk = disk;
-        g_list_ctx.flags.printAll = false;
+        g_list_ctx.flags.printAll = (printAll) ? 1 : 0;
 
         if (is_dir(&g_list_ctx, cur_path)) {
             r = list_dir(&g_list_ctx, cur_path);

@@ -64,13 +64,22 @@ extern int cmd_get(const char* _Nonnull dmgPath, di_slice_t* _Nonnull slice, boo
 extern int cmd_put(const char* _Nonnull dmgPath, di_slice_t* _Nonnull slice);
 
 extern int cmd_format(const char* _Nonnull path, const char* _Nonnull fsType, const char* _Nonnull label, fs_perms_t rootDirPerms, uid_t rootDirUid, gid_t rootDirGid, bool bQuick);
-extern int cmd_list(const char* _Nonnull dmgPath, const clap_string_array_t* _Nonnull paths);
+extern int cmd_list(const char* _Nonnull dmgPath, bool printAll, const clap_string_array_t* _Nonnull paths);
 extern int cmd_makedir(const char* _Nonnull dmgPath, bool shouldCreateParents, fs_perms_t dirPerms, uid_t uid, gid_t gid, const clap_string_array_t* _Nonnull paths);
 extern int cmd_pull(const char* _Nonnull dmgPath, const clap_string_array_t* _Nonnull paths, bool bRecursive);
 extern int cmd_push(const char* _Nonnull dmgPath, fs_perms_t fsperms, uid_t uid, gid_t gid, const clap_string_array_t* _Nonnull paths, bool bRecursive);
 extern int cmd_delete(const char* _Nonnull dmgPath, bool bRecursive, const clap_string_array_t* _Nonnull paths);
 
+// Records the path of the file that caused a command to fail. Only the first
+// recorded path is kept, so the innermost (most specific) path wins. main()
+// includes it in the error message. Preserves errno.
+extern void di_note_error_path(const char* _Nonnull path);
+
+// Prints an error message and terminates the process with a failure status
+_Noreturn extern void fatal(const char* _Nonnull fmt, ...);
+
 extern int di_lba_from_disk_addr(size_t* _Nonnull pOutLba, const dd_disk_info_t* _Nonnull info, const di_addr_t* _Nonnull addr);
 extern void di_chs_from_lba(di_chs_t* _Nonnull chs, const dd_disk_info_t* _Nonnull info, size_t lba);
+extern int di_slice_extent(const dd_disk_info_t* _Nonnull info, const di_slice_t* _Nonnull slice, size_t* _Nonnull pOutLba, size_t* _Nonnull pOutSectorCount);
 
 #endif /* diskimage_h */

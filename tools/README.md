@@ -73,7 +73,7 @@ The `diff` command can be used to compare two disk images to see which sectors d
 ```
 diskimage -d <dmg_path> diff path/to/dmg1
 ```
-This command lists the LBA and CHS address of every sector that is different between the two disk image files. Note that both disk image files must be of the same type.
+This command lists the LBA and CHS address of every sector that is different between the two disk image files. Note that both disk image files must be of the same type. Like `diff(1)`, the command exits with status 0 if the disk images are identical, 1 if they differ and 2 if an error occurred.
 
 Use the `get` command to read a single sector or track from a disk image:
 ```
@@ -87,31 +87,31 @@ The contents of a whole track can be read by issuing this kind of command:
 ```
 diskimage -d <dmg_path> get --track=c:h
 ```
-Where 'c' is the cylinder and 'h' is the head number of the first sector in the track.
+Where 'c' is the cylinder and 'h' is the head number of the first sector in the track. The `--sector` and `--track` options can not be combined, and the whole sector or track must lie inside the disk image.
 
 Use the `put` command to replace the contents of a sector or track with new data:
 ```
 diskimage -d <dmg_path> put --sector=c:h:s
 ```
-The new sector/track data is read from stdin. The data must be in raw binary form.
+The new sector/track data is read from stdin. The data must be in raw binary form and must provide the full sector or track. The disk image is left unchanged if stdin provides less data.
 
 Format a disk image by issuing a `format` command like this:
 ```
 diskimage -d <dmg_path> format fs_type
 ```
-Where the <fs_type> parameter specifies the desired filesystem type. The only filesystem type supported at this time is 'sefs' (Serena FS). The path argument specifies the path to the disk image. Use the `-q` switch to select quick formatting. Quick formatting does not wipe the disk image clean. Instead it only writes a new and empty root directory to the disk image. Use the `-o` option to specify the root directory user and group id and the `-x` option to specify the root directory permissions. Use the `-l` option to assign a label to the diskimage.
+Where the <fs_type> parameter specifies the desired filesystem type. The only filesystem type supported at this time is 'sefs' (Serena FS). The path argument specifies the path to the disk image. Use the `-q` switch to select quick formatting. Quick formatting does not wipe the disk image clean. Instead it only writes a new and empty root directory to the disk image. Use the `-o` option to specify the root directory user and group id and the `-m` option to specify the root directory permissions. Use the `-l` option to assign a label to the diskimage.
 
 Use the `list` command to list the contents of a disk image directory:
 ```
 diskimage -d <dmg_path> list <path>...
 ```
-Lists the contents of the directories named by the list of paths.
+Lists the contents of the directories named by the list of paths. Entries whose names begin with a dot (.) are only listed if the `-a` (or `--all`) switch is given.
 
 Create an empty directory with the `makedir` command:
 ```
 diskimage -d <dmg_path> makedir <path>...
 ```
-The list of paths point to the locations inside the disk image where the new directories should be created. Add the `-p` switch if the diskimage tool should automatically create all missing parent directories. Use the `-o` option to specify the directory user and group id and the `-x` option to specify the directory permissions.
+The list of paths point to the locations inside the disk image where the new directories should be created. Add the `-p` switch if the diskimage tool should automatically create all missing parent directories. With `-p` it is not an error if a directory already exists. Use the `-o` option to specify the directory user and group id and the `-m` option to specify the directory permissions.
 
 The `pull` command allows you to copy a collection of files and directories from a disk image to the local filesystem:
 ```
@@ -123,7 +123,7 @@ Use the `push` command to copy a collection of files and directories from the lo
 ```
 diskimage -d <dmg_path> push <src_path>... <dst_path>
 ```
-The <src_path> argument specifies the locations of the files and directories that should be copied from the local filesystem to the disk image. The <dst_path> path argument specifies the location inside the disk image where the copied files and directories should be placed. Use the `-r` or `--recursive` switch to recursively copy a directory tree. Use the `-o` option to specify the file user and group id and the `-x` option to specify the file permissions.
+The <src_path> argument specifies the locations of the files and directories that should be copied from the local filesystem to the disk image. The <dst_path> path argument specifies the location inside the disk image where the copied files and directories should be placed. Use the `-r` or `--recursive` switch to recursively copy a directory tree. Use the `-o` option to specify the file user and group id and the `-m` option to specify the file permissions.
 
 Use the `delete` command to deletes a file or directory in a disk image:
 ```

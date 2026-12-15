@@ -17,12 +17,29 @@
 #include <kpi/uid.h>
 
 static const char* gArgv_Zero = "";
+static char* gErrorPath = NULL;
 
 _Noreturn void vfatal(const char* _Nonnull fmt, va_list ap)
 {
     clap_verror(gArgv_Zero, fmt, ap);
     exit(EXIT_FAILURE);
     /* NOT REACHED */
+}
+
+void di_note_error_path(const char* _Nonnull path)
+{
+    const int saved = errno;
+
+    if (gErrorPath == NULL) {
+        const size_t len = strlen(path);
+
+        gErrorPath = malloc(len + 1);
+        if (gErrorPath) {
+            memcpy(gErrorPath, path, len + 1);
+        }
+    }
+
+    errno = saved;
 }
 
 _Noreturn void fatal(const char* _Nonnull fmt, ...)
@@ -71,20 +88,54 @@ void di_chs_from_lba(di_chs_t* _Nonnull chs, const dd_disk_info_t* _Nonnull info
     chs->cylinder = lba / (info->headsPerCylinder * info->sectorsPerTrack);
     chs->head = (lba / info->sectorsPerTrack) % info->headsPerCylinder;
     chs->sector = (lba % info->sectorsPerTrack) + 1;
-} 
+}
+
+// Returns the LBA of the first sector and the number of sectors of the disk
+// slice 'slice'. Fails with ERANGE if the slice doesn't fit on the disk.
+int di_slice_extent(const dd_disk_info_t* _Nonnull info, const di_slice_t* _Nonnull slice, size_t* _Nonnull pOutLba, size_t* _Nonnull pOutSectorCount)
+{
+    const size_t sectorsPerDisk = info->physicalSize / info->bytesPerSector;
+    size_t lba, sectorCount;
+
+    switch (slice->type) {
+        case di_slice_type_sector:
+            sectorCount = 1;
+            break;
+
+        case di_slice_type_track:
+            sectorCount = info->sectorsPerTrack;
+            break;
+
+        default:
+            abort();
+            break;
+    }
+
+    if (di_lba_from_disk_addr(&lba, info, &slice->start) < 0) {
+        return -1;
+    }
+    if (lba >= sectorsPerDisk || sectorCount > sectorsPerDisk - lba) {
+        errno = ERANGE;
+        return -1;
+    }
+
+    *pOutLba = lba;
+    *pOutSectorCount = sectorCount;
+    return 0;
+}
 
 
 //
 // CLI parameter parsing
 //
 
-dd_disk_params_t gDiskImageFormats[] = {
+static const dd_disk_params_t gDiskImageFormats[] = {
     {DD_FORMAT_AMIGA_DD, 512, 11 * 2 * 80},   // 880KB
     {DD_FORMAT_AMIGA_HD, 512, 22 * 2 * 80},   // 1.7MB
     {DD_FORMAT_SERENA, 512, 128}
 };
 
-const char* gDiskImageFormatNames[] = {
+static const char* const gDiskImageFormatNames[] = {
     "adf-dd",
     "adf-hd",
     "smg",
@@ -103,7 +154,7 @@ static bool parseDiskFormat(const char* _Nonnull proc_name, const char* _Nonnull
         idx++;
     }
 
-    clap_error(proc_name, "unknown disk image type '%s", arg);
+    clap_error(proc_name, "unknown disk image type '%s'", arg);
 
     return false;
 }
@@ -150,8 +201,13 @@ static int parseDiskSize(const char* _Nonnull proc_name, const struct clap_param
                 return EXIT_FAILURE;
             }
 
+            if (size < 0ll) {
+                clap_param_error(proc_name, param, eo, "disk size must not be negative");
+                return EXIT_FAILURE;
+            }
+
             limit /= mtp;
-            if (size >= 0ll && size <= limit) {
+            if (size <= limit) {
                 long long r = size * mtp;
 
                 if (r <= SIZE_MAX) {
@@ -165,7 +221,7 @@ static int parseDiskSize(const char* _Nonnull proc_name, const struct clap_param
     }
     else {
         // Syntax error
-        clap_param_error(proc_name, param, eo, "not a valid disk size '%s", arg);
+        clap_param_error(proc_name, param, eo, "not a valid disk size '%s'", arg);
     }
 
     return EXIT_FAILURE;
@@ -173,7 +229,7 @@ static int parseDiskSize(const char* _Nonnull proc_name, const struct clap_param
 
 static int parse_required_ulong(const char* str, char** str_end, size_t* pOutVal)
 {
-    if (!isdigit(*str)) {
+    if (!isdigit((unsigned char)*str)) {
         *str_end = (char*)str;
         return -1;
     }
@@ -207,8 +263,9 @@ static bool parseDiskAddress(di_addr_t* _Nonnull addr, const char* _Nonnull arg,
             return false;
         }
 
-        if (sliceType == di_slice_type_sector && *p == ':') {
-            if (parse_required_ulong(p + 1, &p, &v2) < 0) {
+        if (sliceType == di_slice_type_sector) {
+            // A sector address requires all three of c:h:s
+            if (*p != ':' || parse_required_ulong(p + 1, &p, &v2) < 0) {
                 return false;
             }
         }
@@ -233,6 +290,11 @@ static int parseSectorSlice(const char* _Nonnull proc_name, const struct clap_pa
 {
     di_slice_t* slice = (di_slice_t*)param->value;
 
+    if (slice->type == di_slice_type_track) {
+        clap_param_error(proc_name, param, eo, "only one of --sector and --track may be specified");
+        return EXIT_FAILURE;
+    }
+
     slice->type = di_slice_type_sector;
     if (!parseDiskAddress(&slice->start, arg, di_slice_type_sector)) {
         clap_param_error(proc_name, param, eo, "invalid disk address '%s'", arg);
@@ -247,6 +309,11 @@ static int parseSectorSlice(const char* _Nonnull proc_name, const struct clap_pa
 static int parseTrackSlice(const char* _Nonnull proc_name, const struct clap_param_t* _Nonnull param, unsigned int eo, const char* _Nonnull arg)
 {
     di_slice_t* slice = (di_slice_t*)param->value;
+
+    if (slice->type == di_slice_type_sector) {
+        clap_param_error(proc_name, param, eo, "only one of --sector and --track may be specified");
+        return EXIT_FAILURE;
+    }
 
     slice->type = di_slice_type_track;
     if (!parseDiskAddress(&slice->start, arg, di_slice_type_track)) {
@@ -263,18 +330,18 @@ static int parsePermissions(const char* _Nonnull proc_name, const struct clap_pa
 {
     di_permissions_spec_t* out_perms = (di_permissions_spec_t*)param->value;
 
-    if (isdigit(*arg)) {
+    if (isdigit((unsigned char)*arg)) {
         char* ep;
         
         errno = 0;
         unsigned long bits = strtoul(arg, &ep, 8);
 
-        if (*ep != '\0' || (bits == ULONG_MAX && errno != 0)) {
+        if (*ep != '\0' || errno != 0 || bits > 0777) {
             clap_param_error(proc_name, param, eo, "invalid permissions: '%s'", arg);
             return EXIT_FAILURE;
         }
 
-        out_perms->p = fs_perms_from_octal(bits & 0777);
+        out_perms->p = fs_perms_from_octal(bits);
         out_perms->isValid = true;
     }
     else if (*arg != '\0') {
@@ -323,7 +390,7 @@ static int parseOwnerId(const char* _Nonnull proc_name, const struct clap_param_
     char* p = (char*)arg;
     size_t uid, gid;
 
-    if (!parse_required_ulong(p, &p, &uid)) {
+    if (!parse_required_ulong(p, &p, &uid) && uid <= UINT_MAX) {
         if (*p == '\0') {
             owner->uid = (uid_t)uid;
             owner->gid = (gid_t)uid;
@@ -332,7 +399,7 @@ static int parseOwnerId(const char* _Nonnull proc_name, const struct clap_param_
         }
 
         if (*p == ':') {
-            if (!parse_required_ulong(p + 1, &p, &gid)) {
+            if (!parse_required_ulong(p + 1, &p, &gid) && gid <= UINT_MAX) {
                 if (*p == '\0') {
                     owner->uid = (uid_t)uid;
                     owner->gid = (gid_t)gid;
@@ -367,6 +434,7 @@ static di_owner_spec_t owner = {UID_ROOT, GID_ROOT, false};
 static clap_string_array_t paths = {NULL, 0};
 static const char* cmd_id = "";
 static bool should_recurse = false;
+static bool should_list_all = false;
 
 // diskimage create
 static size_t disk_size = 0;       // disk size as specified by user; 0 by default -> use the disk format defined size
@@ -408,9 +476,8 @@ CLAP_DECL(params,
         CLAP_POSITIONAL_STRING(&disk_type),
 
     CLAP_REQUIRED_COMMAND("describe", &cmd_id, "", "Print information about a disk image."),
-        CLAP_POSITIONAL_STRING(&dmg_path),
 
-    CLAP_REQUIRED_COMMAND("diff", &cmd_id, "<dimg2_path>", "Compares two disk images and prints a list of the sectors with differing contents."),
+    CLAP_REQUIRED_COMMAND("diff", &cmd_id, "<dmg2_path>", "Compares two disk images and prints a list of the sectors with differing contents."),
         CLAP_POSITIONAL_STRING(&dmg_path2),
 
     CLAP_REQUIRED_COMMAND("get", &cmd_id, "", "Reads a sector from a disk image writes it to stdout."),
@@ -439,6 +506,7 @@ CLAP_DECL(params,
         CLAP_POSITIONAL_STRING(&fs_type),
 
     CLAP_REQUIRED_COMMAND("list", &cmd_id, "<path>...", "Lists the contents of the directory at 'path'."),
+        CLAP_BOOL('a', "all", &should_list_all, "Include directory entries whose names begin with a dot (.)"),
         CLAP_VARARG(&paths),
 
     CLAP_REQUIRED_COMMAND("makedir", &cmd_id, "<path>...", "Creates a new directory at 'path'."),
@@ -462,6 +530,7 @@ CLAP_DECL(params,
 int main(int argc, const char* argv[])
 {
     int r = -1;
+    int errorStatus = EXIT_FAILURE;
 
     gArgv_Zero = argv[0];
     clap_parse(0, params, argc, argv);
@@ -494,7 +563,11 @@ int main(int argc, const char* argv[])
             return EXIT_FAILURE;
         }
         
-        if (disk_size > 0 && fmt.format == DD_FORMAT_SERENA) {
+        if (disk_size > 0 && fmt.format != DD_FORMAT_SERENA) {
+            clap_error(gArgv_Zero, "--size is only supported for the 'smg' disk image type");
+            return EXIT_FAILURE;
+        }
+        if (disk_size > 0) {
             fmt.blocksPerDisk = disk_size / fmt.blockSize;
             if (fmt.blocksPerDisk * fmt.blockSize < disk_size) {
                 fmt.blocksPerDisk++;
@@ -508,7 +581,13 @@ int main(int argc, const char* argv[])
         r = cmd_describe(dmg_path);
     }
     else if (!strcmp(cmd_id, "diff")) {
-        // diskimage get
+        // diskimage diff
+        // Like diff(1): 0 -> same, 1 -> different, 2 -> trouble
+        errorStatus = 2;
+        if (*dmg_path2 == '\0') {
+            clap_error(gArgv_Zero, "expected a second disk image path");
+            return errorStatus;
+        }
         r = cmd_diff(dmg_path, dmg_path2);
     }
     else if (!strcmp(cmd_id, "get")) {
@@ -541,7 +620,7 @@ int main(int argc, const char* argv[])
     }
     else if (!strcmp(cmd_id, "list")) {
         // diskimage list
-        r = cmd_list(dmg_path, &paths);
+        r = cmd_list(dmg_path, should_list_all, &paths);
     }
     else if (!strcmp(cmd_id, "makedir")) {
         // diskimage makedir
@@ -579,8 +658,19 @@ int main(int argc, const char* argv[])
     if (r == 0) {
         return EXIT_SUCCESS;
     }
+    else if (r > 0) {
+        // diff: the disk images are different
+        return r;
+    }
     else {
-        fatal(strerror(errno));
-        return EXIT_FAILURE;
+        const char* errstr = strerror((errno != 0) ? errno : EIO);
+
+        if (gErrorPath) {
+            clap_error(gArgv_Zero, "%s: %s", gErrorPath, errstr);
+        }
+        else {
+            clap_error(gArgv_Zero, "%s", errstr);
+        }
+        return errorStatus;
     }
 }

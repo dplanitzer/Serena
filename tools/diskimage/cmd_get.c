@@ -9,9 +9,14 @@
 #include "diskimage.h"
 #include <dd/dd.h>
 #include <ctype.h>
+#include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 
 #define ADDR_FMT "%.8zx"
@@ -41,7 +46,8 @@ static void print_hex_line(size_t addr, const uint8_t* buf, size_t nbytes, size_
     }
 }
 
-static void print_hex_buffer(const uint8_t* _Nonnull buf, size_t bufSize)
+// 'baseAddr' is the address of the first byte of 'buf' in the hex dump
+static void print_hex_buffer(const uint8_t* _Nonnull buf, size_t bufSize, size_t baseAddr)
 {
     const size_t ncolumns = 16;
     size_t addr = 0;
@@ -50,7 +56,7 @@ static void print_hex_buffer(const uint8_t* _Nonnull buf, size_t bufSize)
         const size_t nleft = bufSize - addr;
         const size_t nbytes = (nleft >= ncolumns) ? ncolumns : nleft;
 
-        print_hex_line(addr, buf, nbytes, ncolumns);
+        print_hex_line(baseAddr + addr, buf, nbytes, ncolumns);
         addr += ncolumns;
         buf += ncolumns;
         fputc('\n', stdout);
@@ -62,27 +68,29 @@ static void print_binary_buffer(const uint8_t* _Nonnull buf, size_t bufSize)
     fwrite(buf, 1, bufSize, stdout);
 }
 
-static int print_disk_slice(dd_disk_t disk, const dd_disk_info_t* _Nonnull info, di_addr_t* _Nonnull addr, size_t sectorCount, bool isHex)
+static int print_disk_slice(dd_disk_t disk, const dd_disk_info_t* _Nonnull info, size_t lba, size_t sectorCount, bool isHex)
 {
-    size_t lba;
-    dd_block_t blk;
+    for (size_t i = 0; i < sectorCount; i++) {
+        dd_block_t blk;
 
-    if (di_lba_from_disk_addr(&lba, info, addr) < 0) {
+        if (dd_map_block(disk, lba + i, DDM_RDONLY, &blk) < 0) {
+            return -1;
+        }
+
+        if (isHex) {
+            print_hex_buffer(blk.data, info->bytesPerSector, i * info->bytesPerSector);
+        }
+        else {
+            print_binary_buffer(blk.data, info->bytesPerSector);
+        }
+
+        dd_unmap_block(disk, &blk, DDU_NONE);
+    }
+
+    if (fflush(stdout) != 0 || ferror(stdout)) {
+        errno = EIO;
         return -1;
     }
-
-    if (dd_map_block(disk, lba, DDM_RDONLY, &blk) < 0) {
-        return -1;
-    }
-
-    if (isHex) {
-        print_hex_buffer(blk.data, info->bytesPerSector * sectorCount);
-    }
-    else {
-        print_binary_buffer(blk.data, info->bytesPerSector * sectorCount);
-    }
-
-    dd_unmap_block(disk, &blk, DDU_NONE);
 
     return 0;
 }
@@ -90,29 +98,25 @@ static int print_disk_slice(dd_disk_t disk, const dd_disk_info_t* _Nonnull info,
 int cmd_get(const char* _Nonnull dmgPath, di_slice_t* _Nonnull slice, bool isHex)
 {
     dd_disk_info_t info;
-    size_t sectorCount;
+    size_t lba, sectorCount;
+    int r = -1;
     
     dd_disk_t disk = dd_open_disk(dmgPath, DDO_RDONLY, NULL);
     if (disk == NULL) {
         return -1;
     }
 
-    dd_disk_info(disk, &info);
-    switch (slice->type) {
-        case di_slice_type_sector:
-            sectorCount = 1;
-            break;
-
-        case di_slice_type_track:
-            sectorCount = info.sectorsPerTrack;
-            break;
-
-        default:
-            abort();
-            break;
+#ifdef _WIN32
+    // Binary data must not go through the CR/LF translation of a text mode stdout
+    if (!isHex) {
+        _setmode(_fileno(stdout), _O_BINARY);
     }
+#endif
 
-    const int r = print_disk_slice(disk, &info, &slice->start, sectorCount, isHex);
+    dd_disk_info(disk, &info);
+    if (di_slice_extent(&info, slice, &lba, &sectorCount) == 0) {
+        r = print_disk_slice(disk, &info, lba, sectorCount, isHex);
+    }
     dd_close_disk(disk, 0);
 
     return r;

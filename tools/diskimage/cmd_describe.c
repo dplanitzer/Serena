@@ -34,19 +34,19 @@ int cmd_describe(const char* _Nonnull dmgPath)
 
     switch (info.format) {
         case DD_FORMAT_SERENA:
-            printf("Logical Size: %zi Blocks\n", info.cylindersPerDisk);
-            printf("Physical Size: %zi Blocks\n\n", info.physicalSize / info.bytesPerSector);
-            printf("Sector Size: %ziB\n", info.bytesPerSector);
-            printf("Disk Size:   %ziKB\n", info.physicalSize / 1024);
+            printf("Logical Size: %zu Blocks\n", info.sectorsPerTrack);
+            printf("Physical Size: %zu Blocks\n\n", info.physicalSize / info.bytesPerSector);
+            printf("Sector Size: %zuB\n", info.bytesPerSector);
+            printf("Disk Size:   %zuKB\n", info.physicalSize / 1024);
             break;
 
         case DD_FORMAT_AMIGA_DD:
         case DD_FORMAT_AMIGA_HD:
-            printf("Cylinders: %zi\n", info.cylindersPerDisk);
-            printf("Heads:     %zi\n", info.headsPerCylinder);
-            printf("Sectors:   %zi\n\n", info.sectorsPerTrack);
-            printf("Sector Size: %ziB\n", info.bytesPerSector);
-            printf("Disk Size:   %ziKB\n", info.physicalSize / 1024);
+            printf("Cylinders: %zu\n", info.cylindersPerDisk);
+            printf("Heads:     %zu\n", info.headsPerCylinder);
+            printf("Sectors:   %zu\n\n", info.sectorsPerTrack);
+            printf("Sector Size: %zuB\n", info.bytesPerSector);
+            printf("Disk Size:   %zuKB\n", info.physicalSize / 1024);
             break;
 
         default:

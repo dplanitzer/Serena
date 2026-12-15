@@ -16,9 +16,9 @@
 static char g_copy_buf[COPY_BUF_SIZE];
 
 
-/* Intermediate paths. Static, so neither reentrant nor thread-safe. */
-static char g_cp_path[DD_PATH_MAX];
-static char g_cp_tmp[DD_PATH_MAX];
+/* Intermediate host paths. Static, so neither reentrant nor thread-safe. */
+static char g_cp_path[HD_PATH_MAX];
+static char g_cp_tmp[HD_PATH_MAX];
 
 
 static int copy_file(dd_disk_t _Nonnull disk, const char* _Nonnull src_path, const char* _Nonnull dst_path)
@@ -43,11 +43,17 @@ static int copy_file(dd_disk_t _Nonnull disk, const char* _Nonnull src_path, con
 
             fwrite(g_copy_buf, 1, nBytesRead, dp);
             if (ferror(dp)) {
+                if (errno == 0) {
+                    errno = EIO;
+                }
                 break;
             }
         }
 
-        fclose(dp);
+        // fclose() flushes the remaining data and may fail
+        if (fclose(dp) != 0 && errno == 0) {
+            errno = EIO;
+        }
     }
     dd_close(sp);
 
@@ -75,11 +81,13 @@ static int copy_file_hierarchy(dd_disk_t _Nonnull disk, const char * _Nonnull sr
         }
 
         g_cp_tmp[0] = '\0';
-        hd_path_append(g_cp_tmp, sizeof(g_cp_tmp), dst_path);
-        hd_path_append(g_cp_tmp, sizeof(g_cp_tmp), e->rel_path);
+        if (hd_path_append(g_cp_tmp, sizeof(g_cp_tmp), dst_path) < 0
+            || hd_path_append(g_cp_tmp, sizeof(g_cp_tmp), e->rel_path) < 0) {
+            break;
+        }
         const char *src = e->full_path;
         const char* dst = g_cp_tmp;
-        int r;
+        int r = 0;
 
         switch (e->type) {
         case DD_RDIR_TYPE_BEGIN_DIRECTORY:
@@ -91,6 +99,7 @@ static int copy_file_hierarchy(dd_disk_t _Nonnull disk, const char * _Nonnull sr
             break;
 
         default:
+            // Links and other special files are skipped
             break;
         }
 
@@ -155,7 +164,8 @@ static int do_copy(dd_disk_t _Nonnull disk, const char * _Nonnull src_path, cons
     }
     else if (hd_ends_with_separator(dst_path)) {
         /* "dst/" must be an existing directory */
-        return (dst_kind == HD_KIND_NONE) ? ENOENT : ENOTDIR;
+        errno = (dst_kind == HD_KIND_NONE) ? ENOENT : ENOTDIR;
+        return -1;
     }
     else if (dst_kind == HD_KIND_OTHER && src_kind == DD_KIND_DIRECTORY) {
         errno = ENOTDIR;            /* a directory can't replace a non-directory */
@@ -187,17 +197,14 @@ int cmd_pull(const char* _Nonnull dmgPath, const clap_string_array_t* _Nonnull p
     }
 
     const char* dst_path = paths->strings[paths->count - 1];
-    for (size_t i = 0; i < paths->count - 1; i++) {
+    r = hd_validate_path(dst_path);
+
+    for (size_t i = 0; r == 0 && i < paths->count - 1; i++) {
         const char* src_path = paths->strings[i];
 
         r = dd_validate_path(src_path);
-        if (r < 0) {
-            break;
-        }
-
-        r = do_copy(disk, src_path, dst_path, bRecursive);
-        if (r < 0) {
-            break;
+        if (r == 0) {
+            r = do_copy(disk, src_path, dst_path, bRecursive);
         }
     }
 

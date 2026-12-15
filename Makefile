@@ -316,7 +316,7 @@ $(BOOT_DMG_FILE): build-all-libs build-all-cmds build-all-demos
 
 	$(DISKIMAGE) -d $(BOOT_DMG_FILE) push -m=rwxr-xr-x $(PRODUCT_CMD_DIR)/* /System/Commands/
 
-	$(DISKIMAGE) -d $(BOOT_DMG_FILE) push -m=rwxr-x--- -o=1000:1000 $(C_TEST_FILE) /Users/admin/
+#	$(DISKIMAGE) -d $(BOOT_DMG_FILE) push -m=rwxr-x--- -o=1000:1000 $(C_TEST_FILE) /Users/admin/
 #	$(DISKIMAGE) -d $(BOOT_DMG_FILE) push -m=rwxr-x--- -o=1000:1000 $(CLAP_TEST_FILE) /Users/admin/
 #	$(DISKIMAGE) -d $(BOOT_DMG_FILE) push -m=rwxr-x--- -o=1000:1000 $(GD_TEST_FILE) /Users/admin/
 #	$(DISKIMAGE) -d $(BOOT_DMG_FILE) push -m=rwxr-x--- -o=1000:1000 $(M_TEST_FILE) /Users/admin/

@@ -10,6 +10,7 @@
 
 #include "hd.h"
 #include "utils_win32.h"
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 #include <windows.h>
@@ -51,7 +52,18 @@ int hd_create_dir(const char *path, int *created)
     }
 
 
-    BOOL ok = CreateDirectoryW(wpath, NULL);
+    const BOOL ok = CreateDirectoryW(wpath, NULL);
+    const DWORD err = (ok) ? ERROR_SUCCESS : GetLastError();
+    DWORD attr = INVALID_FILE_ATTRIBUTES;
+    DWORD attrErr = ERROR_SUCCESS;
+
+    // Look at what is in the way while 'wpath' is still alive
+    if (err == ERROR_ALREADY_EXISTS) {
+        attr = GetFileAttributesW(wpath);
+        if (attr == INVALID_FILE_ATTRIBUTES) {
+            attrErr = GetLastError();
+        }
+    }
     free(wpath);
 
     if (ok) {
@@ -59,14 +71,12 @@ int hd_create_dir(const char *path, int *created)
             *created = 1;
         }
     } else {
-        DWORD err = GetLastError();
         if (err != ERROR_ALREADY_EXISTS) {
             errno = win32_errno_from_error(err);
             return -1;
         }
-        DWORD attr = GetFileAttributesW(wpath);
         if (attr == INVALID_FILE_ATTRIBUTES) {
-            errno = win32_errno_from_error(GetLastError());
+            errno = win32_errno_from_error(attrErr);
             return -1;
         }
         if (!(attr & FILE_ATTRIBUTE_DIRECTORY)) {
@@ -83,18 +93,23 @@ int hd_create_dir(const char *path, int *created)
 
 FILE *hd_fopen(const char *path, const char *mode)
 {
+    wchar_t wmode[8];
+    size_t i = 0;
+    for (; mode[i] != '\0' && i < sizeof(wmode) / sizeof(wmode[0]) - 1; i++) {
+        wmode[i] = (wchar_t)(unsigned char)mode[i];
+    }
+    if (mode[i] != '\0') {
+        // The mode string doesn't fit in 'wmode'
+        errno = EINVAL;
+        return NULL;
+    }
+    wmode[i] = L'\0';
+
     UINT cp = win32_code_page();
     wchar_t* wpath = win32_make_long_path(cp, path);
     if (wpath == NULL) {
         return NULL;
     }
-
-    wchar_t wmode[8];
-    size_t i = 0;
-    for (; mode[i] != '\0' && i < sizeof(wmode); i++) {
-        wmode[i] = (wchar_t)(unsigned char)mode[i];
-    }
-    wmode[i] = L'\0';
 
     FILE *fp = _wfopen(wpath, wmode);
     free(wpath);
