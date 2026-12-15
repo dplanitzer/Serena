@@ -280,7 +280,7 @@ $(OBJS_DIR)/%.o: keymap/%.c | $(OBJS_DIR) $(TOOLS_DIR)
 # libtool
 #
 
-LIBTOOL_C_SOURCES := libtool/libtool.c
+LIBTOOL_C_SOURCES := libtool/libtool.c libtool/ar.c
 LIBTOOL_OBJS := $(patsubst libtool/%.c, $(OBJS_DIR)/%.o, $(LIBTOOL_C_SOURCES))
 
 $(TOOLS_DIR)/libtool: $(LIBTOOL_OBJS) $(OBJS_DIR)/libclap.ar
