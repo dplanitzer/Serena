@@ -22,15 +22,13 @@
 #include <serena/vcpu.h>
 
 
-// Shut down the boot screen and initialize the kerne VT100 console
+// Shut down the boot screen and initialize the kernel VT100 console
 // XXX for now. Don't use outside of login.
 extern int __coninit(void);
 
 
-static void on_shell_termination(void* _Nullable ignore);
-
-
-static int gFailedCounter;
+// Halt the machine if the shell fails this many times in a row
+#define MAX_SHELL_FAILURES  2
 
 
 _Noreturn static void halt_machine(const char* _Nullable msg, const char* _Nullable param)
@@ -69,12 +67,15 @@ static char* _Nullable env_alloc(const char* _Nonnull key, const char* _Nonnull 
     return ep;
 }
 
-static int start_shell(const char* _Nonnull shellPath, const char* _Nonnull homePath)
+// Spawns the shell. Returns the pid of the shell on success and -1 with errno
+// set on failure.
+static pid_t start_shell(const char* _Nonnull shellPath, const char* _Nonnull homePath)
 {
     proc_spawnattr_t sa;
     proc_spawnres_t sres;
     const char* argv[3];
-    const char* envp[5];
+    char* envp[5];
+    int r = -1;
     
     argv[0] = shellPath;
     argv[1] = "-l";
@@ -86,85 +87,97 @@ static int start_shell(const char* _Nonnull shellPath, const char* _Nonnull home
     envp[3] = env_alloc("TMPDIR", "/tmp");
     envp[4] = NULL;
 
-    proc_spawnattr_init(&sa);
-    proc_spawnattr_settype(&sa, SPAWN_GROUP_LEADER);
-    proc_spawnattr_setumask(&sa, 0022); //XXX hardcoded for now
-    proc_spawnattr_setuid(&sa, 1000);   //XXX hardcoded for now
-    proc_spawnattr_setgid(&sa, 1000);   //XXX hardcoded for now
+    if (envp[0] && envp[1] && envp[2] && envp[3]) {
+        proc_spawnattr_init(&sa);
+        proc_spawnattr_settype(&sa, SPAWN_GROUP_LEADER);
+        proc_spawnattr_setumask(&sa, 0022); //XXX hardcoded for now
+        proc_spawnattr_setuid(&sa, 1000);   //XXX hardcoded for now
+        proc_spawnattr_setgid(&sa, 1000);   //XXX hardcoded for now
 
-    
-    // Spawn the shell
-    const int r = proc_spawn(shellPath, argv, envp, &sa, NULL, &sres);
+        // Spawn the shell
+        r = proc_spawn(shellPath, argv, (const char**)envp, &sa, NULL, &sres);
 
-
-    proc_spawnattr_destroy(&sa);
-
-    char** ep = envp;
-    while (*ep) {
-        free(*ep);
-        ep++;
+        const int saved_err = errno;
+        proc_spawnattr_destroy(&sa);
+        errno = saved_err;
     }
-    
-    // XXX enable dispatch queue based notifications again
-    // XXX broken for now. Typing exit in the login shell will throw an error
-    // XXX because this proc_wait() here consumes the pid and the proc_wait()
-    // XXX in on_shell_termination() can't get the pid anymore.
-    proc_waitres_t ps;
-    proc_wait(WAIT_FOR_TERMINATED, WAIT_PID, sres.pid, 0, &ps);
-    on_shell_termination(NULL);
-    // XXX enable dispatch queue based notifications again
+    else {
+        errno = ENOMEM;
+    }
 
-    return r;
+    for (int i = 0; i < 4; i++) {
+        free(envp[i]);
+    }
+
+    return (r == 0) ? sres.pid : -1;
 }
 
-// Log the user in. This means:
+// Log the user in and run the shell until it terminates. This means:
 // - set the home directory to the user's directory
 // - set up the environment variables
 // - start the user's shell
-static void login_user(void)
+// Returns true if the shell exited with a success status and false otherwise.
+static bool login_user(void)
 {
     const char* homePath = "/Users/admin";
     const char* shellPath = "/System/Commands/shell";
+    proc_waitres_t ps;
 
     puts("Logging in as admin...\n");
 
     // Make the current directory the user's home directory
-    proc_setcwd(homePath);
+    if (proc_setcwd(homePath) != 0) {
+        printf("Unable to change to %s: %s\n", homePath, strerror(errno));
+    }
 
-    if (start_shell(shellPath, homePath) != 0) {
+    const pid_t pid = start_shell(shellPath, homePath);
+    if (pid < 0) {
         halt_machine("Error: ", strerror(errno));
         /* NOT REACHED */
     }
+
+    // Wait for the shell to terminate. This also reaps it
+    if (proc_wait(WAIT_FOR_TERMINATED, WAIT_PID, pid, 0, &ps) != 0) {
+        halt_machine("Error: ", strerror(errno));
+        /* NOT REACHED */
+    }
+
+    return (ps.reason == WAIT_REASON_EXITED && ps.u.status == EXIT_SUCCESS);
 }
 
-// Invoked by the kernel after the shell has terminated. We'll check whether the
-// shell terminated with a success or failure status. We'll simply restart it in
-// the first case and we'll halt the machine if the shell fails too often in a
-// row.
-static void on_shell_termination(void* _Nullable ignore)
+// Opens the console 'termPath' as stdin, stdout and stderr. Returns 0 on
+// success and -1 with errno set on failure.
+static int open_console(const char* _Nonnull termPath)
 {
-    proc_waitres_t ps;
-    const int r = proc_wait(WAIT_FOR_TERMINATED, WAIT_ANY, 0, WAIT_NONBLOCKING, &ps);
+    static const int mode[3] = { O_RDONLY, O_WRONLY, O_WRONLY };
 
-    if (r == -1) {
-        halt_machine("Error: ", strerror(errno));
-        /* NOT REACHED */
+    for (int fd = FD_STDIN; fd <= FD_STDERR; fd++) {
+        // The kernel starts us without any open descriptors. Thus fs_open()
+        // should return the lowest free descriptor
+        const int nfd = fs_open(NULL, termPath, mode[fd - FD_STDIN]);
+
+        if (nfd < 0) {
+            return -1;
+        }
+        if (nfd != fd) {
+            errno = EBADF;
+            return -1;
+        }
     }
 
-    if ((ps.reason == WAIT_REASON_EXITED && ps.u.status != EXIT_SUCCESS) || ps.reason != WAIT_REASON_EXITED) {
-        gFailedCounter++;
+    if (fdreopen(FD_STDIN, "r", stdin) == NULL
+        || fdreopen(FD_STDOUT, "w", stdout) == NULL
+        || fdreopen(FD_STDERR, "w", stderr) == NULL) {
+        return -1;
     }
 
-    if (gFailedCounter == 2) {
-        halt_machine("Error: unexpected repeated shell termination", NULL);
-        /* NOT REACHED */
-    }
-
-    login_user();
+    return 0;
 }
 
 int main(int argc, char *argv[])
 {
+    int failCount = 0;
+
     // login <termPath>
     if (argc < 2) {
         exit(EXIT_FAILURE);
@@ -180,33 +193,48 @@ int main(int argc, char *argv[])
     }
 
 
-    // XXX Temp. Fire up the kernel VT100 console
-    __coninit();
+    // XXX Temp. Fire up the kernel VT100 console. Initialize stdin, stdout and
+    // stderr. We can not print an error message if this fails. Just exit and
+    // let systemd deal with it.
+    if (__coninit() != 0 || open_console(termPath) != 0) {
+        exit(EXIT_FAILURE);
+        /* NOT REACHED */
+    }
 
 
-    // Open the console and initialize stdin, stdout and stderr
-    (void)fs_open(NULL, termPath, O_RDONLY | O_PERSISTEXEC);
-    (void)fs_open(NULL, termPath, O_WRONLY | O_PERSISTEXEC);
-    (void)fs_open(NULL, termPath, O_WRONLY | O_PERSISTEXEC);
-
-    fdreopen(FD_STDIN, "r", stdin);
-    fdreopen(FD_STDOUT, "w", stdout);
-    fdreopen(FD_STDERR, "w", stderr);
-
-
-    // Enable SIG_CHILD reception
-    sig_route(SIG_ROUTE_ADD, SIG_CHILD, SIG_TARGET_VCPU, VCPUID_MAIN);
+    // Enable SIG_CHILD reception. proc_wait() relies on it to learn that the
+    // shell has terminated
+    if (sig_route(SIG_ROUTE_ADD, SIG_CHILD, SIG_TARGET_VCPU, VCPUID_MAIN) != 0) {
+        halt_machine("Error: ", strerror(errno));
+        /* NOT REACHED */
+    }
     
 
-    ft_init(0);
+    if (ft_init(0) != 0) {
+        halt_machine("Error: ", strerror(errno));
+        /* NOT REACHED */
+    }
 
     ft_fgcolor(&ft_ansi_cyan);
     ft_puts("Serena OS v0.10.0-alpha\n");
     ft_fgcolor(&ft_ansi_default);
     ft_puts("Copyright 2023 - 2026, Dietmar Planitzer.\n\n");
     
-    // Log the user in and then return from our closure. Our VP will be moved
-    // over to the shell and run the shell until it exits. Our 'on_shell_termination'
-    // closure will get invoked when the shell exits.
-    login_user();
+
+    // Log the user in and restart the shell whenever it terminates. Halt the
+    // machine if the shell fails too often in a row.
+    for (;;) {
+        if (login_user()) {
+            failCount = 0;
+        }
+        else {
+            failCount++;
+        }
+
+        if (failCount >= MAX_SHELL_FAILURES) {
+            halt_machine("Error: unexpected repeated shell termination", NULL);
+            /* NOT REACHED */
+        }
+    }
+    /* NOT REACHED */
 }

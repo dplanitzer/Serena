@@ -17,6 +17,8 @@
 #include <serena/process.h>
 #include <serena/proc_spawn.h>
 #include <serena/proc_wait.h>
+#include <serena/signal.h>
+#include <serena/vcpu.h>
 
 
 #define LOGIN_PATH          "/System/Commands/login"
@@ -119,6 +121,14 @@ int main(int argc, char *argv[])
     // Mount kernel object catalogs
     if (fs_mount(FS_MOUNT_CATALOG, FS_CATALOG_DEV, "/dev", "") != 0) {
         halt_machine("unable to mount /dev", strerror(errno));
+        /* NOT REACHED */
+    }
+
+
+    // Enable SIG_CHILD reception. proc_wait() relies on it to learn that login
+    // has terminated
+    if (sig_route(SIG_ROUTE_ADD, SIG_CHILD, SIG_TARGET_VCPU, VCPUID_MAIN) != 0) {
+        halt_machine("unable to route SIG_CHILD", strerror(errno));
         /* NOT REACHED */
     }
 
