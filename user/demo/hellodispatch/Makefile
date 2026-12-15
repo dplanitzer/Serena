@@ -46,15 +46,15 @@ OBJS := $(patsubst %.c,%.o,$(SRCS))
 all: $(TARGET)
 
 $(TARGET): $(OBJS)
-	@$(LD) -bataritos -T $(SDK_CONFIG_DIR)/app.ld -s -L$(SDK_LIB_DIR) -lc -ldispatch -o $@ $(SDK_LIB_DIR)/_cstart.o $^
+	@$(LD) -bataritos -T $(SDK_CONFIG_DIR)/app.ld -s -L$(SDK_LIB_DIR) -o $@ $(SDK_LIB_DIR)/_cstart.o $^ -ldispatch -lc
 
 %.o : %.c
 	@$(CC) +$(VC_CFG) -c -c99 -cpp-comments -O3 -size -I$(SDK_INCLUDE_DIR) -o $@ $<
 
 adf:
-	$(DISKIMAGE) create adf-dd $(ADF_NAME)
-	$(DISKIMAGE) format sefs --label "Hello FD" $(ADF_NAME)
-	$(DISKIMAGE) push -m=rwxr-xr-x -o=1000:1000 ./$(TARGET) / $(ADF_NAME)
+	$(DISKIMAGE) -d $(ADF_NAME) create adf-dd
+	$(DISKIMAGE) -d $(ADF_NAME) format sefs --label "Hello FD"
+	$(DISKIMAGE) -d $(ADF_NAME) push -m=rwxr-xr-x -o=1000:1000 ./$(TARGET) /
 
 clean:
 	-$(RM) $(OBJS) $(TARGET)
