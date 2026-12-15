@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include <errno.h>
 #include <time.h>
 #include <ext/nanotime.h>
 #include <serena/clock.h>
@@ -206,4 +207,224 @@ void signal_test(int argc, char *argv[])
 
     nanotime_from_ms(&DELAY_1000MS, 1000);
     assert_ok(dispatch_repeating(gDispatcher, 0, &NANOTIME_ZERO, &DELAY_1000MS, (dispatch_async_func_t)OnSendSignal, &si));
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// MARK: Helpers for the self-checking tests
+
+static volatile int gRunCount;
+static volatile int gRetireCount;
+
+static void _sleep_ms(int ms)
+{
+    nanotime_t dur;
+
+    nanotime_from_ms(&dur, ms);
+    clock_sleep(CLOCK_MONOTONIC, 0, &dur);
+}
+
+static void OnCount(void* _Nullable ign)
+{
+    gRunCount++;
+}
+
+static int OnSyncNop(void* _Nullable ign)
+{
+    return 0;
+}
+
+static void OnItemNop(dispatch_item_t _Nonnull item)
+{
+}
+
+static void _terminate_and_destroy(dispatch_t _Nonnull dq)
+{
+    dispatch_terminate(dq, DISPATCH_TERMINATE_AWAIT_ALL);
+    assert_ok(dispatch_destroy(dq));
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// MARK: dq_suspend_test
+
+static int OnSuspendSelf(void* _Nullable arg)
+{
+    errno = 0;
+    return (dispatch_suspend((dispatch_t)arg) == -1) ? errno : 0;
+}
+
+// Suspending an idle dispatcher must return (used to hang). Items queued while
+// suspended must not run until the dispatcher is resumed.
+void suspend_test(int argc, char *argv[])
+{
+    dispatch_attr_t attr = DISPATCH_ATTR_INIT_SERIAL_INTERACTIVE;
+    dispatch_t dq = dispatch_create(&attr);
+    assert_not_null(dq);
+
+    // Give the worker time to go idle
+    _sleep_ms(100);
+    assert_ok(dispatch_suspend(dq));
+
+    gRunCount = 0;
+    assert_ok(dispatch_async(dq, OnCount, NULL));
+    assert_ok(dispatch_async(dq, OnCount, NULL));
+    assert_ok(dispatch_async(dq, OnCount, NULL));
+    _sleep_ms(500);
+    assert_int_eq(0, gRunCount);
+
+    dispatch_resume(dq);
+    // Serial queue: all earlier items have run once this returns
+    assert_ok(dispatch_sync(dq, OnSyncNop, NULL));
+    assert_int_eq(3, gRunCount);
+
+    // Suspending from inside the dispatcher would deadlock
+    assert_int_eq(EDEADLK, dispatch_sync(dq, OnSuspendSelf, dq));
+
+    _terminate_and_destroy(dq);
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// MARK: dq_terminate_repeating_test
+
+// Terminating a dispatcher with an active repeating timer must complete (used
+// to hang). A NULL or zero repeat interval must be rejected.
+void terminate_repeating_test(int argc, char *argv[])
+{
+    nanotime_t interval;
+    dispatch_attr_t attr = DISPATCH_ATTR_INIT_SERIAL_INTERACTIVE;
+    dispatch_t dq = dispatch_create(&attr);
+    assert_not_null(dq);
+
+    errno = 0;
+    assert_int_eq(-1, dispatch_repeating(dq, 0, &NANOTIME_ZERO, &NANOTIME_ZERO, OnCount, NULL));
+    assert_int_eq(EINVAL, errno);
+    errno = 0;
+    assert_int_eq(-1, dispatch_repeating(dq, 0, &NANOTIME_ZERO, NULL, OnCount, NULL));
+    assert_int_eq(EINVAL, errno);
+
+    nanotime_from_ms(&interval, 10);
+    gRunCount = 0;
+    assert_ok(dispatch_repeating(dq, 0, &NANOTIME_ZERO, &interval, OnCount, NULL));
+    _sleep_ms(200);
+    assert_true(gRunCount > 0);
+
+    _terminate_and_destroy(dq);
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// MARK: dq_cancel_signal_test
+
+static void OnRetireSignalItem(dispatch_item_t _Nonnull item)
+{
+    gRetireCount++;
+    free(item);
+}
+
+// Cancelling a signal monitor that waits for its signal must retire it (used
+// to do nothing). Arming the same monitor twice must fail.
+void cancel_signal_test(int argc, char *argv[])
+{
+    dispatch_attr_t attr = DISPATCH_ATTR_INIT_SERIAL_INTERACTIVE;
+    dispatch_t dq = dispatch_create(&attr);
+    assert_not_null(dq);
+
+    const int signo = dispatch_alloc_signal(dq, 0);
+    assert_true(signo >= SIG_USER_MIN && signo <= SIG_USER_MAX);
+
+    // Allocating the same signal again fails with EBUSY
+    errno = 0;
+    assert_int_eq(-1, dispatch_alloc_signal(dq, signo));
+    assert_int_eq(EBUSY, errno);
+
+
+    dispatch_item_t item = calloc(1, sizeof(struct dispatch_item));
+    assert_not_null(item);
+    item->func = (dispatch_item_func_t)OnReceivedSignal;
+    item->retireFunc = OnRetireSignalItem;
+
+    assert_ok(dispatch_item_on_signal(dq, signo, item));
+
+    errno = 0;
+    assert_int_eq(-1, dispatch_item_on_signal(dq, signo, item));
+    assert_int_eq(EBUSY, errno);
+
+    gRetireCount = 0;
+    dispatch_cancel_item(dq, item);
+    assert_int_eq(1, gRetireCount);
+
+    dispatch_free_signal(dq, signo);
+    _terminate_and_destroy(dq);
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// MARK: dq_create_invalid_test
+
+// Invalid attributes must fail with EINVAL (used to report EBUSY and leak the
+// dispatcher). A timer on a dispatcher with minConcurrency 0 must still fire.
+void create_invalid_test(int argc, char *argv[])
+{
+    dispatch_attr_t attr;
+
+    attr = DISPATCH_ATTR_INIT_SERIAL_INTERACTIVE;
+    attr.maxConcurrency = 0;
+    errno = 0;
+    assert_null(dispatch_create(&attr));
+    assert_int_eq(EINVAL, errno);
+
+    attr = DISPATCH_ATTR_INIT_SERIAL_INTERACTIVE;
+    attr.minConcurrency = 2;
+    errno = 0;
+    assert_null(dispatch_create(&attr));
+    assert_int_eq(EINVAL, errno);
+
+    attr = DISPATCH_ATTR_INIT_SERIAL_INTERACTIVE;
+    attr.qos = 1000;
+    errno = 0;
+    assert_null(dispatch_create(&attr));
+    assert_int_eq(EINVAL, errno);
+
+
+    attr = DISPATCH_ATTR_INIT_ELASTIC_CONCURRENT_UTILITY(2);
+    attr.minConcurrency = 0;
+    dispatch_t dq = dispatch_create(&attr);
+    assert_not_null(dq);
+
+    gRunCount = 0;
+    assert_ok(dispatch_after(dq, 0, &NANOTIME_ZERO, OnCount, NULL));
+    _sleep_ms(500);
+    assert_int_eq(1, gRunCount);
+
+    _terminate_and_destroy(dq);
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// MARK: dq_await_invalid_test
+
+// Awaiting a non-awaitable item must fail with EINVAL. Awaiting an awaitable
+// item must work.
+void await_invalid_test(int argc, char *argv[])
+{
+    struct dispatch_item item = DISPATCH_ITEM_INIT(OnItemNop, NULL);
+    dispatch_attr_t attr = DISPATCH_ATTR_INIT_SERIAL_INTERACTIVE;
+    dispatch_t dq = dispatch_create(&attr);
+    assert_not_null(dq);
+
+    assert_ok(dispatch_item_async(dq, 0, &item));
+    errno = 0;
+    assert_int_eq(-1, dispatch_item_await(dq, &item));
+    assert_int_eq(EINVAL, errno);
+
+    // Serial queue: 'item' has finished once this returns
+    assert_ok(dispatch_sync(dq, OnSyncNop, NULL));
+
+    assert_ok(dispatch_item_async(dq, DISPATCH_SUBMIT_AWAITABLE, &item));
+    assert_ok(dispatch_item_await(dq, &item));
+    assert_int_eq(DISPATCH_STATE_FINISHED, item.state);
+
+    _terminate_and_destroy(dq);
 }

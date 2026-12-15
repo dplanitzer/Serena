@@ -22,6 +22,9 @@ static struct dispatch      g_main_dispatcher_rec;
 static volatile spinlock_t  g_main_lock;    // bss init corresponds to SPINLOCK_INIT
 
 
+static int _dispatch_acquire_worker_with_ownership(dispatch_t _Nonnull _Locked self, int ownership);
+
+
 // Expects:
 // - 'self' points to sizeof(struct dispatch) 0 bytes
 static bool _dispatch_init(dispatch_t _Nonnull self, const dispatch_attr_t* _Nonnull attr)
@@ -40,7 +43,9 @@ static bool _dispatch_init(dispatch_t _Nonnull self, const dispatch_attr_t* _Non
     }
 
 
-    if (mtx_init(&self->mutex, mtx_plain) != 0) {
+    errno_t err = mtx_init(&self->mutex, mtx_plain);
+    if (err != 0) {
+        errno = err;
         return false;
     }
 
@@ -48,7 +53,10 @@ static bool _dispatch_init(dispatch_t _Nonnull self, const dispatch_attr_t* _Non
     self->state = _DISPATCHER_STATE_ACTIVE;
     self->alloced_sigs = sig_bit(_SIG_DISPATCH);
 
-    if (cnd_init(&self->cond) != 0) {
+    err = cnd_init(&self->cond);
+    if (err != 0) {
+        mtx_destroy(&self->mutex);
+        errno = err;
         return false;
     }
 
@@ -63,23 +71,40 @@ dispatch_t _Nullable dispatch_create(const dispatch_attr_t* _Nonnull attr)
 {
     dispatch_t self = calloc(1, sizeof(struct dispatch));
     
-    if (self) {
-        if (_dispatch_init(self, attr)) {
-            self->group_id = new_vcpu_groupid();
-
-            for (size_t i = 0; i < attr->minConcurrency; i++) {
-                if (_dispatch_acquire_worker_with_ownership(self, _DISPATCH_ACQUIRE_VCPU) != 0) {
-                    break;
-                }
-            }
-
-            if (self->worker_count == attr->minConcurrency) {
-                return self;
-            }
-        }
-
-        dispatch_destroy(self);
+    if (self == NULL) {
+        return NULL;
     }
+    if (!_dispatch_init(self, attr)) {
+        free(self);
+        return NULL;
+    }
+
+    self->group_id = new_vcpu_groupid();
+
+
+    // Hold the lock while we acquire workers because the workers that we've
+    // already acquired may access the worker list while we add more workers
+    mtx_lock(&self->mutex);
+    for (size_t i = 0; i < attr->minConcurrency; i++) {
+        if (_dispatch_acquire_worker_with_ownership(self, _DISPATCH_ACQUIRE_VCPU) != 0) {
+            break;
+        }
+    }
+    const bool hasAllWorkers = (self->worker_count == attr->minConcurrency);
+    mtx_unlock(&self->mutex);
+
+    if (hasAllWorkers) {
+        return self;
+    }
+
+
+    // Not all workers could be acquired. Terminate the workers that we did
+    // acquire before we free the dispatcher
+    const int saved_errno = errno;
+    dispatch_terminate(self, DISPATCH_TERMINATE_AWAIT_ALL);
+    dispatch_destroy(self);
+    errno = saved_errno;
+
     return NULL;
 }
 
@@ -168,7 +193,8 @@ int _dispatch_ensure_worker_capacity(dispatch_t _Nonnull self, int reason)
 {
     bool doCreate = false;
 
-    if (self->worker_count < self->attr.minConcurrency) {
+    if (self->worker_count < self->attr.minConcurrency || self->worker_count == 0) {
+        // Timers and signal monitors need at least one worker too
         doCreate = true;
     }
     else if (reason == _DISPATCH_EWC_WORK_ITEM && self->worker_count < self->attr.maxConcurrency) {
@@ -276,11 +302,19 @@ void _dispatch_retire_item(dispatch_t _Nonnull _Locked self, dispatch_item_t _No
 
 static int _dispatch_await(dispatch_t _Nonnull _Locked self, dispatch_item_t _Nonnull item)
 {
+    // A non-awaitable item is retired (and possibly freed) by the dispatcher
+    // when it is done. It may never be accessed again after it has finished.
+    if ((item->flags & _DISPATCH_ITEM_FLAG_AWAITABLE) == 0) {
+        errno = EINVAL;
+        return -1;
+    }
+
     while (item->state < DISPATCH_STATE_FINISHED) {
-        const int r = cnd_wait(&self->cond, &self->mutex);
+        const errno_t err = cnd_wait(&self->cond, &self->mutex);
         
-        if (r != 0) {
-            return r;
+        if (err != 0) {
+            errno = err;
+            return -1;
         }
     }
 
@@ -466,7 +500,9 @@ void _async_adapter_func(dispatch_item_t _Nonnull item)
 {
     dispatch_conv_item_t ip = (dispatch_conv_item_t)item;
 
-    (void)ip->func(ip->arg);
+    // 'func' was stored as a converted dispatch_async_func_t. Convert it back
+    // before calling it
+    ((dispatch_async_func_t)ip->func)(ip->arg);
 }
 
 int dispatch_async(dispatch_t _Nonnull self, dispatch_async_func_t _Nonnull func, void* _Nullable arg)
@@ -534,6 +570,14 @@ int dispatch_sync(dispatch_t _Nonnull self, dispatch_sync_func_t _Nonnull func, 
 static void _dispatch_do_cancel_item(dispatch_t _Nonnull self, dispatch_item_t _Nonnull item)
 {
     switch (item->state) {
+        case DISPATCH_STATE_IDLE:
+            // A signal monitor waits in idle state for its signal
+            if (item->type == _DISPATCH_TYPE_USER_SIGNAL_ITEM) {
+                item->flags |= _DISPATCH_ITEM_FLAG_CANCELLED;
+                _dispatch_withdraw_signal_item(self, item);
+            }
+            break;
+
         case DISPATCH_STATE_SCHEDULED:
             item->flags |= _DISPATCH_ITEM_FLAG_CANCELLED;
             
@@ -542,6 +586,7 @@ static void _dispatch_do_cancel_item(dispatch_t _Nonnull self, dispatch_item_t _
                 case _DISPATCH_TYPE_CONV_ITEM:
                     deque_for_each(&self->workers, struct dispatch_worker, it,
                         if (_dispatch_worker_withdraw_item(it, item)) {
+                            _dispatch_retire_item(self, item);
                             break;
                         }
                     )
@@ -582,8 +627,9 @@ void dispatch_cancel(dispatch_t _Nonnull self, int flags, dispatch_item_func_t _
     mtx_lock(&self->mutex);
     dispatch_worker_t wp = _dispatch_worker_current();
 
-    if (wp && wp->current_item && _dispatch_item_has_func(wp->current_item, func, arg)) {
-        _dispatch_do_cancel_item(wp->owner, wp->current_item);
+    // Only look at the current item if the caller is a worker of 'self'
+    if (wp && wp->owner == self && wp->current_item && _dispatch_item_has_func(wp->current_item, func, arg)) {
+        _dispatch_do_cancel_item(self, wp->current_item);
     }
     else {
         dispatch_timer_t timer = _dispatch_find_timer(self, func, arg);
@@ -768,47 +814,72 @@ _Noreturn void dispatch_run_main_queue(void)
     }
 
     _dispatch_worker_run((dispatch_worker_t)dispatch_main_queue()->workers.first);
+
+    // Not reached: the main dispatcher can not be terminated
+    abort();
 }
 
 
 int dispatch_suspend(dispatch_t _Nonnull self)
 {
-    int r;
+    const dispatch_worker_t wp = _dispatch_worker_current();
+    int r = 0;
+
+    // A worker of 'self' would wait forever for itself to suspend
+    if (wp && wp->owner == self) {
+        errno = EDEADLK;
+        return -1;
+    }
+
 
     mtx_lock(&self->mutex);
 
-    if (_dispatch_isactive(self)) {
-        self->suspension_count++;
-        if (self->suspension_count == 1) {
-            if (self->state == _DISPATCHER_STATE_ACTIVE) {
-                self->state = _DISPATCHER_STATE_SUSPENDING;
-            }
-
-
-            // Wait for all workers to have reached suspended state before we
-            // switch the dispatcher to suspended state
-            for (;;) {
-                bool hasStillActiveWorker = false;
-
-                deque_for_each(&self->workers, struct dispatch_worker, it,
-                    if (!it->is_suspended) {
-                        hasStillActiveWorker = true;
-                        break;
-                    }
-                )
-
-                if (!hasStillActiveWorker) {
-                    self->state = _DISPATCHER_STATE_SUSPENDED;
-                    break;
-                }
-
-                cnd_wait(&self->cond, &self->mutex);
-            }
-        }
-        r = 0;
+    if (!_dispatch_isactive(self)) {
+        mtx_unlock(&self->mutex);
+        return -1;
     }
-    else {
-        r = -1;
+
+    self->suspension_count++;
+    if (self->state == _DISPATCHER_STATE_ACTIVE) {
+        self->state = _DISPATCHER_STATE_SUSPENDING;
+
+        // Wake up idle workers so that they notice the state change
+        _dispatch_wakeup_all_workers(self);
+    }
+
+
+    // Wait for all workers to have reached suspended state before we switch
+    // the dispatcher to suspended state
+    for (;;) {
+        if (self->state >= _DISPATCHER_STATE_TERMINATING) {
+            // The dispatcher has been terminated while we were waiting
+            self->suspension_count--;
+            errno = ETERMINATED;
+            r = -1;
+            break;
+        }
+        if (self->state == _DISPATCHER_STATE_SUSPENDED) {
+            break;
+        }
+
+
+        bool hasStillActiveWorker = false;
+
+        deque_for_each(&self->workers, struct dispatch_worker, it,
+            if (!it->is_suspended) {
+                hasStillActiveWorker = true;
+                break;
+            }
+        )
+
+        if (!hasStillActiveWorker) {
+            self->state = _DISPATCHER_STATE_SUSPENDED;
+            // Wake up other dispatch_suspend() callers that are waiting
+            cnd_broadcast(&self->cond);
+            break;
+        }
+
+        cnd_wait(&self->cond, &self->mutex);
     }
 
     mtx_unlock(&self->mutex);
@@ -847,8 +918,9 @@ void dispatch_terminate(dispatch_t _Nonnull self, int flags)
                 _dispatch_worker_drain(it);
             )
         }
-        // Timers are drained no matter what
+        // Timers and signal monitors are drained no matter what
         _dispatch_drain_timers(self);
+        _dispatch_drain_signal_items(self);
 
 
         // Wake up all workers to inform them about the state change
@@ -864,7 +936,14 @@ void dispatch_terminate(dispatch_t _Nonnull self, int flags)
 
 int dispatch_await_termination(dispatch_t _Nonnull self)
 {
+    const dispatch_worker_t wp = _dispatch_worker_current();
     int r;
+
+    // A worker of 'self' would wait forever for itself to exit
+    if (wp && wp->owner == self) {
+        errno = EDEADLK;
+        return -1;
+    }
 
     mtx_lock(&self->mutex);
     switch (self->state) {

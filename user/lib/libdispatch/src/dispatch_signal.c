@@ -29,35 +29,46 @@ static void _dispatch_enable_signal(dispatch_t _Nonnull _Locked self, int signo,
     _dispatch_wakeup_all_workers(self);
 }
 
-// Removes the signal monitor 'item' from its signal trap and retires it.
+// Removes the signal monitor 'item' from its signal trap (idle state) or from
+// the work queue of a worker (scheduled state) and retires it.
 void _dispatch_withdraw_signal_item(dispatch_t _Nonnull self, dispatch_item_t _Nonnull item)
 {
     const int signo = item->subtype;
-    dispatch_sigtrap_t stp = NULL;
     dispatch_item_t pip = NULL;
     bool hasIt = false;
 
-    if (self->sigtraps) {
-        stp = &self->sigtraps[signo - 1];
+    if (self->sigtraps == NULL) {
+        return;
+    }
 
-        queue_for_each(&stp->monitors, struct dispatch_item, it,
-            if (it == item) {
-                queue_remove(&stp->monitors, &pip->qe, &it->qe);
+
+    // Idle: waiting in the signal trap for the next signal
+    dispatch_sigtrap_t stp = &self->sigtraps[signo - 1];
+
+    queue_for_each(&stp->monitors, struct dispatch_item, it,
+        if (it == item) {
+            queue_remove(&stp->monitors, (pip) ? &pip->qe : NULL, &it->qe);
+            hasIt = true;
+            break;
+        }
+
+        pip = it;
+    )
+
+
+    // Scheduled: the signal has arrived and the item is queued on a worker
+    if (!hasIt) {
+        deque_for_each(&self->workers, struct dispatch_worker, it,
+            if (_dispatch_worker_withdraw_item(it, item)) {
                 hasIt = true;
                 break;
             }
-
-            pip = it;
         )
     }
 
-    if (hasIt) {
-        _dispatch_retire_item(self, item);
 
-        stp->count--;
-        if (stp->count == 0) {
-            _dispatch_enable_signal(self, signo, false);
-        }
+    if (hasIt) {
+        _dispatch_retire_signal_item(self, item);
     }
 }
 
@@ -68,21 +79,25 @@ void _dispatch_retire_signal_item(dispatch_t _Nonnull self, dispatch_item_t _Non
 
     _dispatch_retire_item(self, item);
 
+    // The count is already 0 if the signal traps have been drained
     if (self->sigtraps) {
         dispatch_sigtrap_t stp = &self->sigtraps[signo - 1];
 
-        stp->count--;
-        if (stp->count == 0) {
-            _dispatch_enable_signal(self, signo, false);
+        if (stp->count > 0) {
+            stp->count--;
+            if (stp->count == 0) {
+                _dispatch_enable_signal(self, signo, false);
+            }
         }
     }
 }
 
 // Rearms 'item' in the sense that it is moved back to idle state and the signal
-// trap so that it can be submitted again when the next signal comes in.
+// trap so that it can be submitted again when the next signal comes in. Returns
+// false if the item can not be rearmed because the dispatcher is terminating.
 bool _dispatch_rearm_signal_item(dispatch_t _Nonnull _Locked self, dispatch_item_t _Nonnull item)
 {
-    if (self->sigtraps) {
+    if (self->sigtraps && self->state < _DISPATCHER_STATE_TERMINATING) {
         dispatch_sigtrap_t stp = &self->sigtraps[item->subtype - 1];
 
         item->state = DISPATCH_STATE_IDLE;
@@ -131,6 +146,47 @@ static int _dispatch_item_on_signal(dispatch_t _Nonnull _Locked self, int signo,
     return 0;
 }
 
+// Retires all signal monitors that are waiting in a signal trap in cancelled
+// state and disarms all signals.
+void _dispatch_drain_signal_items(dispatch_t _Nonnull _Locked self)
+{
+    if (self->sigtraps == NULL) {
+        return;
+    }
+
+    for (int signo = SIG_MIN; signo <= SIG_MAX; signo++) {
+        dispatch_sigtrap_t stp = &self->sigtraps[signo - 1];
+
+        while (!queue_empty(&stp->monitors)) {
+            dispatch_item_t item = (dispatch_item_t)queue_remove_first(&stp->monitors);
+
+            item->flags |= _DISPATCH_ITEM_FLAG_CANCELLED;
+            _dispatch_retire_item(self, item);
+        }
+
+        if (stp->count > 0) {
+            stp->count = 0;
+            _dispatch_enable_signal(self, signo, false);
+        }
+    }
+}
+
+// Returns the set of signals for which at least one signal monitor is armed.
+sigset_t _dispatch_armed_sigs(dispatch_t _Nonnull _Locked self)
+{
+    sigset_t sigs = 0;
+
+    if (self->sigtraps) {
+        for (int signo = SIG_MIN; signo <= SIG_MAX; signo++) {
+            if (self->sigtraps[signo - 1].count > 0) {
+                sigs |= sig_bit(signo);
+            }
+        }
+    }
+
+    return sigs;
+}
+
 void _dispatch_submit_items_for_signal(dispatch_t _Nonnull _Locked self, int signo, dispatch_worker_t _Nonnull worker)
 {
     if (self->sigtraps) {
@@ -160,13 +216,19 @@ int dispatch_item_on_signal(dispatch_t _Nonnull self, int signo, dispatch_item_t
 {
     int r = -1;
 
-    if (signo < SIG_MIN || signo > SIG_MAX || (_SIGSET_NOSENDMON & sig_bit(signo)) != 0) {
+    if (signo < SIG_MIN || signo > SIG_MAX || (_SIGSET_NOSENDMON & sig_bit(signo)) != 0 || item->func == NULL) {
         errno = EINVAL;
         return -1;
     }
 
     mtx_lock(&self->mutex);
-    if (_dispatch_isactive(self)) {
+    // The item must not be scheduled, executing or already armed as a signal
+    // monitor (a monitor waits for its signal in idle state)
+    if (item->state == DISPATCH_STATE_SCHEDULED || item->state == DISPATCH_STATE_EXECUTING
+        || (item->state == DISPATCH_STATE_IDLE && item->type == _DISPATCH_TYPE_USER_SIGNAL_ITEM)) {
+        errno = EBUSY;
+    }
+    else if (_dispatch_isactive(self)) {
         r = _dispatch_item_on_signal(self, signo, item);
     }
     mtx_unlock(&self->mutex);
@@ -189,6 +251,9 @@ int dispatch_alloc_signal(dispatch_t _Nonnull self, int signo)
                 break;
             }
         }
+        if (r == -1) {
+            errno = EBUSY;
+        }
     }
     else if (signo >= SIG_USER_MIN && signo <= SIG_USER_MAX) {
         // Allocate the specific USR signal 'signo'
@@ -198,6 +263,12 @@ int dispatch_alloc_signal(dispatch_t _Nonnull self, int signo)
             self->alloced_sigs |= sigbit;
             r = signo;
         }
+        else {
+            errno = EBUSY;
+        }
+    }
+    else {
+        errno = EINVAL;
     }
     mtx_unlock(&self->mutex);
 

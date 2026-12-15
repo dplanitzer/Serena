@@ -22,6 +22,12 @@ extern void signal_test(int argc, char* argv[]);
 extern void sync_test(int argc, char *argv[]);
 extern void terminate_test(int argc, char *argv[]);
 
+extern void await_invalid_test(int argc, char *argv[]);
+extern void cancel_signal_test(int argc, char *argv[]);
+extern void create_invalid_test(int argc, char *argv[]);
+extern void suspend_test(int argc, char *argv[]);
+extern void terminate_repeating_test(int argc, char *argv[]);
+
 
 typedef void (*test_func_t)(int argc, char *argv[]);
 
@@ -39,6 +45,13 @@ static const test_t gTests[] = {
     {"signal", signal_test, true},
     {"sync", sync_test, true},
     {"term", terminate_test, true},
+
+    // Self-checking tests: print 'ok' and exit when done
+    {"await_invalid", await_invalid_test, false},
+    {"cancel_signal", cancel_signal_test, false},
+    {"create_invalid", create_invalid_test, false},
+    {"suspend", suspend_test, false},
+    {"term_repeating", terminate_repeating_test, false},
 
     {"", NULL}
 };

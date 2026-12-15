@@ -52,7 +52,9 @@ dispatch_worker_t _Nullable _dispatch_worker_create(dispatch_t _Nonnull owner, i
     if (self) {
         self->owner = owner;
         self->adoption = adoption;
-        self->hotsigs = sig_bit(_SIG_DISPATCH);
+        // A new worker must also listen to the signals for which signal
+        // monitors are already armed
+        self->hotsigs = sig_bit(_SIG_DISPATCH) | _dispatch_armed_sigs(owner);
 
 
         switch (adoption) {
@@ -109,6 +111,8 @@ void _dispatch_worker_drain(dispatch_worker_t _Nonnull _Locked self)
     while (!queue_empty(&self->work_queue)) {
         dispatch_item_t cip = (dispatch_item_t)queue_remove_first(&self->work_queue);
 
+        // The item never ran: retire it in cancelled state
+        cip->flags |= _DISPATCH_ITEM_FLAG_CANCELLED;
         _dispatch_retire_item(self->owner, cip);
     }
 
@@ -116,7 +120,8 @@ void _dispatch_worker_drain(dispatch_worker_t _Nonnull _Locked self)
     self->work_count = 0;
 }
 
-// Removes 'item' from the item queue and retires it.
+// Removes 'item' from the item queue. Returns true if the item was found. The
+// caller is responsible for retiring the item.
 bool _dispatch_worker_withdraw_item(dispatch_worker_t _Nonnull self, dispatch_item_t _Nonnull item)
 {
     dispatch_item_t pip = NULL;
@@ -140,8 +145,6 @@ bool _dispatch_worker_withdraw_item(dispatch_worker_t _Nonnull self, dispatch_it
             queue_remove_first(&self->work_queue);
         }
         self->work_count--;
-
-        _dispatch_retire_item(self->owner, item);
     }
     return foundIt;
 }
@@ -211,6 +214,12 @@ static int _get_next_work(dispatch_worker_t _Nonnull _Locked self)
     int flags, signo = _SIG_DISPATCH;
 
     for (;;) {
+        // Don't pick up any work while the dispatcher is suspending or suspended
+        if (q->state == _DISPATCHER_STATE_SUSPENDING || q->state == _DISPATCHER_STATE_SUSPENDED) {
+            _wait_for_resume(self);
+        }
+
+
         // Grab the first timer that's due. We give preference to timers because
         // they are tied to a specific deadline time while immediate work items
         // do not guarantee that they will execute at a specific time. So it's
@@ -267,6 +276,7 @@ static int _get_next_work(dispatch_worker_t _Nonnull _Locked self)
         }
         else {
             deadline = NANOTIME_INF;
+            flags = TIMER_ABSTIME;
         }
 
 
@@ -285,11 +295,6 @@ static int _get_next_work(dispatch_worker_t _Nonnull _Locked self)
 
         if (r == 0 && signo != _SIG_DISPATCH && q->sigtraps) {
             _dispatch_submit_items_for_signal(q, signo, self);
-        }
-
-
-        if (q->state == _DISPATCHER_STATE_SUSPENDING || q->state == _DISPATCHER_STATE_SUSPENDED) {
-            _wait_for_resume(self);
         }
     }
 }
@@ -333,8 +338,12 @@ void _dispatch_worker_run(dispatch_worker_t _Nonnull self)
 
             case _DISPATCH_TYPE_USER_TIMER:
             case _DISPATCH_TYPE_CONV_TIMER:
+                // Don't rearm a repeating timer once termination has started
+                // because it would keep the worker (and thus the termination)
+                // going forever
                 if ((ip->flags & _DISPATCH_ITEM_FLAG_REPEATING) != 0
-                    && (ip->flags & _DISPATCH_ITEM_FLAG_CANCELLED) == 0) {
+                    && (ip->flags & _DISPATCH_ITEM_FLAG_CANCELLED) == 0
+                    && q->state < _DISPATCHER_STATE_TERMINATING) {
                     _dispatch_rearm_timer(q, self->current_timer);
                 }
                 else {

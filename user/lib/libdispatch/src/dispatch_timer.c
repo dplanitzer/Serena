@@ -103,6 +103,8 @@ void _dispatch_drain_timers(dispatch_t _Nonnull _Locked self)
     while (!queue_empty(&self->timers)) {
         dispatch_timer_t ctp = (dispatch_timer_t)queue_remove_first(&self->timers);
 
+        // The timer won't fire anymore: retire its item in cancelled state
+        ctp->item->flags |= _DISPATCH_ITEM_FLAG_CANCELLED;
         _dispatch_retire_timer(self, ctp);
     }
 }
@@ -196,11 +198,18 @@ void _dispatch_rearm_timer(dispatch_t _Nonnull _Locked self, dispatch_timer_t _N
 ////////////////////////////////////////////////////////////////////////////////
 // MARK: API
 
+// Returns true if 'itp' is a valid repeat interval
+static bool _dispatch_isvalid_interval(const nanotime_t* _Nullable itp)
+{
+    // A zero interval would make the timer fire continuously
+    return (itp && nanotime_isvalid(itp) && nanotime_gt(itp, &NANOTIME_ZERO)) ? true : false;
+}
+
 int dispatch_item_after(dispatch_t _Nonnull self, int flags, const nanotime_t* _Nonnull wtp, dispatch_item_t _Nonnull item)
 {
     int r = -1;
 
-    if (!nanotime_isvalid(wtp)) {
+    if (!nanotime_isvalid(wtp) || item->func == NULL) {
         errno = EINVAL;
         return -1;
     }
@@ -226,7 +235,7 @@ int dispatch_item_repeating(dispatch_t _Nonnull self, int flags, const nanotime_
 {
     int r = -1;
 
-    if (!nanotime_isvalid(wtp) || (itp && !nanotime_isvalid(itp))) {
+    if (!nanotime_isvalid(wtp) || !_dispatch_isvalid_interval(itp) || item->func == NULL) {
         errno = EINVAL;
         return -1;
     }
@@ -252,7 +261,7 @@ int dispatch_after(dispatch_t _Nonnull self, int flags, const nanotime_t* _Nonnu
 {
     int r = -1;
 
-    if (!nanotime_isvalid(wtp)) {
+    if (!nanotime_isvalid(wtp) || func == NULL) {
         errno = EINVAL;
         return -1;
     }
@@ -282,7 +291,7 @@ int dispatch_repeating(dispatch_t _Nonnull self, int flags, const nanotime_t* _N
 {
     int r = -1;
 
-    if (!nanotime_isvalid(wtp) || (itp && !nanotime_isvalid(itp))) {
+    if (!nanotime_isvalid(wtp) || !_dispatch_isvalid_interval(itp) || func == NULL) {
         errno = EINVAL;
         return -1;
     }

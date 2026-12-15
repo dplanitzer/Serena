@@ -63,7 +63,7 @@ typedef struct dispatch* dispatch_t;
 //
 // dispatch_item_t my_item = create_my_item(...)
 //
-// kdispatch_item_sync(my_dispatcher, my_item);
+// dispatch_item_sync(my_dispatcher, my_item);
 //
 // Creating an item and dispatching it asynchronously and awaitable is an
 // alternative way of doing this. Doing things this way gives you more
@@ -226,14 +226,16 @@ extern int dispatch_destroy(dispatch_t _Nullable self);
 extern int dispatch_item_async(dispatch_t _Nonnull self, int flags, dispatch_item_t _Nonnull item);
 
 // Similar to dispatch_item_async(), except that this function blocks until the
-// dispatched item has finished execution.
+// dispatched item has finished execution. Note that calling this function from
+// an item that runs on the serial dispatcher 'self' deadlocks.
 extern int dispatch_item_sync(dispatch_t _Nonnull self, dispatch_item_t _Nonnull item);
 
 // Waits for the execution of 'item' to finish and removes the item from the
 // result queue. Note that this function does not call the 'retireFunc' of the
 // item. You are expected to retire the item after dispatch_item_await() has
 // returned and you no longer need access to the result data stored in 'item'.
-// This function effectively transfers ownership of 'item' back to you.
+// This function effectively transfers ownership of 'item' back to you. Returns
+// -1 and sets errno to EINVAL if 'item' was not submitted as awaitable.
 extern int dispatch_item_await(dispatch_t _Nonnull self, dispatch_item_t _Nonnull item);
 
 
@@ -259,7 +261,7 @@ extern int dispatch_sync(dispatch_t _Nonnull self, dispatch_sync_func_t _Nonnull
 extern int dispatch_item_after(dispatch_t _Nonnull self, int flags, const nanotime_t* _Nonnull wtp, dispatch_item_t _Nonnull item);
 
 // Similar to dispatch_item_after(), except that the item is repeatedly executed
-// every 'itp time units until it is canceled.
+// every 'itp time units until it is canceled. 'itp' must be greater than 0.
 extern int dispatch_item_repeating(dispatch_t _Nonnull self, int flags, const nanotime_t* _Nonnull wtp, const nanotime_t* _Nonnull itp, dispatch_item_t _Nonnull item);
 
 // Convenience function to execute 'func' after 'wtp' nanoseconds or at the
@@ -283,7 +285,9 @@ extern int dispatch_item_on_signal(dispatch_t _Nonnull self, int signo, dispatch
 // the dispatcher 'self'. If 'signo' is a valid signal number in the range of
 // SIG_USER_MIN to SIG_USER_MAX and that signal isn't already allocated in the context
 // of the dispatcher, then this signal is marked as allocated. The number of the
-// allocated signal is returned on success and -1 otherwise.
+// allocated signal is returned on success and -1 otherwise. errno is set to
+// EBUSY if no (or not the requested) signal is available and EINVAL if 'signo'
+// is not a USR signal.
 // Signals are allocated on a per dispatcher basis since the semantic meaning of
 // a signal is potentially different from dispatcher to dispatcher. A signal
 // allocated by this function may be passed to some other API so that this API
@@ -390,7 +394,8 @@ _Noreturn extern void dispatch_run_main_queue(void);
 // dispatch_suspend(). A suspended dispatcher continues to queue work and timer
 // requests but it will not process them until it is resumed. Returns 0 on
 // success and -1 (errno set to ETERMINATED) if the dispatcher is in termination
-// state.
+// state or enters termination state while waiting. Returns -1 and errno set to
+// EDEADLK if called from an item running on 'self'.
 extern int dispatch_suspend(dispatch_t _Nonnull self);
 
 // Resumes the given dispatcher once the suspension count hits 0.
@@ -417,7 +422,8 @@ extern void dispatch_terminate(dispatch_t _Nonnull self, int flags);
 
 // Blocks the caller until the dispatcher has completed termination. It is safe
 // to call dispatch_destroy() on the dispatcher instance once this function has
-// returned.
+// returned. Returns -1 and errno set to EDEADLK if called from an item running
+// on 'self'.
 extern int dispatch_await_termination(dispatch_t _Nonnull self);
 
 __CPP_END

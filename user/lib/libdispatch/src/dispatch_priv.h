@@ -183,7 +183,6 @@ extern void _dispatch_zombify_item(dispatch_t _Nonnull _Locked self, dispatch_it
 extern void _dispatch_cache_item(dispatch_t _Nonnull _Locked self, dispatch_item_t _Nonnull item);
 extern dispatch_item_t _Nullable _dispatch_acquire_cached_conv_item(dispatch_t _Nonnull _Locked self, dispatch_item_func_t func);
 extern void _dispatch_wakeup_all_workers(dispatch_t _Nonnull self);
-static int _dispatch_acquire_worker_with_ownership(dispatch_t _Nonnull _Locked self, int ownership);
 extern int _dispatch_ensure_worker_capacity(dispatch_t _Nonnull self, int reason);
 extern dispatch_item_t _Nullable _dispatch_steal_work_item(dispatch_t _Nonnull self);
 extern bool _dispatch_isactive(dispatch_t _Nonnull _Locked self);
@@ -199,6 +198,8 @@ extern void _dispatch_withdraw_signal_item(dispatch_t _Nonnull self, dispatch_it
 extern void _dispatch_retire_signal_item(dispatch_t _Nonnull self, dispatch_item_t _Nonnull item);
 extern void _dispatch_submit_items_for_signal(dispatch_t _Nonnull _Locked self, int signo, dispatch_worker_t _Nonnull worker);
 extern bool _dispatch_rearm_signal_item(dispatch_t _Nonnull _Locked self, dispatch_item_t _Nonnull item);
+extern void _dispatch_drain_signal_items(dispatch_t _Nonnull _Locked self);
+extern sigset_t _dispatch_armed_sigs(dispatch_t _Nonnull _Locked self);
 
 _Noreturn extern void _dispatch_relinquish_worker(dispatch_t _Nonnull _Locked self, dispatch_worker_t _Nonnull worker);
 
