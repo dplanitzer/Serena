@@ -103,7 +103,7 @@ errno_t sefs_init(intptr_t fd, sefs_block_write_t _Nonnull block_write, blkcnt_t
         blkno_t bitNo = 0;
 
         memset(bbp, 0, blockSize);
-        while (nBlocksAllocated < __min(nBlocksToAllocate, nAllocationBitsPerBlock)) {
+        while (nBlocksAllocated < nBlocksToAllocate && bitNo < nAllocationBitsPerBlock) {
             alloc_bmp_mark_used(bbp, bitNo, true);
             nBlocksAllocated++;
             bitNo++;

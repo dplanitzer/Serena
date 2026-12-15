@@ -265,9 +265,11 @@ static int parsePermissions(const char* _Nonnull proc_name, const struct clap_pa
 
     if (isdigit(*arg)) {
         char* ep;
+        
+        errno = 0;
         unsigned long bits = strtoul(arg, &ep, 8);
 
-        if (*ep != '\0' || bits == 0 || (bits == ULONG_MAX && errno != 0)) {
+        if (*ep != '\0' || (bits == ULONG_MAX && errno != 0)) {
             clap_param_error(proc_name, param, eo, "invalid permissions: '%s'", arg);
             return EXIT_FAILURE;
         }
