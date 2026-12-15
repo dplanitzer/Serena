@@ -32,6 +32,9 @@ static char hex_line_buf[HEX_LINE_BUF_SIZE];
 static char text_buf[BUFSIZ];
 
 
+#if 0
+//XXX disabled for now because the Console I/O channel doesn't have a way yet
+//XXX to switch from blocking to non-blocking mode 
 static bool should_quit(void)
 {
     bool isPausing = false;
@@ -49,10 +52,14 @@ static bool should_quit(void)
 
     return false;
 }
+#endif
 
-static void format_hex_line(size_t addr, const uint8_t* buf, size_t nbytes, size_t ncolumns, char* line)
+// Formats a line of hex output and returns its length in characters (not
+// counting the terminating NUL)
+static size_t format_hex_line(size_t addr, const uint8_t* buf, size_t nbytes, size_t ncolumns, char* line)
 {
     static const char* digits = "0123456789abcdef";
+    char* const line0 = line;
 
 #if ADDR_WIDTH == 8
     char* p = ultoa(addr, &line[8], 16);
@@ -94,15 +101,36 @@ static void format_hex_line(size_t addr, const uint8_t* buf, size_t nbytes, size
 
     *line++ = '\n';
     *line   = '\0';
+
+    return (size_t)(line - line0);
 }
 
-static int type_hex(const char* _Nonnull path)
+// Closes the input stream 's' and returns 0 if no error occurred while reading
+// from 's' or writing to stdout. Returns -1 with errno set otherwise and sets
+// '*pIsWriteError' to true if the error was a write error.
+static int close_input(FILE* _Nonnull s, bool* _Nonnull pIsWriteError)
+{
+    const bool hasReadError = (ferror(s) != 0);
+    const bool hasWriteError = (ferror(stdout) != 0);
+    const int saved_err = errno;
+
+    fclose(s);
+
+    if (hasReadError || hasWriteError) {
+        *pIsWriteError = hasWriteError && !hasReadError;
+        errno = saved_err;
+        return -1;
+    }
+    return 0;
+}
+
+static int type_hex(const char* _Nonnull path, bool* _Nonnull pIsWriteError)
 {
     FILE* s = fopen(path, "rb");
     size_t addr = 0;
     
     if (s == NULL) {
-        return EOF;
+        return -1;
     }
 
     for (;;) {
@@ -111,8 +139,8 @@ static int type_hex(const char* _Nonnull path)
             break;
         }
 
-        format_hex_line(addr, hex_col_buf, nread, sizeof(hex_col_buf), hex_line_buf);
-        if (fwrite(hex_line_buf, sizeof(hex_line_buf), 1, stdout) != 1) {
+        const size_t len = format_hex_line(addr, hex_col_buf, nread, sizeof(hex_col_buf), hex_line_buf);
+        if (fwrite(hex_line_buf, len, 1, stdout) != 1) {
             break;
         }
 
@@ -126,19 +154,17 @@ static int type_hex(const char* _Nonnull path)
         }
 #endif
     }
-    const int r0 = ferror(s);
-    const int r1 = ferror(stdout);
-    fclose(s);
 
-    return (r0 == 0 && r1 == 0) ? 0 : EOF;
+    return close_input(s, pIsWriteError);
 }
 
-static int type_text(const char* _Nonnull path)
+static int type_text(const char* _Nonnull path, bool* _Nonnull pIsWriteError)
 {
     FILE* s = fopen(path, "r");
+    char lastCh = '\n';
     
     if (s == NULL) {
-        return EOF;
+        return -1;
     }
 
     // Turn off buffering because we're doing our own buffering anyway
@@ -153,6 +179,7 @@ static int type_text(const char* _Nonnull path)
         if (fwrite(text_buf, nread, 1, stdout) != 1) {
             break;
         }
+        lastCh = text_buf[nread - 1];
 
 #if 0
         //XXX disabled for now because the Console I/O channel doesn't have a way yet
@@ -163,19 +190,20 @@ static int type_text(const char* _Nonnull path)
         }
 #endif
     }
-    fputc('\n', stdout);
-    const int r0 = ferror(s);
-    const int r1 = ferror(stdout);
-    fclose(s);
 
-    return (r0 == 0 && r1 == 0) ? 0 : EOF;
+    // Make sure that the output ends with a newline
+    if (lastCh != '\n' && ferror(s) == 0 && ferror(stdout) == 0) {
+        fputc('\n', stdout);
+    }
+
+    return close_input(s, pIsWriteError);
 }
 
 
 ////////////////////////////////////////////////////////////////////////////////
 
-const char* path = "";
-bool is_hex = false;
+static const char* path = "";
+static bool is_hex = false;
 
 CLAP_DECL(params,
     CLAP_VERSION("1.0"),
@@ -187,28 +215,35 @@ CLAP_DECL(params,
 );
 
 
-static int do_type(const char* _Nonnull path, bool isHex)
+static int do_type(const char* _Nonnull filePath, bool isHex, bool* _Nonnull pIsWriteError)
 {
     // Turn off buffering on stdout because we're doing our own buffering anyway
     (void)setvbuf(stdout, NULL, _IONBF, 0);
 
     if (isHex) {
-        return type_hex(path);
+        return type_hex(filePath, pIsWriteError);
     }
     else {
-        return type_text(path);
+        return type_text(filePath, pIsWriteError);
     }
 }
 
 int main(int argc, char* argv[])
 {
+    bool isWriteError = false;
+
     clap_parse(0, params, argc, argv);
     
-    if (do_type(path, is_hex) == 0) {
+    if (do_type(path, is_hex, &isWriteError) == 0) {
         return EXIT_SUCCESS;
     }
     else {
-        clap_error(argv[0], "%s: %s", path, strerror(errno));
+        if (isWriteError) {
+            clap_error(argv[0], "write error: %s", strerror(errno));
+        }
+        else {
+            clap_error(argv[0], "%s: %s", path, strerror(errno));
+        }
         return EXIT_FAILURE;
     }
 }
