@@ -10,8 +10,9 @@
 #define _KPI_PROCESS_H 1
 
 #include <_cmndef.h>
-#include <ext/nanotime.h>
+#include <stdint.h>
 #include <kpi/kei.h>
+#include <kpi/nanotime.h>
 #include <kpi/types.h>
 
 #define PROC_SELF    0
