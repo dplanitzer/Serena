@@ -51,7 +51,9 @@ void Shell_Destroy(ShellRef _Nullable self)
     }
 }
 
-static void _Shell_ExecuteString(ShellRef _Nonnull self, const char* _Nonnull str, Script* _Nonnull script, bool isInteractive)
+// Parses and executes 'str'. Errors are reported to the user. Returns the error
+// that stopped the execution, or EOK.
+static errno_t _Shell_ExecuteString(ShellRef _Nonnull self, const char* _Nonnull str, Script* _Nonnull script, bool isInteractive)
 {
     decl_try_err();
     const ExecuteOptions options = (isInteractive) ? kExecute_Interactive : kExecute_PushScope;
@@ -66,6 +68,8 @@ static void _Shell_ExecuteString(ShellRef _Nonnull self, const char* _Nonnull st
     if (err != EOK) {
         printf("Error: %s.\n", shell_strerror(err));
     }
+
+    return err;
 }
 
 int Shell_Run(ShellRef _Nonnull self)
@@ -91,25 +95,25 @@ int Shell_Run(ShellRef _Nonnull self)
 int Shell_RunContentsOfString(ShellRef _Nonnull self, const char* _Nonnull str)
 {
     Script* script = Script_Create();
-
-    errno = 0;
-    _Shell_ExecuteString(self, str, script, false);
+    const errno_t err = _Shell_ExecuteString(self, str, script, false);
 
     Script_Destroy(script);
-    return (errno == 0) ? 0 : -1;
+    return (err == EOK) ? 0 : -1;
 }
 
 int Shell_RunContentsOfFile(ShellRef _Nonnull self, const char* _Nonnull path)
 {
     char* text = NULL;
 
-    errno = 0;
-    Script* script = Script_Create();
-    if (read_contents_of_file(path, &text, NULL) == 0) {
-        _Shell_ExecuteString(self, text, script, false);
-        free(text);
+    if (read_contents_of_file(path, &text, NULL) != 0) {
+        printf("Error: %s: %s.\n", path, shell_strerror(errno));
+        return -1;
     }
 
+    Script* script = Script_Create();
+    const errno_t err = _Shell_ExecuteString(self, text, script, false);
+
+    free(text);
     Script_Destroy(script);
-    return (errno == 0) ? 0 : -1;
+    return (err == EOK) ? 0 : -1;
 }

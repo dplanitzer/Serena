@@ -7,6 +7,8 @@
 //
 
 #include "Interpreter.h"
+#include "Utilities.h"
+#include <errno.h>
 #include <clap.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,12 +25,22 @@ static CLAP_DECL(params,
 int cmd_id(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
 {
     proc_user_info_t info;
+    const int status = clap_parse(clap_option_no_exit, params, argc, argv);
+    int r = EXIT_SUCCESS;
 
-    clap_parse(0, params, argc, argv);
-
-    (void)proc_info(PROC_SELF, PROC_INFO_USER, &info);
-    printf("uid=%u, gid=%u\n", info.uid, info.gid);
+    if (!clap_should_exit(status)) {
+        if (proc_info(PROC_SELF, PROC_INFO_USER, &info) == 0) {
+            printf("uid=%u, gid=%u\n", info.uid, info.gid);
+        }
+        else {
+            print_error(argv[0], NULL, errno);
+            r = EXIT_FAILURE;
+        }
+    }
+    else {
+        r = clap_exit_code(status);
+    }
 
     OpStack_PushVoid(ip->opStack);
-    return EXIT_SUCCESS;
+    return r;
 }

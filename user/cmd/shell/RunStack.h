@@ -67,6 +67,10 @@ extern errno_t RunStack_SetVariablePublic(RunStack* _Nonnull self, const char* _
 // popped off the scope stack and it contained public variables.
 extern int RunStack_GetGenerationOfPublicVariables(RunStack* _Nonnull self);
 
+// Informs the run stack that the value of a public variable has changed. This
+// updates the generation of public variables.
+extern void RunStack_DidChangePublicVariable(RunStack* _Nonnull self);
+
 // Looks through the scopes on the run stack and returns the top-most definition
 // of the variable with name 'name'. 'scope' my be 'global', 'script' or 'local'
 // (or "").

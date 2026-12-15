@@ -17,7 +17,6 @@
 
 static Variable* _Nonnull Variable_Create(unsigned int modifiers, const char* _Nonnull name, const Value* _Nonnull value)
 {
-    decl_try_err();
     Variable* self = calloc(1, sizeof(Variable));
 
     self->name = strdup(name);
@@ -32,7 +31,7 @@ static void Variable_Destroy(Variable* _Nullable self)
     if (self) {
         Value_Deinit(&self->value);
 
-        free(self->name);
+        free((char*)self->name);
         self->name = NULL;
 
         free(self);
@@ -115,13 +114,14 @@ static errno_t Scope_Iterate(Scope* _Nonnull self, RunStackIterator _Nonnull cb,
             err = cb(context, vp, self->level, &done);
 
             if (err != EOK || done) {
-                break;
+                goto out;
             }
         
             vp = vp->next;
         }
     }
 
+out:
     *pOutDone = done;
     return err;
 }
@@ -344,6 +344,11 @@ int RunStack_GetGenerationOfPublicVariables(RunStack* _Nonnull self)
     return self->generationOfPublicVariables;
 }
 
+void RunStack_DidChangePublicVariable(RunStack* _Nonnull self)
+{
+    self->generationOfPublicVariables++;
+}
+
 Variable* _Nullable RunStack_GetVariable(RunStack* _Nonnull self, const char* _Nullable scopeName, const char* _Nonnull name)
 {
     return _RunStack_GetVariable(self, scopeName, name, NULL);
@@ -377,9 +382,9 @@ errno_t RunStack_DeclareVariable(RunStack* _Nonnull self, unsigned int modifiers
         return ENOSCOPE;
     }
 
-    err = Scope_DeclareVariable(self->currentScope, modifiers, name, value);
+    err = Scope_DeclareVariable(scope, modifiers, name, value);
     if (err == EOK && (modifiers & kVarModifier_Public) == kVarModifier_Public) {
-        self->currentScope->publicVariablesCount++;
+        scope->publicVariablesCount++;
         self->generationOfPublicVariables++;
     }
 

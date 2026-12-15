@@ -489,6 +489,7 @@ static errno_t Parser_Literal(Parser* _Nonnull self, Arithmetic* _Nullable * _No
             break;
 
         case kToken_SingleQuoteString:
+            try(failOnIncomplete(t));
             ConstantsPool_GetStringValue(self->constantsPool, t->u.string, t->length, &v);
             *pOutExpr = Arithmetic_CreateLiteral(self->allocator, hasLeadingWhitespace, &v);
             consume();

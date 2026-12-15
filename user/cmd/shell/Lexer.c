@@ -62,6 +62,9 @@ void Lexer_SetInput(Lexer* _Nonnull self, const char* _Nullable source)
 {
     self->source = (source) ? source : "";
     self->sourceIndex = 0;
+    self->column = 1;
+    self->line = 1;
+    self->mode = kLexerMode_Default;
 
     // Get the first token
     Lexer_ConsumeToken(self);
@@ -90,7 +93,7 @@ static void Lexer_ScanVariableName(Lexer* _Nonnull self)
     while (true) {
         const char ch = self->source[self->sourceIndex];
 
-        if (ch == '\0' || (!isalnum(ch) && ch != '_')) {
+        if (ch == '\0' || (!isalnum((unsigned char)ch) && ch != '_')) {
             break;
         }
 
@@ -162,13 +165,13 @@ static void Lexer_ScanHexByteEscapeSequence(Lexer* _Nonnull self)
     for (int i = 0; i < 2; i++) {
         char ch = self->source[self->sourceIndex];
 
-        if (!isxdigit(ch)) {
+        if (!isxdigit((unsigned char)ch)) {
             break;
         }
 
         self->sourceIndex++;
         self->column++;
-        const int d = (ch >= 'a') ? ch - 'a' : ((ch >= 'A') ? ch - 'A' : ch - '0');
+        const int d = (ch >= 'a') ? ch - 'a' + 10 : ((ch >= 'A') ? ch - 'A' + 10 : ch - '0');
         val = (val << 4) + d;
     }
 
@@ -189,6 +192,7 @@ static bool Lexer_ScanStringEscapeSequence(Lexer* _Nonnull self)
         case 'f':   ch = 0x0c;  break;
         case 'r':   ch = 0x0d;  break;
         case 'n':   ch = 0x0a;  break;
+        case 't':   ch = 0x09;  break;
         case 'v':   ch = 0x0b;  break;
 
         case '$':   break;
@@ -293,7 +297,7 @@ static bool Lexer_TryScanVariableName(Lexer* _Nonnull self)
     while (true) {
         const char ch = self->source[self->sourceIndex];
 
-        if (!isalnum(ch) && ch != '_') {
+        if (!isalnum((unsigned char)ch) && ch != '_') {
             break;
         }
 
@@ -312,7 +316,7 @@ static bool Lexer_TryScanVariableName(Lexer* _Nonnull self)
         while (true) {
             const char ch = self->source[self->sourceIndex];
 
-            if (!isalnum(ch) && ch != '_') {
+            if (!isalnum((unsigned char)ch) && ch != '_') {
                 break;
             }
 
@@ -400,7 +404,7 @@ static bool isIdentifierTerminator(char ch)
             return true;
 
         default:
-            return (isspace(ch)) ? true : false;
+            return (isspace((unsigned char)ch)) ? true : false;
     }
 }
 
@@ -454,7 +458,7 @@ static TokenId Lexer_GetIdentifierTokenId(Lexer* _Nonnull self)
 {
     const Keyword* kw = NULL;
 
-    if (self->textBufferCount > 2 && isalpha(self->textBuffer[0])) {
+    if (self->textBufferCount > 2 && isalpha((unsigned char)self->textBuffer[0])) {
         kw = bsearch(self->textBuffer, gKeywords, sizeof(gKeywords) / sizeof(Keyword), sizeof(Keyword), (int (*)(const void*, const void*))kw_cmp);
     }
 
@@ -473,7 +477,7 @@ static int32_t Lexer_ScanInteger(Lexer* _Nonnull self)
 
     self->sourceIndex += ndigits;
     self->column += ndigits;
-    while(isdigit(self->source[self->sourceIndex])) {
+    while(isdigit((unsigned char)self->source[self->sourceIndex])) {
         self->sourceIndex++;
         self->column++;
     }
@@ -484,12 +488,14 @@ static int32_t Lexer_ScanInteger(Lexer* _Nonnull self)
     return (int32_t)val;
 }
 
+// Skips spaces and tabs. Note that line breaks are not skipped because they are
+// expression terminators.
 static void Lexer_SkipWhitespace(Lexer* _Nonnull self)
 {
     while (true) {
         const char ch = self->source[self->sourceIndex];
 
-        if (ch == '\0' || !isspace(ch)) {
+        if (ch != ' ' && ch != '\t' && ch != '\v' && ch != '\f') {
             break;
         }
 
@@ -520,7 +526,7 @@ static void Lexer_ConsumeToken_DefaultMode(Lexer* _Nonnull self)
     self->t.line = self->line;
     self->t.length = 0;
     self->t.u.string = NULL;
-    self->t.hasLeadingWhitespace = (c == '#' || isspace(c) || self->sourceIndex == 0);
+    self->t.hasLeadingWhitespace = (c == '#' || isspace((unsigned char)c) || self->sourceIndex == 0);
     self->t.isIncomplete = false;
     
     while (true) {
@@ -545,10 +551,11 @@ static void Lexer_ConsumeToken_DefaultMode(Lexer* _Nonnull self)
             case '\r':
                 self->sourceIndex++;
                 self->column = 1;
-                if (self->source[self->sourceIndex + 1] != '\n') {
+                if (self->source[self->sourceIndex] != '\n') {
+                    // A lone CR
                     break;
                 }
-                // Fall through
+                // CRLF. Fall through
 
             case '\n':
                 self->sourceIndex++;

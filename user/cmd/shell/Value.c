@@ -14,8 +14,16 @@
 #include <ext/math.h>
 #include <ext/stdlib.h>
 
-#define TUPLE_2(__1, __2) ((__2) << 8) | (__1)
-#define TUPLE_3(__1, __2, __3) ((__3) << 16) | ((__2) << 8) | (__1)
+#define TUPLE_2(__1, __2) (((__2) << 8) | (__1))
+#define TUPLE_3(__1, __2, __3) (((__3) << 16) | ((__2) << 8) | (__1))
+
+// Size of a buffer that can hold any int32_t in decimal including the sign and
+// the trailing nul
+#define I32_STRING_BUFFER_SIZE  (__INT_MAX_BASE_10_DIGITS + 2)
+
+// Integer arithmetic wraps around on overflow. The operations are done on
+// unsigned values because signed overflow is undefined behavior in C
+#define I32_WRAP(__u32) ((int32_t)(__u32))
 
 // Note that non-trivial values (e.g. strings) use a copy-on-write strategy to
 // defer copying the backing store until really needed. The backing store is
@@ -38,14 +46,6 @@ static RCString* _Nonnull RCString_CreateWithCapacity(size_t capacity)
     self->capacity = capacity;
     self->length = 0;
 
-    return self;
-}
-
-static RCString* _Nonnull RCString_CreateMutableCopy(RCString* _Nonnull other)
-{
-    RCString* self = RCString_CreateWithCapacity(other->length + 1);
-
-    memcpy(self->characters, other->characters, other->length + 1);
     return self;
 }
 
@@ -164,22 +164,6 @@ const char* _Nonnull Value_GetCharacters(const Value* _Nonnull self)
     }
 }
 
-// Returns a pointer to the mutable characters of a string value; a pointer to
-// an empty string is returned if the value is not a string value.
-char* _Nonnull Value_GetMutableCharacters(Value* _Nonnull self)
-{
-    if (self->type == kValue_String) {
-        if (self->u.rcString->retainCount > 1) {
-            self->u.rcString = RCString_CreateMutableCopy(self->u.rcString);
-        }
-
-        return ((self->flags & kValueFlag_NoCopy) == 0) ? self->u.rcString->characters : self->u.noCopyString.characters;
-    }
-    else {
-        return "";
-    }
-}
-
 void Value_Appending(Value* _Nonnull self, const Value* _Nonnull other)
 {
     assert(self->type == kValue_String && other->type == kValue_String);
@@ -199,8 +183,9 @@ void Value_Appending(Value* _Nonnull self, const Value* _Nonnull other)
 
     RCString* newString = RCString_CreateWithCapacity(lLen + rLen + 1);
 
-    memcpy(newString->characters, self->u.rcString->characters, lLen);
-    memcpy(&newString->characters[lLen], other->u.rcString->characters, rLen);
+    // Note that either string may be a no-copy string
+    memcpy(newString->characters, Value_GetCharacters(self), lLen);
+    memcpy(&newString->characters[lLen], Value_GetCharacters(other), rLen);
     newString->characters[lLen + rLen] = '\0';
     newString->length = lLen + rLen;
 
@@ -236,7 +221,7 @@ errno_t Value_UnaryOp(Value* _Nonnull self, UnaryOperation op)
     switch (TUPLE_2(self->type, op)) {
         // Negation
         case TUPLE_2(kValue_Integer, kUnaryOp_Negative):
-            self->u.i32 = -self->u.i32;
+            self->u.i32 = I32_WRAP(0u - (uint32_t)self->u.i32);
             return EOK;
 
 
@@ -379,7 +364,7 @@ errno_t Value_BinaryOp(Value* _Nonnull lhs_r, const Value* _Nonnull rhs, BinaryO
 
         // Addition
         case TUPLE_3(kValue_Integer, kValue_Integer, kBinaryOp_Addition):
-            lhs_r->u.i32 = lhs_r->u.i32 + rhs->u.i32;
+            lhs_r->u.i32 = I32_WRAP((uint32_t)lhs_r->u.i32 + (uint32_t)rhs->u.i32);
             return EOK;
 
         case TUPLE_3(kValue_String, kValue_String, kBinaryOp_Addition):
@@ -389,19 +374,24 @@ errno_t Value_BinaryOp(Value* _Nonnull lhs_r, const Value* _Nonnull rhs, BinaryO
 
         // Subtraction
         case TUPLE_3(kValue_Integer, kValue_Integer, kBinaryOp_Subtraction):
-            lhs_r->u.i32 = lhs_r->u.i32 - rhs->u.i32;
+            lhs_r->u.i32 = I32_WRAP((uint32_t)lhs_r->u.i32 - (uint32_t)rhs->u.i32);
             return EOK;
 
 
         // Multiplication
         case TUPLE_3(kValue_Integer, kValue_Integer, kBinaryOp_Multiplication):
-            lhs_r->u.i32 = lhs_r->u.i32 * rhs->u.i32;
+            lhs_r->u.i32 = I32_WRAP((uint32_t)lhs_r->u.i32 * (uint32_t)rhs->u.i32);
             return EOK;
 
 
         // Division
         case TUPLE_3(kValue_Integer, kValue_Integer, kBinaryOp_Division):
-            if (rhs->u.i32 != 0) {
+            if (rhs->u.i32 == -1) {
+                // INT32_MIN / -1 overflows. Wraps around to INT32_MIN
+                lhs_r->u.i32 = I32_WRAP(0u - (uint32_t)lhs_r->u.i32);
+                return EOK;
+            }
+            else if (rhs->u.i32 != 0) {
                 lhs_r->u.i32 = lhs_r->u.i32 / rhs->u.i32;
                 return EOK;
             } else {
@@ -411,7 +401,12 @@ errno_t Value_BinaryOp(Value* _Nonnull lhs_r, const Value* _Nonnull rhs, BinaryO
 
         // Modulo
         case TUPLE_3(kValue_Integer, kValue_Integer, kBinaryOp_Modulo):
-            if (rhs->u.i32 != 0) {
+            if (rhs->u.i32 == -1) {
+                // INT32_MIN % -1 overflows. The result is always 0
+                lhs_r->u.i32 = 0;
+                return EOK;
+            }
+            else if (rhs->u.i32 != 0) {
                 lhs_r->u.i32 = lhs_r->u.i32 % rhs->u.i32;
                 return EOK;
             } else {
@@ -475,7 +470,7 @@ size_t Value_GetMaxStringLength(const Value* _Nonnull self)
     switch (self->type) {
         case kValue_Void:       return 4;   // 'void'
         case kValue_Bool:       return 5;   // 'true' or 'false'
-        case kValue_Integer:    return __INT_MAX_BASE_10_DIGITS;    // assumes that we always generate a decimal digit strings
+        case kValue_Integer:    return __INT_MAX_BASE_10_DIGITS + 1;    // decimal digits plus sign
         case kValue_String:     return Value_GetLength(self);
         default:                return 0;
     }
@@ -496,7 +491,7 @@ size_t Value_GetString(const Value* _Nonnull self, size_t bufSize, char* _Nonnul
     switch (self->type) {
         case kValue_Void:
             src = "void";
-            nchars = 4;
+            nchars = __min(4, bufSize - 1);
             break;
 
         case kValue_Bool: {
@@ -508,7 +503,7 @@ size_t Value_GetString(const Value* _Nonnull self, size_t bufSize, char* _Nonnul
         }
 
         case kValue_Integer: {
-            char d[__INT_MAX_BASE_10_DIGITS];
+            char d[I32_STRING_BUFFER_SIZE];
 
             itoa(self->u.i32, d, 10);
             const size_t len = strlen(d);
@@ -535,7 +530,7 @@ size_t Value_GetString(const Value* _Nonnull self, size_t bufSize, char* _Nonnul
 
 void Value_Write(const Value* _Nonnull self, FILE* _Nonnull stream)
 {
-    char buf[__INT_MAX_BASE_10_DIGITS];
+    char buf[I32_STRING_BUFFER_SIZE];
 
     switch (self->type) {
         case kValue_Void:

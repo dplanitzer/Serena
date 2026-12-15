@@ -11,17 +11,22 @@
 
 #include <stdlib.h>
 
+// Arguments are stored back-to-back in 'text'. While the vector is open, only
+// the offset of each argument is recorded because 'text' may move when it grows.
+// The argv table is built from these offsets when the vector is closed.
 typedef struct ArgumentVector {
     char**  argv;
     int     argvCapacity;
-    int     argvCount;
     int     argc;
+
+    size_t* argOffsets;
+    int     argOffsetsCapacity;
 
     char*   text;
     size_t  textCapacity;
     size_t  textCount;
 
-    char*   argStart;
+    size_t  argStart;       // Offset of the current argument in 'text'
 } ArgumentVector;
 
 

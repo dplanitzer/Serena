@@ -7,6 +7,7 @@
 //
 
 #include <assert.h>
+#include <errno.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -47,6 +48,8 @@ int main(int argc, char *argv[])
 
 
     ShellRef sh = Shell_Create(isInteractive);
+    bool hasError = false;
+
     if (isInteractive) {
         if (!arg_isLogin) {
             ft_fgcolor(&ft_ansi_cyan);
@@ -55,25 +58,23 @@ int main(int argc, char *argv[])
             ft_puts("Copyright 2023 - 2026, Dietmar Planitzer.\n\n");
         }
 
-        Shell_Run(sh);
+        if (Shell_Run(sh) != 0) {
+            print_error(argv[0], NULL, errno);
+            hasError = true;
+        }
     }
     else {
         // XXX arg_strings[1]... should be passed as arguments to the shell script/command
-        int hasError;
-
+        // Note that the shell already reported the error to the user
         if (arg_isCommand) {
-            hasError = Shell_RunContentsOfString(sh, arg_strings.strings[0]);
+            hasError = (Shell_RunContentsOfString(sh, arg_strings.strings[0]) != 0) ? true : false;
         }
         else {
-            hasError = Shell_RunContentsOfFile(sh, arg_strings.strings[0]);
-        }
-
-        if (hasError) {
-            print_error(argv[0], arg_strings.strings[0], errno);
+            hasError = (Shell_RunContentsOfFile(sh, arg_strings.strings[0]) != 0) ? true : false;
         }
     }
     Shell_Destroy(sh);
     ft_cleanup();
 
-    exit((errno == 0) ? EXIT_SUCCESS : EXIT_FAILURE);
+    exit((hasError) ? EXIT_FAILURE : EXIT_SUCCESS);
 }

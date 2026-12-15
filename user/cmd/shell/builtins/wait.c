@@ -8,6 +8,9 @@
 
 #include "Interpreter.h"
 #include <clap.h>
+#include <ctype.h>
+#include <errno.h>
+#include <limits.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -42,48 +45,85 @@ static CLAP_DECL(params,
 );
 
 
-static time_t parse_time(const char* str, char** str_end)
-{
-    const time_t t = strtol(str, str_end, 10);
+// Parses a duration of the form <digits>[unit] and returns it in milliseconds.
+// 'pOutUnit' receives a pointer to the unit portion of the string. Returns
+// kParse_BadUnit if the unit is unknown and kParse_BadValue if the value is not
+// a valid duration.
+#define kParse_BadValue -1l
+#define kParse_BadUnit  -2l
 
-    if (**str_end == '\0') {
-        return t * 1000l;
+static long parse_time(const char* _Nonnull str, const char* _Nonnull * _Nonnull pOutUnit)
+{
+    char* ep;
+    long mult = -1l;
+
+    *pOutUnit = str;
+    if (!isdigit((unsigned char)*str)) {
+        return kParse_BadValue;
+    }
+
+    errno = 0;
+    const long t = strtol(str, &ep, 10);
+    if (errno == ERANGE) {
+        return kParse_BadValue;
+    }
+    *pOutUnit = ep;
+
+    if (*ep == '\0') {
+        // Seconds by default
+        mult = 1000l;
     }
     else {
         const tim_conv_t* cp = gConvTable;
 
         while (cp->unitToMillis > 0) {
-            if (!strcmp(*str_end, cp->unit)) {
-                return t * cp->unitToMillis;
+            if (!strcmp(ep, cp->unit)) {
+                mult = cp->unitToMillis;
+                break;
             }
 
             cp++;
         }
     }
 
-    return -1l;
+    if (mult < 0l) {
+        return kParse_BadUnit;
+    }
+    if (t > LONG_MAX / mult) {
+        return kParse_BadValue;
+    }
+
+    return t * mult;
 }
 
 int cmd_wait(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
 {
     ms_str = "";
 
-    clap_parse(0, params, argc, argv);
-
-    
-    char* ep = "";
-    const time_t ms = parse_time(ms_str, &ep);
+    const int status = clap_parse(clap_option_no_exit, params, argc, argv);
     int r = EXIT_SUCCESS;
 
-    if (ms > 0) {
-        nanotime_t dur;
-        
-        nanotime_from_ms(&dur, ms);
-        clock_sleep(CLOCK_MONOTONIC, 0, &dur);
+    if (!clap_should_exit(status)) {
+        const char* unit;
+        const long ms = parse_time(ms_str, &unit);
+
+        if (ms > 0l) {
+            nanotime_t dur;
+
+            nanotime_from_ms(&dur, ms);
+            clock_sleep(CLOCK_MONOTONIC, 0, &dur);
+        }
+        else if (ms == kParse_BadUnit) {
+            clap_error(argv[0], "unknown time unit '%s'", unit);
+            r = EXIT_FAILURE;
+        }
+        else if (ms == kParse_BadValue) {
+            clap_error(argv[0], "invalid duration '%s'", ms_str);
+            r = EXIT_FAILURE;
+        }
     }
-    else if (ms < 0) {
-        printf("%s: unknown time unit '%s'\n", argv[0], ep);
-        r = EXIT_FAILURE;
+    else {
+        r = clap_exit_code(status);
     }
 
     OpStack_PushVoid(ip->opStack);

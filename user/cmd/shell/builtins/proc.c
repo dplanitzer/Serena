@@ -8,6 +8,9 @@
 
 #include "Interpreter.h"
 #include "Utilities.h"
+#include <errno.h>
+#include <stdbool.h>
+#include <stdio.h>
 #include <string.h>
 #include <clap.h>
 #include <serena/process.h>
@@ -68,40 +71,46 @@ static int print_com_strings(pid_t pid, const proc_basic_info_t* _Nonnull info, 
     }
 
 
-    char* p = buf;
-    for (;;) {
-        size_t len = strlen(p);
+    // The strings are stored back-to-back and the list is terminated by an
+    // empty string. Never look past the end of the buffer
+    const char* p = buf;
+    const char* ep = buf + blksiz;
+    while (p < ep) {
+        const char* nul = memchr(p, '\0', ep - p);
 
-        if (len == 0) {
+        if (nul == NULL || nul == p) {
             break;
         }
 
         puts(p);
-        p += (len + 1);
+        p = nul + 1;
     }
 
     free(buf);
+    return 0;
 }
 
-static int proc_op(InterpreterRef _Nonnull ip, const char* _Nonnull cmd, pid_t pid)
+// Pushes the requested process property on the op-stack. Returns false and
+// pushes nothing if the property can not be retrieved.
+static bool proc_op(InterpreterRef _Nonnull ip, const char* _Nonnull cmd, pid_t pid)
 {
     proc_basic_info_t basic;
 
     if (proc_info(pid, PROC_INFO_BASIC, &basic) != 0) {
-        return EXIT_FAILURE;
+        return false;
     }
 
 
     if (!strcmp(cmd, "name")) {
         if (proc_property(pid, PROC_PROP_NAME, str_buf, STR_BUF_SIZE) != 0) {
-            return EXIT_FAILURE;
+            return false;
         }
 
         OpStack_PushCString(ip->opStack, str_buf);
     }
     else if (!strcmp(cmd, "cwd")) {
         if (proc_property(pid, PROC_PROP_CWD, str_buf, STR_BUF_SIZE) != 0) {
-            return EXIT_FAILURE;
+            return false;
         }
 
         OpStack_PushCString(ip->opStack, str_buf);
@@ -117,19 +126,24 @@ static int proc_op(InterpreterRef _Nonnull ip, const char* _Nonnull cmd, pid_t p
     }
     else if (!strcmp(cmd, "cmdline")) {
         //XXX this should return an array once this is supported by the shell
-        print_com_strings(pid, &basic, PROC_PROP_CMDLINE);
+        if (print_com_strings(pid, &basic, PROC_PROP_CMDLINE) != 0) {
+            return false;
+        }
         OpStack_PushVoid(ip->opStack);
     }
     else if (!strcmp(cmd, "environ")) {
         //XXX this should return an array once this is supported by the shell
-        print_com_strings(pid, &basic, PROC_PROP_ENVIRON);
+        if (print_com_strings(pid, &basic, PROC_PROP_ENVIRON) != 0) {
+            return false;
+        }
         OpStack_PushVoid(ip->opStack);
     }
     else {
-        return EXIT_FAILURE;
+        errno = EINVAL;
+        return false;
     }
 
-    return EXIT_SUCCESS;
+    return true;
 }
 
 int cmd_proc(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
@@ -141,7 +155,12 @@ int cmd_proc(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
     int r = EXIT_SUCCESS;
 
     if (!clap_should_exit(status)) {
-        r = proc_op(ip, cmd_id, atoi(pid_str));
+        if (!proc_op(ip, cmd_id, atoi(pid_str))) {
+            // Every command has to leave exactly one value on the op-stack
+            print_error(argv[0], pid_str, errno);
+            OpStack_PushVoid(ip->opStack);
+            r = EXIT_FAILURE;
+        }
     }
     else {
         r = clap_exit_code(status);

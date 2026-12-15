@@ -80,6 +80,7 @@ An escape sequence is a special sequence of characters that triggers some predet
 * \\v Inserts a vertical tabulator
 * \\r Inserts a carriage return character
 * \\n Inserts a linefeed character
+* \\t Inserts a horizontal tabulator
 * \\$ Inserts a \$ character
 * \\" Inserts a double quote
 * \\' Inserts a single quote

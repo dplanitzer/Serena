@@ -8,6 +8,7 @@
 
 #include "Interpreter.h"
 #include "Utilities.h"
+#include <errno.h>
 #include <string.h>
 #include <clap.h>
 #include <serena/file.h>
@@ -41,12 +42,14 @@ static CLAP_DECL(params,
 );
 
 
-static int file_op(InterpreterRef _Nonnull ip, const char* _Nonnull cmd, const char* _Nonnull path)
+// Pushes the requested file attribute on the op-stack. Returns false and pushes
+// nothing if the attribute can not be retrieved.
+static bool file_op(InterpreterRef _Nonnull ip, const char* _Nonnull cmd, const char* _Nonnull path)
 {
     fs_attr_t attr;
 
     if (fs_attr(NULL, path, &attr) != 0) {
-        return EXIT_FAILURE;
+        return false;
     }
 
 
@@ -69,10 +72,11 @@ static int file_op(InterpreterRef _Nonnull ip, const char* _Nonnull cmd, const c
         OpStack_PushInteger(ip->opStack, attr.fsid);
     }
     else {
-        return EXIT_FAILURE;
+        errno = EINVAL;
+        return false;
     }
 
-    return EXIT_SUCCESS;
+    return true;
 }
 
 int cmd_file(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
@@ -84,7 +88,12 @@ int cmd_file(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
     int r = EXIT_SUCCESS;
 
     if (!clap_should_exit(status)) {
-        r = file_op(ip, cmd_id, path);
+        if (!file_op(ip, cmd_id, path)) {
+            // Every command has to leave exactly one value on the op-stack
+            print_error(argv[0], path, errno);
+            OpStack_PushVoid(ip->opStack);
+            r = EXIT_FAILURE;
+        }
     }
     else {
         r = clap_exit_code(status);

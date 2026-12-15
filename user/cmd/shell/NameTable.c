@@ -114,13 +114,14 @@ static errno_t Namespace_IterateSymbols(Namespace* _Nonnull self, NameTableItera
             err = cb(context, np, self->level, &done);
 
             if (err != EOK || done) {
-                break;
+                goto out;
             }
         
             np = np->next;
         }
     }
 
+out:
     *pOutDone = done;
     return err;
 }

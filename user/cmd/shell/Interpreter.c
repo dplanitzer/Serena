@@ -230,7 +230,7 @@ static errno_t Interpreter_ExecuteExternalCommand(InterpreterRef _Nonnull self, 
         throw(ENAMETOOLONG);
     }
 
-    try_null(cmdPath, StackAllocator_Alloc(self->allocator, sizeof(char*) * (cmdPathLen + 1)), ENOMEM);
+    try_null(cmdPath, StackAllocator_Alloc(self->allocator, cmdPathLen + 1), ENOMEM);
     if (needsSearchPath) {
         strcpy(cmdPath, gSearchPath);
         strcat(cmdPath, argv[0]);
@@ -245,16 +245,20 @@ static errno_t Interpreter_ExecuteExternalCommand(InterpreterRef _Nonnull self, 
     proc_spawnattr_t sa;
     proc_spawnattr_init(&sa);
 
-    if (proc_spawn(cmdPath, argv, envp, &sa, NULL, &sres) != 0) {
-        throw(errno);
-    }
-
+    const int r = proc_spawn(cmdPath, argv, envp, &sa, NULL, &sres);
+    err = errno;
     proc_spawnattr_destroy(&sa);
+    if (r != 0) {
+        throw(err);
+    }
+    err = EOK;
 
 
     // Wait for the command to complete its task
     proc_waitres_t ps;
-    proc_wait(WAIT_FOR_TERMINATED, WAIT_PID, sres.pid, 0, &ps);
+    if (proc_wait(WAIT_FOR_TERMINATED, WAIT_PID, sres.pid, 0, &ps) != 0) {
+        throw(errno);
+    }
     if (ps.reason == WAIT_REASON_EXCEPTION) {
         if (ps.u.excptno == EXCPT_FORCED_ABORT) {
             fprintf(stderr, "%s aborted.\n", argv[0]);
@@ -323,7 +327,7 @@ static errno_t Interpreter_SerializeCompoundString(InterpreterRef _Nonnull self,
 
 static errno_t Interpreter_SerializeInteger(InterpreterRef _Nonnull self, int32_t i32)
 {
-    char buf[__INT_MAX_BASE_10_DIGITS + 1];
+    char buf[__INT_MAX_BASE_10_DIGITS + 2];     // digits, sign and nul
 
     itoa(i32, buf, 10);
     ArgumentVector_AppendBytes(self->argumentVector, buf, strlen(buf));
@@ -513,6 +517,8 @@ static errno_t Interpreter_Disjunction(InterpreterRef _Nonnull self, Arithmetic*
         if (!lhs_r->u.b) {
             err = Interpreter_BoolExpression(self, AS(expr, BinaryArithmetic)->rhs, &rhs);
             if (err == EOK) {
+                // Evaluating the rhs may have moved the op-stack. Re-fetch the lhs
+                lhs_r = OpStack_GetNth(self->opStack, 1);
                 lhs_r->u.b = rhs->u.b;
                 OpStack_Pop(self->opStack);
             }
@@ -533,6 +539,8 @@ static errno_t Interpreter_Conjunction(InterpreterRef _Nonnull self, Arithmetic*
         if (lhs_r->u.b) {
             err = Interpreter_BoolExpression(self, AS(expr, BinaryArithmetic)->rhs, &rhs);
             if (err == EOK) {
+                // Evaluating the rhs may have moved the op-stack. Re-fetch the lhs
+                lhs_r = OpStack_GetNth(self->opStack, 1);
                 lhs_r->u.b = rhs->u.b;
                 OpStack_Pop(self->opStack);
             }
@@ -573,7 +581,7 @@ static errno_t Interpreter_IfThen(InterpreterRef _Nonnull self, IfArithmetic* _N
     decl_try_err();
     Value* cond_r;
 
-    err = Interpreter_BoolExpression(self, AS(expr, BinaryArithmetic)->lhs, &cond_r);
+    err = Interpreter_BoolExpression(self, expr->cond, &cond_r);
     if (err == EOK) {
         const bool isTrue = cond_r->u.b;
 
@@ -604,7 +612,7 @@ static errno_t Interpreter_While(InterpreterRef _Nonnull self, WhileArithmetic* 
 
     self->loopNestingCount++;
     while (true) {        
-        err = Interpreter_BoolExpression(self, AS(expr, BinaryArithmetic)->lhs, &cond_r);
+        err = Interpreter_BoolExpression(self, expr->cond, &cond_r);
         if (err != EOK) {
             break;
         }
@@ -728,6 +736,11 @@ static errno_t Interpreter_Assignment(InterpreterRef _Nonnull self, AssignmentEx
         Value_InitCopy(&lvar->value, OpStack_GetTos(self->opStack));
         OpStack_Pop(self->opStack);
 
+        if ((lvar->modifiers & kVarModifier_Public) == kVarModifier_Public) {
+            // Child processes should see the new value
+            RunStack_DidChangePublicVariable(self->runStack);
+        }
+
         // Result is Void
         OpStack_PushVoid(self->opStack);
     }
@@ -802,7 +815,7 @@ static errno_t Interpreter_Expression(InterpreterRef _Nonnull self, Expression* 
     }
 }
 
-// Prints and pops the value on top of the op-stack
+// Prints the value on top of the op-stack
 static void Interpreter_PrintResult(InterpreterRef _Nonnull self)
 {
     const Value* rp = OpStack_GetTos(self->opStack);

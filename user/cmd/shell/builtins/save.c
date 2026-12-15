@@ -42,24 +42,28 @@ static int do_save(const char* _Nonnull text, const char* _Nonnull path, const c
         mode[1] = 'b';
     }
 
-    errno = 0;
     FILE* fp = fopen(path, mode);
-    if (fp) {
-        fwrite(text, textLen, 1, fp);
-        fclose(fp);
-    }
-
-    if (errno != 0) {
+    if (fp == NULL) {
         print_error(proc_name, path, errno);
         return EXIT_FAILURE;
     }
-    else {
-        return EXIT_SUCCESS;
+
+    const bool isWriteOk = (fwrite(text, 1, textLen, fp) == textLen) ? true : false;
+    const int writeErr = errno;
+
+    if (fclose(fp) != 0 || !isWriteOk) {
+        print_error(proc_name, path, (isWriteOk) ? errno : writeErr);
+        return EXIT_FAILURE;
     }
+
+    return EXIT_SUCCESS;
 }
 
 int cmd_save(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
 {
+    is_append = false;
+    is_raw = false;
+
     const int status = clap_parse(clap_option_no_exit, params, argc, argv);
     int exitCode;
 

@@ -23,6 +23,8 @@ ArgumentVector* _Nonnull ArgumentVector_Create(void)
     self->textCapacity = INITIAL_TEXT_CAPACITY;
     self->argv = malloc(INITIAL_ARGV_CAPACITY * sizeof(char*));
     self->argvCapacity = INITIAL_ARGV_CAPACITY;
+    self->argOffsets = malloc(INITIAL_ARGV_CAPACITY * sizeof(size_t));
+    self->argOffsetsCapacity = INITIAL_ARGV_CAPACITY;
 
     self->text[0] = '\0';
     self->argv[0] = NULL;
@@ -41,7 +43,10 @@ void ArgumentVector_Destroy(ArgumentVector* _Nullable self)
         free(self->argv);
         self->argv = NULL;
         self->argvCapacity = 0;
-        self->argvCount = 0;
+
+        free(self->argOffsets);
+        self->argOffsets = NULL;
+        self->argOffsetsCapacity = 0;
 
         free(self);
     }
@@ -52,9 +57,9 @@ void ArgumentVector_Destroy(ArgumentVector* _Nullable self)
 void ArgumentVector_Open(ArgumentVector* _Nonnull self)
 {
     self->textCount = 0;
-    self->argvCount = 0;
     self->argc = 0;
-    self->argStart = self->text;
+    self->argStart = 0;
+    self->argv[0] = NULL;
 }
 
 // Appends data to the current argument.
@@ -84,38 +89,48 @@ void ArgumentVector_AppendBytes(ArgumentVector* _Nonnull self, const char* _Nonn
     }
 }
 
-static void _ArgumentVector_AppendArgv(ArgumentVector* _Nonnull self, char* _Nullable ap)
+static void _ArgumentVector_AppendArgOffset(ArgumentVector* _Nonnull self, size_t offset)
 {
-    if (self->argvCount == self->argvCapacity) {
-        const size_t  newCapacity = self->argvCapacity * 2;
-        char** newArgv = realloc(self->argv, newCapacity * sizeof(char*));
+    if (self->argc == self->argOffsetsCapacity) {
+        const int newCapacity = self->argOffsetsCapacity * 2;
 
-        self->argv = newArgv;
-        self->argvCapacity = newCapacity;
+        self->argOffsets = realloc(self->argOffsets, newCapacity * sizeof(size_t));
+        self->argOffsetsCapacity = newCapacity;
     }
 
-    self->argv[self->argvCount++] = ap;
+    self->argOffsets[self->argc++] = offset;
 }
 
 // Marks the end of the current argument and creates a new argument.
 void ArgumentVector_EndOfArg(ArgumentVector* _Nonnull self)
 {
     ArgumentVector_AppendCharacter(self, '\0');
-    _ArgumentVector_AppendArgv(self, self->argStart);
-    self->argStart = &self->text[self->textCount];
-    self->argc++;
+    _ArgumentVector_AppendArgOffset(self, self->argStart);
+    self->argStart = self->textCount;
 }
 
 // Closes the argument vector stream. You may call GetArgc() and GetArgv() after
 // closing the stream.
 void ArgumentVector_Close(ArgumentVector* _Nonnull self)
 {
-    if (&self->text[self->textCount] > self->argStart) {
+    if (self->textCount > self->argStart) {
         // End the current argument if anything has been written to it; otherwise
         // there's nothing to end and we don't want to add an empty extra arg
         ArgumentVector_EndOfArg(self);
     }
-    _ArgumentVector_AppendArgv(self, NULL);
+
+    // The text buffer won't move anymore. Build the argv table
+    if (self->argc + 1 > self->argvCapacity) {
+        const int newCapacity = self->argc + 1;
+
+        self->argv = realloc(self->argv, newCapacity * sizeof(char*));
+        self->argvCapacity = newCapacity;
+    }
+
+    for (int i = 0; i < self->argc; i++) {
+        self->argv[i] = &self->text[self->argOffsets[i]];
+    }
+    self->argv[self->argc] = NULL;
 }
 
 void ArgumentVector_Print(ArgumentVector* _Nonnull self)

@@ -133,8 +133,8 @@ static errno_t StackAllocator_AllocateBackingStore(StackAllocatorRef _Nonnull se
     else {
         // No suitable cached page available. Allocate a new one
         const size_t rawPageSize = (nbytes > self->pageSize) ? nbytes : self->pageSize;
-        const alignedPageSize = __Ceil_PowerOf2(rawPageSize, HEAP_ALIGNMENT);
-        const pageBlockSize = alignedPageSize + HEAP_ALIGNMENT; // 1x HEAP_ALIGNMENT for the page header portion (to ensure that the base pointer will be properly aligned)
+        const size_t alignedPageSize = __Ceil_PowerOf2(rawPageSize, HEAP_ALIGNMENT);
+        const size_t pageBlockSize = alignedPageSize + HEAP_ALIGNMENT; // 1x HEAP_ALIGNMENT for the page header portion (to ensure that the base pointer will be properly aligned)
 
         pCurPage = (struct StackPage*)malloc(pageBlockSize);
         if (pCurPage == NULL) {
@@ -147,16 +147,16 @@ static errno_t StackAllocator_AllocateBackingStore(StackAllocatorRef _Nonnull se
 
 
     // Add the new page to the top of the page stack
+    pCurPage->next = NULL;
     if (self->tos) {
         (self->tos)->next = pCurPage;
     } else {
-        self->tos = pCurPage;
         self->bos = pCurPage;
     }
-    pCurPage->next = NULL;
+    self->tos = pCurPage;
 
     self->tosPtr = ((char*)pCurPage) + HEAP_ALIGNMENT;
-    self->tosPageEndPtr = ((char*)pCurPage) + self->pageSize;
+    self->tosPageEndPtr = self->tosPtr + pCurPage->pageCapacity;
 
     return 0;
 }

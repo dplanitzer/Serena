@@ -7,6 +7,8 @@
 //
 
 #include "Interpreter.h"
+#include "Utilities.h"
+#include <errno.h>
 #include <clap.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,11 +26,13 @@ static CLAP_DECL(params,
 int cmd_uptime(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
 {
     nanotime_t ti;
+    const int status = clap_parse(clap_option_no_exit, params, argc, argv);
     int r;
 
-    clap_parse(0, params, argc, argv);
-
-    if (clock_time(CLOCK_MONOTONIC, &ti) == 0) {
+    if (clap_should_exit(status)) {
+        r = clap_exit_code(status);
+    }
+    else if (clock_time(CLOCK_MONOTONIC, &ti) == 0) {
         const time_t h = ti.tv_sec / 3600;
         const time_t minsAsSecs = ti.tv_sec - h * 3600;
         const time_t m = minsAsSecs / 60;
@@ -38,6 +42,7 @@ int cmd_uptime(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
         r = EXIT_SUCCESS;
     }
     else {
+        print_error(argv[0], NULL, errno);
         r = EXIT_FAILURE;
     }
 

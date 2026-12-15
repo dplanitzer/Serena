@@ -8,7 +8,9 @@
 
 #include "Interpreter.h"
 #include "Utilities.h"
+#include <errno.h>
 #include <limits.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,13 +26,22 @@ static CLAP_DECL(params,
 );
 
 
-static void do_pwd(InterpreterRef _Nonnull ip, const char* _Nonnull proc_name)
+// Pushes the current working directory on the op-stack. Pushes nothing and
+// returns false if the directory can not be retrieved.
+static bool do_pwd(InterpreterRef _Nonnull ip, const char* _Nonnull proc_name)
 {
     char* buf = malloc(PATH_MAX);
+    const bool ok = (proc_cwd(buf, PATH_MAX) == 0) ? true : false;
 
-    proc_cwd(buf, PATH_MAX);
-    OpStack_PushCString(ip->opStack, buf);
+    if (ok) {
+        OpStack_PushCString(ip->opStack, buf);
+    }
+    else {
+        print_error(proc_name, NULL, errno);
+    }
     free(buf);
+
+    return ok;
 }
 
 int cmd_pwd(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
@@ -39,7 +50,10 @@ int cmd_pwd(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
     int exitCode = EXIT_SUCCESS;
 
     if (!clap_should_exit(status)) {
-        do_pwd(ip, argv[0]);
+        if (!do_pwd(ip, argv[0])) {
+            exitCode = EXIT_FAILURE;
+            OpStack_PushVoid(ip->opStack);
+        }
     }
     else {
         exitCode = clap_exit_code(status);

@@ -134,12 +134,6 @@ extern size_t Value_GetLength(const Value* _Nonnull self);
 // an empty string is returned if the value is not a string value.
 extern const char* _Nonnull Value_GetCharacters(const Value* _Nonnull self);
 
-// Returns a pointer to the mutable characters of a string value; a NULL pointer
-// is returned if this is not possible. Note that this function triggers a copy-
-// on-write operation if the string backing store is shared with some other
-// value.
-extern char* _Nonnull Value_GetMutableCharacters(Value* _Nonnull self);
-
 // Assumes that the receiver and 'other' are strings and concatenates the string
 // values and assigns the result to 'self'.
 extern void Value_Appending(Value* _Nonnull self, const Value* _Nonnull other);

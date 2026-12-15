@@ -31,14 +31,22 @@ void print_error(const char* _Nonnull proc_name, const char* _Nullable path, err
 
 const char* char_to_ascii(char ch, char buf[3])
 {
-    if (isprint(ch)) {
+    const unsigned char uch = (unsigned char)ch;
+
+    if (isprint(uch)) {
         buf[0] = ch;
         buf[1] = '\0';
     }
     else {
+        // Control characters in caret notation; DEL is ^?. Other non-printable
+        // characters are shown as '?'
         buf[0] = '^';
-        buf[1] = ch + 64;
+        buf[1] = (uch < 0x20) ? (char)(uch + 64) : '?';
         buf[2] = '\0';
+        if (uch > 0x7f) {
+            buf[0] = '?';
+            buf[1] = '\0';
+        }
     }
 
     return buf;
@@ -73,7 +81,8 @@ int read_contents_of_file(const char* _Nonnull path, char* _Nullable * _Nonnull 
 
         *pOutText = text;
         if (pOutLength) {
-            *pOutLength = fileSize + 1;
+            // Length of the text excluding the trailing nul
+            *pOutLength = fileSize;
         }
         r = 0;
     }

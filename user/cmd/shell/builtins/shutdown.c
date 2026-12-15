@@ -9,6 +9,8 @@
 #include "Interpreter.h"
 #include "Utilities.h"
 #include <stdio.h>
+#include <ext/nanotime.h>
+#include <serena/clock.h>
 #include <serena/filesystem.h>
 #include <clap.h>
 #include <flowterm.h>
@@ -21,7 +23,8 @@ static CLAP_DECL(params,
 );
 
 
-static void do_pwd(InterpreterRef _Nonnull ip, const char* _Nonnull proc_name)
+// Flushes all file system data to disk and then halts the shell forever
+static void do_shutdown(void)
 {
     fs_sync();
     
@@ -30,7 +33,7 @@ static void do_pwd(InterpreterRef _Nonnull ip, const char* _Nonnull proc_name)
     ft_flush();
 
     for (;;) {
-        // do nothing
+        (void)clock_sleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &NANOTIME_INF);
     }
 }
 
@@ -40,12 +43,13 @@ int cmd_shutdown(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
     int exitCode = EXIT_SUCCESS;
 
     if (!clap_should_exit(status)) {
-        do_pwd(ip, argv[0]);
+        do_shutdown();
+        // NOT REACHED
     }
     else {
         exitCode = clap_exit_code(status);
-        OpStack_PushVoid(ip->opStack);
     }
+    OpStack_PushVoid(ip->opStack);
 
     return exitCode;
 }

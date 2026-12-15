@@ -30,7 +30,7 @@ static CLAP_DECL(params,
 
 static int do_load(InterpreterRef _Nonnull ip, const char* _Nonnull path, const char* _Nonnull proc_name)
 {
-    const char* text = NULL;
+    char* text = NULL;
     size_t len = 0;
     
     if (read_contents_of_file(path, &text, &len) == 0) {
@@ -40,6 +40,7 @@ static int do_load(InterpreterRef _Nonnull ip, const char* _Nonnull path, const 
     }
     else {
         print_error(proc_name, path, errno);
+        OpStack_PushVoid(ip->opStack);
         return EXIT_FAILURE;
     }
 }

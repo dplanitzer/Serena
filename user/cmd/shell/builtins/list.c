@@ -13,6 +13,7 @@
 #include <flowterm.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <string.h>
 #include <time.h>
 #include <ext/math.h>
 #include <ext/stdlib.h>
@@ -23,12 +24,6 @@
 
 extern const char* __gc_abbrev_ymon(unsigned m);
 
-
-// Jan 12  2025
-#define DATE_WIDTH (3 + 1 + 2 + 1 + 4)
-
-// Jan 12 13:45
-#define TIME_WIDTH (3 + 1 + 2 + 1 + 5)
 
 // Buffer used for various conversions
 #define BUF_SIZE    32
@@ -46,7 +41,6 @@ static int  nlink_w;
 static int  uid_w;
 static int  gid_w;
 static int  size_w;
-static int  date_w;
 
 static bool print_all;
 static bool colorize = true;
@@ -87,16 +81,14 @@ static int format_inode(const char* _Nonnull path, const char* _Nonnull entryNam
     lltoa(attr.size, buf, 10);
     size_w = __max(size_w, strlen(buf));
 
-    // Show time if the date is less than 12 months old; otherwise show date
-    localtime_r(&attr.mod_time.tv_sec, &date);
-    if (date.tm_year == cur_year || (date.tm_year == cur_year - 1 && date.tm_mon > cur_month)) {
-        date_w = TIME_WIDTH;
-    }
-    else {
-        date_w = DATE_WIDTH;
-    }
-
     return 0;
+}
+
+// Returns true if the given date is less than 12 months old. The time is shown
+// for such a date; the year otherwise.
+static bool is_recent_date(const struct tm* _Nonnull tm)
+{
+    return (tm->tm_year == cur_year || (tm->tm_year == cur_year - 1 && tm->tm_mon > cur_month)) ? true : false;
 }
 
 static void print_filename(const char* _Nonnull filename, const fs_attr_t* _Nonnull attr)
@@ -164,7 +156,7 @@ static int print_inode(const char* _Nonnull path, const char* _Nonnull entryName
         uid_w, attr.uid,
         gid_w, attr.gid,
         size_w, attr.size);
-    if (date_w == DATE_WIDTH) {
+    if (!is_recent_date(&date)) {
         printf("%s %d %d  ",
             __gc_abbrev_ymon(date.tm_mon + 1),
             date.tm_mday,
@@ -185,21 +177,36 @@ static int print_inode(const char* _Nonnull path, const char* _Nonnull entryName
 }
 
 
-static void concat_path(char* _Nonnull path, const char* _Nonnull dir, const char* _Nonnull fileName)
+// Stores 'dir/fileName' in 'path_buf'. Returns -1 and sets errno to
+// ENAMETOOLONG if the result doesn't fit.
+static int concat_path(const char* _Nonnull dir, const char* _Nonnull fileName)
 {
-    strcat_x(strcat_x(strcpy_x(path, dir), "/"), fileName);
+    const size_t dirLen = strlen(dir);
+    const size_t fileNameLen = strlen(fileName);
+
+    if (dirLen + 1 + fileNameLen + 1 > sizeof(path_buf)) {
+        errno = ENAMETOOLONG;
+        return -1;
+    }
+
+    strcat_x(strcat_x(strcpy_x(path_buf, dir), "/"), fileName);
+    return 0;
 }
 
 static int format_dir_entry(const char* _Nonnull dirPath, const char* _Nonnull entryName)
 {
-    concat_path(path_buf, dirPath, entryName);
+    if (concat_path(dirPath, entryName) != 0) {
+        return -1;
+    }
 
     return format_inode(path_buf, entryName);
 }
 
 static int print_dir_entry(const char* _Nonnull dirPath, const char* _Nonnull entryName)
 {
-    concat_path(path_buf, dirPath, entryName);
+    if (concat_path(dirPath, entryName) != 0) {
+        return -1;
+    }
 
     return print_inode(path_buf, entryName);
 }
@@ -273,6 +280,7 @@ int cmd_list(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
 {
     default_path[0] = ".";
     paths = (clap_string_array_t){default_path, 1};
+    print_all = false;
 
     const int status = clap_parse(clap_option_no_exit, params, argc, argv);
     if (clap_should_exit(status)) {
@@ -295,6 +303,12 @@ int cmd_list(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
         if (paths.count > 1) {
             printf("%s:\n", path);
         }
+
+        // Every listing gets its own column widths
+        nlink_w = 0;
+        uid_w = 0;
+        gid_w = 0;
+        size_w = 0;
 
         errno = 0;
         const bool isDir = is_dir(path);

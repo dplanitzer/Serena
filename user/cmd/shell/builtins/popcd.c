@@ -8,13 +8,13 @@
 
 #include "Interpreter.h"
 #include "Utilities.h"
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <clap.h>
 #include <serena/process.h>
 
 
-static const char* path;
 
 static CLAP_DECL(params,
     CLAP_VERSION("1.0"),
@@ -26,13 +26,17 @@ static CLAP_DECL(params,
 static int do_popcd(InterpreterRef _Nonnull ip, const char* _Nonnull proc_name)
 {
     if (ip->cdStackTos) {
-        if (proc_setcwd(ip->cdStackTos->path) == 0) {
-            CDEntry* ep = ip->cdStackTos;
-
-            ip->cdStackTos = ep->prev;
-            free(ep->path);
-            free(ep);
+        if (proc_setcwd(ip->cdStackTos->path) != 0) {
+            // Leave the entry on the stack so that the user can try again
+            print_error(proc_name, ip->cdStackTos->path, errno);
+            return EXIT_FAILURE;
         }
+
+        CDEntry* ep = ip->cdStackTos;
+
+        ip->cdStackTos = ep->prev;
+        free(ep->path);
+        free(ep);
 
         return EXIT_SUCCESS;
     }
