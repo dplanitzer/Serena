@@ -17,9 +17,13 @@ void ft_cleanup(void)
     }
 
     if (__ft_termout_do_esc) {
+        // - turn mouse tracking off
+        // - select the numeric keypad mode
+        // - select replace mode and turn auto-wrap on
         // - turn cursor back on
         // - turn font styling off and reset colors to defaults
-        fputs("\033[?25h\033[0m", termout);
+        ft_mousecntl(0);
+        fputs("\033>\033[4l\033[?7h\033[?25h\033[0m", termout);
         fflush(termout);
     }
 }

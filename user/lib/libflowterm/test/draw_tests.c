@@ -1,0 +1,186 @@
+//
+//  draw_tests.c
+//  libflowterm Tests
+//
+//  Created by Dietmar Planitzer on 12/14/26.
+//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+//
+
+#include <flowterm.h>
+#include <errno.h>
+#include <stdbool.h>
+#include <ext/nanotime.h>
+#include <serena/clock.h>
+
+
+static void wait_key(void)
+{
+    ft_puts("\nPress any key to continue");
+    ft_flush();
+    (void)ft_getchar(0);
+}
+
+
+// Expected: each line shows the named style/color. Background colors must be
+// visible (bug: fg was used for bg). No stray 'm' characters after indexed or
+// RGB colors. The last line must still be bold + underlined + red (FT_IGNORE
+// with no colors must not reset the style).
+void style_test(int argc, char *argv[])
+{
+    static const struct {
+        ft_textstyle_t  style;
+        const char*     name;
+    } styles[] = {
+        {FT_BOLD, "bold"},
+        {FT_DIM, "dim"},
+        {FT_ITALIC, "italic"},
+        {FT_UNDERLINE, "underline"},
+        {FT_BLINK, "blink"},
+        {FT_INVERSE, "inverse"},
+        {FT_STRIKETHROUGH, "strikethrough"},
+        {FT_BOLD | FT_UNDERLINE | FT_RESET_UNDERLINE, "bold (underline added, then reset)"},
+        {0, NULL}
+    };
+    ft_color_t idx_fg = {FT_COLOR_MODEL_INDEXED, {.index = 202}};
+    ft_color_t idx_bg = {FT_COLOR_MODEL_INDEXED, {.index = 21}};
+    ft_color_t rgb_fg = {FT_COLOR_MODEL_RGB, {.rgb = {255, 255, 0, 0}}};
+    ft_color_t rgb_bg = {FT_COLOR_MODEL_RGB, {.rgb = {128, 0, 128, 0}}};
+
+    ft_cls();
+
+    for (int i = 0; styles[i].name; i++) {
+        ft_style(FT_RESET | styles[i].style, NULL, NULL);
+        ft_puts(styles[i].name);
+        ft_resetstyle();
+        ft_putc('\n');
+    }
+
+    ft_style(FT_RESET, &ft_ansi_white, &ft_ansi_blue);
+    ft_puts("ANSI white on blue");
+    ft_resetstyle();
+    ft_putc('\n');
+
+    ft_bgcolor(&ft_ansi_red);
+    ft_puts("ANSI default on red (ft_bgcolor)");
+    ft_resetstyle();
+    ft_putc('\n');
+
+    ft_style(FT_RESET, &idx_fg, &idx_bg);
+    ft_puts("indexed 202 on 21");
+    ft_resetstyle();
+    ft_putc('\n');
+
+    ft_style(FT_RESET, &rgb_fg, &rgb_bg);
+    ft_puts("RGB yellow on purple");
+    ft_resetstyle();
+    ft_putc('\n');
+
+    // Longest possible style sequence (bug: overflowed the 64 byte buffer)
+    ft_style(FT_RESET | 0x1fe | 0x1fa00, &rgb_fg, &rgb_bg);
+    ft_puts("all styles and resets + RGB colors");
+    ft_resetstyle();
+    ft_putc('\n');
+
+    ft_style(FT_RESET | FT_BOLD | FT_UNDERLINE, &ft_ansi_red, NULL);
+    ft_style(FT_IGNORE, NULL, NULL);
+    ft_puts("still bold, underlined and red");
+    ft_resetstyle();
+    ft_putc('\n');
+
+    wait_key();
+}
+
+
+// Expected:
+// - line 1: exactly 8 '-' followed by '|'
+// - line 2: exactly 16 '=' followed by '|'
+// - line 3: exactly 5 '*' followed by '|'
+// - a vertical line of 4 '#' with a '|' to the right of its last character
+// - a 6x3 block of '.'
+// - rectangles: 10x4 (+), 2x2 (+), 5x3 (hflat) and 5x5 (vflat)
+// - nothing drawn for the 1x5 and 5x1 rectangles: only the '<' markers
+void lines_test(int argc, char *argv[])
+{
+    ft_cls();
+
+    // Leave junk in the work buffer first
+    ft_style(FT_RESET | FT_BOLD, &ft_ansi_default, &ft_ansi_default);
+    ft_resetstyle();
+
+    ft_moveto(1, 1);
+    ft_hline('-', 8);
+    ft_putc('|');
+
+    ft_moveto(1, 2);
+    ft_hline('=', 16);
+    ft_putc('|');
+
+    ft_moveto(1, 3);
+    ft_hline('*', 5);
+    ft_putc('|');
+
+    ft_moveto(1, 5);
+    ft_vline('#', 4);
+    ft_putc('|');
+
+    ft_moveto(5, 5);
+    ft_fillrect('.', 6, 3);
+
+    ft_moveto(1, 10);
+    ft_drawrect(&ft_rectstyle_plus, 10, 4);
+
+    ft_moveto(13, 10);
+    ft_drawrect(&ft_rectstyle_plus, 2, 2);
+
+    ft_moveto(17, 10);
+    ft_drawrect(&ft_rectstyle_hflat, 5, 3);
+
+    ft_moveto(24, 10);
+    ft_drawrect(&ft_rectstyle_vflat, 5, 5);
+
+    ft_moveto(31, 10);
+    ft_drawrect(&ft_rectstyle_plus, 1, 5);
+    ft_putc('<');
+
+    ft_moveto(34, 10);
+    ft_drawrect(&ft_rectstyle_plus, 5, 1);
+    ft_putc('<');
+
+    ft_moveto(1, 16);
+    wait_key();
+}
+
+
+// Expected: ft_getchar(FT_NONBLOCKING) returns 0 while no key is pressed
+// (bug: it returned EOF). Pressing a key prints its code. Exit with 'q'.
+void getchar_nb_test(int argc, char *argv[])
+{
+    nanotime_t delay;
+    int zeros = 0;
+
+    nanotime_from_ms(&delay, 250);
+
+    puts("Exit with 'q'\n");
+
+    for (;;) {
+        const int ch = ft_getchar(FT_NONBLOCKING);
+
+        if (ch == 0) {
+            zeros++;
+            if ((zeros % 8) == 0) {
+                printf("no char (0) x %d\n", zeros);
+            }
+            clock_sleep(CLOCK_MONOTONIC, 0, &delay);
+        }
+        else if (ch == EOF) {
+            printf("EOF with errno: %d\n", errno);
+            break;
+        }
+        else if (ch == 'q') {
+            break;
+        }
+        else {
+            printf("CHAR: 0x%x\n", ch);
+        }
+    }
+}

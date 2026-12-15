@@ -23,7 +23,10 @@ void ft_curpos(int* _Nonnull x, int* _Nonnull y)
     fputs("\033[6n", termout);
     fflush(termout);
     
-    if (ft_getevent(_FT_MSK_CURSOR_POSITION, 0, &evt) == 0) {
+    // ft_getevent() returns a FT_EVT_EOF event if the input has reached EOF
+    if (ft_getevent(_FT_MSK_CURSOR_POSITION, 0, &evt) == 0
+        && evt.type == _FT_EVT_CURSOR_POSITION
+        && evt.data.report.param[0] > 0 && evt.data.report.param[1] > 0) {
         *x = evt.data.report.param[1];
         *y = evt.data.report.param[0];
     }

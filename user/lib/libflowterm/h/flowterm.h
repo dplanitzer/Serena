@@ -100,7 +100,7 @@ typedef struct ft_event {
 #define FT_CHAR_BACKSPACE       0x08
 #define FT_CHAR_TAB             0x09
 #define FT_CHAR_LF              0x0a
-#define FT_CHAR_CR              0x10
+#define FT_CHAR_CR              0x0d
 #define FT_CHAR_ESCAPE          0x1b
 #define FT_CHAR_CURSOR_UP       0xf700
 #define FT_CHAR_CURSOR_DOWN     0xf701
@@ -470,7 +470,8 @@ extern const ft_rectstyle ft_rectstyle_plus;
 
 // Draws the outline of a rectangle. The top-left corner of the rectangle is
 // given by the current cursor position, 'width' is its width and 'height' its
-// height. 'style' specifies the drawing style that should be used.
+// height. 'style' specifies the drawing style that should be used. Nothing is
+// drawn if 'width' or 'height' is less than 2.
 extern void ft_drawrect(const ft_rectstyle* _Nonnull style, int width, int height);
 
 

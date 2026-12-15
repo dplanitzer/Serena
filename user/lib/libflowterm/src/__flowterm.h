@@ -41,8 +41,10 @@ extern void __ft_init_events(void);
 extern char* _Nonnull __ft_itoa(int val, char* _Nonnull buf);
 
 
-// Work buffer to construct escape sequences to send them to the terminal
-#define _FT_OUTBUF_SIZE 64
+// Work buffer to construct escape sequences to send them to the terminal. Large
+// enough for the longest ft_style() sequence (all styles and resets plus two RGB
+// colors)
+#define _FT_OUTBUF_SIZE 128
 extern char __ft_outbuf[_FT_OUTBUF_SIZE];
 extern char __ft_outbuf_alt[_FT_OUTBUF_SIZE];
 

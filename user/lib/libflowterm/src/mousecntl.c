@@ -26,15 +26,17 @@ unsigned int ft_mousecntl(unsigned int mask)
             esc_seq = "\033[?1000h\033[?1003h\033[?1006h";
         }
         else {
-            esc_seq = "\033[?1000h\033[?1006h";
+            // Turn motion tracking off in case it was on before
+            esc_seq = "\033[?1003l\033[?1000h\033[?1006h";
         }
     }
     else {
-        esc_seq = "\033[?1000l";
+        esc_seq = "\033[?1003l\033[?1000l\033[?1006l";
     }
 
     fputs(esc_seq, termout);
     fflush(termout);
 
+    g_mouse_cntl = mask & (FT_ENABLED | FT_MOTION);
     return old_mask;
 }

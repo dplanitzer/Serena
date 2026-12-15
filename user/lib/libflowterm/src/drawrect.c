@@ -24,7 +24,8 @@ const ft_rectstyle ft_rectstyle_plus = {'+', '-', '+', '|', '+', '-', '+', '|'};
 
 void ft_drawrect(const ft_rectstyle* _Nonnull style, int width, int height)
 {
-    if (!__ft_termout_do_esc || width <= 0 || height <= 0) {
+    // A rectangle outline needs at least 2 columns and 2 rows
+    if (!__ft_termout_do_esc || width < 2 || height < 2) {
         return;
     }
 

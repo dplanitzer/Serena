@@ -44,9 +44,17 @@ static bool         g_csi_overflowed = false;
 
 void __ft_init_events(void)
 {
+    static bool g_is_inited;
+
+    // The event nodes must be added to the cache only once
+    if (g_is_inited) {
+        return;
+    }
+
     for (int i = 0; i < EVENT_NODE_COUNT; i++) {
         queue_add_last(&g_evt_cache, &g_evt_nodes[i].node);
     }
+    g_is_inited = true;
 }
 
 static ft_event_t* _Nullable _acquire_event(void)
@@ -55,14 +63,20 @@ static ft_event_t* _Nullable _acquire_event(void)
 
     if (evt) {
         _queue_remove_first(&g_evt_cache);
-        _queue_add_last(&g_evt_queue, &evt->node);
-
-        return &evt->evt;
     }
     else {
-        // drop event
-        return NULL;
+        // All nodes are queued up with events that nobody has asked for yet.
+        // Drop the oldest event to make room. Dropping the new event instead
+        // could block a caller forever that waits for exactly this event (e.g.
+        // a cursor position report).
+        evt = (struct ft_event_node*)queue_remove_first(&g_evt_queue);
+        if (evt == NULL) {
+            return NULL;
+        }
     }
+
+    _queue_add_last(&g_evt_queue, &evt->node);
+    return &evt->evt;
 }
 
 #define _put_char_event(__evt, __ch) \
@@ -181,8 +195,9 @@ static ft_event_t* _Nullable _put_esc_bracket_event(const char* _Nonnull csi, sh
                 } else {
                     evt->type = (isButtonPressed) ? FT_EVT_MOUSE_DOWN : FT_EVT_MOUSE_UP;
                 }
+                // Bit 5 (32) is the motion flag
                 evt->data.mouse.modifiers = p[0] & FT_MODIFIER_MASK;
-                evt->data.mouse.button_number = p[0] & ~FT_MODIFIER_MASK;
+                evt->data.mouse.button_number = p[0] & ~(FT_MODIFIER_MASK | 32);
                 evt->data.mouse.x = p[1];
                 evt->data.mouse.y = p[2];
             }
@@ -200,11 +215,15 @@ static ft_event_t* _Nullable _put_esc_bracket_event(const char* _Nonnull csi, sh
         case '9':
             switch (csi[len - 1]) {
                 case '~':   // "\e[ INTEGER ~"
-                    evt->type = FT_EVT_CHAR;
                     if (_parse_csi_params(csi, 1, p)
-                        && (p[0] > 0 && p[0] < TILDE_CSI_CODE_TABLE_SIZE)
+                        && (p[0] > 0 && p[0] <= TILDE_CSI_CODE_TABLE_SIZE)
                         && g_tilde_csi_code_to_pua_code[p[0] - 1] != 0) {
+                        evt->type = FT_EVT_CHAR;
                         evt->data.character.unicode = g_tilde_csi_code_to_pua_code[p[0] - 1];
+                    }
+                    else {
+                        // Unknown key
+                        doGenericReport = true;
                     }
                     break;
 
@@ -231,6 +250,7 @@ static ft_event_t* _Nullable _put_esc_bracket_event(const char* _Nonnull csi, sh
 
 
     if (doGenericReport) {
+        evt->type = FT_EVT_REPORT;
         _parse_csi_params(csi, FT_MAX_REPORT_PARAMS, &evt->data.report.param[0]);
         evt->data.report.first_char = csi[0];
         evt->data.report.last_char = csi[len - 1];
@@ -303,16 +323,17 @@ static int _read_lookahead_byte(void)
     // Timeout e.g. 20ms to 100ms or so.  
     char ch;
     const fd_flags_t oflags = fd_setflags(__ft_termin_fd, FD_FOP_ADD, O_NONBLOCK);
-    const size_t nBytesRead = fd_read(__ft_termin_fd, &ch, 1);
+    const ssize_t nBytesRead = fd_read(__ft_termin_fd, &ch, 1);
 
     fd_setflags(__ft_termin_fd, FD_FOP_REPLACE, oflags);
     errno = 0;
 
-    if (nBytesRead == -1) {
+    // No byte available (-1, EAGAIN) or EOF (0)
+    if (nBytesRead <= 0) {
         return EOF;
     }
     else {
-        return ch;
+        return (unsigned char)ch;
     }
 }
 
@@ -351,7 +372,7 @@ static int _wait_event(void)
 
         switch (g_termin_state) {
             case STATE_TEXT: {
-                const char ch = g_termin_buffer[g_termin_buffer_index++];
+                const unsigned char ch = g_termin_buffer[g_termin_buffer_index++];
 
                 if (ch == '\033') {
                     g_termin_state = STATE_ESC;
@@ -369,7 +390,7 @@ static int _wait_event(void)
                     ch = _read_lookahead_byte();
                 }
                 else {
-                    ch = g_termin_buffer[g_termin_buffer_index++];
+                    ch = (unsigned char)g_termin_buffer[g_termin_buffer_index++];
                 }
 
 
@@ -451,7 +472,7 @@ int ft_getevent(unsigned int mask, unsigned int flags, ft_event_t* _Nonnull pOut
             *pOutEvent = the_evt->evt;
             
             if ((flags & FT_PEEK) == 0) {
-                queue_remove(&g_evt_queue, &prev_evt->node, &the_evt->node);
+                queue_remove(&g_evt_queue, (prev_evt) ? &prev_evt->node : NULL, &the_evt->node);
                 _queue_add_first(&g_evt_cache, &the_evt->node);
             }
             return 0;

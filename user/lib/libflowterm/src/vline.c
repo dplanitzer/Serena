@@ -21,6 +21,7 @@ void ft_vline(unsigned int ch, int count)
     __ft_outbuf[4] = '\033';
     __ft_outbuf[5] = '[';
     __ft_outbuf[6] = 'D';
+    __ft_outbuf[7] = '\0';
 
     // avoid triggering a v-scroll by not doing any v-cursor movement after the
     // last character has been printed

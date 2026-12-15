@@ -94,7 +94,7 @@ static char* _Nonnull __add_color(const ft_color_t* _Nonnull clr, bool isFg, cha
             break;
 
         case FT_COLOR_MODEL_INDEXED:
-            if (clr->color.ansi >= 0 && clr->color.ansi <= 255) {
+            if (clr->color.index >= 0 && clr->color.index <= 255) {
                 if (*(p - 1) != '[') {
                     *p++ = ';';
                 }
@@ -104,7 +104,6 @@ static char* _Nonnull __add_color(const ft_color_t* _Nonnull clr, bool isFg, cha
                 *p++ = '5';
                 *p++ = ';';
                  p = __ft_itoa(clr->color.index, p);
-                *p++ = 'm';
             }
             break;
 
@@ -122,7 +121,6 @@ static char* _Nonnull __add_color(const ft_color_t* _Nonnull clr, bool isFg, cha
              p = __ft_itoa(clr->color.rgb.g, p);
             *p++ = ';';
              p = __ft_itoa(clr->color.rgb.b, p);
-            *p++ = 'm';
             break;
     }
 
@@ -133,6 +131,10 @@ static char* _Nonnull __add_color(const ft_color_t* _Nonnull clr, bool isFg, cha
 void ft_style(ft_textstyle_t style, const ft_color_t* _Nullable fg, const ft_color_t* _Nullable bg)
 {
     if (!__ft_termout_do_esc) {
+        return;
+    }
+    if (style == FT_IGNORE && fg == NULL && bg == NULL) {
+        // Nothing to do. Note that an empty "ESC [ m" would reset everything
         return;
     }
 
@@ -156,7 +158,7 @@ void ft_style(ft_textstyle_t style, const ft_color_t* _Nullable fg, const ft_col
     }
 
     if (bg) {
-        p = __add_color(fg, false, p);
+        p = __add_color(bg, false, p);
     }
 
     *p++ = 'm';

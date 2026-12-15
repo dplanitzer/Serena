@@ -15,7 +15,8 @@ int ft_getchar(unsigned int flags)
 
     for (;;) {
         if (ft_getevent(FT_ANY, flags, &evt) < 0) {
-            return EOF;
+            // No character available in non-blocking mode
+            return (errno == EAGAIN) ? 0 : EOF;
         }
 
         if (evt.type == FT_EVT_CHAR) {
