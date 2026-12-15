@@ -19,9 +19,9 @@ typedef const char* _Nonnull (*table_cell_func_t)(void* ctx, int row, int col);
 #define TABLE_ALIGN_RIGHT   1
 
 typedef struct table_column {
-    const char* _Nonnull    title;
+    const char* _Nonnull    title;  // Always drawn left aligned
     int                     width;
-    int                     align;
+    int                     align;  // Alignment of the column values
 } table_column_t;
 
 typedef struct table {

@@ -83,14 +83,14 @@ void table_set_fill_viewport(table_t* _Nonnull t, bool flag)
     t->flags.fillViewport = flag;
 }
 
-static void _draw_cell(table_t* _Nonnull t, int col, const char* _Nonnull str)
+static void _draw_cell(table_t* _Nonnull t, int col, int align, const char* _Nonnull str)
 {
     const size_t len = strlen(str);
     const size_t col_len = t->tableColumn[col].width;
     const size_t cont_len = __min(len, col_len);
-    size_t start_idx, sep_len = 0;
+    size_t start_idx = 0, sep_len = 0;
 
-    switch (t->tableColumn[col].align) {
+    switch (align) {
         case TABLE_ALIGN_LEFT:
             start_idx = 0;
             break;
@@ -154,9 +154,9 @@ void table_draw(table_t* _Nonnull t)
     }
 
 
-    // draw table header
+    // draw table header. Column titles are always left aligned
     for (int col = 0; col < t->columnCount; col++) {
-        _draw_cell(t, col, t->tableColumn[col].title);
+        _draw_cell(t, col, TABLE_ALIGN_LEFT, t->tableColumn[col].title);
     }
     fputc('\n', stdout);
     _draw_h_line(t->tableWidth, DASH_LINE);
@@ -173,7 +173,7 @@ void table_draw(table_t* _Nonnull t)
 
         if (row >= 0 && row < t->rowCount && t->cellFunc) {
             for (int col = 0; col < t->columnCount; col++) {
-                _draw_cell(t, col, t->cellFunc(t->cellCtx, row, col));
+                _draw_cell(t, col, t->tableColumn[col].align, t->cellFunc(t->cellCtx, row, col));
             }
         }
         else {

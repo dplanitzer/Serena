@@ -48,7 +48,7 @@ static const table_column_t g_table_cols[] = {
     {
         .title = "PID",
         .width = 6,
-        .align = TABLE_ALIGN_LEFT
+        .align = TABLE_ALIGN_RIGHT
     },
     {
         .title = "COMMAND",
@@ -58,17 +58,17 @@ static const table_column_t g_table_cols[] = {
     {
         .title = "TIME",
         .width = 8,
-        .align = TABLE_ALIGN_LEFT
+        .align = TABLE_ALIGN_RIGHT
     },
     {
         .title = "#VCPU",
         .width = 6,
-        .align = TABLE_ALIGN_LEFT
+        .align = TABLE_ALIGN_RIGHT
     },
     {
         .title = "MEM",
         .width = 8,
-        .align = TABLE_ALIGN_LEFT
+        .align = TABLE_ALIGN_RIGHT
     },
     {
         .title = "STATE",
@@ -78,17 +78,17 @@ static const table_column_t g_table_cols[] = {
     {
         .title = "UID",
         .width = 8,
-        .align = TABLE_ALIGN_LEFT
+        .align = TABLE_ALIGN_RIGHT
     },
     {
         .title = "PGRP",
         .width = 4,
-        .align = TABLE_ALIGN_LEFT
+        .align = TABLE_ALIGN_RIGHT
     },
     {
         .title = "PPID",
         .width = 4,
-        .align = TABLE_ALIGN_LEFT
+        .align = TABLE_ALIGN_RIGHT
     }
 };
 
