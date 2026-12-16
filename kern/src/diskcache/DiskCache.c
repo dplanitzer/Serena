@@ -57,6 +57,15 @@ errno_t _DiskCache_LockBlockContent(DiskCacheRef _Nonnull _Locked self, DiskBloc
 {
     decl_try_err();
 
+    // Detect a self-deadlock: the caller already holds the content lock
+    // exclusively (e.g. it has the block mapped for modification and tries to
+    // map it again or to sync it). Waiting would block the caller forever. This
+    // is always a bug in the caller
+    if (pBlock->flags.exclusive && pBlock->exclusiveOwner == vcpu_current()) {
+        assert(false);
+        return EDEADLK;
+    }
+
     for (;;) {
         switch (mode) {
             case kLockMode_Shared:
@@ -69,6 +78,7 @@ errno_t _DiskCache_LockBlockContent(DiskCacheRef _Nonnull _Locked self, DiskBloc
             case kLockMode_Exclusive:
                 if ((pBlock->flags.exclusive == 0) && (pBlock->shareCount == 0)) {
                     pBlock->flags.exclusive = 1;
+                    pBlock->exclusiveOwner = vcpu_current();
                     return EOK;
                 }
                 break;
@@ -97,6 +107,7 @@ void _DiskCache_UnlockBlockContent(DiskCacheRef _Nonnull _Locked self, DiskBlock
     if (pBlock->flags.exclusive) {
         // The lock is being held exclusively - we assume that we are holding it. Unlock it
         pBlock->flags.exclusive = 0;
+        pBlock->exclusiveOwner = NULL;
     }
     else if (pBlock->shareCount > 0) {
         // The lock is being held in shared mode. Unlock it
@@ -139,6 +150,7 @@ void _DiskCache_DowngradeBlockContentLock(DiskCacheRef _Nonnull _Locked self, Di
     ASSERT_LOCKED_EXCLUSIVE(pBlock);
 
     pBlock->flags.exclusive = 0;
+    pBlock->exclusiveOwner = NULL;
     pBlock->shareCount++;
 
     // Purposefully do not give other clients who are waiting to be able to lock

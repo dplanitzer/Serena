@@ -290,17 +290,24 @@ errno_t DiskCache_PrefetchBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnul
 
 
 // Check whether the given block has dirty data and write it synchronously to
-// disk, if so.
+// disk, if so. Waits until a client that holds the block content locked
+// exclusively has unlocked it and joins a write that is already in progress.
+// Returns once the block data is on the disk. The caller must hold a use
+// reference on the block and must not hold the block content locked itself.
 errno_t _DiskCache_SyncBlock(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s, DiskBlockRef pBlock)
 {
     decl_try_err();
 
-    if (pBlock->flags.isDirty && pBlock->flags.op != kDiskBlockOp_Write) {
+    if (pBlock->flags.isDirty) {
         err = _DiskCache_LockBlockContent(self, pBlock, kLockMode_Shared);
         
         if (err == EOK) {
             ASSERT_LOCKED_SHARED(pBlock);
-            err = _DiskCache_DoIO(self, s, pBlock, kDiskBlockOp_Write, true);
+
+            // Someone may have written the block while we were waiting for the lock
+            if (pBlock->flags.isDirty) {
+                err = _DiskCache_DoIO(self, s, pBlock, kDiskBlockOp_Write, true);
+            }
             _DiskCache_UnlockBlockContent(self, pBlock);
         }
     }
@@ -316,10 +323,10 @@ errno_t DiskCache_SyncBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s,
     mtx_lock(&self->interlock);
 
     if (s->isOpen) {
-        // Find the block and only sync it if no one else is currently using it.
-        // A block that isn't cached has nothing to sync. EBUSY is returned if
-        // the block content is currently locked.
-        err = _DiskCache_GetBlock(self, s, lba, kGetBlock_Exclusive, &pBlock);
+        // Find the block and sync it. Waits if someone is currently modifying
+        // the block. A block that isn't cached has nothing to sync. Note that
+        // the caller must not have the block mapped since this would deadlock.
+        err = _DiskCache_GetBlock(self, s, lba, 0, &pBlock);
         if (err == EOK) {
             err = _DiskCache_SyncBlock(self, s, pBlock);
             _DiskCache_PutBlock(self, pBlock);

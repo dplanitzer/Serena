@@ -13,6 +13,7 @@
 #include <filesystem/FSBlock.h>
 #include <kobj/Object.h>
 #include <kpi/types.h>
+#include <kpi/vcpu.h>
 
 
 typedef enum DiskBlockOp {
@@ -31,6 +32,7 @@ typedef struct DiskBlock {
     int             sessionId;          // Protected by Interlock. Address by which a block is identified in the cache
     blkno_t         lba;                // Protected by Interlock. Address by which a block is identified in the cache
     int             shareCount;         // Protected by Interlock
+    vcpu_t _Nullable    exclusiveOwner; // Protected by Interlock. The vcpu that holds the content lock exclusively; NULL if not locked exclusively or if the lock is owned by an async I/O operation. Used to detect self-deadlocks
     int             useCount;           // Protected by Interlock. Number of _DiskCache_GetBlock() calls without a matching _DiskCache_PutBlock(). A block with useCount > 0 is never reused for another disk address
     struct __DiskBlockFlags {
         unsigned int    exclusive:1;    // Protected by Interlock

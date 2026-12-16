@@ -115,6 +115,7 @@ static bool _DiskCache_AcquireClusterNeighbor(DiskCacheRef _Nonnull _Locked self
         // Trigger the async read. Note that endIO() will unlock-and-put the
         // block for us.
         ASSERT_LOCKED_EXCLUSIVE(pOther);
+        pOther->exclusiveOwner = NULL;      // The lock is owned by the async read now
         pOther->flags.op = kDiskBlockOp_Read;
         pOther->flags.async = 1;
         pOther->flags.ioError = EOK;
@@ -188,6 +189,10 @@ static errno_t _DiskCache_StartReadOp(DiskCacheRef _Nonnull _Locked self, DiskSe
     // 'pBlock' itself
     pBlock->flags.op = kDiskBlockOp_Read;
     pBlock->flags.async = (isSync) ? 0 : 1;
+    if (!isSync) {
+        // The lock is owned by the async read now
+        pBlock->exclusiveOwner = NULL;
+    }
     pBlock->flags.ioError = EOK;
     p->blk[n++] = pBlock;
 
