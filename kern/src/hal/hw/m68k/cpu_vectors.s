@@ -179,6 +179,14 @@ __cpu_exception:
 ; point where we were running before we hit the CPU exception.
 __cpu_exception_return:
     GET_CURRENT_VP a0
+
+    ; The exception save area must sit right above the trap #1 frame. This is
+    ; not the case if the vcpu isn't running a user space exception handler
+    ; (vp_excpt_sa == 0) or if trap #1 was used outside of excpt_return().
+    lea     8(sp), a1
+    cmp.l   vp_excpt_sa(a0), a1
+    bne     __cpu_exception_return_inval
+
     move.l  d0, -(sp)
     move.l  a0, -(sp)
     jsr     _cpu_exception_return
@@ -198,6 +206,12 @@ __cpu_exception_return_imm:     ; expects the current vp pointer in a0
     add.l   2(sp), sp           ; pop the number of bytes stored in excpt_frame_$0.pc
 .1:
     ; Return through the __cpu_exception RTE frame
+    rte
+
+__cpu_exception_return_inval:   ; expects the current vp pointer in a0
+    ; Not returning from an exception handler. Return -1 / EINVAL to the caller
+    move.l  #EINVAL, vp_uerrno(a0)
+    moveq.l #-1, d0
     rte
 
 
