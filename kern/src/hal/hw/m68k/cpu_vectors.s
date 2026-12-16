@@ -136,11 +136,12 @@ __cpu_bus_error:
 ;-------------------------------------------------------------------------------
 ; Invokes the cpu_exception(vcpu_t _Nonnull vp, excpt_0_frame_t* _Nonnull utp) function.
 ; See 68020UM, p6-27
+; Note that cpu_exception() sets vp->excpt_sa to the save area (utp + 8) unless
+; it returns right away (68060 branch prediction error).
 __cpu_exception:
     SAVE_CPU_STATE
     GET_CURRENT_VP a0
     SAVE_FPU_STATE a0
-    move.l  sp, vp_excpt_sa(a0)
 
     ; Push a null RTE frame which will be used as a trampoline to invoke the user space exception handler
     move.l  #0, -(sp)
@@ -158,7 +159,11 @@ __cpu_exception:
     rte         ; invokes the user space exception handler
 
 .1:
-    bra.s   __cpu_exception_return_imm  ; unwinds and just RTEs to the original code
+    ; Unwind and just RTE to the original code. Pop the trampoline frame and
+    ; leave vp_excpt_sa alone since cpu_exception() didn't change it
+    addq.l  #8, sp
+    GET_CURRENT_VP a0
+    bra     __cpu_exception_resume
 
 
 ;-------------------------------------------------------------------------------
@@ -195,9 +200,11 @@ __cpu_exception_return:
     add.l  #(8 + 8), sp
     ; fall through
 
-__cpu_exception_return_imm:     ; expects the current vp pointer in a0
+__cpu_exception_return_imm:
     GET_CURRENT_VP a0
     move.l  #0, vp_excpt_sa(a0)
+
+__cpu_exception_resume:         ; expects the current vp pointer in a0
     RESTORE_FPU_STATE a0
     RESTORE_CPU_STATE
 

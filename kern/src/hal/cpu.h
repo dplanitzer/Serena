@@ -10,6 +10,7 @@
 #define _CPU_H 1
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdnoreturn.h>
 #include <kpi/exception.h>
@@ -25,8 +26,8 @@ struct vcpu;
 
 extern int cpu_verify_ram_4b(void* pSrc);
 
-extern int cpu_guarded_read(void* _Nonnull src, void* _Nonnull buffer, int buffer_size);
-extern int cpu_guarded_write(void* _Nonnull dst, const void* _Nonnull buffer, int buffer_size);
+extern int cpu_guarded_read(void* _Nonnull src, void* _Nonnull buffer, size_t buffer_size);
+extern int cpu_guarded_write(void* _Nonnull dst, const void* _Nonnull buffer, size_t buffer_size);
 
 extern void cpu_sleep(void);
 extern void cpu_halt(void);
@@ -35,8 +36,10 @@ extern void cpu_enable_branch_cache(int flag);
 extern void cpu_clear_branch_cache(void);
 
 // Called by the HAL when a CPU exception is triggered. 'vp' is the vcpu in
-// question. Its 'excpt_sa' field points to a cpu_full_state_t that has the saved
-// CPU state and the exception frame set up appropriately.
+// question. 'utp' is the trampoline frame. The cpu_full_state_t with the saved
+// CPU state and the exception frame sits right above it. cpu_exception() sets
+// vp->excpt_sa to this save area unless it returns 0 without touching the vcpu
+// exception state (68060 branch prediction error).
 extern int cpu_exception(struct vcpu* _Nonnull vp, excpt_0_frame_t* _Nonnull utp);
 extern void cpu_exception_return(struct vcpu* _Nonnull vp, int excpt_hand_ret);
 

@@ -238,40 +238,18 @@ static void fp_fsave_fixup(struct vcpu* _Nonnull vp)
 }
 
 // MC68060UM, p8-25 (257)
-// XXX incomplete for now and just here to detect the case that the only
-// problem is a branch prediction error (should RTE in this case instead of
-// calling out to user space)
-static bool recov_access_error_060(const excpt_frame_t* _Nonnull efp)
+// Returns true if the access error was caused by a branch prediction error
+// only. The exception handler should just clear the branch cache and RTE in
+// this case. Note that the steps for the other error kinds in the 68060UM
+// (TTR, MMU, bus error) all leave at least one of the error bits below set.
+static bool is_only_branch_pred_error_060(const excpt_frame_t* _Nonnull efp)
 {
     const uint32_t fslw = efp->u.f4_access_error.fslw;
+    const uint32_t other_errs = FSLW_PBE | FSLW_SBE | FSLW_PTA | FSLW_PTB | FSLW_IL
+                              | FSLW_PF | FSLW_SP | FSLW_WP | FSLW_TWE | FSLW_RE
+                              | FSLW_WE | FSLW_SEE;
 
-    // Step 3: transparent translation access error
-    if ((fslw & FSLW_TTR) == FSLW_TTR) {
-        return true;
-    }
-
-
-    // Step 4: invalid MMU description error
-    if ((fslw & FSLW_TTR) == 0 && (fslw & (FSLW_TWE|FSLW_PTA|FSLW_PTB|FSLW_IL|FSLW_PF)) != 0) {
-        return true;
-    }
-
-
-    // Step 5: MMU protection violation and bus error
-    if ((fslw & (FSLW_SP|FSLW_WP|FSLW_RE|FSLW_WE)) != 0) {
-        return true;
-    }
-
-
-    // Step 6: default transparent translation cases
-    if ((fslw & (FSLW_TTR|FSLW_PTA|FSLW_PTB|FSLW_IL|FSLW_PF)) == 0) {
-        return true;
-    }
-
-
-    // we know at this point that the access error was caused merely by a branch
-    // prediction error. RTE back and do not invoke the user exception handler.
-    return false;
+    return fslw_is_branch_pred_error(fslw) && (fslw & other_errs) == 0;
 }
 
 // General exception information
@@ -306,7 +284,9 @@ static bool recov_access_error_060(const excpt_frame_t* _Nonnull efp)
 // *) 0 if the assembler portion should immediately do a cpu_exception_return instead
 int cpu_exception(struct vcpu* _Nonnull vp, excpt_0_frame_t* _Nonnull utp)
 {
-    excpt_frame_t* efp = (excpt_frame_t*)&vp->excpt_sa->b.ef;
+    // The exception save area sits right above the trampoline frame 'utp'
+    cpu_full_state_t* sa = (cpu_full_state_t*)(((char*)utp) + sizeof(excpt_0_frame_t));
+    excpt_frame_t* efp = (excpt_frame_t*)&sa->b.ef;
     const bool is_hw_excpt = excpt_frame_ishw(efp);
     const int ef_format = excpt_frame_getformat(efp);
     const int cpu_family = cpu_68k_family(g_sys_desc->cpu_subtype);
@@ -316,10 +296,21 @@ int cpu_exception(struct vcpu* _Nonnull vp, excpt_0_frame_t* _Nonnull utp)
     const bool is_nested = vcpu_is_handling_exception(vp);
 
 
-    // Clear branch cache, in case of a branch prediction error
+    // Clear branch cache, in case of a branch prediction error. RTE right away
+    // if this is the only problem. This works in user and supervisor mode and
+    // also while the vcpu is running a user exception handler because we don't
+    // touch the vcpu exception state in this case.
     if (is_f4_access_err && fslw_is_branch_pred_error(efp->u.f4_access_error.fslw)) {
         cpu_clear_branch_cache();
+
+        if (is_only_branch_pred_error_060(efp)) {
+            return 0;
+        }
     }
+
+
+    // The vcpu is now handling this exception
+    vp->excpt_sa = sa;
 
 
     // Figure out which exception handler function to call
@@ -334,7 +325,7 @@ int cpu_exception(struct vcpu* _Nonnull vp, excpt_0_frame_t* _Nonnull utp)
     vp->excpt_state.cpu_code = cpu_code;
 
     // Get the PC and fault address
-    vp->excpt_state.sp = (void*)vp->excpt_sa->b.usp;
+    vp->excpt_state.sp = (void*)sa->b.usp;
     vp->excpt_state.pc = (void*)efp->pc;
     vp->excpt_state.fault_addr = (void*)get_fault_addr(cpu_family, efp);
 
@@ -350,9 +341,7 @@ int cpu_exception(struct vcpu* _Nonnull vp, excpt_0_frame_t* _Nonnull utp)
         || (is_f7_access_err && ssw7_is_cache_push_phys_error(efp->u.f7.ssw))
         || (is_f4_access_err && fslw_is_push_buffer_error(efp->u.f4_access_error.fslw))
         || (is_f4_access_err && fslw_is_store_buffer_error(efp->u.f4_access_error.fslw))) {
-        void* ksp = ((char*)utp) + sizeof(excpt_0_frame_t);
-        
-        _fatalException(ksp);
+        _fatalException(sa);
         /* NOT REACHED */
     }
 
@@ -375,18 +364,6 @@ int cpu_exception(struct vcpu* _Nonnull vp, excpt_0_frame_t* _Nonnull utp)
         // FP fsave frame may require some fix up
         if (vp->excpt_state.code >= EXCPT_FLT_NAN && vp->excpt_state.code <= EXCPT_FLT_INEXACT) {
             fp_fsave_fixup(vp);
-        }
-
-
-        if (is_f4_access_err) {
-            if (!recov_access_error_060(efp)) {
-                // Branch prediction error only: RTE back without invoking the
-                // user exception handler. cpu_exception_return() doesn't run in
-                // this case, so leave the exception state here. Otherwise the
-                // next exception would be treated as a nested exception.
-                vp->excpt_state.code = 0;
-                return 0;
-            }
         }
     }
 

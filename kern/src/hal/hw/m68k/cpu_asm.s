@@ -128,7 +128,11 @@ _pop_exception_stack_frame:
         cmp.b   #$b, d0
         bgt.s   .1
         lea     _g_excpt_frame_size, a1
-        add.l   (a1, d0.w), sp
+        move.b  (a1, d0.w), d0      ; g_excpt_frame_size is an int8_t array
+        beq.s   .1                  ; size 0 -> not a valid frame format
+        ext.w   d0
+        ext.l   d0
+        add.l   d0, sp
         jmp     (a0)
 .1:
         move.l  #RGB_YELLOW, -(sp)
@@ -194,7 +198,7 @@ _cpu_verify_ram_4b:
 
 
 ;-------------------------------------------------------------------------------
-; int cpu_guarded_read(void* src, void* buffer, int buffer_size)
+; int cpu_guarded_read(void* src, void* buffer, size_t buffer_size)
 ; Reads the bytes starting at 'src' and writes them to 'buffer'. 'buffer_size'
 ; bytes are read and copied. Catches bus errors and returns -1 in such an event.
 ; Returns 0 if all bytes have been successfully read. Must be called from
@@ -218,11 +222,12 @@ _cpu_guarded_read:
         move.l  a2, (a3)
 
         ; Read the bytes
-        beq     .success   ; nothing to do if buffer_size == 0
-        subq.l  #1, d0
+        tst.l   d0
+        beq.s   .success   ; nothing to do if buffer_size == 0
 .L1:
         move.b  (a0)+, (a1)+
-        dbra    d0, .L1
+        subq.l  #1, d0
+        bne.s   .L1
 
 .success:
         moveq   #0, d0
@@ -240,7 +245,7 @@ _cpu_guarded_read:
 
 
 ;-------------------------------------------------------------------------------
-; int cpu_guarded_write(void* dst, void* buffer, int buffer_size)
+; int cpu_guarded_write(void* dst, const void* buffer, size_t buffer_size)
 ; Writes the bytes starting at 'buffer' to 'dst'. 'buffer_size' bytes are written.
 ; Catches bus errors and returns -1 in such an event. Returns 0 if all bytes have
 ; been successfully written. Must be called from supervisor mode.
@@ -258,16 +263,17 @@ _cpu_guarded_write:
         addq.l  #8, a3
 
         ; install our special bus error handler
-        move.l  8(a3), -(sp)
+        move.l  (a3), -(sp)
         lea     .mem_bus_error_handler(pc), a2
         move.l  a2, (a3)
 
         ; Write the bytes
-        beq     .success   ; nothing to do if buffer_size == 0
-        sub.l   #1, d0
+        tst.l   d0
+        beq.s   .success   ; nothing to do if buffer_size == 0
 .L1:
         move.b  (a1)+, (a0)+
-        dbra    d0, .L1
+        subq.l  #1, d0
+        bne.s   .L1
 
 .success:
         moveq   #0, d0
