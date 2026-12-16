@@ -159,13 +159,25 @@ catch:
 errno_t proc_img_create(FileManagerRef _Nonnull fm, const char* _Nonnull path, const char* _Nullable argv[], const char* _Nullable env[], proc_img_t* _Nullable * _Nonnull pOutImg)
 {
     decl_try_err();
-    proc_img_t* pimg;
-    size_t argc = 0; 
+    proc_img_t* pimg = NULL;
+    size_t argc = 0;
 
-    while (argv[argc]) {
-        argc++;
+    if (argv) {
+        while (argv[argc]) {
+            // Every argument takes up at least 1 byte (its NUL)
+            if (argc >= _ARG_MAX) {
+                throw(E2BIG);
+            }
+            argc++;
+        }
     }
-    const size_t img_size = sizeof(struct proc_img) + sizeof(char*) * (argc + 1);
+
+    // argv_buf holds 2 slots for proc_img_replace_arg0(), a copy of argv and a
+    // NULL terminator. Reserve at least one argv slot because
+    // proc_img_replace_arg0() replaces argv[0] even if argv is empty and the
+    // NULL terminator has to survive this.
+    const size_t argv_buf_count = 2 + __max(argc, 1) + 1;
+    const size_t img_size = sizeof(struct proc_img) + sizeof(const char*) * argv_buf_count;
 
     try(kalloc_cleared(img_size, (void**)&pimg));
 
@@ -176,10 +188,8 @@ errno_t proc_img_create(FileManagerRef _Nonnull fm, const char* _Nonnull path, c
 
     AddressSpace_Init(&pimg->as);
     
-    argc = 0;
-    while(argv[argc]) {
-        pimg->argv_buf[2 + argc] = argv[argc];
-        argc++;
+    for (size_t i = 0; i < argc; i++) {
+        pimg->argv_buf[2 + i] = argv[i];
     }
     pimg->orig_argv = &pimg->argv_buf[2];
 

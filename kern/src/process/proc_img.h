@@ -39,7 +39,7 @@ typedef struct proc_img {
     int                                 nesting_level;  // How often we've done a ldr_script indirection (currently limited to 1)
     
     char                                prefix_buf[PROC_IMG_PREFIX_SIZE + 1];   // proc_img_load() reads PROC_IMG_PREFIX_SIZE bytes and provides space for an extra byte that can be set to '\0' when needed
-    const char* _Nullable               argv_buf[2];    // buffer big enough to hold a copy of the original argv + 2 extra slots for arg0 override
+    const char* _Nullable               argv_buf[];     // 2 extra slots for arg0 override + a copy of the original argv (at least 1 slot) + NULL terminator
 } proc_img_t;
 
 
