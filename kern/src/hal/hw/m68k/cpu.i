@@ -137,7 +137,11 @@ CACR_FIC_BIT        equ 13
 
 
     ; Saves the FPU state. Takes a register which stores a pointer to the vcpu
-    ; whose's state should be saved.
+    ; whose's state should be saved. Trashes d0.
+    ; Note that the byte at offset _g_fsave_format_offset in the fsave frame is
+    ; 0 for a NULL frame: byte 0 (version) on the 68881/68882/68040 and byte 2
+    ; (frame format) on the 68060. Byte 0 of a 68060 frame holds the operand
+    ; exponent which is usually 0 in an IDLE frame.
     macro SAVE_FPU_STATE \1
     btst    #VP_FLAG_HAS_FPU_BIT, vp_flags(\1)
     bne.s   .sav_fpu_1\@
@@ -149,7 +153,8 @@ CACR_FIC_BIT        equ 13
 .sav_fpu_1\@:
     sub.l       #FPU_MAX_FSAVE_SIZE, sp
     fsave       (sp)
-    tst.b       (sp)
+    move.l      _g_fsave_format_offset, d0
+    tst.b       (sp, d0.l)
     bne.s       .sav_fpu_2\@
     sub.l       #FPU_USER_STATE_SIZE, sp
     bra.s       .sav_fpu_3\@
@@ -163,8 +168,8 @@ CACR_FIC_BIT        equ 13
     endm
 
 
-    ; Saves the FPU state. Takes a register which stores a pointer to the vcpu
-    ; whose's state should be restored.
+    ; Restores the FPU state. Takes a register which stores a pointer to the vcpu
+    ; whose's state should be restored. Trashes d0.
     macro RESTORE_FPU_STATE \1
     ; check whether we should restore the FPU state
     btst    #VP_FLAG_HAS_FPU_BIT, vp_flags(\1)
@@ -175,7 +180,8 @@ CACR_FIC_BIT        equ 13
     ; restore the FPU state. Note that the 68060 fmovem.l instruction does not
     ; support moving > 1 register at a time
 .rest_fpu_4\@:
-    tst.b       FPU_USER_STATE_SIZE(sp)
+    move.l      _g_fsave_format_offset, d0
+    tst.b       FPU_USER_STATE_SIZE(sp, d0.l)
     bne.s       .rest_fpu_5\@
     add.l       #FPU_USER_STATE_SIZE, sp
     bra.s       .rest_fpu_6\@

@@ -17,9 +17,18 @@ extern void fpu_idle_fsave(char* _Nonnull fsave);
 
 static char g_fpu_idle_fsave[FPU_MAX_FSAVE_SIZE];
 
+// Offset of the byte in a fsave frame that is 0 if the frame is a NULL frame:
+// the version byte (0) on the 68881/68882/68040 and the frame format byte (2)
+// on the 68060. Used by the SAVE_FPU_STATE and RESTORE_FPU_STATE macros (cpu.i)
+uint32_t g_fsave_format_offset;
+
 void vcpu_platform_init(void)
 {
-    if (cpu_68k_fpu(g_sys_desc->cpu_subtype) > CPU_FPU_NONE) {
+    const int fpu = cpu_68k_fpu(g_sys_desc->cpu_subtype);
+
+    g_fsave_format_offset = (fpu == CPU_FPU_68060) ? 2 : 0;
+
+    if (fpu > CPU_FPU_NONE) {
         fpu_idle_fsave(g_fpu_idle_fsave);
     }
 }

@@ -31,6 +31,7 @@
     xref __irq_level_6
 
     xref _g_sched
+    xref _g_fsave_format_offset
     xref __syscall_handler
 
     xref __line_a_exception

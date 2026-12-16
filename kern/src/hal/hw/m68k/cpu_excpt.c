@@ -31,7 +31,7 @@ struct u_excpt_frame_ret {
 
 
 // Used by cpu_asm.s
-int8_t g_excpt_frame_size[16] = {8, 8, 12, 12, 12, 0, 0, 60, 0, 20, 32, 92, 0, 0, 0, 0};
+int8_t g_excpt_frame_size[16] = {8, 8, 12, 12, 16, 0, 0, 60, 0, 20, 32, 92, 0, 0, 0, 0};
 
 
 static int get_ecode(int cpu_family, int cpu_code, excpt_frame_t* _Nonnull efp)
@@ -428,21 +428,34 @@ void cpu_exception_return(struct vcpu* _Nonnull vp, int excpt_hand_ret)
     // would RTE that frame type, would cause the CPU to restart the interrupted
     // instruction. We don't want that so we dismiss the existing exception frame
     // and we replace it with a simple $0 frame.
-    if (vp->excpt_sa->b.ef.pc != orig_excpt_pc && excpt_frame_getformat(&vp->excpt_sa->b.ef) > 1) {
-        const int8_t frm_siz = g_excpt_frame_size[excpt_frame_getformat(&vp->excpt_sa->b.ef)];
-        const uint32_t* src_p = (const uint32_t*)&vp->excpt_sa->b.ef;
-        uint32_t* dst_p = (uint32_t*)((char*)src_p - frm_siz + 8);
+    // Only frames of format $4 and up need this (RTE restarts or continues the
+    // faulted instruction: $4, $7, $9, $A, $B). These frames are at least 16
+    // bytes big. RTE of a $0, $1, $2 or $3 frame simply continues at the PC
+    // stored in the frame.
+    const int ef_format = excpt_frame_getformat(&vp->excpt_sa->b.ef);
 
-        // We want to dismiss the original exception frame and replace it with a
-        // type $0 frame:
-        // - copy the type $0 portion of the original frame up to size(original frame) - 8 bytes
-        // - replace the pc field in the original exception frame $0 portion with the number of bytes to pop from the stack
-        // - set the lsb in the original frame version word to 1 to mark this frame as special
-        // Note that a M68K CPU will never set the lsb in the frame version word.
-        dst_p[0] = src_p[0];
-        dst_p[1] = src_p[1];
+    if (vp->excpt_sa->b.ef.pc != orig_excpt_pc && ef_format >= 4) {
+        const int8_t frm_siz = g_excpt_frame_size[ef_format];
 
-        vp->excpt_sa->b.ef.pc = frm_siz - 8;
-        vp->excpt_sa->b.ef.fv |= 0x01;
+        if (frm_siz >= 16) {
+            const uint32_t* src_p = (const uint32_t*)&vp->excpt_sa->b.ef;
+            uint32_t* dst_p = (uint32_t*)((char*)src_p + frm_siz - 8);
+            const uint32_t sr_pchi = src_p[0];
+            const uint32_t pclo_fv = src_p[1];
+
+            // We want to dismiss the original exception frame and replace it with a
+            // type $0 frame:
+            // - copy the type $0 portion of the original frame to the last 8 bytes
+            //   of the original frame and change its format to $0. The two
+            //   don't overlap because the original frame is at least 16 bytes big
+            // - replace the pc field in the original exception frame $0 portion with the number of bytes to pop from the stack
+            // - set the lsb in the original frame version word to 1 to mark this frame as special
+            // Note that a M68K CPU will never set the lsb in the frame version word.
+            dst_p[0] = sr_pchi;
+            dst_p[1] = pclo_fv & 0xffff0fff;
+
+            vp->excpt_sa->b.ef.pc = frm_siz - 8;
+            vp->excpt_sa->b.ef.fv |= 0x01;
+        }
     }
 }

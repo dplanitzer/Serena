@@ -10,6 +10,7 @@
     include "lowmem.i"
 
     xref _g_sched
+    xref _g_fsave_format_offset
     xref _sched_set_ready
     xref _sched_set_unready
     xref _cpu_non_recoverable_error
