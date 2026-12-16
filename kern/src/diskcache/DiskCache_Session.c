@@ -176,12 +176,10 @@ void DiskCache_CloseSession(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s)
     mtx_lock(&self->interlock);
     if (s->isOpen) {
         while (s->activeMappingsCount > 0) {
-            // XXX would be nice to rely on the existing condition variable.
-            // XXX however we don't want to have to introduce extra calls on it
-            // XXX since unmap() calls happen a lot more than session closes. 
-            mtx_unlock(&self->interlock);
-            vcpu_yield();
-            mtx_lock(&self->interlock);
+            // DiskCache_UnmapBlock() always ends with an unlock of the block
+            // content, which broadcasts the condition. So we get woken up for
+            // every unmap without adding any extra work to the unmap path
+            (void)cnd_wait(&self->condition, &self->interlock);
         }
 
         // No new mappings, prefetches or syncs from here on
