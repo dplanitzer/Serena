@@ -101,7 +101,12 @@ static int get_ecode(int cpu_family, int cpu_code, excpt_frame_t* _Nonnull efp)
             return EXCPT_BREAKPOINT;
 
         case CPU_VEC_TRAPcc:      // MC68881, MC68882, MC68851
-            if (excpt_frame_getformat(efp) == 2 && *((uint16_t*)efp->u.f2.addr) == 0xCE76 /*TRAPV*/) {
+            if (!excpt_frame_ishw(efp)) {
+                // excpt_raise(EXCPT_INT_OVERFLOW). The frame address is the
+                // user supplied fault address and not an instruction address
+                return EXCPT_INT_OVERFLOW;
+            }
+            if (excpt_frame_getformat(efp) == 2 && *((uint16_t*)efp->u.f2.addr) == 0x4E76 /*TRAPV*/) {
                 return EXCPT_INT_OVERFLOW;
             }
             else {

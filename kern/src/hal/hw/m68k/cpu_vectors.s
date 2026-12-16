@@ -225,6 +225,9 @@ __cpu_exception_raise:
     blt.s   .1
     cmp.l   #66, d0
     bgt.s   .1
+    lea     .valid_codes(pc), a0
+    tst.b   (a0, d0.l)
+    beq.s   .1
 
     add.l   #256, d0      ; mark the exception as triggered by _cpu_exception_raise()
     lsl.w   #2, d0
@@ -248,6 +251,21 @@ __cpu_exception_raise:
     move.l  #EINVAL, vp_uerrno(a1)
     moveq.l #-1, d0
     rte
+
+; CPU codes that excpt_raise() accepts: 1 if get_ecode() (cpu_excpt.c) maps the
+; code to an exception; 0 if it would treat it as fatal (halts the machine).
+; Keep in sync with get_ecode().
+.valid_codes:
+    dc.b    0, 0, 1, 1, 1, 1, 1, 1     ;  0 -  7
+    dc.b    1, 1, 1, 1, 1, 0, 0, 0     ;  8 - 15
+    dc.b    0, 0, 0, 0, 0, 0, 0, 0     ; 16 - 23
+    dc.b    0, 0, 0, 0, 0, 0, 0, 0     ; 24 - 31
+    dc.b    1, 1, 1, 1, 1, 1, 1, 1     ; 32 - 39
+    dc.b    1, 1, 1, 1, 1, 1, 1, 1     ; 40 - 47
+    dc.b    1, 1, 1, 1, 1, 1, 1, 1     ; 48 - 55
+    dc.b    0, 0, 1, 0, 1, 1, 0, 0     ; 56 - 63
+    dc.b    1, 1, 1                    ; 64 - 66
+    align 2
 
 
 ;-------------------------------------------------------------------------------
