@@ -7,6 +7,7 @@
 //
 
 #include <string.h>
+#include <ext/math.h>
 #include <console/Console.h>
 #include <diskcache/DiskCache.h>
 #include <driver/IOLib.h>
@@ -26,6 +27,16 @@
 #include <kern/kalloc.h>
 #include "BootAllocator.h"
 #include "boot_screen.h"
+
+
+// Size of a disk cache block in bytes
+#define DISK_CACHE_BLOCK_SIZE       512
+
+// Percentage of the motherboard RAM that the disk cache may use for block data
+#define DISK_CACHE_RAM_PERCENTAGE   10
+
+// The disk cache holds at least this many blocks, independent of the RAM size
+#define DISK_CACHE_MIN_BLOCK_COUNT  64
 
 extern char _text, _etext, _data, _edata, _bss, _ebss;
 
@@ -141,7 +152,10 @@ _Noreturn static void OnStartup(const sys_desc_t* _Nonnull pSysDesc)
 
 
     // Create the disk cache
-    try(DiskCache_Create(512, sys_desc_getramsize(pSysDesc) >> 5, &gDiskCache));
+    // Divide before multiplying to avoid an overflow on machines with lots of RAM
+    const size_t diskCacheBytes = sys_desc_getramsize(pSysDesc) / 100 * DISK_CACHE_RAM_PERCENTAGE;
+    const size_t diskCacheBlockCount = __max(diskCacheBytes / DISK_CACHE_BLOCK_SIZE, DISK_CACHE_MIN_BLOCK_COUNT);
+    try(DiskCache_Create(DISK_CACHE_BLOCK_SIZE, diskCacheBlockCount, &gDiskCache));
     
 
     // Create the kerneld process and publish it

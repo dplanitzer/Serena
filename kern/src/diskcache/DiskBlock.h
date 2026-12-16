@@ -29,8 +29,9 @@ typedef struct DiskBlock {
     deque_node_t    hashNode;           // Protected by Interlock
     deque_node_t    lruNode;            // Protected by Interlock
     int             sessionId;          // Protected by Interlock. Address by which a block is identified in the cache
-    blkno_t           lba;                // Protected by Interlock. Address by which a block is identified in the cache
+    blkno_t         lba;                // Protected by Interlock. Address by which a block is identified in the cache
     int             shareCount;         // Protected by Interlock
+    int             useCount;           // Protected by Interlock. Number of _DiskCache_GetBlock() calls without a matching _DiskCache_PutBlock(). A block with useCount > 0 is never reused for another disk address
     struct __DiskBlockFlags {
         unsigned int    exclusive:1;    // Protected by Interlock
         unsigned int    hasData:1;      // Protected by Interlock
@@ -48,7 +49,7 @@ typedef struct DiskBlock {
 extern errno_t DiskBlock_Create(int sessionId, blkno_t lba, size_t blockSize, DiskBlockRef _Nullable * _Nonnull pOutSelf);
 extern void DiskBlock_Destroy(DiskBlockRef _Nullable self);
 
-#define DiskBlock_InUse(__self) \
+#define DiskBlock_IsContentLocked(__self) \
     ((__self)->shareCount > 0 || (__self)->flags.exclusive)
 
 #define DiskBlock_Hash(__self) \

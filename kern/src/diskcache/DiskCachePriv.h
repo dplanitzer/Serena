@@ -36,6 +36,8 @@
 //    - thus the shared/exclusive lock can not change state as long as someone
 //      holds the interlock
 // * a block counts as being in use if it's content is locked shared or exclusive
+//   (DiskBlock_IsContentLocked()) or if someone holds a use reference on it
+//   (useCount > 0, taken by _DiskCache_GetBlock(), dropped by _DiskCache_PutBlock())
 // * there are three block use scenarios:
 //    - prefetch: block content is being prefetched for later use
 //    - acquired: block is being used by a filesystem
@@ -150,7 +152,8 @@ typedef enum LockMode {
 enum {
     kGetBlock_RecentUse = 1,        // Count this GetBlock() as a recent use and adjust the LRU chain accordingly
     kGetBlock_Allocate = 2,         // Allocate a disk block with the given address if there isn't already a block with this address in the cache
-    kGetBlock_Exclusive = 4,        // Only return the requested block if it isn't in use
+    kGetBlock_Exclusive = 4,        // Only return the requested block if its content isn't locked; EBUSY otherwise
+    kGetBlock_Speculative = 8,      // A newly created or reused block is put at the end of the LRU chain because nobody asked for it yet (eg cluster read neighbor). Never waits for a block to become available; returns EAGAIN instead
 };
 
 

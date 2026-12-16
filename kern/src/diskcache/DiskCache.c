@@ -148,13 +148,24 @@ void _DiskCache_DowngradeBlockContentLock(DiskCacheRef _Nonnull _Locked self, Di
 }
 
 
-static void _DiskCache_RegisterBlock(DiskCacheRef _Nonnull _Locked self, DiskBlockRef _Nonnull pBlock)
+// Adds the block to the hash chain and the LRU chain. The block is added to the
+// front of the LRU chain (most recently used) unless 'options' includes
+// kGetBlock_Speculative. A speculative block is one that nobody asked for (eg
+// cluster read neighbor) and it is added to the end of the LRU chain to make it
+// the first candidate for reuse. Mapping the block later moves it to the front
+// of the LRU chain. 'options' are the _DiskCache_GetBlock() options.
+static void _DiskCache_RegisterBlock(DiskCacheRef _Nonnull _Locked self, DiskBlockRef _Nonnull pBlock, unsigned int options)
 {
     const size_t idx = DiskBlock_Hash(pBlock) & DISK_BLOCK_HASH_CHAIN_MASK;
     deque_t* chain = &self->diskAddrHash[idx];
 
     deque_add_first(chain, &pBlock->hashNode);
-    deque_add_first(&self->lruChain, &pBlock->lruNode);
+    if ((options & kGetBlock_Speculative) == kGetBlock_Speculative) {
+        deque_add_last(&self->lruChain, &pBlock->lruNode);
+    }
+    else {
+        deque_add_first(&self->lruChain, &pBlock->lruNode);
+    }
     self->lruChainGeneration++;
 }
 
@@ -194,7 +205,7 @@ void _DiskCache_PrintLruChain(DiskCacheRef _Nonnull _Locked self)
 #endif
 
 
-static errno_t _DiskCache_CreateBlock(DiskCacheRef _Nonnull _Locked self, const DiskSession* _Nonnull s, blkno_t lba, DiskBlockRef _Nullable * _Nonnull pOutBlock)
+static errno_t _DiskCache_CreateBlock(DiskCacheRef _Nonnull _Locked self, const DiskSession* _Nonnull s, blkno_t lba, unsigned int options, DiskBlockRef _Nullable * _Nonnull pOutBlock)
 {
     decl_try_err();
     DiskBlockRef pBlock;
@@ -202,7 +213,7 @@ static errno_t _DiskCache_CreateBlock(DiskCacheRef _Nonnull _Locked self, const 
     // We can still grow the disk block list
     err = DiskBlock_Create(s->sessionId, lba, self->blockSize, &pBlock);
     if (err == EOK) {
-        _DiskCache_RegisterBlock(self, pBlock);
+        _DiskCache_RegisterBlock(self, pBlock, options);
         self->blockCount++;
     }
     *pOutBlock = pBlock;
@@ -212,7 +223,7 @@ static errno_t _DiskCache_CreateBlock(DiskCacheRef _Nonnull _Locked self, const 
 
 // Finds the oldest cached block that isn't currently in use and re-targets this
 // block to the new disk address.  
-static DiskBlockRef _DiskCache_ReuseCachedBlock(DiskCacheRef _Nonnull _Locked self, const DiskSession* _Nonnull s, blkno_t lba)
+static DiskBlockRef _DiskCache_ReuseCachedBlock(DiskCacheRef _Nonnull _Locked self, const DiskSession* _Nonnull s, blkno_t lba, unsigned int options)
 {
     DiskBlockRef pBlock = NULL;
 
@@ -222,8 +233,8 @@ static DiskBlockRef _DiskCache_ReuseCachedBlock(DiskCacheRef _Nonnull _Locked se
         //XXX we previously allowed the reuse of a dirty block and we would sync out the
         // dirty block before reuse. However we currently don't have access to the session
         // that owns this block. Thus this is disabled for now.
-        //if (!DiskBlock_InUse(pb) && (!pb->flags.isDirty || (pb->flags.isDirty && !pb->flags.isPinned))) {
-        if (!DiskBlock_InUse(pb) && !pb->flags.isDirty && !pb->flags.isPinned) {
+        //if (!DiskBlock_IsContentLocked(pb) && (!pb->flags.isDirty || (pb->flags.isDirty && !pb->flags.isPinned))) {
+        if (pb->useCount == 0 && !DiskBlock_IsContentLocked(pb) && !pb->flags.isDirty && !pb->flags.isPinned) {
             pBlock = pb;
             break;
         }
@@ -237,7 +248,7 @@ static DiskBlockRef _DiskCache_ReuseCachedBlock(DiskCacheRef _Nonnull _Locked se
         _DiskCache_DeregisterBlock(self, pBlock);
         DiskBlock_SetDiskAddress(pBlock, s->sessionId, lba);
         DiskBlock_PurgeData(pBlock, self->blockSize);
-        _DiskCache_RegisterBlock(self, pBlock);
+        _DiskCache_RegisterBlock(self, pBlock, options);
     }
 
     return pBlock;
@@ -249,8 +260,10 @@ static DiskBlockRef _DiskCache_ReuseCachedBlock(DiskCacheRef _Nonnull _Locked se
 // doing I/O on it or before handing it to a filesystem.
 // Returns EOK and a block on success. Otherwise returns NULL and:
 // ENOENT  the block isn't cached and kGetBlock_Allocate wasn't requested
-// EBUSY   the block is in use and kGetBlock_Exclusive was requested
-// ENOMEM  a new block could not be allocated
+// EBUSY   the block content is locked and kGetBlock_Exclusive was requested
+// ENOMEM  a new block could not be allocated and the cache holds no blocks
+// EAGAIN  kGetBlock_Speculative and no block is available without waiting
+// The caller must balance a successful call with a _DiskCache_PutBlock().
 errno_t _DiskCache_GetBlock(DiskCacheRef _Nonnull _Locked self, const DiskSession* _Nonnull s, blkno_t lba, unsigned int options, DiskBlockRef _Nullable * _Nonnull pOutBlock)
 {
     decl_try_err();
@@ -283,32 +296,54 @@ errno_t _DiskCache_GetBlock(DiskCacheRef _Nonnull _Locked self, const DiskSessio
         // find a block that we can reuse for the new disk address
         if (self->blockCount < self->blockCapacity) {
             // We can still grow the disk block list
-            err = _DiskCache_CreateBlock(self, s, lba, &pBlock);
-            break;
-        }
-        else {
-            // We can't create any more disk blocks. Try to reuse one that isn't
-            // currently in use. We may have to wait for a disk block to become
-            // available for use if they are all currently in use.
-            pBlock = _DiskCache_ReuseCachedBlock(self, s, lba);
-            if (pBlock) {
+            err = _DiskCache_CreateBlock(self, s, lba, options, &pBlock);
+            if (err != ENOMEM) {
                 break;
             }
-
-            try_bang(cnd_wait(&self->condition, &self->interlock));
+            // Out of memory: fall back to reusing a block
         }
+
+        // We can't create any more disk blocks. Try to reuse one that isn't
+        // currently in use. We may have to wait for a disk block to become
+        // available for use if they are all currently in use.
+        pBlock = _DiskCache_ReuseCachedBlock(self, s, lba, options);
+        if (pBlock) {
+            err = EOK;
+            break;
+        }
+        if (self->blockCount == 0) {
+            // No block exists that could ever become available for reuse
+            err = ENOMEM;
+            break;
+        }
+        if ((options & kGetBlock_Speculative) == kGetBlock_Speculative) {
+            // Never wait for a speculative block. The caller (cluster read)
+            // may hold the session's disk op that others are waiting for
+            err = EAGAIN;
+            break;
+        }
+
+        try_bang(cnd_wait(&self->condition, &self->interlock));
+        err = EOK;
     }
 
 
     if (pBlock) {
-        if ((options & kGetBlock_Exclusive) == kGetBlock_Exclusive && DiskBlock_InUse(pBlock)) {
+        if ((options & kGetBlock_Exclusive) == kGetBlock_Exclusive && DiskBlock_IsContentLocked(pBlock)) {
             pBlock = NULL;
             err = EBUSY;
         }
-        else if ((options & kGetBlock_RecentUse) == kGetBlock_RecentUse) {
-            deque_remove(&self->lruChain, &pBlock->lruNode);
-            deque_add_first(&self->lruChain, &pBlock->lruNode);
-            self->lruChainGeneration++;
+        else {
+            // The caller now holds a use reference. This prevents the block from
+            // being reused for another disk address, e.g. while the caller
+            // waits for the content lock
+            pBlock->useCount++;
+
+            if ((options & kGetBlock_RecentUse) == kGetBlock_RecentUse) {
+                deque_remove(&self->lruChain, &pBlock->lruNode);
+                deque_add_first(&self->lruChain, &pBlock->lruNode);
+                self->lruChainGeneration++;
+            }
         }
     }
 
@@ -316,9 +351,15 @@ errno_t _DiskCache_GetBlock(DiskCacheRef _Nonnull _Locked self, const DiskSessio
     return err;
 }
 
+// Drops the use reference that _DiskCache_GetBlock() handed out. Every
+// successful _DiskCache_GetBlock() must be balanced by exactly one
+// _DiskCache_PutBlock().
 void _DiskCache_PutBlock(DiskCacheRef _Nonnull _Locked self, DiskBlockRef _Nonnull pBlock)
 {
-    if (!DiskBlock_InUse(pBlock)) {
+    assert(pBlock->useCount > 0);
+    pBlock->useCount--;
+
+    if (pBlock->useCount == 0 && !DiskBlock_IsContentLocked(pBlock)) {
         assert(pBlock->flags.op == kDiskBlockOp_Idle);
 
         // Wake the wait() in _DiskCache_GetBlock()

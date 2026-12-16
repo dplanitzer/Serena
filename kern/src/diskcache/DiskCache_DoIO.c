@@ -93,8 +93,8 @@ static void _DiskCache_RelinquishDiskOp(DiskCacheRef _Nonnull _Locked self, Disk
 
 // Tries to acquire the cluster neighbor block at 'lba' for reading. Returns
 // true and the block locked exclusively and marked for an async read if the
-// block exists or could be created, isn't in use, has no data and isn't
-// being read right now. Returns false otherwise.
+// block exists or could be created, its content isn't locked, it has no data
+// and it isn't being read right now. Returns false otherwise.
 static bool _DiskCache_AcquireClusterNeighbor(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s, blkno_t lba, DiskBlockRef _Nullable * _Nonnull pOutBlock)
 {
     DiskBlockRef pOther;
@@ -103,9 +103,10 @@ static bool _DiskCache_AcquireClusterNeighbor(DiskCacheRef _Nonnull _Locked self
 
     // We pass kGetBlock_Allocate because the whole point of the cluster read is
     // to have the disk driver read in neighbor blocks that don't exist in the
-    // cache yet, so that we can cache them. _DiskCache_GetBlock() returns EBUSY
-    // if the block is currently in use
-    if (_DiskCache_GetBlock(self, s, lba, kGetBlock_Allocate | kGetBlock_Exclusive, &pOther) != EOK) {
+    // cache yet, so that we can cache them. kGetBlock_Speculative puts a new
+    // block at the end of the LRU chain since nobody asked for it yet.
+    // _DiskCache_GetBlock() returns EBUSY if the block content is currently locked
+    if (_DiskCache_GetBlock(self, s, lba, kGetBlock_Allocate | kGetBlock_Exclusive | kGetBlock_Speculative, &pOther) != EOK) {
         return false;
     }
 
@@ -135,7 +136,7 @@ static errno_t _DiskCache_StartReadOp(DiskCacheRef _Nonnull _Locked self, DiskSe
     // sense for track orientated disk drives like the Amiga disk drive.
     // The driver fills the iovecs from consecutive sectors. Thus we only read
     // the contiguous run of blocks around 'pBlock' that need reading. The run
-    // ends at the first neighbor that already has data, is in use or is being
+    // ends at the first neighbor that already has data, is locked or is being
     // read right now.
     const blkcnt_t nBlocksToCluster = s->rwClusterSize;
     const blkno_t lbaClusterStart = (nBlocksToCluster > 1) ? (pBlock->lba * s->s2bFactor) / s->rwClusterSize * s->rwClusterSize / s->s2bFactor : pBlock->lba;

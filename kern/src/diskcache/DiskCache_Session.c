@@ -167,7 +167,7 @@ errno_t DiskCache_SyncBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s,
     if (s->isOpen) {
         // Find the block and only sync it if no one else is currently using it.
         // A block that isn't cached has nothing to sync. EBUSY is returned if
-        // the block is currently in use.
+        // the block content is currently locked.
         err = _DiskCache_GetBlock(self, s, lba, kGetBlock_Exclusive, &pBlock);
         if (err == EOK) {
             err = _DiskCache_SyncBlock(self, s, pBlock);
@@ -418,17 +418,19 @@ errno_t DiskCache_Sync(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s)
             deque_for_each_reversed(&self->lruChain, deque_node_t, it,
                 DiskBlockRef pb = DiskBlockFromLruChainPointer(it);
 
-                if (!DiskBlock_InUse(pb) && (pb->flags.isDirty && !pb->flags.isPinned)) {
-                    if (pb->sessionId == s->sessionId) {
-                        const errno_t err1 = _DiskCache_SyncBlock(self, s, pb);
-                    
-                        if (err == EOK) {
-                            // Return the first error that we encountered. However,
-                            // we continue flushing as many blocks as we can
-                            err = err1;
-                        }
-                    }
+                if (!DiskBlock_IsContentLocked(pb) && (pb->flags.isDirty && !pb->flags.isPinned)
+                    && pb->sessionId == s->sessionId) {
+                    // Take a use reference while we write the block since
+                    // we drop the interlock while waiting for the write
+                    pb->useCount++;
+                    const errno_t err1 = _DiskCache_SyncBlock(self, s, pb);
                     _DiskCache_PutBlock(self, pb);
+                
+                    if (err == EOK) {
+                        // Return the first error that we encountered. However,
+                        // we continue flushing as many blocks as we can
+                        err = err1;
+                    }
                 }
 
                 if (myLruChainGeneration != self->lruChainGeneration) {
