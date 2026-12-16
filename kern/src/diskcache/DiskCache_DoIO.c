@@ -160,8 +160,8 @@ static errno_t _DiskCache_StartReadOp(DiskCacheRef _Nonnull _Locked self, DiskSe
     // the contiguous run of blocks around 'pBlock' that need reading. The run
     // ends at the first neighbor that already has data, is locked or is being
     // read right now.
-    const blkcnt_t nBlocksToCluster = s->rwClusterSize;
-    const blkno_t lbaClusterStart = (nBlocksToCluster > 1) ? (pBlock->lba * s->s2bFactor) / s->rwClusterSize * s->rwClusterSize / s->s2bFactor : pBlock->lba;
+    const blkcnt_t nBlocksToCluster = s->blocksPerCluster;
+    const blkno_t lbaClusterStart = (nBlocksToCluster > 1) ? pBlock->lba / nBlocksToCluster * nBlocksToCluster : pBlock->lba;
     const blkno_t lbaClusterEnd = lbaClusterStart + nBlocksToCluster;
     blkno_t lbaRunStart = pBlock->lba;
     blkcnt_t n = 0;
@@ -363,12 +363,13 @@ static void _on_disk_op_done(DiskCacheRef _Nullable self, DiskOp* _Nullable dop,
     mtx_lock(&self->interlock);
     for (int i = 0; i < dop->cnt; i++) {
         DiskBlockRef pBlock = dop->blk[i];
+        const ssize_t blen = (ssize_t)dop->iov[i].iov_len;
 
-        if (rlen >= self->blockSize) {
-            rlen -= self->blockSize;
+        if (rlen >= blen) {
+            rlen -= blen;
         }
         else if (err == EOK) {
-            // We got a short read/write (bytes processed < block size) -> treat
+            // We got a short read/write (bytes processed < iovec size) -> treat
             // this as an I/O error for now. XXX should probably retry the blocks
             // that got read/written short to get the real error from the disk
             // driver.

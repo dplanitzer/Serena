@@ -18,39 +18,77 @@
 //#define __FORCE_WRITES_SYNC 1
 
 
-void DiskCache_OpenSession(DiskCacheRef _Nonnull self, DiskDriverRef _Nonnull disk, const disk_info_t* _Nonnull info, DiskSession* _Nonnull s)
+errno_t DiskCache_OpenSession(DiskCacheRef _Nonnull self, DiskDriverRef _Nonnull disk, const disk_info_t* _Nonnull info, DiskSession* _Nonnull s)
 {
+    decl_try_err();
+    size_t s2bFactor, trailPadSize;
+    blkcnt_t blocksPerCluster;
+    DiskOp* dop = NULL;
+
+    s->disk = NULL;
+    s->sessionId = 0;
+    s->isOpen = false;
+
+
+    // A block holds one or more whole sectors. A power-of-2 sector size must
+    // not be bigger than the block size. A sector size that isn't a power of 2
+    // is mapped to a single block and must be smaller than the block size. The
+    // remaining bytes of the block are ignored.
+    if (info->sectorSize == 0 || info->sectorSize > self->blockSize) {
+        return ENOTSUP;
+    }
+
+    if (ispow2_sz(info->sectorSize)) {
+        s2bFactor = self->blockSize / info->sectorSize;
+        trailPadSize = 0;
+    }
+    else {
+        s2bFactor = 1;
+        trailPadSize = self->blockSize - info->sectorSize;
+    }
+
+
+    // The disk reads/writes 'sectorsPerRdwr' sectors in one go. Convert this to
+    // the number of blocks per cluster read. Disable clustering if a cluster
+    // doesn't consist of whole blocks. A cluster read can not use more iovecs
+    // than the disk driver accepts.
+    if (info->sectorsPerRdwr >= s2bFactor && (info->sectorsPerRdwr % s2bFactor) == 0) {
+        blocksPerCluster = info->sectorsPerRdwr / s2bFactor;
+    }
+    else {
+        blocksPerCluster = 1;
+    }
+    if (blocksPerCluster > IOV_MAX) {
+        blocksPerCluster = IOV_MAX;
+    }
+
+
+    try(DiskOp_Create(blocksPerCluster, self, &dop));
+
+
     mtx_lock(&self->interlock);
 
     s->disk = Object_Retain(disk);
     s->sessionId = self->nextAvailSessionId;
     s->sectorSize = info->sectorSize;
-    s->rwClusterSize = info->sectorsPerRdwr;
+    s->s2bFactor = s2bFactor;
+    s->trailPadSize = trailPadSize;
+    s->blocksPerCluster = blocksPerCluster;
     s->activeMappingsCount = 0;
     s->dopsCache = QUEUE_INIT;
     s->dopsInUse = QUEUE_INIT;
     s->isOpen = true;
     s->wantsDop = false;
 
-    if (info->sectorSize > 0 && ispow2_ui(info->sectorSize)) {
-        s->s2bFactor = self->blockSize / info->sectorSize;
-        s->trailPadSize = 0;
-    }
-    else {
-        s->s2bFactor = 1;
-        s->trailPadSize = self->blockSize - info->sectorSize;
-    }
-
     self->nextAvailSessionId++;
     assert(self->nextAvailSessionId >= 0);  // no wrap around
 
-
-    //XXX make this function failable
-    DiskOp* dop;
-    assert(DiskOp_Create(s->rwClusterSize, self, &dop) == EOK);
     queue_add_last(&s->dopsCache, &dop->qe);
 
     mtx_unlock(&self->interlock);
+
+catch:
+    return err;
 }
 
 // Writes all dirty blocks of the session 's' to disk. Waits for blocks that are

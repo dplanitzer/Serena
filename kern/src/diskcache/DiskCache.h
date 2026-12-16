@@ -23,7 +23,7 @@ typedef struct DiskSession {
     size_t                  sectorSize;
     size_t                  s2bFactor;
     size_t                  trailPadSize;
-    scnt_t                  rwClusterSize;
+    blkcnt_t                blocksPerCluster;   // Number of consecutive blocks read in a single cluster read (>= 1)
     int                     activeMappingsCount;
     queue_t/*<DiskOp>*/     dopsCache;
     queue_t/*<DiskOp>*/     dopsInUse;
@@ -48,7 +48,9 @@ extern size_t DiskCache_GetBlockSize(DiskCacheRef _Nonnull self);
 // size (eg CD-ROM sector size: 2,352 bytes) then a single sector will be mapped
 // to a single logical block. The remaining bytes will be ignored on write and
 // filled with zeros on read.  
-extern void DiskCache_OpenSession(DiskCacheRef _Nonnull self, DiskDriverRef _Nonnull disk, const disk_info_t* _Nonnull info, DiskSession* _Nonnull s);
+// Returns ENOTSUP if the sector size of the disk is not supported. This is the
+// case if the sector size is 0 or bigger than the block size.
+extern errno_t DiskCache_OpenSession(DiskCacheRef _Nonnull self, DiskDriverRef _Nonnull disk, const disk_info_t* _Nonnull info, DiskSession* _Nonnull s);
 extern void DiskCache_CloseSession(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s);
 
 extern errno_t DiskCache_PrefetchBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s, blkno_t lba);

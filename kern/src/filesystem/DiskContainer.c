@@ -24,9 +24,16 @@ errno_t DiskContainer_Create(DiskDriverRef _Nonnull disk, fd_flags_t oflags, FSC
     decl_try_err();
     struct DiskContainer* self = NULL;
     disk_info_t info;
+    DiskSession s;
+    bool isSessionOpen = false;
     uint32_t flags = 0;
 
-    try(IODriver_Open(disk, oflags));
+    err = IODriver_Open(disk, oflags);
+    if (err != EOK) {
+        *pOutSelf = NULL;
+        return err;
+    }
+
     try(DiskDriver_GetDiskInfo(disk, &info));
 
     if ((info.flags & DISK_FLAG_READ_ONLY) == DISK_FLAG_READ_ONLY) {
@@ -36,8 +43,8 @@ errno_t DiskContainer_Create(DiskDriverRef _Nonnull disk, fd_flags_t oflags, FSC
         flags |= FS_FLAG_REMOVABLE;
     }
 
-    DiskSession s;
-    DiskCache_OpenSession(gDiskCache, disk, &info, &s);
+    try(DiskCache_OpenSession(gDiskCache, disk, &info, &s));
+    isSessionOpen = true;
 
     try(FSContainer_Create(class(DiskContainer), info.sectorsPerDisk / s.s2bFactor, DiskCache_GetBlockSize(gDiskCache), flags, (FSContainerRef*)&self));
     self->driver = Object_Retain(disk);
@@ -45,7 +52,10 @@ errno_t DiskContainer_Create(DiskDriverRef _Nonnull disk, fd_flags_t oflags, FSC
     self->session = s;
 
 catch:
-    if (err != EOK && disk) {
+    if (err != EOK) {
+        if (isSessionOpen) {
+            DiskCache_CloseSession(gDiskCache, &s);
+        }
         IODriver_Close(disk);
     }
     *pOutSelf = (FSContainerRef)self;
