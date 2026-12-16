@@ -1,5 +1,5 @@
 //
-//  dispatch_timer.c
+//  kdispatch_timer.c
 //  kernel
 //
 //  Created by Dietmar Planitzer on 7/10/25.
@@ -98,6 +98,8 @@ void _kdispatch_drain_timers(kdispatch_t _Nonnull _Locked self)
     while (!queue_empty(&self->timers)) {
         kdispatch_timer_t ctp = (kdispatch_timer_t)queue_remove_first(&self->timers);
 
+        // The timer won't fire anymore: retire its item in cancelled state
+        ctp->item->flags |= _KDISPATCH_ITEM_FLAG_CANCELLED;
         _kdispatch_retire_timer(self, ctp);
     }
 }
@@ -192,11 +194,18 @@ void _kdispatch_rearm_timer(kdispatch_t _Nonnull _Locked self, kdispatch_timer_t
 ////////////////////////////////////////////////////////////////////////////////
 // MARK: API
 
+// Returns true if 'itp' is a valid repeat interval
+static bool _kdispatch_isvalid_interval(const nanotime_t* _Nullable itp)
+{
+    // A zero interval would make the timer fire continuously
+    return (itp && nanotime_isvalid(itp) && nanotime_gt(itp, &NANOTIME_ZERO)) ? true : false;
+}
+
 errno_t kdispatch_item_after(kdispatch_t _Nonnull self, int flags, const nanotime_t* _Nonnull wtp, kdispatch_item_t _Nonnull item)
 {
     decl_try_err();
 
-    if (!nanotime_isvalid(wtp)) {
+    if (!nanotime_isvalid(wtp) || item->func == NULL) {
         return EINVAL;
     }
 
@@ -204,7 +213,8 @@ errno_t kdispatch_item_after(kdispatch_t _Nonnull self, int flags, const nanotim
     if (self->state >= _DISPATCHER_STATE_TERMINATING) {
         throw(ETERMINATED);
     }
-    if (item->state == KDISPATCH_STATE_SCHEDULED || item->state == KDISPATCH_STATE_EXECUTING) {
+    if (item->state == KDISPATCH_STATE_SCHEDULED || item->state == KDISPATCH_STATE_EXECUTING
+        || (item->state == KDISPATCH_STATE_IDLE && item->type == _KDISPATCH_TYPE_USER_SIGNAL_ITEM)) {
         throw(EBUSY);
     }
 
@@ -223,7 +233,7 @@ errno_t kdispatch_item_repeating(kdispatch_t _Nonnull self, int flags, const nan
 {
     decl_try_err();
 
-    if (!nanotime_isvalid(wtp) || (itp && !nanotime_isvalid(itp))) {
+    if (!nanotime_isvalid(wtp) || !_kdispatch_isvalid_interval(itp) || item->func == NULL) {
         return EINVAL;
     }
 
@@ -231,7 +241,8 @@ errno_t kdispatch_item_repeating(kdispatch_t _Nonnull self, int flags, const nan
     if (self->state >= _DISPATCHER_STATE_TERMINATING) {
         throw(ETERMINATED);
     }
-    if (item->state == KDISPATCH_STATE_SCHEDULED || item->state == KDISPATCH_STATE_EXECUTING) {
+    if (item->state == KDISPATCH_STATE_SCHEDULED || item->state == KDISPATCH_STATE_EXECUTING
+        || (item->state == KDISPATCH_STATE_IDLE && item->type == _KDISPATCH_TYPE_USER_SIGNAL_ITEM)) {
         throw(EBUSY);
     }
 
@@ -250,7 +261,7 @@ errno_t kdispatch_after(kdispatch_t _Nonnull self, int flags, const nanotime_t* 
 {
     decl_try_err();
 
-    if (!nanotime_isvalid(wtp)) {
+    if (!nanotime_isvalid(wtp) || func == NULL) {
         return EINVAL;
     }
 
@@ -285,7 +296,7 @@ errno_t kdispatch_repeating(kdispatch_t _Nonnull self, int flags, const nanotime
 {
     decl_try_err();
 
-    if (!nanotime_isvalid(wtp) || (itp && !nanotime_isvalid(itp))) {
+    if (!nanotime_isvalid(wtp) || !_kdispatch_isvalid_interval(itp) || func == NULL) {
         return EINVAL;
     }
 

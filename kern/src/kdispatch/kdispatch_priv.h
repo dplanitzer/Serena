@@ -179,10 +179,9 @@ extern void _kdispatch_zombify_item(kdispatch_t _Nonnull _Locked self, kdispatch
 extern void _kdispatch_cache_item(kdispatch_t _Nonnull _Locked self, kdispatch_item_t _Nonnull item);
 extern kdispatch_item_t _Nullable _kdispatch_acquire_cached_conv_item(kdispatch_t _Nonnull _Locked self, kdispatch_item_func_t func);
 extern void _kdispatch_wakeup_all_workers(kdispatch_t _Nonnull self);
-extern int _kdispatch_ensure_worker_capacity(kdispatch_t _Nonnull self, int reason);
+extern errno_t _kdispatch_ensure_worker_capacity(kdispatch_t _Nonnull _Locked self, int reason);
 extern errno_t _kdispatch_acquire_worker(kdispatch_t _Nonnull _Locked self);
 extern kdispatch_item_t _Nullable _kdispatch_steal_work_item(kdispatch_t _Nonnull self);
-extern bool _kdispatch_isactive(kdispatch_t _Nonnull _Locked self);
 
 
 extern void _kdispatch_rearm_timer(kdispatch_t _Nonnull _Locked self, kdispatch_timer_t _Nonnull timer);
@@ -195,6 +194,8 @@ extern void _kdispatch_withdraw_signal_item(kdispatch_t _Nonnull self, kdispatch
 extern void _kdispatch_retire_signal_item(kdispatch_t _Nonnull self, kdispatch_item_t _Nonnull item);
 extern void _kdispatch_submit_items_for_signal(kdispatch_t _Nonnull _Locked self, int signo, kdispatch_worker_t _Nonnull worker);
 extern bool _kdispatch_rearm_signal_item(kdispatch_t _Nonnull _Locked self, kdispatch_item_t _Nonnull item);
+extern void _kdispatch_drain_signal_items(kdispatch_t _Nonnull _Locked self);
+extern sigset_t _kdispatch_armed_sigs(kdispatch_t _Nonnull _Locked self);
 
 _Noreturn extern void _kdispatch_relinquish_worker(kdispatch_t _Nonnull _Locked self, kdispatch_worker_t _Nonnull worker);
 

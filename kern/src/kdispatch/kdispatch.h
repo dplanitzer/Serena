@@ -110,9 +110,9 @@ typedef void (*kdispatch_retire_func_t)(kdispatch_item_t _Nonnull item);
 // The state of an item. Items start out in idle state and transition to pending
 // state when they are submitted to a dispatcher. An item transitions to execute
 // state when a worker has dequeued it from the work queue. An item finally
-// reaches done state after it has finished processing. An item reached the
-// cancelled state after it has finished processing and the dispatcher has been
-// terminated by calling kdispatch_terminate(true).
+// reaches done state after it has finished processing. An item reaches the
+// cancelled state if it was cancelled before or while it was executing or if
+// it was still pending when the dispatcher was terminated.
 #define KDISPATCH_STATE_IDLE         0
 #define KDISPATCH_STATE_SCHEDULED    1
 #define KDISPATCH_STATE_EXECUTING    2
@@ -195,12 +195,12 @@ typedef struct kdispatch_attr {
 // Initializes a dispatch attribute object to set up a concurrent queue with
 // exactly '__n' virtual processors and utility priority. This dispatcher does
 // not relinquish unused vcpus. It maintains a fixed set of them.
-#define KDISPATCH_ATTR_INIT_FIXED_CONCURRENT_UTILITY(__n, __name)   (dispatch_attr_t){0, __n, __n, KDISPATCH_QOS_UTILITY, KDISPATCH_PRI_NORMAL, __name}
+#define KDISPATCH_ATTR_INIT_FIXED_CONCURRENT_UTILITY(__n, __name)   (kdispatch_attr_t){0, __n, __n, KDISPATCH_QOS_UTILITY, KDISPATCH_PRI_NORMAL, __name}
 
 // Initializes a dispatch attribute object to set up a concurrent queue with
 // exactly '__n' virtual processors and utility priority. This dispatcher does
 // relinquish unused vcpus after some time and reacquires them as needed.
-#define KDISPATCH_ATTR_INIT_ELASTIC_CONCURRENT_UTILITY(__n, __name) (dispatch_attr_t){0, 1, __n, KDISPATCH_QOS_UTILITY, KDISPATCH_PRI_NORMAL, NULL, __name}
+#define KDISPATCH_ATTR_INIT_ELASTIC_CONCURRENT_UTILITY(__n, __name) (kdispatch_attr_t){0, 1, __n, KDISPATCH_QOS_UTILITY, KDISPATCH_PRI_NORMAL, __name}
 
 
 
@@ -224,14 +224,17 @@ extern errno_t kdispatch_destroy(kdispatch_t _Nullable self);
 extern errno_t kdispatch_item_async(kdispatch_t _Nonnull self, int flags, kdispatch_item_t _Nonnull item);
 
 // Similar to kdispatch_item_async(), except that this function blocks until the
-// dispatched item has finished execution.
+// dispatched item has finished execution. Returns ECANCELED if the item was
+// cancelled and EDEADLK if called from an item running on the serial
+// dispatcher 'self'.
 extern errno_t kdispatch_item_sync(kdispatch_t _Nonnull self, kdispatch_item_t _Nonnull item);
 
 // Waits for the execution of 'item' to finish and removes the item from the
 // result queue. Note that this function does not call the 'retireFunc' of the
 // item. You are expected to retire the item after kdispatch_item_await() has
 // returned and you no longer need access to the result data stored in 'item'.
-// This function effectively transfers ownership of 'item' back to you.
+// This function effectively transfers ownership of 'item' back to you. Returns
+// EINVAL if 'item' was not submitted as awaitable.
 extern errno_t kdispatch_item_await(kdispatch_t _Nonnull self, kdispatch_item_t _Nonnull item);
 
 
@@ -245,7 +248,8 @@ extern errno_t kdispatch_async(kdispatch_t _Nonnull self, kdispatch_async_func_t
 
 // A convenience function to synchronously execute a function on the dispatcher
 // queue. The function may return an int size value. This value is returned as
-// the kdispatch_sync() result.
+// the kdispatch_sync() result. Returns ECANCELED if the function was cancelled
+// and EDEADLK if called from an item running on the serial dispatcher 'self'.
 typedef errno_t (*kdispatch_sync_func_t)(void* _Nullable arg);
 extern errno_t kdispatch_sync(kdispatch_t _Nonnull self, kdispatch_sync_func_t _Nonnull func, void* _Nullable arg);
 
@@ -257,7 +261,7 @@ extern errno_t kdispatch_sync(kdispatch_t _Nonnull self, kdispatch_sync_func_t _
 extern errno_t kdispatch_item_after(kdispatch_t _Nonnull self, int flags, const nanotime_t* _Nonnull wtp, kdispatch_item_t _Nonnull item);
 
 // Similar to kdispatch_item_after(), except that the item is repeatedly executed
-// every 'itp time units until it is canceled.
+// every 'itp' time units until it is canceled. 'itp' must be greater than 0.
 extern errno_t kdispatch_item_repeating(kdispatch_t _Nonnull self, int flags, const nanotime_t* _Nonnull wtp, const nanotime_t* _Nonnull itp, kdispatch_item_t _Nonnull item);
 
 
@@ -265,7 +269,8 @@ extern errno_t kdispatch_item_repeating(kdispatch_t _Nonnull self, int flags, co
 // absolute time 'wtp' if 'flags' contains TIMER_ABSTIME.
 extern errno_t kdispatch_after(kdispatch_t _Nonnull self, int flags, const nanotime_t* _Nonnull wtp, kdispatch_async_func_t _Nonnull func, void* _Nullable arg);
 
-// Convenience function to repeatedly execute 'func'.
+// Convenience function to repeatedly execute 'func'. 'itp' must be greater
+// than 0.
 extern errno_t kdispatch_repeating(kdispatch_t _Nonnull self, int flags, const nanotime_t* _Nonnull wtp, const nanotime_t* _Nonnull itp, kdispatch_async_func_t _Nonnull func, void* _Nullable arg);
 
 
@@ -274,7 +279,8 @@ extern errno_t kdispatch_repeating(kdispatch_t _Nonnull self, int flags, const n
 // the signal monitor by canceling the item. The dispatcher takes ownership of
 // the provided item until it is cancelled. Note that the item will run on one
 // worker in a concurrent dispatcher. It will not be invoked multiple times at
-// the same time.
+// the same time. Returns EBUSY if 'item' is scheduled, executing or already
+// armed as a signal monitor.
 extern errno_t kdispatch_item_on_signal(kdispatch_t _Nonnull self, int signo, kdispatch_item_t _Nonnull item);
 
 // Allocates a signal. If 'signo' is <= 0 then the first available USR signal
@@ -290,8 +296,8 @@ extern errno_t kdispatch_item_on_signal(kdispatch_t _Nonnull self, int signo, kd
 // function to get the vcpu group that should be targeted by the signal.
 extern int kdispatch_alloc_signal(kdispatch_t _Nonnull self, int signo);
 
-// Frees an allocated signal. Does nothing if 'signo' is <= 0 or the signal isn't
-// allocated in the first place.
+// Frees an allocated signal. Does nothing if 'signo' is <= 0, the signal isn't
+// allocated in the first place or it is the dispatcher's internal signal.
 extern void kdispatch_free_signal(kdispatch_t _Nonnull self, int signo);
 
 // Returns the vcpu group id that should be used in a sig_send() call to send a
@@ -345,7 +351,7 @@ extern bool kdispatch_item_cancelled(kdispatch_t _Nonnull self, kdispatch_item_t
 // is the dispatcher on which the item is running.
 extern kdispatch_t _Nullable kdispatch_current_queue(void);
 
-// Retruns a reference to the item that is currently executing on the caller's
+// Returns a reference to the item that is currently executing on the caller's
 // vcpu. This is the item for which the caller is doing work. Note that this
 // function returns NULL if it is called from outside an item context. It will
 // never return NULL if called from inside am item context.
@@ -368,8 +374,10 @@ extern errno_t kdispatch_name(kdispatch_t _Nonnull self, char* _Nonnull buf, siz
 // than once. Each call increments a suspension count. The dispatcher will be
 // resumed once the same number of kdispatch_resume() calls have been made as
 // kdispatch_suspend(). A suspended dispatcher continues to queue work and timer
-// requests but it will not process them until it is resumed. Returns 0 on
-// success ETERMINATED if the dispatcher is in termination state.
+// requests but it will not process them until it is resumed. Returns EOK on
+// success and ETERMINATED if the dispatcher is in termination state or enters
+// termination state while waiting. Returns EDEADLK if called from an item
+// running on 'self'.
 extern errno_t kdispatch_suspend(kdispatch_t _Nonnull self);
 
 // Resumes the given dispatcher once the suspension count hits 0.
@@ -397,7 +405,7 @@ extern void kdispatch_terminate(kdispatch_t _Nonnull self, int flags);
 
 // Blocks the caller until the dispatcher has completed termination. It is safe
 // to call kdispatch_destroy() on the dispatcher instance once this function has
-// returned.
+// returned. Returns EDEADLK if called from an item running on 'self'.
 extern errno_t kdispatch_await_termination(kdispatch_t _Nonnull self);
 
 __CPP_END

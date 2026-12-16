@@ -174,8 +174,14 @@ static void _wait_for_resume(dispatch_worker_t _Nonnull _Locked self)
 
     while (q->state == _DISPATCHER_STATE_SUSPENDING || q->state == _DISPATCHER_STATE_SUSPENDED) {
         mtx_unlock(&q->mutex);
-        sig_wait(&self->hotsigs, 0, &NANOTIME_INF, &signo);
+        const int r = sig_wait(&self->hotsigs, 0, &NANOTIME_INF, &signo);
         mtx_lock(&q->mutex);
+
+        // sig_wait() consumed the signal. Queue the signal monitors now so that
+        // the signal isn't lost. They execute after the resume
+        if (r == 0 && signo != _SIG_DISPATCH && q->sigtraps) {
+            _dispatch_submit_items_for_signal(q, signo, self);
+        }
     }
 
     self->is_suspended = false;

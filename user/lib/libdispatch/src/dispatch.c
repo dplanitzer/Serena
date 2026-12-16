@@ -446,6 +446,15 @@ bool _dispatch_isactive(dispatch_t _Nonnull _Locked self)
     return false;
 }
 
+// Returns true if 'item' is scheduled, executing or waiting as an armed signal
+// monitor. Such an item can not be submitted again.
+static bool _dispatch_item_isbusy(dispatch_item_t _Nonnull item)
+{
+    return (item->state == DISPATCH_STATE_SCHEDULED
+            || item->state == DISPATCH_STATE_EXECUTING
+            || (item->state == DISPATCH_STATE_IDLE && item->type == _DISPATCH_TYPE_USER_SIGNAL_ITEM)) ? true : false;
+}
+
 int dispatch_item_async(dispatch_t _Nonnull self, int flags, dispatch_item_t _Nonnull item)
 {
     int r = -1;
@@ -456,7 +465,11 @@ int dispatch_item_async(dispatch_t _Nonnull self, int flags, dispatch_item_t _No
     }
 
     mtx_lock(&self->mutex);
-    if (_dispatch_isactive(self)) {
+    if (_dispatch_item_isbusy(item)) {
+        // Don't touch the type and flags of an item that is in flight
+        errno = EBUSY;
+    }
+    else if (_dispatch_isactive(self)) {
         item->type = _DISPATCH_TYPE_USER_ITEM;
         item->flags = (uint8_t)(flags & _DISPATCH_ITEM_FLAG_AWAITABLE);
         r = _dispatch_submit(self, item);
@@ -475,7 +488,11 @@ int dispatch_item_sync(dispatch_t _Nonnull self, dispatch_item_t _Nonnull item)
     }
 
     mtx_lock(&self->mutex);
-    if (_dispatch_isactive(self)) {
+    if (_dispatch_item_isbusy(item)) {
+        // Don't touch the type and flags of an item that is in flight
+        errno = EBUSY;
+    }
+    else if (_dispatch_isactive(self)) {
         item->type = _DISPATCH_TYPE_USER_ITEM;
         item->flags = _DISPATCH_ITEM_FLAG_AWAITABLE;
         r = _dispatch_submit(self, item);

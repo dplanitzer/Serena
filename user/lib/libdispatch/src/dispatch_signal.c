@@ -278,7 +278,8 @@ int dispatch_alloc_signal(dispatch_t _Nonnull self, int signo)
 void dispatch_free_signal(dispatch_t _Nonnull self, int signo)
 {
     mtx_lock(&self->mutex);
-    if (signo >= SIG_USER_MIN && signo <= SIG_USER_MAX) {
+    // _SIG_DISPATCH is reserved for the dispatcher's internal use
+    if (signo >= SIG_USER_MIN && signo <= SIG_USER_MAX && signo != _SIG_DISPATCH) {
         self->alloced_sigs &= ~sig_bit(signo);
     }
     mtx_unlock(&self->mutex);

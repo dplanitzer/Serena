@@ -18,7 +18,9 @@ static errno_t _kdispatch_worker_acquire_vcpu(kdispatch_worker_t _Nonnull self)
     vcpu_attr_t attr;
     attr.version = sizeof(vcpu_attr_t);
     attr.stack_size = 0;
-    attr.group_id = VCPUID_MAIN_GROUP;
+    // Workers are in the dispatcher's vcpu group so that a signal sent to the
+    // kdispatch_signal_target() group reaches them
+    attr.group_id = owner->group_id;
     attr.policy.version = sizeof(vcpu_policy_t);
     attr.policy.qos.grade = owner->attr.qos;
     attr.policy.qos.priority = owner->attr.priority;
@@ -43,7 +45,9 @@ errno_t _kdispatch_worker_create(kdispatch_t _Nonnull owner, kdispatch_worker_t 
     try(kalloc_cleared(sizeof(struct kdispatch_worker), (void**)&self));
 
     self->owner = owner;
-    self->hotsigs = sig_bit(_SIG_DISPATCH);
+    // A new worker must also listen to the signals for which signal monitors
+    // are already armed
+    self->hotsigs = sig_bit(_SIG_DISPATCH) | _kdispatch_armed_sigs(owner);
     self->allow_relinquish = !_dispatch_is_fixed_concurrency(owner);
 
     wq_init(&self->wq);
@@ -93,6 +97,8 @@ void _kdispatch_worker_drain(kdispatch_worker_t _Nonnull _Locked self)
     while (!queue_empty(&self->work_queue)) {
         kdispatch_item_t cip = (kdispatch_item_t)queue_remove_first(&self->work_queue);
 
+        // The item never ran: retire it in cancelled state
+        cip->flags |= _KDISPATCH_ITEM_FLAG_CANCELLED;
         _kdispatch_retire_item(self->owner, cip);
     }
 
@@ -100,7 +106,8 @@ void _kdispatch_worker_drain(kdispatch_worker_t _Nonnull _Locked self)
     self->work_count = 0;
 }
 
-// Removes 'item' from the item queue and retires it.
+// Removes 'item' from the item queue. Returns true if the item was found. The
+// caller is responsible for retiring the item.
 bool _kdispatch_worker_withdraw_item(kdispatch_worker_t _Nonnull self, kdispatch_item_t _Nonnull item)
 {
     kdispatch_item_t pip = NULL;
@@ -109,6 +116,7 @@ bool _kdispatch_worker_withdraw_item(kdispatch_worker_t _Nonnull self, kdispatch
     queue_for_each(&self->work_queue, struct kdispatch_item, it,
         if (it == item) {
             foundIt = true;
+            break;
         }
 
         pip = it;
@@ -123,8 +131,6 @@ bool _kdispatch_worker_withdraw_item(kdispatch_worker_t _Nonnull self, kdispatch
             queue_remove_first(&self->work_queue);
         }
         self->work_count--;
-
-        _kdispatch_retire_item(self->owner, item);
     }
     return foundIt;
 }
@@ -154,8 +160,14 @@ static void _wait_for_resume(kdispatch_worker_t _Nonnull _Locked self)
 
     while (q->state == _DISPATCHER_STATE_SUSPENDING || q->state == _DISPATCHER_STATE_SUSPENDED) {
         mtx_unlock(&q->mutex);
-        vcpu_sigwait(&self->wq, &self->hotsigs, 0, TICKS_MAX, &signo);
+        const errno_t err = vcpu_sigwait(&self->wq, &self->hotsigs, 0, TICKS_MAX, &signo);
         mtx_lock(&q->mutex);
+
+        // vcpu_sigwait() consumed the signal. Queue the signal monitors now so
+        // that the signal isn't lost. They execute after the resume
+        if (err == EOK && signo != _SIG_DISPATCH && q->sigtraps) {
+            _kdispatch_submit_items_for_signal(q, signo, self);
+        }
     }
 
     self->is_suspended = false;
@@ -194,6 +206,12 @@ static int _get_next_work(kdispatch_worker_t _Nonnull _Locked self)
     int flags, signo = _SIG_DISPATCH;
 
     for (;;) {
+        // Don't pick up any work while the dispatcher is suspending or suspended
+        if (q->state == _DISPATCHER_STATE_SUSPENDING || q->state == _DISPATCHER_STATE_SUSPENDED) {
+            _wait_for_resume(self);
+        }
+
+
         // Grab the first timer that's due. We give preference to timers because
         // they are tied to a specific deadline time while immediate work items
         // do not guarantee that they will execute at a specific time. So it's
@@ -250,6 +268,7 @@ static int _get_next_work(kdispatch_worker_t _Nonnull _Locked self)
         }
         else {
             timeout = NANOTIME_INF;
+            flags = TIMER_ABSTIME;
         }
 
 
@@ -260,7 +279,8 @@ static int _get_next_work(kdispatch_worker_t _Nonnull _Locked self)
         // longer time.
         mtx_unlock(&q->mutex);
         const ticks_t deadline = wq_calc_deadline(g_mono_clock, flags, &timeout);
-        const errno_t err = vcpu_sigwait(&self->wq, &self->hotsigs, flags, deadline, &signo);
+        // 'flags' are timer flags. They are not meaningful to vcpu_sigwait()
+        const errno_t err = vcpu_sigwait(&self->wq, &self->hotsigs, 0, deadline, &signo);
         mtx_lock(&q->mutex);
 
         if (err == ETIMEDOUT && _should_relinquish(self)) {
@@ -269,11 +289,6 @@ static int _get_next_work(kdispatch_worker_t _Nonnull _Locked self)
 
         if (err == EOK && signo != _SIG_DISPATCH && q->sigtraps) {
             _kdispatch_submit_items_for_signal(q, signo, self);
-        }
-
-
-        if (q->state == _DISPATCHER_STATE_SUSPENDING || q->state == _DISPATCHER_STATE_SUSPENDED) {
-            _wait_for_resume(self);
         }
     }
 }
@@ -316,8 +331,12 @@ void _kdispatch_worker_run(kdispatch_worker_t _Nonnull self)
 
             case _KDISPATCH_TYPE_USER_TIMER:
             case _KDISPATCH_TYPE_CONV_TIMER:
+                // Don't rearm a repeating timer once termination has started.
+                // The workers exit without looking at the timer queue and the
+                // timer and its item would never be retired
                 if ((ip->flags & _KDISPATCH_ITEM_FLAG_REPEATING) != 0
-                    && (ip->flags & _KDISPATCH_ITEM_FLAG_CANCELLED) == 0) {
+                    && (ip->flags & _KDISPATCH_ITEM_FLAG_CANCELLED) == 0
+                    && q->state < _DISPATCHER_STATE_TERMINATING) {
                     _kdispatch_rearm_timer(q, self->current_timer);
                 }
                 else {

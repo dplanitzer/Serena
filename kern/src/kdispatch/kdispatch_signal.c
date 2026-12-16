@@ -25,35 +25,46 @@ static void _kdispatch_enable_signal(kdispatch_t _Nonnull _Locked self, int sign
     _kdispatch_wakeup_all_workers(self);
 }
 
-// Removes the signal monitor 'item' from its signal trap and retires it.
+// Removes the signal monitor 'item' from its signal trap (idle state) or from
+// the work queue of a worker (scheduled state) and retires it.
 void _kdispatch_withdraw_signal_item(kdispatch_t _Nonnull self, kdispatch_item_t _Nonnull item)
 {
     const int signo = item->subtype;
-    kdispatch_sigtrap_t stp = NULL;
     kdispatch_item_t pip = NULL;
     bool hasIt = false;
 
-    if (self->sigtraps) {
-        stp = &self->sigtraps[signo - 1];
+    if (self->sigtraps == NULL) {
+        return;
+    }
 
-        queue_for_each(&stp->monitors, struct kdispatch_item, it,
-            if (it == item) {
-                queue_remove(&stp->monitors, &pip->qe, &it->qe);
+
+    // Idle: waiting in the signal trap for the next signal
+    kdispatch_sigtrap_t stp = &self->sigtraps[signo - 1];
+
+    queue_for_each(&stp->monitors, struct kdispatch_item, it,
+        if (it == item) {
+            queue_remove(&stp->monitors, (pip) ? &pip->qe : NULL, &it->qe);
+            hasIt = true;
+            break;
+        }
+
+        pip = it;
+    )
+
+
+    // Scheduled: the signal has arrived and the item is queued on a worker
+    if (!hasIt) {
+        deque_for_each(&self->workers, struct kdispatch_worker, it,
+            if (_kdispatch_worker_withdraw_item(it, item)) {
                 hasIt = true;
                 break;
             }
-
-            pip = it;
         )
     }
 
-    if (hasIt) {
-        _kdispatch_retire_item(self, item);
 
-        stp->count--;
-        if (stp->count == 0) {
-            _kdispatch_enable_signal(self, signo, false);
-        }
+    if (hasIt) {
+        _kdispatch_retire_signal_item(self, item);
     }
 }
 
@@ -64,21 +75,25 @@ void _kdispatch_retire_signal_item(kdispatch_t _Nonnull self, kdispatch_item_t _
 
     _kdispatch_retire_item(self, item);
 
+    // The count is already 0 if the signal traps have been drained
     if (self->sigtraps) {
         kdispatch_sigtrap_t stp = &self->sigtraps[signo - 1];
 
-        stp->count--;
-        if (stp->count == 0) {
-            _kdispatch_enable_signal(self, signo, false);
+        if (stp->count > 0) {
+            stp->count--;
+            if (stp->count == 0) {
+                _kdispatch_enable_signal(self, signo, false);
+            }
         }
     }
 }
 
 // Rearms 'item' in the sense that it is moved back to idle state and the signal
-// trap so that it can be submitted again when the next signal comes in.
+// trap so that it can be submitted again when the next signal comes in. Returns
+// false if the item can not be rearmed because the dispatcher is terminating.
 bool _kdispatch_rearm_signal_item(kdispatch_t _Nonnull _Locked self, kdispatch_item_t _Nonnull item)
 {
-    if (self->sigtraps) {
+    if (self->sigtraps && self->state < _DISPATCHER_STATE_TERMINATING) {
         kdispatch_sigtrap_t stp = &self->sigtraps[item->subtype - 1];
 
         item->state = KDISPATCH_STATE_IDLE;
@@ -97,7 +112,7 @@ static errno_t _kdispatch_item_on_signal(kdispatch_t _Nonnull _Locked self, int 
     decl_try_err();
 
     // Ensure that there's at least one worker alive
-    if ((err = _kdispatch_ensure_worker_capacity(self, _KDISPATCH_EWC_TIMER)) != EOK) {
+    if ((err = _kdispatch_ensure_worker_capacity(self, _KDISPATCH_EWC_SIGNAL_ITEM)) != EOK) {
         return err;
     }
 
@@ -126,6 +141,47 @@ static errno_t _kdispatch_item_on_signal(kdispatch_t _Nonnull _Locked self, int 
     }
 
     return EOK;
+}
+
+// Retires all signal monitors that are waiting in a signal trap in cancelled
+// state and disarms all signals.
+void _kdispatch_drain_signal_items(kdispatch_t _Nonnull _Locked self)
+{
+    if (self->sigtraps == NULL) {
+        return;
+    }
+
+    for (int signo = SIG_MIN; signo <= SIG_MAX; signo++) {
+        kdispatch_sigtrap_t stp = &self->sigtraps[signo - 1];
+
+        while (!queue_empty(&stp->monitors)) {
+            kdispatch_item_t item = (kdispatch_item_t)queue_remove_first(&stp->monitors);
+
+            item->flags |= _KDISPATCH_ITEM_FLAG_CANCELLED;
+            _kdispatch_retire_item(self, item);
+        }
+
+        if (stp->count > 0) {
+            stp->count = 0;
+            _kdispatch_enable_signal(self, signo, false);
+        }
+    }
+}
+
+// Returns the set of signals for which at least one signal monitor is armed.
+sigset_t _kdispatch_armed_sigs(kdispatch_t _Nonnull _Locked self)
+{
+    sigset_t sigs = 0;
+
+    if (self->sigtraps) {
+        for (int signo = SIG_MIN; signo <= SIG_MAX; signo++) {
+            if (self->sigtraps[signo - 1].count > 0) {
+                sigs |= sig_bit(signo);
+            }
+        }
+    }
+
+    return sigs;
 }
 
 void _kdispatch_submit_items_for_signal(kdispatch_t _Nonnull _Locked self, int signo, kdispatch_worker_t _Nonnull worker)
@@ -157,16 +213,22 @@ errno_t kdispatch_item_on_signal(kdispatch_t _Nonnull self, int signo, kdispatch
 {
     decl_try_err();
 
-    if (signo < SIG_MIN || signo > SIG_MAX || (_SIGSET_NOSENDMON & sig_bit(signo)) != 0) {
+    if (signo < SIG_MIN || signo > SIG_MAX || (_SIGSET_NOSENDMON & sig_bit(signo)) != 0 || item->func == NULL) {
         return EINVAL;
     }
 
     mtx_lock(&self->mutex);
-    if (self->state < _DISPATCHER_STATE_TERMINATING) {
-        err = _kdispatch_item_on_signal(self, signo, item);
+    if (self->state >= _DISPATCHER_STATE_TERMINATING) {
+        err = ETERMINATED;
+    }
+    else if (item->state == KDISPATCH_STATE_SCHEDULED || item->state == KDISPATCH_STATE_EXECUTING
+        || (item->state == KDISPATCH_STATE_IDLE && item->type == _KDISPATCH_TYPE_USER_SIGNAL_ITEM)) {
+        // The item must not be scheduled, executing or already armed as a
+        // signal monitor (a monitor waits for its signal in idle state)
+        err = EBUSY;
     }
     else {
-        err = ETERMINATED;
+        err = _kdispatch_item_on_signal(self, signo, item);
     }
     mtx_unlock(&self->mutex);
     return err;
@@ -206,7 +268,8 @@ int kdispatch_alloc_signal(kdispatch_t _Nonnull self, int signo)
 void kdispatch_free_signal(kdispatch_t _Nonnull self, int signo)
 {
     mtx_lock(&self->mutex);
-    if (signo >= SIG_USER_MIN && signo <= SIG_USER_MAX) {
+    // _SIG_DISPATCH is reserved for the dispatcher's internal use
+    if (signo >= SIG_USER_MIN && signo <= SIG_USER_MAX && signo != _SIG_DISPATCH) {
         self->alloced_sigs &= ~sig_bit(signo);
     }
     mtx_unlock(&self->mutex);

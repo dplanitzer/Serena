@@ -295,8 +295,8 @@ extern int dispatch_item_on_signal(dispatch_t _Nonnull self, int signo, dispatch
 // function to get the vcpu group that should be targeted by the signal.
 extern int dispatch_alloc_signal(dispatch_t _Nonnull self, int signo);
 
-// Frees an allocated signal. Does nothing if 'signo' is <= 0 or the signal isn't
-// allocated in the first place.
+// Frees an allocated signal. Does nothing if 'signo' is <= 0, the signal isn't
+// allocated in the first place or it is the dispatcher's internal signal.
 extern void dispatch_free_signal(dispatch_t _Nonnull self, int signo);
 
 // Returns the vcpu group id that should be used in a sig_send() call to send a

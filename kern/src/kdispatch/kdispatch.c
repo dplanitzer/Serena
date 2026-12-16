@@ -16,8 +16,6 @@
 // - 'self' points to sizeof(struct kdispatch) 0 bytes
 static errno_t _kdispatch_init(kdispatch_t _Nonnull self, const kdispatch_attr_t* _Nonnull attr)
 {
-    decl_try_err();
-
     if (attr->maxConcurrency < 1 || attr->maxConcurrency > INT8_MAX || attr->minConcurrency > attr->maxConcurrency) {
         return EINVAL;
     }
@@ -38,13 +36,7 @@ static errno_t _kdispatch_init(kdispatch_t _Nonnull self, const kdispatch_attr_t
 
     cnd_init(&self->cond);
 
-    for (size_t i = 0; i < attr->minConcurrency; i++) {
-        err = _kdispatch_acquire_worker(self);
-        if (err != EOK) {
-            return err;
-        }
-    }
-
+    // The name is constant from here on. Set it before any worker exists
     if (attr->name && attr->name[0] != '\0') {
         strncpy(self->name, attr->name, KDISPATCH_MAX_NAME_LENGTH);
     }
@@ -57,16 +49,41 @@ errno_t kdispatch_create(const kdispatch_attr_t* _Nonnull attr, kdispatch_t _Nul
     decl_try_err();
     kdispatch_t self = NULL;
     
+    *pOutSelf = NULL;
+
     err = kalloc_cleared(sizeof(struct kdispatch), (void**)&self);
-    if (err == EOK) {
-        err = _kdispatch_init(self, attr);
-        if (err != EOK) {
-            kfree(self);
-            self = NULL;
-        }
+    if (err != EOK) {
+        return err;
+    }
+    err = _kdispatch_init(self, attr);
+    if (err != EOK) {
+        kfree(self);
+        return err;
     }
 
-    *pOutSelf = self;
+
+    // Hold the lock while we acquire workers because the workers that we've
+    // already acquired may access the worker list while we add more workers
+    mtx_lock(&self->mutex);
+    for (size_t i = 0; i < attr->minConcurrency; i++) {
+        err = _kdispatch_acquire_worker(self);
+        if (err != EOK) {
+            break;
+        }
+    }
+    mtx_unlock(&self->mutex);
+
+    if (err == EOK) {
+        *pOutSelf = self;
+        return EOK;
+    }
+
+
+    // Not all workers could be acquired. Terminate the workers that we did
+    // acquire before we free the dispatcher
+    kdispatch_terminate(self, KDISPATCH_TERMINATE_AWAIT_ALL);
+    kdispatch_destroy(self);
+
     return err;
 }
 
@@ -105,7 +122,7 @@ errno_t kdispatch_destroy(kdispatch_t _Nullable self)
         kfree(self);
     }
 
-    return 0;
+    return EOK;
 }
 
 
@@ -150,11 +167,12 @@ void _kdispatch_wakeup_all_workers(kdispatch_t _Nonnull self)
     )
 }
 
-errno_t _kdispatch_ensure_worker_capacity(kdispatch_t _Nonnull self, int reason)
+errno_t _kdispatch_ensure_worker_capacity(kdispatch_t _Nonnull _Locked self, int reason)
 {
     bool doCreate = false;
 
-    if (self->worker_count < self->attr.minConcurrency) {
+    if (self->worker_count < self->attr.minConcurrency || self->worker_count == 0) {
+        // Timers and signal monitors need at least one worker too
         doCreate = true;
     }
     else if (reason == _KDISPATCH_EWC_WORK_ITEM && self->worker_count < self->attr.maxConcurrency) {
@@ -263,6 +281,12 @@ void _kdispatch_retire_item(kdispatch_t _Nonnull _Locked self, kdispatch_item_t 
 
 static errno_t _kdispatch_await(kdispatch_t _Nonnull _Locked self, kdispatch_item_t _Nonnull item)
 {
+    // A non-awaitable item is retired (and possibly freed) by the dispatcher
+    // when it is done. It may never be accessed again after it has finished.
+    if ((item->flags & _KDISPATCH_ITEM_FLAG_AWAITABLE) == 0) {
+        return EINVAL;
+    }
+
     while (item->state < KDISPATCH_STATE_FINISHED) {
         const errno_t err = cnd_wait(&self->cond, &self->mutex);
         
@@ -389,6 +413,24 @@ void _kdispatch_cache_item(kdispatch_t _Nonnull _Locked self, kdispatch_item_t _
 ////////////////////////////////////////////////////////////////////////////////
 // MARK: API
 
+// Returns true if the caller is executing on a worker of the serial dispatcher
+// 'self'. A synchronous submission would wait forever for itself in this case.
+static bool _kdispatch_is_serial_self(kdispatch_t _Nonnull self)
+{
+    const kdispatch_worker_t wp = _kdispatch_worker_current();
+
+    return (wp && wp->owner == self && self->attr.maxConcurrency == 1) ? true : false;
+}
+
+// Returns true if 'item' is scheduled, executing or waiting as an armed signal
+// monitor. Such an item can not be submitted again.
+static bool _kdispatch_item_isbusy(kdispatch_item_t _Nonnull item)
+{
+    return (item->state == KDISPATCH_STATE_SCHEDULED
+            || item->state == KDISPATCH_STATE_EXECUTING
+            || (item->state == KDISPATCH_STATE_IDLE && item->type == _KDISPATCH_TYPE_USER_SIGNAL_ITEM)) ? true : false;
+}
+
 errno_t kdispatch_item_async(kdispatch_t _Nonnull self, int flags, kdispatch_item_t _Nonnull item)
 {
     decl_try_err();
@@ -398,13 +440,17 @@ errno_t kdispatch_item_async(kdispatch_t _Nonnull self, int flags, kdispatch_ite
     }
 
     mtx_lock(&self->mutex);
-    if (self->state < _DISPATCHER_STATE_TERMINATING) {
+    if (self->state >= _DISPATCHER_STATE_TERMINATING) {
+        err = ETERMINATED;
+    }
+    else if (_kdispatch_item_isbusy(item)) {
+        // Don't touch the type and flags of an item that is in flight
+        err = EBUSY;
+    }
+    else {
         item->type = _KDISPATCH_TYPE_USER_ITEM;
         item->flags = (uint8_t)(flags & _KDISPATCH_ITEM_FLAG_AWAITABLE);
         err = _kdispatch_submit(self, item);
-    }
-    else {
-        err = ETERMINATED;
     }
     mtx_unlock(&self->mutex);
     return err;
@@ -417,18 +463,28 @@ errno_t kdispatch_item_sync(kdispatch_t _Nonnull self, kdispatch_item_t _Nonnull
     if (item->func == NULL) {
         return EINVAL;
     }
+    if (_kdispatch_is_serial_self(self)) {
+        return EDEADLK;
+    }
 
     mtx_lock(&self->mutex);
-    if (self->state < _DISPATCHER_STATE_TERMINATING) {
+    if (self->state >= _DISPATCHER_STATE_TERMINATING) {
+        err = ETERMINATED;
+    }
+    else if (_kdispatch_item_isbusy(item)) {
+        // Don't touch the type and flags of an item that is in flight
+        err = EBUSY;
+    }
+    else {
         item->type = _KDISPATCH_TYPE_USER_ITEM;
         item->flags = _KDISPATCH_ITEM_FLAG_AWAITABLE;
         err = _kdispatch_submit(self, item);
         if (err == EOK) {
             err = _kdispatch_await(self, item);
         }
-    }
-    else {
-        err = ETERMINATED;
+        if (err == EOK && item->state == KDISPATCH_STATE_CANCELLED) {
+            err = ECANCELED;
+        }
     }
     mtx_unlock(&self->mutex);
 
@@ -450,12 +506,18 @@ void _async_adapter_func(kdispatch_item_t _Nonnull item)
 {
     kdispatch_conv_item_t ip = (kdispatch_conv_item_t)item;
 
-    (void)ip->func(ip->arg);
+    // 'func' was stored as a converted kdispatch_async_func_t. Convert it back
+    // before calling it
+    ((kdispatch_async_func_t)ip->func)(ip->arg);
 }
 
 errno_t kdispatch_async(kdispatch_t _Nonnull self, kdispatch_async_func_t _Nonnull func, void* _Nullable arg)
 {
     decl_try_err();
+
+    if (func == NULL) {
+        return EINVAL;
+    }
 
     mtx_lock(&self->mutex);
     if (self->state < _DISPATCHER_STATE_TERMINATING) {
@@ -495,6 +557,13 @@ errno_t kdispatch_sync(kdispatch_t _Nonnull self, kdispatch_sync_func_t _Nonnull
 {
     decl_try_err();
 
+    if (func == NULL) {
+        return EINVAL;
+    }
+    if (_kdispatch_is_serial_self(self)) {
+        return EDEADLK;
+    }
+
     mtx_lock(&self->mutex);
     if (self->state < _DISPATCHER_STATE_TERMINATING) {
         kdispatch_conv_item_t item = (kdispatch_conv_item_t)_kdispatch_acquire_cached_conv_item(self, _sync_adapter_func);
@@ -509,10 +578,18 @@ errno_t kdispatch_sync(kdispatch_t _Nonnull self, kdispatch_sync_func_t _Nonnull
             if (err == EOK) {
                 err = _kdispatch_await(self, (kdispatch_item_t)item);
                 if (err == EOK) {
-                    err = item->result;
+                    err = (item->super.state == KDISPATCH_STATE_CANCELLED) ? ECANCELED : item->result;
                 }
             }
-            _kdispatch_cache_item(self, (kdispatch_item_t)item);
+
+            if (item->super.state == KDISPATCH_STATE_SCHEDULED || item->super.state == KDISPATCH_STATE_EXECUTING) {
+                // The wait failed while the item is still in flight. Let the
+                // worker move it back to the cache once it is done with it
+                item->super.flags &= ~_KDISPATCH_ITEM_FLAG_AWAITABLE;
+            }
+            else {
+                _kdispatch_cache_item(self, (kdispatch_item_t)item);
+            }
         }
         else {
             err = ENOMEM;
@@ -530,6 +607,14 @@ errno_t kdispatch_sync(kdispatch_t _Nonnull self, kdispatch_sync_func_t _Nonnull
 static void _kdispatch_do_cancel_item(kdispatch_t _Nonnull self, kdispatch_item_t _Nonnull item)
 {
     switch (item->state) {
+        case KDISPATCH_STATE_IDLE:
+            // A signal monitor waits in idle state for its signal
+            if (item->type == _KDISPATCH_TYPE_USER_SIGNAL_ITEM) {
+                item->flags |= _KDISPATCH_ITEM_FLAG_CANCELLED;
+                _kdispatch_withdraw_signal_item(self, item);
+            }
+            break;
+
         case KDISPATCH_STATE_SCHEDULED:
             item->flags |= _KDISPATCH_ITEM_FLAG_CANCELLED;
             
@@ -538,6 +623,7 @@ static void _kdispatch_do_cancel_item(kdispatch_t _Nonnull self, kdispatch_item_
                 case _KDISPATCH_TYPE_CONV_ITEM:
                     deque_for_each(&self->workers, struct kdispatch_worker, it,
                         if (_kdispatch_worker_withdraw_item(it, item)) {
+                            _kdispatch_retire_item(self, item);
                             break;
                         }
                     )
@@ -578,8 +664,9 @@ void kdispatch_cancel(kdispatch_t _Nonnull self, int flags, kdispatch_item_func_
     mtx_lock(&self->mutex);
     kdispatch_worker_t wp = _kdispatch_worker_current();
 
-    if (wp && wp->current_item && _kdispatch_item_has_func(wp->current_item, func, arg)) {
-        _kdispatch_do_cancel_item(wp->owner, wp->current_item);
+    // Only look at the current item if the caller is a worker of 'self'
+    if (wp && wp->owner == self && wp->current_item && _kdispatch_item_has_func(wp->current_item, func, arg)) {
+        _kdispatch_do_cancel_item(self, wp->current_item);
     }
     else {
         kdispatch_timer_t timer = _kdispatch_find_timer(self, func, arg);
@@ -608,7 +695,7 @@ bool kdispatch_current_item_cancelled(void)
 bool kdispatch_item_cancelled(kdispatch_t _Nonnull self, kdispatch_item_t _Nonnull item)
 {
     mtx_lock(&self->mutex);
-    const bool r = (item->state == KDISPATCH_STATE_CANCELLED) ? true : false;
+    const bool r = (item->state == KDISPATCH_STATE_CANCELLED || (item->flags & _KDISPATCH_ITEM_FLAG_CANCELLED) != 0) ? true : false;
     mtx_unlock(&self->mutex);
     return r;
 }
@@ -704,62 +791,81 @@ void kdispatch_concurrency_info(kdispatch_t _Nonnull self, kdispatch_concurrency
 
 errno_t kdispatch_name(kdispatch_t _Nonnull self, char* _Nonnull buf, size_t buflen)
 {
-    decl_try_err();
-
-    mtx_lock(&self->mutex);
+    // The name is constant over the lifetime of the dispatcher. We don't take
+    // the lock because this function is also called from the fatal exception
+    // path, where the lock may be held by the vcpu that crashed.
     const size_t len = strlen(self->name);
 
     if (buflen == 0) {
-        throw(EINVAL);
+        return EINVAL;
     }
     if (buflen < (len + 1)) {
-        throw(ERANGE);
+        return ERANGE;
     }
     memcpy(buf, self->name, len + 1);
 
-catch:
-    mtx_unlock(&self->mutex);
-    return err;
+    return EOK;
 }
 
 
 errno_t kdispatch_suspend(kdispatch_t _Nonnull self)
 {
     decl_try_err();
+    const kdispatch_worker_t wp = _kdispatch_worker_current();
+
+    // A worker of 'self' would wait forever for itself to suspend
+    if (wp && wp->owner == self) {
+        return EDEADLK;
+    }
+
 
     mtx_lock(&self->mutex);
 
-    if (self->state < _DISPATCHER_STATE_TERMINATING) {
-        self->suspension_count++;
-        if (self->suspension_count == 1) {
-            if (self->state == _DISPATCHER_STATE_ACTIVE) {
-                self->state = _DISPATCHER_STATE_SUSPENDING;
-            }
-
-
-            // Wait for all workers to have reached suspended state before we
-            // switch the dispatcher to suspended state
-            for (;;) {
-                bool hasStillActiveWorker = false;
-
-                deque_for_each(&self->workers, struct kdispatch_worker, it,
-                    if (!it->is_suspended) {
-                        hasStillActiveWorker = true;
-                        break;
-                    }
-                )
-
-                if (!hasStillActiveWorker) {
-                    self->state = _DISPATCHER_STATE_SUSPENDED;
-                    break;
-                }
-
-                cnd_wait(&self->cond, &self->mutex);
-            }
-        }
+    if (self->state >= _DISPATCHER_STATE_TERMINATING) {
+        mtx_unlock(&self->mutex);
+        return ETERMINATED;
     }
-    else {
-        err = ETERMINATED;
+
+    self->suspension_count++;
+    if (self->state == _DISPATCHER_STATE_ACTIVE) {
+        self->state = _DISPATCHER_STATE_SUSPENDING;
+
+        // Wake up idle workers so that they notice the state change
+        _kdispatch_wakeup_all_workers(self);
+    }
+
+
+    // Wait for all workers to have reached suspended state before we switch
+    // the dispatcher to suspended state
+    for (;;) {
+        if (self->state >= _DISPATCHER_STATE_TERMINATING) {
+            // The dispatcher has been terminated while we were waiting
+            self->suspension_count--;
+            err = ETERMINATED;
+            break;
+        }
+        if (self->state == _DISPATCHER_STATE_SUSPENDED) {
+            break;
+        }
+
+
+        bool hasStillActiveWorker = false;
+
+        deque_for_each(&self->workers, struct kdispatch_worker, it,
+            if (!it->is_suspended) {
+                hasStillActiveWorker = true;
+                break;
+            }
+        )
+
+        if (!hasStillActiveWorker) {
+            self->state = _DISPATCHER_STATE_SUSPENDED;
+            // Wake up other kdispatch_suspend() callers that are waiting
+            cnd_broadcast(&self->cond);
+            break;
+        }
+
+        cnd_wait(&self->cond, &self->mutex);
     }
 
     mtx_unlock(&self->mutex);
@@ -798,24 +904,35 @@ void kdispatch_terminate(kdispatch_t _Nonnull self, int flags)
                 _kdispatch_worker_drain(it);
             )
         }
-        // Timers are drained no matter what
+        // Timers and signal monitors are drained no matter what
         _kdispatch_drain_timers(self);
+        _kdispatch_drain_signal_items(self);
 
 
-        // Wake up all workers to inform them about the state change
+        // Wake up all workers to inform them about the state change and
+        // kdispatch_suspend() callers that may be waiting for the workers
         _kdispatch_wakeup_all_workers(self);
+        cnd_broadcast(&self->cond);
     }
     mtx_unlock(&self->mutex);
 
 
+    // kdispatch_await_termination() returns EDEADLK if we are called from a
+    // worker of 'self'. Termination continues asynchronously in this case
     if (isAwaitable && (flags & KDISPATCH_TERMINATE_AWAIT_ALL) == KDISPATCH_TERMINATE_AWAIT_ALL) {
-        kdispatch_await_termination(self);
+        (void)kdispatch_await_termination(self);
     }
 }
 
 errno_t kdispatch_await_termination(kdispatch_t _Nonnull self)
 {
     decl_try_err();
+    const kdispatch_worker_t wp = _kdispatch_worker_current();
+
+    // A worker of 'self' would wait forever for itself to exit
+    if (wp && wp->owner == self) {
+        return EDEADLK;
+    }
 
     mtx_lock(&self->mutex);
     switch (self->state) {
