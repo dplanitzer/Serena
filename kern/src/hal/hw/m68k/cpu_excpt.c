@@ -171,6 +171,12 @@ static uintptr_t get_fault_addr(int cpu_family, const excpt_frame_t* _Nonnull ef
             return efp->pc;
 
         case 0x2:
+            if (excpt_frame_ishw(efp) && excpt_frame_getvecnum(efp) == CPU_VEC_ADR_ERR) {
+                // MC68040, MC68060: the address field holds the branch target
+                // address with A0 cleared [MC68060UM, p8-7]. Return the odd
+                // address that the CPU tried to fetch from
+                return efp->u.f2.addr | 1;
+            }
             return efp->u.f2.addr;
 
         case 0x3:
@@ -185,6 +191,13 @@ static uintptr_t get_fault_addr(int cpu_family, const excpt_frame_t* _Nonnull ef
                 return efp->u.f4_line_f.pcFaultedInstr;
             }
             else if (cpu_family >= CPU_FAMILY_68060) {
+                if (excpt_frame_getvecnum(efp) == CPU_VEC_LINE_F) {
+                    // Floating-point disabled exception (MC68LC060, MC68EC060
+                    // or FPU disabled). SP+8 holds the effective address of
+                    // the memory operand and SP+12 the PC of the faulted FP
+                    // instruction [MC68060UM, p8-9]. Same as the 68040 case
+                    return efp->u.f4_line_f.pcFaultedInstr;
+                }
                 return efp->u.f4_access_error.faddr;
             }
             else {
@@ -576,6 +589,23 @@ void cpu_exception_return(struct vcpu* _Nonnull vp, int excpt_hand_ret)
     // the process if that's not possible because it would just fault again.
     if ((ef_format == 0xA || ef_format == 0xB) && !is_pc_changed) {
         if (!complete_bus_fault_020(efp, vp->excpt_state.cpu_code)) {
+            Process_Terminate(vp->proc, WAIT_REASON_EXCEPTION, ecode);
+            /* NOT REACHED */
+        }
+    }
+
+    // Continuing at the same PC is not possible in these cases because the CPU
+    // would just take the same exception again:
+    // - MC68040, MC68060: address error. The stacked PC points to the instruction
+    //   that caused the address error [MC68060UM, p8-7]
+    // - MC68060: access error. The 68060 is a restart machine and the RTE
+    //   restarts the faulted instruction [MC68060UM, p8-21, p8-25]. Note that
+    //   a branch prediction error that is the only error never gets here
+    if (!is_pc_changed && excpt_frame_ishw(efp)) {
+        const int vecnum = excpt_frame_getvecnum(efp);
+
+        if ((ef_format == 2 && vecnum == CPU_VEC_ADR_ERR)
+            || (ef_format == 4 && vecnum == CPU_VEC_BUS_ERR)) {
             Process_Terminate(vp->proc, WAIT_REASON_EXCEPTION, ecode);
             /* NOT REACHED */
         }
