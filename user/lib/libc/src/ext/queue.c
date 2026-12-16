@@ -59,4 +59,7 @@ void queue_remove(queue_t* _Nonnull q, queue_node_t* _Nullable prev, queue_node_
     else {
         prev->next = node->next;
     }
+
+    // Like queue_remove_first() and deque_remove(): no stale link to the queue
+    node->next = NULL;
 }

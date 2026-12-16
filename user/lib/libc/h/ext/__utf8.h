@@ -44,7 +44,7 @@ typedef struct __utf8_state {
 } __utf8_state_t;
 
 #define __utf8_state_init(__st) \
-(__st)->cp = 0; (__st)->lead = 0; (__st)->need = 0; (__st)->seen = 0; (__st)->reserved = 0
+do { (__st)->cp = 0; (__st)->lead = 0; (__st)->need = 0; (__st)->seen = 0; (__st)->reserved = 0; } while (0)
 
 // True if no incomplete character is pending
 #define __utf8_state_isinitial(__st) \

@@ -27,15 +27,17 @@ __CPP_BEGIN
 #endif
 
 
+// All conversions return the fixed-width unsigned type, on the byte-swapping and
+// on the identity path.
 #ifdef __BYTE_ORDER_BIG__
 
-#define htobe16(__w) (__w)
-#define htobe32(__w) (__w)
-#define htobe64(__w) (__w)
+#define htobe16(__w) ((uint16_t)(__w))
+#define htobe32(__w) ((uint32_t)(__w))
+#define htobe64(__w) ((uint64_t)(__w))
 
-#define be16toh(__w) (__w)
-#define be32toh(__w) (__w)
-#define be64toh(__w) (__w)
+#define be16toh(__w) ((uint16_t)(__w))
+#define be32toh(__w) ((uint32_t)(__w))
+#define be64toh(__w) ((uint64_t)(__w))
 
 
 #define htole16(__w) bswap_16(__w)
@@ -57,13 +59,13 @@ __CPP_BEGIN
 #define be64toh(__w) bswap_64(__w)
 
 
-#define htole16(__w) (__w)
-#define htole32(__w) (__w)
-#define htole64(__w) (__w)
+#define htole16(__w) ((uint16_t)(__w))
+#define htole32(__w) ((uint32_t)(__w))
+#define htole64(__w) ((uint64_t)(__w))
 
-#define le16toh(__w) (__w)
-#define le32toh(__w) (__w)
-#define le64toh(__w) (__w)
+#define le16toh(__w) ((uint16_t)(__w))
+#define le32toh(__w) ((uint32_t)(__w))
+#define le64toh(__w) ((uint64_t)(__w))
 
 #endif
 

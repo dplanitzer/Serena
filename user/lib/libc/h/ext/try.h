@@ -26,7 +26,9 @@ _Noreturn extern void _Try_bang_failed0(void);
 #endif
 
 
-// Macros to detect errors and to jump to the 'failed:' label if an error is detected.
+// Macros to detect errors and to jump to the 'catch' label if an error is
+// detected. The statement macros are wrapped in do { } while (0) so that they
+// behave like a single statement after an if without braces or before an else.
 
 // Declares an error variable 'err' which is assigned to by the try_xxx macros
 // and available at the 'catch' label
@@ -39,33 +41,34 @@ _Noreturn extern void _Try_bang_failed0(void);
 // time 'recovering' from a failure will simply mean to abort the system call
 // and to return to user space. The application will then need to figure out
 // how to proceed.
-#define _Try(f)              if ((err = (f)) != EOK) goto catch
+#define _Try(f)              do { if ((err = (f)) != EOK) { goto catch; } } while (0)
 
 // Go to the 'catch' label if 'f' returns a NULL pointer. The pointer is stored
 // in the variable 'p'. 'e' is the error that should be assigned to 'err'
-#define _Try_null(p, f, e)   if ((p = (f)) == NULL) { err = (e); goto catch; }
+#define _Try_null(p, f, e)   do { if (((p) = (f)) == NULL) { err = (e); goto catch; } } while (0)
 
 // Halt the machine if the function 'f' does not return EOK. Use this instead of
 // 'try' if you are calling a failable function but based on the design of the
 // code the function you call should never fail in actual reality.
 #if __TRY_BANG_LOD == 1
-#define _Try_bang(f)         { const errno_t _err_ = (f);  if (_err_ != EOK) { _Try_bang_failed1(__LINE__, __func__, _err_); }}
+#define _Try_bang(f)         do { const errno_t _err_ = (f);  if (_err_ != EOK) { _Try_bang_failed1(__LINE__, __func__, _err_); } } while (0)
 #elif __TRY_BANG_LOD == 2
-#define _Try_bang(f)         { const errno_t _err_ = (f);  if (_err_ != EOK) { _Try_bang_failed2(__FILE__, __LINE__, __func__, _err_); }}
+#define _Try_bang(f)         do { const errno_t _err_ = (f);  if (_err_ != EOK) { _Try_bang_failed2(__FILE__, __LINE__, __func__, _err_); } } while (0)
 #else
-#define _Try_bang(f)         { const errno_t _err_ = (f);  if (_err_ != EOK) { _Try_bang_failed0(); }}
+#define _Try_bang(f)         do { const errno_t _err_ = (f);  if (_err_ != EOK) { _Try_bang_failed0(); } } while (0)
 #endif
 
 // Set 'err' to the given error and go to the 'catch' label if the given pointer
 // is null. Otherwise fall through to the next statement.
-#define _Throw_ifnull(p, e)  if ((p) == NULL) { err = (e); goto catch; }
+#define _Throw_ifnull(p, e)  do { if ((p) == NULL) { err = (e); goto catch; } } while (0)
 
 // Set 'err' to the given error and go to the 'catch' label if the given error
-// is not EOK. Otherwise fall through to the next statement.
-#define _Throw_iferr(e)  if ((e) != EOK) { err = (e); goto catch; }
+// is not EOK. Otherwise fall through to the next statement. 'e' is evaluated
+// once.
+#define _Throw_iferr(e)  do { const errno_t _err_ = (e);  if (_err_ != EOK) { err = _err_; goto catch; } } while (0)
 
 // Set 'err' to the given error and go to the 'catch' label.
-#define _Throw(e)            {err = (e); goto catch;}
+#define _Throw(e)            do { err = (e); goto catch; } while (0)
 
 
 #ifndef __cplusplus

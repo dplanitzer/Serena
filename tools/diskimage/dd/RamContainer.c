@@ -183,7 +183,7 @@ static errno_t _RamContainer_Create(const dd_disk_params_t* _Nonnull params, Ram
         return ENOMEM;
     }
 
-    self->blockShift = log2_sz(params->blockSize);
+    self->blockShift = log2_ceil_sz(params->blockSize);
     self->blockMask = params->blockSize - 1;
     self->lowestWrittenToLba = ~0;
     self->highestWrittenToLba = 0;

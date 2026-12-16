@@ -28,21 +28,23 @@
 
 __CPP_BEGIN
 
+// The multi-statement macros are wrapped in do { } while (0) so that they
+// behave like a single statement after an if without braces.
 #define nanotime_from(__ts, __seconds, __nanoseconds) \
-(__ts)->tv_sec = (__seconds); \
-(__ts)->tv_nsec = (__nanoseconds)
+do { (__ts)->tv_sec = (__seconds); (__ts)->tv_nsec = (__nanoseconds); } while (0)
 
 #define nanotime_from_sec(__ts, __seconds) \
-(__ts)->tv_sec = (__seconds); \
-(__ts)->tv_nsec = 0l
+do { (__ts)->tv_sec = (__seconds); (__ts)->tv_nsec = 0l; } while (0)
 
+// Negative millisecond or microsecond values give NANOTIME_ZERO
 extern void nanotime_from_ms(nanotime_t* _Nonnull ts, mseconds_t millis);
 extern void nanotime_from_us(nanotime_t* _Nonnull ts, useconds_t micros);
 
 
-extern mseconds_t nanotime_ms(nanotime_t* _Nonnull ts);
-extern useconds_t nanotime_us(nanotime_t* _Nonnull ts);
-extern int64_t nanotime_ns(nanotime_t* _Nonnull ts);
+// Results that don't fit into the return type saturate to LONG_MAX
+extern mseconds_t nanotime_ms(const nanotime_t* _Nonnull ts);
+extern useconds_t nanotime_us(const nanotime_t* _Nonnull ts);
+extern int64_t nanotime_ns(const nanotime_t* _Nonnull ts);
 
 
 #define nanotime_isset(__ts) \
@@ -53,12 +55,10 @@ extern int64_t nanotime_ns(nanotime_t* _Nonnull ts);
 
 
 #define nanotime_set(__ts, __oth) \
-(__ts)->tv_sec = (__oth)->tv_sec; \
-(__ts)->tv_nsec = (__oth)->tv_nsec
+do { (__ts)->tv_sec = (__oth)->tv_sec; (__ts)->tv_nsec = (__oth)->tv_nsec; } while (0)
 
 #define nanotime_clear(__ts) \
-(__ts)->tv_sec = 0; \
-(__ts)->tv_nsec = 0
+do { (__ts)->tv_sec = 0; (__ts)->tv_nsec = 0; } while (0)
 
 
 #define nanotime_eq(__t0, __t1) \

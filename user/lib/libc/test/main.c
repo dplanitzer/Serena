@@ -18,6 +18,9 @@
 // atomic
 extern void atomic_test(int argc, char *argv[]);
 
+// bit
+extern void bit_test(int argc, char *argv[]);
+
 // ckd
 extern void ckd_test(int argc, char *argv[]);
 
@@ -68,6 +71,9 @@ extern void memset_test(int argc, char *argv[]);
 
 // mtx
 extern void mtx_test(int argc, char *argv[]);
+
+// nanotime
+extern void nanotime_test(int argc, char *argv[]);
 
 // pipe
 extern void pipe_test(int argc, char *argv[]);
@@ -159,6 +165,8 @@ typedef struct test {
 static const test_t gTests[] = {
     {"atomic", atomic_test, false},
 
+    {"bit", bit_test, false},
+
     {"ckd", ckd_test, false},
 
     {"console", interactive_console_test, false},
@@ -195,6 +203,8 @@ static const test_t gTests[] = {
     {"memset", memset_test, false},
 
     {"mtx", mtx_test, true},
+
+    {"nanotime", nanotime_test, false},
 
     {"pipe", pipe_test, false},
     {"pipe2", pipe2_test, true},

@@ -7,9 +7,11 @@
 //
 
 #include <ext/bit.h>
+#include <limits.h>
 
 
 #if !defined(__M68K__)
+#if ULONG_MAX == 0xffffffffUL
 // Based on the book Hacker's Delight, 2nd Edition by Henry S Warren, Jr.
 unsigned int leading_zeros_ul(unsigned long val)
 {
@@ -25,6 +27,22 @@ unsigned int leading_zeros_ul(unsigned long val)
     
     return n;
 }
+#else
+// Any other width of unsigned long
+unsigned int leading_zeros_ul(unsigned long val)
+{
+    const unsigned long topBit = ~(~0ul >> 1);
+    unsigned int n = 0;
+
+    if (val == 0) return (unsigned int)(sizeof(unsigned long) * CHAR_BIT);
+    while ((val & topBit) == 0) {
+        val <<= 1;
+        n++;
+    }
+
+    return n;
+}
+#endif
 
 unsigned int leading_ones_ul(unsigned long val)
 {

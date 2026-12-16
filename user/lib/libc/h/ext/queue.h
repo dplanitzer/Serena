@@ -31,32 +31,40 @@ typedef struct queue_t {
 #define QUEUE_NODE_INIT (queue_node_t){NULL}
 #define QUEUE_INIT      (queue_t){NULL, NULL}
 
+// The multi-statement macros are wrapped in do { } while (0) so that they
+// behave like a single statement after an if without braces or before an else.
 #define _queue_add_first(q, node) \
-(node)->next = (q)->first; \
-(q)->first = (node); \
-if ((q)->last == NULL) { \
-    (q)->last = node; \
-}
+do { \
+    (node)->next = (q)->first; \
+    (q)->first = (node); \
+    if ((q)->last == NULL) { \
+        (q)->last = (node); \
+    } \
+} while (0)
 
 #define _queue_add_last(q, node) \
-(node)->next = NULL; \
-if ((q)->last) { \
-    (q)->last->next = node; \
-} \
-(q)->last = node; \
-if ((q)->first == NULL) { \
-    (q)->first = node; \
-}
+do { \
+    (node)->next = NULL; \
+    if ((q)->last) { \
+        (q)->last->next = (node); \
+    } \
+    (q)->last = (node); \
+    if ((q)->first == NULL) { \
+        (q)->first = (node); \
+    } \
+} while (0)
 
 #define _queue_remove_first(q) \
-if ((q)->first) { \
-    queue_node_t* __fnp = (q)->first; \
-    if ((q)->last == __fnp) { \
-        (q)->last = NULL; \
+do { \
+    if ((q)->first) { \
+        queue_node_t* __fnp = (q)->first; \
+        if ((q)->last == __fnp) { \
+            (q)->last = NULL; \
+        } \
+        (q)->first = __fnp->next; \
+        __fnp->next = NULL; \
     } \
-    (q)->first = __fnp->next; \
-    __fnp->next = NULL; \
-}
+} while (0)
 
 
 extern void queue_add_first(queue_t* _Nonnull q, queue_node_t* _Nonnull node);
@@ -75,7 +83,7 @@ void queue_remove(queue_t* _Nonnull q, queue_node_t* _Nullable prev, queue_node_
 ((__q)->first == NULL)
 
 #define queue_node_as(__qe_ptr, __qe_field_name, __type) \
-(struct __type*) (((char*)__qe_ptr) - offsetof(struct __type, __qe_field_name))
+((struct __type*) (((char*)(__qe_ptr)) - offsetof(struct __type, __qe_field_name)))
 
 // Iterates all elements of the given queue. Guarantees that the closure may call
 // free on 'it' without ill effect. The iteration will continue until the end of
@@ -125,7 +133,7 @@ extern deque_node_t* _Nullable deque_remove_last(deque_t* _Nonnull dq);
 ((__dq)->first == NULL)
 
 #define deque_node_as(__qe_ptr, __qe_field_name, __type) \
-(struct __type*) (((char*)__qe_ptr) - offsetof(struct __type, __qe_field_name))
+((struct __type*) (((char*)(__qe_ptr)) - offsetof(struct __type, __qe_field_name)))
 
 
 // Iterates all elements of the given deque. Guarantees that the closure may call

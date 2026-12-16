@@ -53,7 +53,7 @@ errno_t RamDisk_Create(const char* _Nonnull name, size_t sectorSize, scnt_t sect
     try(DiskDriver_Create(class(RamDisk), 0, g_cats, &drvi, (IODriverRef*)&self));
     self->extentSectorCount = __min(extentSectorCount, sectorCount);
     self->sectorCount = sectorCount;
-    self->sectorShift = log2_sz(sectorSize);
+    self->sectorShift = log2_ceil_sz(sectorSize);
     self->sectorSize = sectorSize;
     self->fillByte = 0;
     strncpy(self->name, name, MAX_NAME_LENGTH);
