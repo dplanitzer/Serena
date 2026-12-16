@@ -190,6 +190,11 @@ static errno_t _proc_name(ProcessRef _Nonnull self, char* _Nonnull buf, size_t b
     return strtobuf(buf, bufSize, (fname) ? fname : "");
 }
 
+errno_t Process_GetNameUnlocked(ProcessRef _Nonnull self, char* _Nonnull buf, size_t bufSize)
+{
+    return _proc_name(self, buf, bufSize);
+}
+
 errno_t Process_GetProperty(ProcessRef _Nonnull self, int flavor, char* _Nonnull buf, size_t bufSize)
 {
     decl_try_err();

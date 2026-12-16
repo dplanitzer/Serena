@@ -35,8 +35,3 @@ char * _Nullable itoa(int val, char * _Nonnull buf, int radix)
     }
     return buf;
 }
-
-char * _Nullable ltoa(long val, char * _Nonnull buf, int radix)
-{
-    return itoa(val, buf, radix);
-}

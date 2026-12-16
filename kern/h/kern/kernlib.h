@@ -46,26 +46,24 @@ __CPP_BEGIN
 
 // Size constructors
 #define SIZE_GB(x)  ((unsigned long)(x) * 1024ul * 1024ul * 1024ul)
-#define SIZE_MB(x)  ((long)(x) * 1024 * 1024)
-#define SIZE_KB(x)  ((long)(x) * 1024)
+#define SIZE_MB(x)  ((unsigned long)(x) * 1024ul * 1024ul)
+#define SIZE_KB(x)  ((unsigned long)(x) * 1024ul)
 
 
 _Noreturn extern void fatal(const char* _Nonnull format, ...);
 _Noreturn extern void vfatal(const char* _Nonnull format, va_list ap);
 _Noreturn extern void fatalError(const char* _Nonnull filename, int line, int err);
-_Noreturn extern void fatalAbort(const char* _Nonnull filename, int line);
+_Noreturn extern void fatalAbort(const char* _Nonnull funcname, int line);
 _Noreturn extern void _fatalException(void* _Nonnull ksp);
 
 #define abort() fatalAbort(__func__, __LINE__)
 
 
+// Converts 'val' to a NUL terminated string in 'buf'. 'radix' must be 2, 8, 10
+// or 16. Radix 10 produces a signed representation, the other radixes an unsigned
+// one. 'buf' must be at least DIGIT_BUFFER_CAPACITY bytes big. Returns 'buf' on
+// success and NULL if 'radix' is not supported.
 extern char * _Nullable itoa(int val, char * _Nonnull buf, int radix);
-extern char * _Nullable ltoa(long val, char * _Nonnull buf, int radix);
-
-extern char * _Nullable utoa(unsigned int val, char * _Nonnull buf, int radix);
-extern char * _Nullable ultoa(unsigned long val, char * _Nonnull buf, int radix);
-
-extern long strtol(const char * _Restrict str, char ** _Restrict str_end, int base);
 
 // 'bufSize' is max string length + 1. All of 'src' has to fit in 'bufSize'.
 // Returns EOK on success; EINVAL if 'bufSize' < 1 and ERANGE if 'src' doesn't
@@ -73,8 +71,10 @@ extern long strtol(const char * _Restrict str, char ** _Restrict str_end, int ba
 extern errno_t strtobuf(char* _Nonnull buf, size_t bufSize, const char* _Nonnull src);
 
 
-// Required minimum size is (string length byte + sign byte + longest digit sequence + 1 NUL byte) -> 1 + 64 (binary 64bit) + 1 + 1 = 25 bytes
-// A digit string is generated in a canonical representation: string length, sign, digits ..., NUL
+// Recommended size of a buffer for a digit string produced by itoa(). Big enough
+// for the longest possible digit string of a 64bit integer value: sign byte +
+// longest digit sequence (64 binary digits) + NUL byte = 66 bytes (rounded up).
+// itoa() itself needs at most 1 + 32 + 1 = 34 bytes.
 #define DIGIT_BUFFER_CAPACITY 67
 
 __CPP_END

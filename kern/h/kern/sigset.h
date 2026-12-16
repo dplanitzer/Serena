@@ -1,6 +1,6 @@
 //
 //  kern/sigset.h
-//  libc
+//  kernel
 //
 //  Created by Dietmar Planitzer on 9/22/25.
 //  Copyright © 2025 Dietmar Planitzer. All rights reserved.

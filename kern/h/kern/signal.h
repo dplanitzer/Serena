@@ -1,6 +1,6 @@
 //
 //  kern/signal.h
-//  libc
+//  kernel
 //
 //  Created by Dietmar Planitzer on 5/03/26.
 //  Copyright © 2026 Dietmar Planitzer. All rights reserved.

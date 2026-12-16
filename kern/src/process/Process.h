@@ -106,6 +106,11 @@ extern errno_t Process_SetSchedParam(ProcessRef _Nonnull self, int type, const i
 // Returns a copy of a specific process property.
 extern errno_t Process_GetProperty(ProcessRef _Nonnull self, int flavor, char* _Nonnull buf, size_t bufSize);
 
+// Returns a copy of the process name without taking the process lock. Only meant
+// to be used by the fatal error path where the lock may be held by the vcpu that
+// crashed. The result is best-effort.
+extern errno_t Process_GetNameUnlocked(ProcessRef _Nonnull self, char* _Nonnull buf, size_t bufSize);
+
 // Returns a copy of the receiver's information.
 extern errno_t Process_GetInfo(ProcessRef _Nonnull self, int flavor, proc_info_ref _Nonnull info);
 

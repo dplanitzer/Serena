@@ -34,4 +34,10 @@ extern void Console_GetCursorPosition(ConsoleRef _Nonnull self, con_cursor_t* _N
 extern errno_t Console_Read(ConsoleRef _Nonnull self, fd_flags_t flags, void* _Nonnull pBuffer, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead);
 extern errno_t Console_Write(ConsoleRef _Nonnull self, fd_flags_t flags, const void* _Nonnull pBuffer, ssize_t nBytesToWrite, ssize_t* _Nonnull nOutBytesWritten);
 
+// Writes the given bytes to the console without taking the console lock and
+// without updating the text cursor visuals. Only meant to be used by the fatal
+// error path, where the lock may be held by the vcpu that crashed, with IRQs
+// masked.
+extern void Console_WriteUnlocked(ConsoleRef _Nonnull self, const void* _Nonnull pBuffer, ssize_t nBytesToWrite);
+
 #endif /* Console_h */

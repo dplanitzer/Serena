@@ -8,6 +8,7 @@
 
 #include <assert.h>
 #include <hal/cpu.h>
+#include <hal/irq.h>
 #include <kern/kernlib.h>
 #include <kern/log.h>
 #include <kdispatch/kdispatch.h>
@@ -17,15 +18,21 @@
 
 _Noreturn void vfatal(const char* _Nonnull format, va_list ap)
 {
-    vprintf(format, ap);
-    
-    if (log_switch_to_console()) {
+    // We may have been called from an interrupt handler, the scheduler or while
+    // holding some lock. So we mask all IRQs to prevent any further context
+    // switches and we don't take any locks from here on.
+    irq_set_mask(IRQ_MASK_ALL);
+
+    if (log_panic()) {
+        log_panic_vprintf(format, ap);
         cpu_halt();
     }
     else {
-        const char** p = NULL;
+        log_panic_vprintf(format, ap);
 
-        *p = log_buffer();
+        // Store a pointer to the (NUL terminated) panic message at address 0
+        // so that it can be found in a memory dump.
+        *(const char* volatile *)0 = log_buffer();
         cpu_non_recoverable_error(0x039e);
     }
     /* NOT REACHED */
@@ -44,9 +51,9 @@ _Noreturn void fatalError(const char* _Nonnull filename, int line, int err)
     fatal("Fatal Error: %d at %s:%d", err, filename, line);
 }
 
-_Noreturn void fatalAbort(const char* _Nonnull filename, int line)
+_Noreturn void fatalAbort(const char* _Nonnull funcname, int line)
 {
-    fatal("Abort: %s:%d", filename, line);
+    fatal("Abort: %s:%d", funcname, line);
 }
 
 void _Assert_failed0(void)
@@ -57,19 +64,16 @@ void _Assert_failed0(void)
 void _Assert_failed1(int lineno, const char* _Nonnull _Restrict funcname)
 {
     fatal("%s:%d: assertion failed.\n", funcname, lineno);
-    abort();
 }
 
 void _Assert_failed2(int lineno, const char* _Nonnull _Restrict funcname, const char* _Nonnull _Restrict expr)
 {
     fatal("%s:%d: assertion '%s' failed.\n", funcname, lineno, expr);
-    abort();
 }
 
 void _Assert_failed3(const char* _Nonnull _Restrict filename, int lineno, const char* _Nonnull _Restrict funcname, const char* _Nonnull _Restrict expr)
 {
     fatal("%s:%s:%d: assertion '%s' failed.\n", filename, funcname, lineno, expr);
-    abort();
 }
 
 _Noreturn void _Try_bang_failed1(int lineno, const char* _Nonnull funcname, errno_t err)
@@ -89,6 +93,9 @@ _Noreturn void _Try_bang_failed0(void)
 
 _Noreturn void _fatalException(void* _Nonnull ksp)
 {
+    // Mask IRQs while we collect information about the crashed vcpu (see vfatal())
+    irq_set_mask(IRQ_MASK_ALL);
+
     vcpu_t vp = vcpu_current();
     const cpu_full_state_t* sa = vp->excpt_sa;
     excpt_frame_t* efp = (excpt_frame_t*)&sa->b.ef;
@@ -101,14 +108,15 @@ _Noreturn void _fatalException(void* _Nonnull ksp)
     static char dq_nam[KDISPATCH_MAX_NAME_LENGTH + 1];
     static char proc_name[32 + 1];
 
+    // Neither function takes a lock. The lock may be held by the crashed vcpu
     if (dq) {
         kdispatch_name(dq, dq_nam, KDISPATCH_MAX_NAME_LENGTH + 1);
     }
-    Process_GetProperty(vp->proc, PROC_PROP_NAME, proc_name, sizeof(proc_name));
+    Process_GetNameUnlocked(vp->proc, proc_name, sizeof(proc_name));
 
 
     fatal(
-        "\033[?25l\nException %hhx Format %hhx From %s  \n"
+        "\033[?25l\nException %hx Format %hhx From %s  \n"
         "\n"
         "D0 %08lx D1 %08lx D2 %08lx D3 %08lx  \n"
         "D4 %08lx D5 %08lx D6 %08lx D7 %08lx  \n"
@@ -120,23 +128,23 @@ _Noreturn void _fatalException(void* _Nonnull ksp)
         "EXCPT @ %08lx  \n"
         "FAULT @ %08lx  \n"
         "\n"
-        "VCPU %08lx id=%d grp=%d  \n"
+        "VCPU %08lx id=%u grp=%u  \n"
         "PROC %08lx id=%d name=\"%s\"  \n"
         "DISP %08lx name=\"%s\"  ",
         excpt_frame_getvecnum(efp),
         excpt_frame_getformat(efp),
         (is_user) ? "USR" : "KERN",
 
-        sa->b.d[0], sa->b.d[1], sa->b.d[2], sa->b.d[3],
-        sa->b.d[4], sa->b.d[5], sa->b.d[6], sa->b.d[7],
-        sa->b.a[0], sa->b.a[1], sa->b.a[2], sa->b.a[3],
-        sa->b.a[4], sa->b.a[5], sa->b.a[6], sp,
-        excpt_frame_getpc(efp), excpt_frame_getsr(efp),
-        (is_user) ? "USTK" : "KSTK", stk_base, stk_initial,
-        efp,
-        vp->excpt_state.fault_addr,
-        vp, vp->id, vp->group_id,
-        vp->proc, Process_GetId(vp->proc), proc_name,
-        dq, (dq) ? dq_nam : ""
+        (unsigned long)sa->b.d[0], (unsigned long)sa->b.d[1], (unsigned long)sa->b.d[2], (unsigned long)sa->b.d[3],
+        (unsigned long)sa->b.d[4], (unsigned long)sa->b.d[5], (unsigned long)sa->b.d[6], (unsigned long)sa->b.d[7],
+        (unsigned long)sa->b.a[0], (unsigned long)sa->b.a[1], (unsigned long)sa->b.a[2], (unsigned long)sa->b.a[3],
+        (unsigned long)sa->b.a[4], (unsigned long)sa->b.a[5], (unsigned long)sa->b.a[6], (unsigned long)sp,
+        (unsigned long)excpt_frame_getpc(efp), excpt_frame_getsr(efp),
+        (is_user) ? "USTK" : "KSTK", (unsigned long)stk_base, (unsigned long)stk_initial,
+        (unsigned long)efp,
+        (unsigned long)vp->excpt_state.fault_addr,
+        (unsigned long)vp, vp->id, vp->group_id,
+        (unsigned long)vp->proc, Process_GetId(vp->proc), proc_name,
+        (unsigned long)dq, (dq) ? dq_nam : ""
     );
 }

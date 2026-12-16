@@ -78,7 +78,7 @@ typedef unsigned int sigset_t;
 #define SIG_USER_MAX    SIG_USER_16
 
 
-#define sig_bit(__signo) (1 << ((__signo) - 1))
+#define sig_bit(__signo) (1u << ((__signo) - 1))
 
 
 #define SIG_TARGET_VCPU             0   /* specific vcpu inside this process */

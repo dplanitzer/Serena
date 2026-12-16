@@ -52,9 +52,15 @@ static errno_t create_allocator(mem_layout_t* _Nonnull pMemLayout, char* _Nonnul
     lsta_t pAllocator = NULL;
     mem_desc_t adjusted_md;
 
-    // Skip over memory regions that are below the kernel heap bottom
-    while (i < pMemLayout->desc_count && 
-        (pMemLayout->desc[i].upper < pInitialHeapBottom || (pMemLayout->desc[i].upper >= pInitialHeapBottom && pMemLayout->desc[i].type != memoryType))) {
+    // Find the first memory region of type 'memoryType' that overlaps the initial
+    // kernel heap range [pInitialHeapBottom, pInitialHeapTop). Note that the
+    // boot allocator may have left memory regions entirely above the heap top
+    while (i < pMemLayout->desc_count) {
+        const mem_desc_t* md = &pMemLayout->desc[i];
+
+        if (md->type == memoryType && md->upper > pInitialHeapBottom && md->lower < pInitialHeapTop) {
+            break;
+        }
         i++;
     }
     if (i == pMemLayout->desc_count) {
@@ -74,7 +80,9 @@ static errno_t create_allocator(mem_layout_t* _Nonnull pMemLayout, char* _Nonnul
     while (i < pMemLayout->desc_count && pMemLayout->desc[i].lower < pInitialHeapTop) {
         if (pMemLayout->desc[i].type == memoryType) {
             adjusted_md = adjusted_memory_descriptor(&pMemLayout->desc[i], pInitialHeapBottom, pInitialHeapTop);
-            try(__lsta_add_memregion(pAllocator, &adjusted_md));
+            if (adjusted_md.lower < adjusted_md.upper) {
+                try(__lsta_add_memregion(pAllocator, &adjusted_md));
+            }
         }
         i++;
     }
@@ -137,8 +145,10 @@ void kfree(void* _Nullable ptr)
     err = __lsta_dealloc(gUnifiedMemory, ptr);
 
     if (err == ENOTBLK && gCpuOnlyMemory) {
-        try_bang(__lsta_dealloc(gCpuOnlyMemory, ptr));
-    } else if (err != EOK) {
+        err = __lsta_dealloc(gCpuOnlyMemory, ptr);
+    }
+    if (err != EOK) {
+        printf("** kfree: invalid pointer %p (%d)\n", ptr, err);
         abort();
     }
     mtx_unlock(&gLock);
@@ -146,6 +156,7 @@ void kfree(void* _Nullable ptr)
 
 // Returns the gross size of the given memory block. The gross size may be a bit
 // bigger than what was originally requested, because of alignment constraints.
+// Returns 0 if 'ptr' is NULL or not a kalloc memory block.
 size_t ksize(void* _Nullable ptr)
 {
     decl_try_err();
@@ -163,12 +174,12 @@ size_t ksize(void* _Nullable ptr)
     return nbytes;
 }
 
-// Adds the given memory region as a CPU-only access memory region to the kalloc
-// heap.
+// Adds the given memory region to the kalloc heap. A region that lies entirely
+// below the chipset DMA limit is added as unified memory and any other region
+// is added as CPU-only access memory.
 errno_t kalloc_add_memory_region(const mem_desc_t* _Nonnull pMemDesc)
 {
     decl_try_err();
-    lsta_t pAllocator;
 
     mtx_lock(&gLock);
     if (pMemDesc->upper < g_sys_desc->chipset_upper_dma_limit) {

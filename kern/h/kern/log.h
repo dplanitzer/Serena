@@ -26,6 +26,18 @@ extern void log_init(void);
 // output is connected to the kernel console; false otherwise.
 extern bool log_switch_to_console(void);
 
+// Switches the log package to panic mode. Only meant to be called by the fatal
+// error path with IRQs masked. Takes no locks. All further output goes to the
+// kernel console, bypassing the console lock, if the console exists and true is
+// returned. Otherwise the log ring buffer is cleared, all further output goes
+// to the ring buffer and false is returned. The output is then available as a
+// NUL terminated string at log_buffer().
+extern bool log_panic(void);
+
+// Prints a message in panic mode. Takes no locks. Must only be called after
+// log_panic().
+extern void log_panic_vprintf(const char* _Nonnull format, va_list ap);
+
 // Writes the given byte sequence to the log sink
 extern void log_write(const char* _Nonnull buf, ssize_t nbytes);
 

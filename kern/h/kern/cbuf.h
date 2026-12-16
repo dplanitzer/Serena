@@ -25,7 +25,9 @@ typedef struct cbuf {
 
 
 // Initializes the ring buffer to empty. 'capacity' is the buffer capacity in bytes.
-// This value is rounded up to the next power of 2.
+// This value is rounded up to the next power of 2. Returns EINVAL if 'capacity'
+// is 0 and ENOMEM if it is too big or the buffer can not be allocated. The ring
+// buffer is empty with a capacity of 0 if an error is returned.
 extern errno_t cbuf_init(cbuf_t* _Nonnull self, size_t capacity);
 
 // Initializes an empty ring buffer which stores all data in the provided buffer
@@ -54,8 +56,7 @@ extern void cbuf_deinit(cbuf_t* _Nonnull self);
 
 // Removes all bytes from the ring buffer.
 #define cbuf_clear(__self) \
-(__self)->readIdx = 0; \
-(__self)->writeIdx = 0
+do { (__self)->readIdx = 0; (__self)->writeIdx = 0; } while (0)
 
 
 #define __cbuf_mask_index(__self, __val) \

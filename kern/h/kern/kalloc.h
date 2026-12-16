@@ -1,6 +1,6 @@
 //
 //  kern/kalloc.h
-//  libc
+//  kernel
 //
 //  Created by Dietmar Planitzer on 8/6/23.
 //  Copyright © 2023 Dietmar Planitzer. All rights reserved.
@@ -47,10 +47,12 @@ extern void kfree(void* _Nullable ptr);
 
 // Returns the gross size of the given memory block. The gross size may be a bit
 // bigger than what was originally requested, because of alignment constraints.
+// Returns 0 if 'ptr' is NULL or not a kalloc memory block.
 extern size_t ksize(void* _Nullable ptr);
 
-// Adds the given memory region as a CPU-only access memory region to the kalloc
-// heap.
+// Adds the given memory region to the kalloc heap. A region that lies entirely
+// below the chipset DMA limit is added as unified memory and any other region
+// is added as CPU-only access memory.
 extern errno_t kalloc_add_memory_region(const struct mem_desc* _Nonnull md);
 
 // Initializes the kalloc heap.

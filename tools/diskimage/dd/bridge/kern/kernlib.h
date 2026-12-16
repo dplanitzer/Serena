@@ -53,12 +53,13 @@ __CPP_BEGIN
 
 // Size constructors
 #define SIZE_GB(x)  ((unsigned long)(x) * 1024ul * 1024ul * 1024ul)
-#define SIZE_MB(x)  ((long)(x) * 1024 * 1024)
-#define SIZE_KB(x)  ((long)(x) * 1024)
+#define SIZE_MB(x)  ((unsigned long)(x) * 1024ul * 1024ul)
+#define SIZE_KB(x)  ((unsigned long)(x) * 1024ul)
 
 
-// Required minimum size is (string length byte + sign byte + longest digit sequence + 1 NUL byte) -> 1 + 64 (binary 64bit) + 1 + 1 = 25 bytes
-// A digit string is generated in a canonical representation: string length, sign, digits ..., NUL
+// Recommended size of a buffer for a digit string produced by itoa(). Big enough
+// for the longest possible digit string of a 64bit integer value: sign byte +
+// longest digit sequence (64 binary digits) + NUL byte = 66 bytes (rounded up).
 #define DIGIT_BUFFER_CAPACITY 67
 
 // defined in diskimage.c

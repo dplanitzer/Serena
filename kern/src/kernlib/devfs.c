@@ -12,12 +12,9 @@
 #include <filemanager/FileHierarchy.h>
 #include <filemanager/FilesystemManager.h>
 #include <filesystem/kernfs/KernFS.h>
-#include <sched/mtx.h>
 
 
-static mtx_t                       g_mtx;
 static FilesystemRef _Nonnull      g_fs;
-static FileHierarchyRef _Nonnull   g_fh;
 static InodeRef _Nonnull           g_root_dir;
 
 
@@ -28,9 +25,7 @@ errno_t devfs_init(void)
     try(KernFS_Create(FS_CATALOG_DEV, (KernFSRef*)&g_fs));
     try(FilesystemManager_RegisterFilesystem(gFilesystemManager, g_fs));
     try(Filesystem_Start(g_fs, ""));
-    try(FileHierarchy_Create(g_fs, &g_fh));
     try(Filesystem_AcquireRootDirectory(g_fs, &g_root_dir));
-    mtx_init(&g_mtx);
 
     return EOK;
 
@@ -56,7 +51,9 @@ errno_t devfs_add(const devfs_entry_t* _Nonnull ce, devfs_hnd_t* _Nullable pOutH
     PathComponent pc;
     KfsHandlerNodeArgs args;
 
-    *pOutHnd = 0;
+    if (pOutHnd) {
+        *pOutHnd = 0;
+    }
 
     pc.name = ce->name;
     pc.count = strlen(ce->name);
@@ -92,7 +89,7 @@ errno_t devfs_remove(devfs_hnd_t hnd)
         return EOK;
     }
     
-    // Get the bus directory or devfs root
+    // All entries live in the devfs root directory
     err = Filesystem_AcquireRootDirectory(g_fs, &pDir);
     if (err == EOK) {
         err = Filesystem_AcquireNodeWithId(g_fs, (ino_t)hnd, &pNode);
@@ -104,7 +101,6 @@ errno_t devfs_remove(devfs_hnd_t hnd)
         }
     }
 
-catch:
     Inode_Relinquish(pNode);
     Inode_Relinquish(pDir);
 

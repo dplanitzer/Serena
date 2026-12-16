@@ -679,6 +679,16 @@ errno_t Console_Write(ConsoleRef _Nonnull self, fd_flags_t flags, const void* _N
     return EOK;
 }
 
+void Console_WriteUnlocked(ConsoleRef _Nonnull self, const void* _Nonnull pBuffer, ssize_t nBytesToWrite)
+{
+    const unsigned char* pChars = pBuffer;
+    const unsigned char* pCharsEnd = pChars + nBytesToWrite;
+
+    while (pChars < pCharsEnd) {
+        vtparser_byte(&self->vtparser, *pChars++);
+    }
+}
+
 void Console_GetScreenSize(ConsoleRef _Nonnull self, con_screen_t* _Nonnull scr)
 {
     mtx_lock(&self->mtx);
