@@ -200,8 +200,18 @@ static uintptr_t get_fault_addr(int cpu_family, const excpt_frame_t* _Nonnull ef
         case 0xA:
         case 0xB:
             // format $A is a subset of format $B
+            // Instruction stream faults: the stage C word is at PC + 2 and the
+            // stage B word at PC + 4 (short frame). The long frame stores the
+            // stage B address and stage C is 2 bytes below it [MC68020UM, p6-22].
+            // Address errors only set the rerun bits and we return the PC.
             if (sswab_is_datafault(efp->u.fa.ssw)) {
                 return efp->u.fa.dataCycleFaultAddress;
+            }
+            else if ((efp->u.fa.ssw & SSWAB_FC) == SSWAB_FC) {
+                return (excpt_frame_getformat(efp) == 0xB) ? efp->u.fb.stageBAddress - 2 : efp->pc + 2;
+            }
+            else if ((efp->u.fa.ssw & SSWAB_FB) == SSWAB_FB) {
+                return (excpt_frame_getformat(efp) == 0xB) ? efp->u.fb.stageBAddress : efp->pc + 4;
             }
             else {
                 return efp->pc;
@@ -483,6 +493,56 @@ static void do_writebacks_040(excpt_frame_t* _Nonnull efp)
     }
 }
 
+// Completes the faulted data bus cycle of a MC68020/MC68030 format $A or $B
+// bus fault frame in software, so that the RTE doesn't rerun it and fault
+// again. A write is done with the data from the data output buffer. A read
+// stores the data in the data input buffer (long frame only). Byte, word and
+// 3-byte operands are right justified in these buffers. A bus cycle that fails
+// again is dropped. The DF bit is cleared in any case [MC68020UM, p6-24].
+// Returns false if the fault can not be completed: an instruction stream fault,
+// an address error or a read-modify-write cycle (would require emulating the
+// whole TAS, CAS or CAS2 instruction).
+static bool complete_bus_fault_020(excpt_frame_t* _Nonnull efp, int cpu_code)
+{
+    const int ef_format = excpt_frame_getformat(efp);
+    const uint16_t ssw = efp->u.fa.ssw;
+
+    if (cpu_code == CPU_VEC_ADR_ERR || (ssw & (SSWAB_FC | SSWAB_FB)) != 0) {
+        return false;
+    }
+    if (!sswab_is_datafault(ssw)) {
+        return true;
+    }
+    if ((ssw & SSWAB_RM) == SSWAB_RM) {
+        return false;
+    }
+
+    size_t nbytes;
+    switch (sswab_get_size(ssw)) {
+        case 0:     nbytes = 4; break;  // long word
+        case 1:     nbytes = 1; break;  // byte
+        case 2:     nbytes = 2; break;  // word
+        default:    nbytes = 3; break;  // 3 bytes
+    }
+
+    void* fa = (void*)efp->u.fa.dataCycleFaultAddress;
+    if ((ssw & SSWAB_RW) == SSWAB_RW) {
+        if (ef_format != 0xB) {
+            return false;   // read faults always produce a long frame
+        }
+        uint32_t dib = efp->u.fb.dataInputBuffer;
+        (void)cpu_guarded_read(fa, ((uint8_t*)&dib) + (4 - nbytes), nbytes);
+        efp->u.fb.dataInputBuffer = dib;
+    }
+    else {
+        const uint32_t dob = efp->u.fa.dataOutputBuffer;
+        (void)cpu_guarded_write(fa, ((const uint8_t*)&dob) + (4 - nbytes), nbytes);
+    }
+    efp->u.fa.ssw &= ~SSWAB_DF;
+
+    return true;
+}
+
 void cpu_exception_return(struct vcpu* _Nonnull vp, int excpt_hand_ret)
 {
     const int ecode = vp->excpt_state.code;
@@ -497,14 +557,31 @@ void cpu_exception_return(struct vcpu* _Nonnull vp, int excpt_hand_ret)
     }
 
 
+    excpt_frame_t* efp = (excpt_frame_t*)&vp->excpt_sa->b.ef;
+    const int ef_format = excpt_frame_getformat(efp);
+
+    // The user exception handler may have changed the PC with vcpu_set_state().
+    // This updates the PC in the exception frame. Compare with the PC at the
+    // time of the exception
+    const bool is_pc_changed = (efp->pc != (uintptr_t)vp->excpt_state.pc);
+
+
     // Complete the stores that were pending when a MC68040 access error happened
-    if (cpu_68k_family(g_sys_desc->cpu_subtype) == CPU_FAMILY_68040
-        && excpt_frame_getformat(&vp->excpt_sa->b.ef) == 7) {
-        do_writebacks_040(&vp->excpt_sa->b.ef);
+    if (cpu_68k_family(g_sys_desc->cpu_subtype) == CPU_FAMILY_68040 && ef_format == 7) {
+        do_writebacks_040(efp);
+    }
+
+    // MC68020/MC68030: the RTE of a bus fault frame reruns the faulted bus
+    // cycle. Complete it in software if we continue at the same PC. Terminate
+    // the process if that's not possible because it would just fault again.
+    if ((ef_format == 0xA || ef_format == 0xB) && !is_pc_changed) {
+        if (!complete_bus_fault_020(efp, vp->excpt_state.cpu_code)) {
+            Process_Terminate(vp->proc, WAIT_REASON_EXCEPTION, ecode);
+            /* NOT REACHED */
+        }
     }
 
 
-    uintptr_t orig_excpt_pc = vp->excpt_sa->b.ef.pc;
     struct u_excpt_frame_ret* usp = (struct u_excpt_frame_ret*)usp_get();
 
     // Pop the exception info off the user stack. Note that the return address
@@ -523,9 +600,7 @@ void cpu_exception_return(struct vcpu* _Nonnull vp, int excpt_hand_ret)
     // faulted instruction: $4, $7, $9, $A, $B). These frames are at least 16
     // bytes big. RTE of a $0, $1, $2 or $3 frame simply continues at the PC
     // stored in the frame.
-    const int ef_format = excpt_frame_getformat(&vp->excpt_sa->b.ef);
-
-    if (vp->excpt_sa->b.ef.pc != orig_excpt_pc && ef_format >= 4) {
+    if (is_pc_changed && ef_format >= 4) {
         const int8_t frm_siz = g_excpt_frame_size[ef_format];
 
         if (frm_siz >= 16) {
