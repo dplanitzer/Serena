@@ -393,6 +393,96 @@ int cpu_exception(struct vcpu* _Nonnull vp, excpt_0_frame_t* _Nonnull utp)
     return 1;
 }
 
+// Returns the number of bytes of a MC68040 write-back. Returns 0 for a line.
+static size_t wb_size_040(uint8_t wbs)
+{
+    switch (wbs7_get_size(wbs)) {
+        case 0:     return 4;   // long word
+        case 1:     return 1;   // byte
+        case 2:     return 2;   // word
+        default:    return 0;   // line
+    }
+}
+
+// Performs a pending MC68040 WB2 or WB3 write-back. The data is register
+// aligned: byte and word data are stored in the least significant byte and
+// word of 'wbd' [MC68040UM, p8-27, Table 8-5]. Returns true on success and false
+// if the write-back caused an access error.
+static bool do_wb23_040(uint8_t wbs, uintptr_t wba, uint32_t wbd)
+{
+    const size_t nbytes = wb_size_040(wbs);
+
+    if (nbytes == 0) {
+        return false;   // MOVE16 is never reported in WB3 and WB2 MOVE16 data must not be written
+    }
+    return cpu_guarded_write((void*)wba, ((const uint8_t*)&wbd) + (4 - nbytes), nbytes) == 0;
+}
+
+// Performs a pending MC68040 WB1 write-back. WB1 is the faulted write access.
+// Its data is memory aligned: each byte sits on the data bus lane that
+// corresponds to its address, i.e. byte #i of the access is stored in byte
+// lane ((wb1a + i) & 3) of WB1D [MC68040UM, p8-27, Table 8-5]. A MOVE16 (TT = 1)
+// write stores the whole line in PD0 - PD3 and the line has to be written to
+// the 16 byte aligned line address [MC68040UM, p8-29].
+static bool do_wb1_040(excpt_frame_t* _Nonnull efp)
+{
+    const uint8_t wbs = efp->u.f7.wb1s;
+    const uintptr_t wba = efp->u.f7.wb1a;
+
+    if (wbs7_get_tt(wbs) == 1) {
+        const uint32_t line[4] = {
+            efp->u.f7.wb1d_pd0, efp->u.f7.pd1, efp->u.f7.pd2, efp->u.f7.pd3
+        };
+
+        return cpu_guarded_write((void*)(wba & ~(uintptr_t)15), line, sizeof(line)) == 0;
+    }
+    else {
+        const uint32_t wbd = efp->u.f7.wb1d_pd0;
+        const uint8_t* lanes = (const uint8_t*)&wbd;
+        const size_t nbytes = wb_size_040(wbs);
+        uint8_t buf[4];
+
+        if (nbytes == 0) {
+            return false;
+        }
+        for (size_t i = 0; i < nbytes; i++) {
+            buf[i] = lanes[(wba + i) & 3];
+        }
+        return cpu_guarded_write((void*)wba, buf, nbytes) == 0;
+    }
+}
+
+// The MC68040 doesn't perform the pending write-backs stored in a format $7
+// frame when it executes the RTE. The exception handler has to complete them
+// in the order WB1, WB2, WB3 [MC68040UM, p8-29]. A WB2 that belongs to a MOVE16
+// (TT = 1) must not be written [MC68040UM, p8-31, Table 8-6, note d]. We stop
+// at the first write-back that fails to keep the stores in order. A failed
+// write-back is dropped since the access can not be completed. Note that cache
+// push faults never get here because they are treated as fatal.
+static void do_writebacks_040(excpt_frame_t* _Nonnull efp)
+{
+    bool ok = true;
+
+    if (wbs7_is_valid(efp->u.f7.wb1s)) {
+        ok = do_wb1_040(efp);
+        efp->u.f7.wb1s &= ~WBS7_V;
+    }
+
+    if (wbs7_is_valid(efp->u.f7.wb2s)) {
+        if (ok && wbs7_get_tt(efp->u.f7.wb2s) == 0) {
+            ok = do_wb23_040(efp->u.f7.wb2s, efp->u.f7.wb2a, efp->u.f7.wb2d);
+        }
+        efp->u.f7.wb2s &= ~WBS7_V;
+    }
+
+    if (wbs7_is_valid(efp->u.f7.wb3s)) {
+        if (ok) {
+            (void)do_wb23_040(efp->u.f7.wb3s, efp->u.f7.wb3a, efp->u.f7.wb3d);
+        }
+        efp->u.f7.wb3s &= ~WBS7_V;
+    }
+}
+
 void cpu_exception_return(struct vcpu* _Nonnull vp, int excpt_hand_ret)
 {
     const int ecode = vp->excpt_state.code;
@@ -404,6 +494,13 @@ void cpu_exception_return(struct vcpu* _Nonnull vp, int excpt_hand_ret)
     if (excpt_hand_ret != EXCPT_CONTINUE_EXECUTION) {
         Process_Terminate(vp->proc, WAIT_REASON_EXCEPTION, ecode);
         /* NOT REACHED */
+    }
+
+
+    // Complete the stores that were pending when a MC68040 access error happened
+    if (cpu_68k_family(g_sys_desc->cpu_subtype) == CPU_FAMILY_68040
+        && excpt_frame_getformat(&vp->excpt_sa->b.ef) == 7) {
+        do_writebacks_040(&vp->excpt_sa->b.ef);
     }
 
 
