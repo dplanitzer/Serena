@@ -205,6 +205,20 @@ void _DiskCache_PrintLruChain(DiskCacheRef _Nonnull _Locked self)
 #endif
 
 
+// Removes the block from the cache and frees it. The block must not be in use
+// (no use reference and its content isn't locked).
+void _DiskCache_DestroyBlock(DiskCacheRef _Nonnull _Locked self, DiskBlockRef _Nonnull pBlock)
+{
+    assert(pBlock->useCount == 0 && !DiskBlock_IsContentLocked(pBlock));
+
+    if (pBlock->flags.isDirty) {
+        self->dirtyBlockCount--;
+    }
+    _DiskCache_DeregisterBlock(self, pBlock);
+    self->blockCount--;
+    DiskBlock_Destroy(pBlock);
+}
+
 static errno_t _DiskCache_CreateBlock(DiskCacheRef _Nonnull _Locked self, const DiskSession* _Nonnull s, blkno_t lba, unsigned int options, DiskBlockRef _Nullable * _Nonnull pOutBlock)
 {
     decl_try_err();

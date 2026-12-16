@@ -53,6 +53,86 @@ void DiskCache_OpenSession(DiskCacheRef _Nonnull self, DiskDriverRef _Nonnull di
     mtx_unlock(&self->interlock);
 }
 
+// Writes all dirty blocks of the session 's' to disk. Waits for blocks that are
+// currently locked (e.g. being written by a concurrent sync). A pinned block is
+// unpinned and written since the session is going away. A block whose write
+// fails is marked clean because all blocks of the session are discarded right
+// after this. Returns the first write error.
+static errno_t _DiskCache_FlushSessionForClose(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s)
+{
+    errno_t firstErr = EOK;
+    bool again = true;
+
+    while (again) {
+        const size_t myLruChainGeneration = self->lruChainGeneration;
+        bool mustWait = false;
+
+        again = false;
+
+        deque_for_each_reversed(&self->lruChain, deque_node_t, it,
+            DiskBlockRef pb = DiskBlockFromLruChainPointer(it);
+
+            if (pb->sessionId == s->sessionId && pb->flags.isDirty) {
+                if (DiskBlock_IsContentLocked(pb)) {
+                    mustWait = true;
+                }
+                else {
+                    pb->flags.isPinned = 0;
+                    pb->useCount++;
+                    const errno_t err1 = _DiskCache_SyncBlock(self, s, pb);
+
+                    if (err1 != EOK) {
+                        if (firstErr == EOK) {
+                            firstErr = err1;
+                        }
+                        if (pb->flags.isDirty) {
+                            pb->flags.isDirty = 0;
+                            self->dirtyBlockCount--;
+                        }
+                    }
+                    _DiskCache_PutBlock(self, pb);
+                }
+            }
+
+            if (myLruChainGeneration != self->lruChainGeneration) {
+                again = true;
+                break;
+            }
+        )
+
+        if (!again && mustWait) {
+            // Wait for an unlock and then try again
+            (void)cnd_wait(&self->condition, &self->interlock);
+            again = true;
+        }
+    }
+
+    return firstErr;
+}
+
+// Returns true if an I/O operation of the session 's' is still in flight or a
+// block of the session is still in use.
+static bool _DiskCache_IsSessionBusy(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s)
+{
+    if (!queue_empty(&s->dopsInUse)) {
+        return true;
+    }
+
+    deque_for_each(&self->lruChain, deque_node_t, it,
+        DiskBlockRef pb = DiskBlockFromLruChainPointer(it);
+
+        if (pb->sessionId == s->sessionId && (pb->useCount > 0 || DiskBlock_IsContentLocked(pb))) {
+            return true;
+        }
+    )
+
+    return false;
+}
+
+// Closes the session. Waits until all active mappings have been unmapped,
+// writes all dirty blocks of the session to disk, waits for still ongoing I/O
+// operations of the session to finish and then frees all blocks and disk ops of
+// the session. All future calls on the session return ENODEV.
 void DiskCache_CloseSession(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s)
 {
     mtx_lock(&self->interlock);
@@ -66,13 +146,46 @@ void DiskCache_CloseSession(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s)
             mtx_lock(&self->interlock);
         }
 
+        // No new mappings, prefetches or syncs from here on
+        s->isOpen = false;
+
+
+        // Write the dirty blocks of the session to disk
+        (void)_DiskCache_FlushSessionForClose(self, s);
+
+
+        // Wait until all I/O operations of the session have finished (e.g.
+        // async prefetches) and no one is using a block of the session anymore
+        while (_DiskCache_IsSessionBusy(self, s)) {
+            s->wantsDop = true;     // Makes _DiskCache_RelinquishDiskOp() wake us up
+            (void)cnd_wait(&self->condition, &self->interlock);
+        }
+        s->wantsDop = false;
+
+
+        // Free all blocks of the session
+        deque_for_each(&self->lruChain, deque_node_t, it,
+            DiskBlockRef pb = DiskBlockFromLruChainPointer(it);
+
+            if (pb->sessionId == s->sessionId) {
+                _DiskCache_DestroyBlock(self, pb);
+            }
+        )
+        // Wake up _DiskCache_GetBlock() since there's room for new blocks now
+        cnd_broadcast(&self->condition);
+
+
+        // Free the disk ops of the session
+        while (!queue_empty(&s->dopsCache)) {
+            DiskOp_Destroy((DiskOp*)queue_remove_first(&s->dopsCache));
+        }
+
+
         Object_Release(s->disk);
         s->disk = NULL;
         s->sessionId = 0;
-        s->isOpen = false;
     }
 
-    //XXX wait for still ongoing dops to be done and then drop them.
     mtx_unlock(&self->interlock);
 }
 

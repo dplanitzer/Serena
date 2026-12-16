@@ -69,7 +69,8 @@ void DiskContainer_deinit(DiskContainerRef _Nonnull self)
 
 void DiskContainer_disconnect(DiskContainerRef _Nonnull self)
 {
-    DiskCache_Sync(self->diskCache, &self->session);
+    // Closing the session waits for outstanding mappings and then writes all
+    // dirty blocks of the session to disk
     DiskCache_CloseSession(self->diskCache, &self->session);
 }
 
