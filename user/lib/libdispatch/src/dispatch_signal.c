@@ -56,14 +56,9 @@ void _dispatch_withdraw_signal_item(dispatch_t _Nonnull self, dispatch_item_t _N
     )
 
 
-    // Scheduled: the signal has arrived and the item is queued on a worker
+    // Scheduled: the signal has arrived and the item is on the work queue
     if (!hasIt) {
-        deque_for_each(&self->workers, struct dispatch_worker, it,
-            if (_dispatch_worker_withdraw_item(it, item)) {
-                hasIt = true;
-                break;
-            }
-        )
+        hasIt = _dispatch_withdraw_item(self, item);
     }
 
 
@@ -187,7 +182,11 @@ sigset_t _dispatch_armed_sigs(dispatch_t _Nonnull _Locked self)
     return sigs;
 }
 
-void _dispatch_submit_items_for_signal(dispatch_t _Nonnull _Locked self, int signo, dispatch_worker_t _Nonnull worker)
+// Moves all signal monitors for 'signo' from the signal trap to the work queue.
+// This function is called from the worker that received the signal. No need to
+// wake up any worker since the calling worker is awake and will pick up the
+// items.
+void _dispatch_submit_items_for_signal(dispatch_t _Nonnull _Locked self, int signo)
 {
     if (self->sigtraps) {
         dispatch_sigtrap_t stp = &self->sigtraps[signo - 1];
@@ -195,13 +194,7 @@ void _dispatch_submit_items_for_signal(dispatch_t _Nonnull _Locked self, int sig
         while (stp->monitors.first) {
             dispatch_item_t item = (dispatch_item_t)queue_remove_first(&stp->monitors);
 
-            item->qe = QUEUE_NODE_INIT;
-            item->state = DISPATCH_STATE_SCHEDULED;
-            item->flags &= ~_DISPATCH_ITEM_FLAG_CANCELLED;
-
-            // No need to wakeup ourselves. This function is called from the worker
-            // 'worker' and we know we're already awake.
-            _dispatch_worker_submit(worker, item, false);
+            _dispatch_enqueue_item(self, item);
         }
     }
 }

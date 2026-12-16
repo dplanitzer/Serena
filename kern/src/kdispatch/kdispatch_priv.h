@@ -69,9 +69,6 @@ typedef struct kdispatch_sigtrap* kdispatch_sigtrap_t;
 struct kdispatch_worker {
     deque_node_t                worker_qe;
 
-    queue_t                     work_queue;
-    size_t                      work_count;
-
     kdispatch_item_t _Nullable  current_item;   // currently executing item
     kdispatch_timer_t _Nullable current_timer;  // and timer
 
@@ -84,6 +81,7 @@ struct kdispatch_worker {
 
     bool                        allow_relinquish;   // whether the worker is free to relinquish or not
     bool                        is_suspended;   // set to true by the worker when it has picked up on the dispatcher suspending state
+    bool                        is_idle;        // set to true by the worker when it is waiting for work; cleared by the worker when it wakes up or by the submitter that wakes it up
 };
 typedef struct kdispatch_worker* kdispatch_worker_t;
 
@@ -91,10 +89,6 @@ extern errno_t _kdispatch_worker_create(kdispatch_t _Nonnull owner, kdispatch_wo
 extern void _kdispatch_worker_destroy(kdispatch_worker_t _Nullable self);
 
 extern void _kdispatch_worker_wakeup(kdispatch_worker_t _Nonnull _Locked self);
-extern void _kdispatch_worker_submit(kdispatch_worker_t _Nonnull _Locked self, kdispatch_item_t _Nonnull item, bool doWakeup);
-extern kdispatch_item_t _Nullable _kdispatch_worker_find_item(kdispatch_worker_t _Nonnull self, kdispatch_item_func_t _Nonnull func, void* _Nullable arg);
-extern bool _kdispatch_worker_withdraw_item(kdispatch_worker_t _Nonnull self, kdispatch_item_t _Nonnull item);
-extern void _kdispatch_worker_drain(kdispatch_worker_t _Nonnull _Locked self);
 
 extern void _kdispatch_worker_run(kdispatch_worker_t _Nonnull self);
 
@@ -150,8 +144,10 @@ struct kdispatch {
     kdispatch_attr_t                attr;
     vcpuid_t                        group_id;        // Constant over lifetime
 
-    deque_t                         workers;        // Each worker has its own work item queue
+    deque_t                         workers;
     size_t                          worker_count;
+
+    queue_t                         work_queue;     // The work item queue is shared by all workers
 
     queue_t                         zombie_items;   // Items that are done and joinable
 
@@ -181,7 +177,8 @@ extern kdispatch_item_t _Nullable _kdispatch_acquire_cached_conv_item(kdispatch_
 extern void _kdispatch_wakeup_all_workers(kdispatch_t _Nonnull self);
 extern errno_t _kdispatch_ensure_worker_capacity(kdispatch_t _Nonnull _Locked self, int reason);
 extern errno_t _kdispatch_acquire_worker(kdispatch_t _Nonnull _Locked self);
-extern kdispatch_item_t _Nullable _kdispatch_steal_work_item(kdispatch_t _Nonnull self);
+extern void _kdispatch_enqueue_item(kdispatch_t _Nonnull _Locked self, kdispatch_item_t _Nonnull item);
+extern bool _kdispatch_withdraw_item(kdispatch_t _Nonnull _Locked self, kdispatch_item_t _Nonnull item);
 
 
 extern void _kdispatch_rearm_timer(kdispatch_t _Nonnull _Locked self, kdispatch_timer_t _Nonnull timer);
@@ -192,7 +189,7 @@ extern void _kdispatch_retire_timer(kdispatch_t _Nonnull _Locked self, kdispatch
 
 extern void _kdispatch_withdraw_signal_item(kdispatch_t _Nonnull self, kdispatch_item_t _Nonnull item);
 extern void _kdispatch_retire_signal_item(kdispatch_t _Nonnull self, kdispatch_item_t _Nonnull item);
-extern void _kdispatch_submit_items_for_signal(kdispatch_t _Nonnull _Locked self, int signo, kdispatch_worker_t _Nonnull worker);
+extern void _kdispatch_submit_items_for_signal(kdispatch_t _Nonnull _Locked self, int signo);
 extern bool _kdispatch_rearm_signal_item(kdispatch_t _Nonnull _Locked self, kdispatch_item_t _Nonnull item);
 extern void _kdispatch_drain_signal_items(kdispatch_t _Nonnull _Locked self);
 extern sigset_t _kdispatch_armed_sigs(kdispatch_t _Nonnull _Locked self);

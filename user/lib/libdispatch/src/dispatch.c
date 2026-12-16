@@ -135,6 +135,7 @@ int dispatch_destroy(dispatch_t _Nullable self)
         }
 
         self->workers = DEQUE_INIT;
+        self->work_queue = QUEUE_INIT;
         self->zombie_items = QUEUE_INIT;
         self->timers = QUEUE_INIT;
 
@@ -215,31 +216,66 @@ int _dispatch_ensure_worker_capacity(dispatch_t _Nonnull self, int reason)
     return 0;
 }
 
-// Find the worker with the most work, dequeue the first item and return it.
-dispatch_item_t _Nullable _dispatch_steal_work_item(dispatch_t _Nonnull self)
+// Wakes up one worker that is waiting for work. Returns true if an idle worker
+// was found and false otherwise.
+static bool _dispatch_wakeup_idle_worker(dispatch_t _Nonnull _Locked self)
 {
-    dispatch_item_t item = NULL;
-    dispatch_worker_t most_busy_wp = NULL;
-    size_t most_busy_count = 0;
-
     deque_for_each(&self->workers, struct dispatch_worker, it,
-        if (it->work_count > most_busy_count) {
-            most_busy_count = it->work_count;
-            most_busy_wp = it;
+        if (it->is_idle) {
+            // Clear the flag so that the next submit wakes up a different worker
+            it->is_idle = false;
+            _dispatch_worker_wakeup(it);
+            return true;
         }
     )
 
-    if (most_busy_wp) {
-        item = (dispatch_item_t) queue_remove_first(&most_busy_wp->work_queue);
-        most_busy_wp->work_count--;
-    }
-
-    return item;
+    return false;
 }
 
 
 ////////////////////////////////////////////////////////////////////////////////
 // MARK: Work Items
+
+// Moves 'item' to scheduled state and adds it to the end of the shared work
+// queue. Does not wake up any worker.
+void _dispatch_enqueue_item(dispatch_t _Nonnull _Locked self, dispatch_item_t _Nonnull item)
+{
+    item->qe = QUEUE_NODE_INIT;
+    item->state = DISPATCH_STATE_SCHEDULED;
+    item->flags &= ~_DISPATCH_ITEM_FLAG_CANCELLED;
+
+    _queue_add_last(&self->work_queue, &item->qe);
+}
+
+// Removes 'item' from the work queue. Returns true if the item was found. The
+// caller is responsible for retiring the item.
+bool _dispatch_withdraw_item(dispatch_t _Nonnull _Locked self, dispatch_item_t _Nonnull item)
+{
+    dispatch_item_t pip = NULL;
+
+    queue_for_each(&self->work_queue, struct dispatch_item, it,
+        if (it == item) {
+            queue_remove(&self->work_queue, (pip) ? &pip->qe : NULL, &it->qe);
+            return true;
+        }
+
+        pip = it;
+    )
+
+    return false;
+}
+
+// Retires all items that are still on the work queue in cancelled state
+static void _dispatch_drain_items(dispatch_t _Nonnull _Locked self)
+{
+    while (!queue_empty(&self->work_queue)) {
+        dispatch_item_t cip = (dispatch_item_t)queue_remove_first(&self->work_queue);
+
+        // The item never ran: retire it in cancelled state
+        cip->flags |= _DISPATCH_ITEM_FLAG_CANCELLED;
+        _dispatch_retire_item(self, cip);
+    }
+}
 
 static int _dispatch_submit(dispatch_t _Nonnull _Locked self, dispatch_item_t _Nonnull item)
 {
@@ -250,31 +286,16 @@ static int _dispatch_submit(dispatch_t _Nonnull _Locked self, dispatch_item_t _N
     }
 
 
-    // Ensure that we got enough worker capacity going
-    if (_dispatch_ensure_worker_capacity(self, _DISPATCH_EWC_WORK_ITEM) != 0) {
-        return -1;
+    // Hand the item to an idle worker if there is one. Otherwise acquire one
+    // more worker if we are allowed to. If not, then the item will be picked up
+    // by the next worker that finishes its current item.
+    if (!_dispatch_wakeup_idle_worker(self)) {
+        if (_dispatch_ensure_worker_capacity(self, _DISPATCH_EWC_WORK_ITEM) != 0) {
+            return -1;
+        }
     }
 
-
-    // Find the worker with the least amount of work scheduled
-    dispatch_worker_t best_wp = NULL;
-    size_t best_wc = SIZE_MAX;
-
-    deque_for_each(&self->workers, struct dispatch_worker, it,
-        if (it->work_count <= best_wc) {
-            best_wc = it->work_count;
-            best_wp = it;
-        }
-    )
-    assert(best_wp != NULL);
-
-
-    // Enqueue the work item at the worker that we found and notify it
-    item->qe = QUEUE_NODE_INIT;
-    item->state = DISPATCH_STATE_SCHEDULED;
-    item->flags &= ~_DISPATCH_ITEM_FLAG_CANCELLED;
-
-    _dispatch_worker_submit(best_wp, item, true);
+    _dispatch_enqueue_item(self, item);
 
     return 0;
 }
@@ -351,11 +372,9 @@ void _dispatch_zombify_item(dispatch_t _Nonnull _Locked self, dispatch_item_t _N
 
 static dispatch_item_t _Nullable _dispatch_find_item(dispatch_t _Nonnull self, dispatch_item_func_t _Nonnull func, void* _Nullable arg)
 {
-    deque_for_each(&self->workers, struct dispatch_worker, it,
-        dispatch_item_t ip = _dispatch_worker_find_item(it, func, arg);
-
-        if (ip) {
-            return ip;
+    queue_for_each(&self->work_queue, struct dispatch_item, it,
+        if (_dispatch_item_has_func(it, func, arg)) {
+            return it;
         }
     )
 
@@ -601,12 +620,9 @@ static void _dispatch_do_cancel_item(dispatch_t _Nonnull self, dispatch_item_t _
             switch (item->type) {
                 case _DISPATCH_TYPE_USER_ITEM:
                 case _DISPATCH_TYPE_CONV_ITEM:
-                    deque_for_each(&self->workers, struct dispatch_worker, it,
-                        if (_dispatch_worker_withdraw_item(it, item)) {
-                            _dispatch_retire_item(self, item);
-                            break;
-                        }
-                    )
+                    if (_dispatch_withdraw_item(self, item)) {
+                        _dispatch_retire_item(self, item);
+                    }
                     break;
 
                 case _DISPATCH_TYPE_USER_TIMER:
@@ -931,9 +947,7 @@ void dispatch_terminate(dispatch_t _Nonnull self, int flags)
         isAwaitable = true;
 
         if ((flags & DISPATCH_TERMINATE_CANCEL_ALL) == DISPATCH_TERMINATE_CANCEL_ALL) {
-            deque_for_each(&self->workers, struct dispatch_worker, it,
-                _dispatch_worker_drain(it);
-            )
+            _dispatch_drain_items(self);
         }
         // Timers and signal monitors are drained no matter what
         _dispatch_drain_timers(self);

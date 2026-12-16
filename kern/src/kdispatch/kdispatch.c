@@ -113,6 +113,7 @@ errno_t kdispatch_destroy(kdispatch_t _Nullable self)
         }
 
         self->workers = DEQUE_INIT;
+        self->work_queue = QUEUE_INIT;
         self->zombie_items = QUEUE_INIT;
         self->timers = QUEUE_INIT;
 
@@ -193,31 +194,66 @@ errno_t _kdispatch_ensure_worker_capacity(kdispatch_t _Nonnull _Locked self, int
     return EOK;
 }
 
-// Find the worker with the most work, dequeue the first item and return it.
-kdispatch_item_t _Nullable _kdispatch_steal_work_item(kdispatch_t _Nonnull self)
+// Wakes up one worker that is waiting for work. Returns true if an idle worker
+// was found and false otherwise.
+static bool _kdispatch_wakeup_idle_worker(kdispatch_t _Nonnull _Locked self)
 {
-    kdispatch_item_t item = NULL;
-    kdispatch_worker_t most_busy_wp = NULL;
-    size_t most_busy_count = 0;
-
     deque_for_each(&self->workers, struct kdispatch_worker, it,
-        if (it->work_count > most_busy_count) {
-            most_busy_count = it->work_count;
-            most_busy_wp = it;
+        if (it->is_idle) {
+            // Clear the flag so that the next submit wakes up a different worker
+            it->is_idle = false;
+            _kdispatch_worker_wakeup(it);
+            return true;
         }
     )
 
-    if (most_busy_wp) {
-        item = (kdispatch_item_t) queue_remove_first(&most_busy_wp->work_queue);
-        most_busy_wp->work_count--;
-    }
-
-    return item;
+    return false;
 }
 
 
 ////////////////////////////////////////////////////////////////////////////////
 // MARK: Work Items
+
+// Moves 'item' to scheduled state and adds it to the end of the shared work
+// queue. Does not wake up any worker.
+void _kdispatch_enqueue_item(kdispatch_t _Nonnull _Locked self, kdispatch_item_t _Nonnull item)
+{
+    item->qe = QUEUE_NODE_INIT;
+    item->state = KDISPATCH_STATE_SCHEDULED;
+    item->flags &= ~_KDISPATCH_ITEM_FLAG_CANCELLED;
+
+    _queue_add_last(&self->work_queue, &item->qe);
+}
+
+// Removes 'item' from the work queue. Returns true if the item was found. The
+// caller is responsible for retiring the item.
+bool _kdispatch_withdraw_item(kdispatch_t _Nonnull _Locked self, kdispatch_item_t _Nonnull item)
+{
+    kdispatch_item_t pip = NULL;
+
+    queue_for_each(&self->work_queue, struct kdispatch_item, it,
+        if (it == item) {
+            queue_remove(&self->work_queue, (pip) ? &pip->qe : NULL, &it->qe);
+            return true;
+        }
+
+        pip = it;
+    )
+
+    return false;
+}
+
+// Retires all items that are still on the work queue in cancelled state
+static void _kdispatch_drain_items(kdispatch_t _Nonnull _Locked self)
+{
+    while (!queue_empty(&self->work_queue)) {
+        kdispatch_item_t cip = (kdispatch_item_t)queue_remove_first(&self->work_queue);
+
+        // The item never ran: retire it in cancelled state
+        cip->flags |= _KDISPATCH_ITEM_FLAG_CANCELLED;
+        _kdispatch_retire_item(self, cip);
+    }
+}
 
 static errno_t _kdispatch_submit(kdispatch_t _Nonnull _Locked self, kdispatch_item_t _Nonnull item)
 {
@@ -229,31 +265,16 @@ static errno_t _kdispatch_submit(kdispatch_t _Nonnull _Locked self, kdispatch_it
     }
 
 
-    // Ensure that we got enough worker capacity going
-    if ((err = _kdispatch_ensure_worker_capacity(self, _KDISPATCH_EWC_WORK_ITEM)) != EOK) {
-        return err;
+    // Hand the item to an idle worker if there is one. Otherwise acquire one
+    // more worker if we are allowed to. If not, then the item will be picked up
+    // by the next worker that finishes its current item.
+    if (!_kdispatch_wakeup_idle_worker(self)) {
+        if ((err = _kdispatch_ensure_worker_capacity(self, _KDISPATCH_EWC_WORK_ITEM)) != EOK) {
+            return err;
+        }
     }
 
-
-    // Find the worker with the least amount of work scheduled
-    kdispatch_worker_t best_wp = NULL;
-    size_t best_wc = SIZE_MAX;
-
-    deque_for_each(&self->workers, struct kdispatch_worker, it,
-        if (it->work_count <= best_wc) {
-            best_wc = it->work_count;
-            best_wp = it;
-        }
-    )
-    assert(best_wp != NULL);
-
-
-    // Enqueue the work item at the worker that we found and notify it
-    item->qe = QUEUE_NODE_INIT;
-    item->state = KDISPATCH_STATE_SCHEDULED;
-    item->flags &= ~_KDISPATCH_ITEM_FLAG_CANCELLED;
-
-    _kdispatch_worker_submit(best_wp, item, true);
+    _kdispatch_enqueue_item(self, item);
 
     return EOK;
 }
@@ -328,11 +349,9 @@ void _kdispatch_zombify_item(kdispatch_t _Nonnull _Locked self, kdispatch_item_t
 
 static kdispatch_item_t _Nullable _kdispatch_find_item(kdispatch_t _Nonnull self, kdispatch_item_func_t _Nonnull func, void* _Nullable arg)
 {
-    deque_for_each(&self->workers, struct kdispatch_worker, it,
-        kdispatch_item_t ip = _kdispatch_worker_find_item(it, func, arg);
-
-        if (ip) {
-            return ip;
+    queue_for_each(&self->work_queue, struct kdispatch_item, it,
+        if (_kdispatch_item_has_func(it, func, arg)) {
+            return it;
         }
     )
 
@@ -621,12 +640,9 @@ static void _kdispatch_do_cancel_item(kdispatch_t _Nonnull self, kdispatch_item_
             switch (item->type) {
                 case _KDISPATCH_TYPE_USER_ITEM:
                 case _KDISPATCH_TYPE_CONV_ITEM:
-                    deque_for_each(&self->workers, struct kdispatch_worker, it,
-                        if (_kdispatch_worker_withdraw_item(it, item)) {
-                            _kdispatch_retire_item(self, item);
-                            break;
-                        }
-                    )
+                    if (_kdispatch_withdraw_item(self, item)) {
+                        _kdispatch_retire_item(self, item);
+                    }
                     break;
 
                 case _KDISPATCH_TYPE_USER_TIMER:
@@ -900,9 +916,7 @@ void kdispatch_terminate(kdispatch_t _Nonnull self, int flags)
         isAwaitable = true;
 
         if ((flags & KDISPATCH_TERMINATE_CANCEL_ALL) == KDISPATCH_TERMINATE_CANCEL_ALL) {
-            deque_for_each(&self->workers, struct kdispatch_worker, it,
-                _kdispatch_worker_drain(it);
-            )
+            _kdispatch_drain_items(self);
         }
         // Timers and signal monitors are drained no matter what
         _kdispatch_drain_timers(self);

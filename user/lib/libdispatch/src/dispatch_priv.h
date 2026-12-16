@@ -71,9 +71,6 @@ typedef struct dispatch_sigtrap* dispatch_sigtrap_t;
 struct dispatch_worker {
     deque_node_t                worker_qe;
 
-    queue_t                     work_queue;
-    size_t                      work_count;
-
     dispatch_item_t _Nullable   current_item;   // currently executing item
     dispatch_timer_t _Nullable  current_timer;  // and timer
 
@@ -87,6 +84,7 @@ struct dispatch_worker {
     int8_t                      adoption;  // _DISPATCH_XXX_VCPU; tells us whether the worker acquired or adopted its vcpu
     bool                        allow_relinquish;   // whether the worker is free to relinquish or not
     bool                        is_suspended;   // set to true by the worker when it has picked up on the dispatcher suspending state
+    bool                        is_idle;        // set to true by the worker when it is waiting for work; cleared by the worker when it wakes up or by the submitter that wakes it up
 };
 typedef struct dispatch_worker* dispatch_worker_t;
 
@@ -94,10 +92,6 @@ extern dispatch_worker_t _Nullable _dispatch_worker_create(dispatch_t _Nonnull o
 extern void _dispatch_worker_destroy(dispatch_worker_t _Nullable self);
 
 extern void _dispatch_worker_wakeup(dispatch_worker_t _Nonnull _Locked self);
-extern void _dispatch_worker_submit(dispatch_worker_t _Nonnull _Locked self, dispatch_item_t _Nonnull item, bool doWakeup);
-extern dispatch_item_t _Nullable _dispatch_worker_find_item(dispatch_worker_t _Nonnull self, dispatch_item_func_t _Nonnull func, void* _Nullable arg);
-extern bool _dispatch_worker_withdraw_item(dispatch_worker_t _Nonnull self, dispatch_item_t _Nonnull item);
-extern void _dispatch_worker_drain(dispatch_worker_t _Nonnull _Locked self);
 
 extern void _dispatch_worker_run(dispatch_worker_t _Nonnull self);
 
@@ -154,8 +148,10 @@ struct dispatch {
     dispatch_attr_t                 attr;
     vcpuid_t                        group_id;        // Constant over lifetime
 
-    deque_t                         workers;        // Each worker has its own work item queue
+    deque_t                         workers;
     size_t                          worker_count;
+
+    queue_t                         work_queue;     // The work item queue is shared by all workers
 
     queue_t                         zombie_items;   // Items that are done and joinable
 
@@ -184,7 +180,8 @@ extern void _dispatch_cache_item(dispatch_t _Nonnull _Locked self, dispatch_item
 extern dispatch_item_t _Nullable _dispatch_acquire_cached_conv_item(dispatch_t _Nonnull _Locked self, dispatch_item_func_t func);
 extern void _dispatch_wakeup_all_workers(dispatch_t _Nonnull self);
 extern int _dispatch_ensure_worker_capacity(dispatch_t _Nonnull self, int reason);
-extern dispatch_item_t _Nullable _dispatch_steal_work_item(dispatch_t _Nonnull self);
+extern void _dispatch_enqueue_item(dispatch_t _Nonnull _Locked self, dispatch_item_t _Nonnull item);
+extern bool _dispatch_withdraw_item(dispatch_t _Nonnull _Locked self, dispatch_item_t _Nonnull item);
 extern bool _dispatch_isactive(dispatch_t _Nonnull _Locked self);
 
 
@@ -196,7 +193,7 @@ extern void _dispatch_retire_timer(dispatch_t _Nonnull _Locked self, dispatch_ti
 
 extern void _dispatch_withdraw_signal_item(dispatch_t _Nonnull self, dispatch_item_t _Nonnull item);
 extern void _dispatch_retire_signal_item(dispatch_t _Nonnull self, dispatch_item_t _Nonnull item);
-extern void _dispatch_submit_items_for_signal(dispatch_t _Nonnull _Locked self, int signo, dispatch_worker_t _Nonnull worker);
+extern void _dispatch_submit_items_for_signal(dispatch_t _Nonnull _Locked self, int signo);
 extern bool _dispatch_rearm_signal_item(dispatch_t _Nonnull _Locked self, dispatch_item_t _Nonnull item);
 extern void _dispatch_drain_signal_items(dispatch_t _Nonnull _Locked self);
 extern sigset_t _dispatch_armed_sigs(dispatch_t _Nonnull _Locked self);

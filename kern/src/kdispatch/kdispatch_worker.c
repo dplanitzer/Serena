@@ -81,71 +81,6 @@ void _kdispatch_worker_wakeup(kdispatch_worker_t _Nonnull _Locked self)
     vcpu_send_signal(self->vcpu, _SIG_DISPATCH);
 }
 
-void _kdispatch_worker_submit(kdispatch_worker_t _Nonnull _Locked self, kdispatch_item_t _Nonnull item, bool doWakeup)
-{
-    _queue_add_last(&self->work_queue, &item->qe);
-    self->work_count++;
-
-    if (doWakeup) {
-        _kdispatch_worker_wakeup(self);
-    }
-}
-
-// Cancels all items that are still on the worker's work queue
-void _kdispatch_worker_drain(kdispatch_worker_t _Nonnull _Locked self)
-{
-    while (!queue_empty(&self->work_queue)) {
-        kdispatch_item_t cip = (kdispatch_item_t)queue_remove_first(&self->work_queue);
-
-        // The item never ran: retire it in cancelled state
-        cip->flags |= _KDISPATCH_ITEM_FLAG_CANCELLED;
-        _kdispatch_retire_item(self->owner, cip);
-    }
-
-    self->work_queue = QUEUE_INIT;
-    self->work_count = 0;
-}
-
-// Removes 'item' from the item queue. Returns true if the item was found. The
-// caller is responsible for retiring the item.
-bool _kdispatch_worker_withdraw_item(kdispatch_worker_t _Nonnull self, kdispatch_item_t _Nonnull item)
-{
-    kdispatch_item_t pip = NULL;
-    bool foundIt = false;
-
-    queue_for_each(&self->work_queue, struct kdispatch_item, it,
-        if (it == item) {
-            foundIt = true;
-            break;
-        }
-
-        pip = it;
-    )
-
-
-    if (foundIt) {
-        if (pip) {
-            queue_remove(&self->work_queue, &pip->qe, &item->qe);
-        }
-        else {
-            queue_remove_first(&self->work_queue);
-        }
-        self->work_count--;
-    }
-    return foundIt;
-}
-
-kdispatch_item_t _Nullable _kdispatch_worker_find_item(kdispatch_worker_t _Nonnull self, kdispatch_item_func_t _Nonnull func, void* _Nullable arg)
-{
-    queue_for_each(&self->work_queue, struct kdispatch_item, it,
-        if (_kdispatch_item_has_func(it, func, arg)) {
-             return it;
-        }
-    )
-
-    return NULL;
-}
-
 
 ////////////////////////////////////////////////////////////////////////////////
 // MARK: Work Loop
@@ -166,7 +101,7 @@ static void _wait_for_resume(kdispatch_worker_t _Nonnull _Locked self)
         // vcpu_sigwait() consumed the signal. Queue the signal monitors now so
         // that the signal isn't lost. They execute after the resume
         if (err == EOK && signo != _SIG_DISPATCH && q->sigtraps) {
-            _kdispatch_submit_items_for_signal(q, signo, self);
+            _kdispatch_submit_items_for_signal(q, signo);
         }
     }
 
@@ -230,17 +165,10 @@ static int _get_next_work(kdispatch_worker_t _Nonnull _Locked self)
         }
 
 
-        // Next grab a work item if there's one queued
-        kdispatch_item_t ip = (kdispatch_item_t) self->work_queue.first;
+        // Next grab the first work item from the shared work queue
+        kdispatch_item_t ip = (kdispatch_item_t)q->work_queue.first;
         if (ip) {
-            _queue_remove_first(&self->work_queue);
-            self->work_count--;
-        }
-        else if (q->worker_count > 1) {
-            // Try stealing a work item (aka rebalancing) from another worker
-            ip = _kdispatch_steal_work_item(q);
-        }
-        if (ip) {
+            _queue_remove_first(&q->work_queue);
             self->current_item = ip;
             self->current_timer = NULL;
 
@@ -248,7 +176,9 @@ static int _get_next_work(kdispatch_worker_t _Nonnull _Locked self)
         }
 
 
-        if (q->state >= _DISPATCHER_STATE_TERMINATING && self->work_count == 0) {
+        // The work queue is empty at this point. All pending items have been
+        // executed (or cancelled) if we are terminating
+        if (q->state >= _DISPATCHER_STATE_TERMINATING) {
             return 1;
         }
         if (mayRelinquish) {
@@ -277,18 +207,25 @@ static int _get_next_work(kdispatch_worker_t _Nonnull _Locked self)
         // new work has arrived in the meantime or if not then we are free
         // to relinquish the VP since it hasn't done anything useful for a
         // longer time.
+        // A submitter wakes us up by clearing 'is_idle' and sending us
+        // _SIG_DISPATCH. The signal stays pending if it arrives before we
+        // enter the wait, so the wakeup can not get lost.
+        self->is_idle = true;
         mtx_unlock(&q->mutex);
         const ticks_t deadline = wq_calc_deadline(g_mono_clock, flags, &timeout);
         // 'flags' are timer flags. They are not meaningful to vcpu_sigwait()
         const errno_t err = vcpu_sigwait(&self->wq, &self->hotsigs, 0, deadline, &signo);
         mtx_lock(&q->mutex);
+        self->is_idle = false;
 
+        // 'mayRelinquish' only takes effect if the work queue is still empty
+        // in the next iteration
         if (err == ETIMEDOUT && _should_relinquish(self)) {
             mayRelinquish = true;
         }
 
         if (err == EOK && signo != _SIG_DISPATCH && q->sigtraps) {
-            _kdispatch_submit_items_for_signal(q, signo, self);
+            _kdispatch_submit_items_for_signal(q, signo);
         }
     }
 }

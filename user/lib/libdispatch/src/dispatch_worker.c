@@ -95,71 +95,6 @@ void _dispatch_worker_wakeup(dispatch_worker_t _Nonnull _Locked self)
     sig_send(SIG_TARGET_VCPU, self->id, _SIG_DISPATCH);
 }
 
-void _dispatch_worker_submit(dispatch_worker_t _Nonnull _Locked self, dispatch_item_t _Nonnull item, bool doWakeup)
-{
-    _queue_add_last(&self->work_queue, &item->qe);
-    self->work_count++;
-
-    if (doWakeup) {
-        _dispatch_worker_wakeup(self);
-    }
-}
-
-// Cancels all items that are still on the worker's work queue
-void _dispatch_worker_drain(dispatch_worker_t _Nonnull _Locked self)
-{
-    while (!queue_empty(&self->work_queue)) {
-        dispatch_item_t cip = (dispatch_item_t)queue_remove_first(&self->work_queue);
-
-        // The item never ran: retire it in cancelled state
-        cip->flags |= _DISPATCH_ITEM_FLAG_CANCELLED;
-        _dispatch_retire_item(self->owner, cip);
-    }
-
-    self->work_queue = QUEUE_INIT;
-    self->work_count = 0;
-}
-
-// Removes 'item' from the item queue. Returns true if the item was found. The
-// caller is responsible for retiring the item.
-bool _dispatch_worker_withdraw_item(dispatch_worker_t _Nonnull self, dispatch_item_t _Nonnull item)
-{
-    dispatch_item_t pip = NULL;
-    bool foundIt = false;
-
-    queue_for_each(&self->work_queue, struct dispatch_item, it,
-        if (it == item) {
-            foundIt = true;
-            break;
-        }
-
-        pip = it;
-    )
-
-
-    if (foundIt) {
-        if (pip) {
-            queue_remove(&self->work_queue, &pip->qe, &item->qe);
-        }
-        else {
-            queue_remove_first(&self->work_queue);
-        }
-        self->work_count--;
-    }
-    return foundIt;
-}
-
-dispatch_item_t _Nullable _dispatch_worker_find_item(dispatch_worker_t _Nonnull self, dispatch_item_func_t _Nonnull func, void* _Nullable arg)
-{
-    queue_for_each(&self->work_queue, struct dispatch_item, it,
-        if (_dispatch_item_has_func(it, func, arg)) {
-             return it;
-        }
-    )
-
-    return NULL;
-}
-
 
 ////////////////////////////////////////////////////////////////////////////////
 // MARK: Work Loop
@@ -180,7 +115,7 @@ static void _wait_for_resume(dispatch_worker_t _Nonnull _Locked self)
         // sig_wait() consumed the signal. Queue the signal monitors now so that
         // the signal isn't lost. They execute after the resume
         if (r == 0 && signo != _SIG_DISPATCH && q->sigtraps) {
-            _dispatch_submit_items_for_signal(q, signo, self);
+            _dispatch_submit_items_for_signal(q, signo);
         }
     }
 
@@ -244,17 +179,10 @@ static int _get_next_work(dispatch_worker_t _Nonnull _Locked self)
         }
 
 
-        // Next grab a work item if there's one queued
-        dispatch_item_t ip = (dispatch_item_t)self->work_queue.first;
+        // Next grab the first work item from the shared work queue
+        dispatch_item_t ip = (dispatch_item_t)q->work_queue.first;
         if (ip) {
-            _queue_remove_first(&self->work_queue);
-            self->work_count--;
-        }
-        else if (q->worker_count > 1) {
-            // Try stealing a work item (aka rebalancing) from another worker
-            ip = _dispatch_steal_work_item(q);
-        }
-        if (ip) {
+            _queue_remove_first(&q->work_queue);
             self->current_item = ip;
             self->current_timer = NULL;
 
@@ -262,7 +190,9 @@ static int _get_next_work(dispatch_worker_t _Nonnull _Locked self)
         }
 
 
-        if (q->state >= _DISPATCHER_STATE_TERMINATING && self->work_count == 0) {
+        // The work queue is empty at this point. All pending items have been
+        // executed (or cancelled) if we are terminating
+        if (q->state >= _DISPATCHER_STATE_TERMINATING) {
             return 1;
         }
         if (mayRelinquish) {
@@ -291,16 +221,24 @@ static int _get_next_work(dispatch_worker_t _Nonnull _Locked self)
         // new work has arrived in the meantime or if not then we are free
         // to relinquish the VP since it hasn't done anything useful for a
         // longer time.
+        // A submitter wakes us up by clearing 'is_idle' and sending us
+        // _SIG_DISPATCH. The signal stays pending if it arrives before we
+        // enter the wait, so the wakeup can not get lost.
+        self->is_idle = true;
         mtx_unlock(&q->mutex);
         const int r = sig_wait(&self->hotsigs, flags, &deadline, &signo);
+        const int saved_errno = errno;
         mtx_lock(&q->mutex);
+        self->is_idle = false;
 
-        if (r != 0 && errno == ETIMEDOUT && _should_relinquish(self)) {
+        // 'mayRelinquish' only takes effect if the work queue is still empty
+        // in the next iteration
+        if (r != 0 && saved_errno == ETIMEDOUT && _should_relinquish(self)) {
             mayRelinquish = true;
         }
 
         if (r == 0 && signo != _SIG_DISPATCH && q->sigtraps) {
-            _dispatch_submit_items_for_signal(q, signo, self);
+            _dispatch_submit_items_for_signal(q, signo);
         }
     }
 }
