@@ -29,16 +29,21 @@ extern void AddressSpace_Deinit(AddressSpaceRef _Nonnull self);
 extern size_t AddressSpace_GetVirtualSize(AddressSpaceRef _Nonnull self);
 
 // Allocates a memory block of size 'nbytes' and adds it to the address space.
+// 'nbytes' must be greater than 0 and a multiple of the CPU page size. Note that
+// the returned memory block is only guaranteed to be word (4 byte) aligned. It
+// is not page aligned.
 extern errno_t AddressSpace_Allocate(AddressSpaceRef _Nonnull self, size_t nbytes, void* _Nullable * _Nonnull pOutMem);
 
 // Removes and frees all mappings from the address space. The result is a
 // completely empty address space that owns no memory.
 extern void AddressSpace_UnmapAll(AddressSpaceRef _Nonnull self);
 
-// Atomically removes and frees all mappings from the address space and then
-// adopts all mappings of the address space 'other'. 'self' becomes the owner of
-// all mappings previously owned by 'other' and 'other' is left as an empty
-// address space.
+// Removes and frees all mappings from the address space and then adopts all
+// mappings of the address space 'other'. 'self' becomes the owner of all
+// mappings previously owned by 'other' and 'other' is left as an empty address
+// space. This is atomic with respect to 'self' only: 'other' is not locked and
+// thus it must not be accessed concurrently (e.g. it is a private address space
+// under construction).
 extern void AddressSpace_AdoptMappingsFrom(AddressSpaceRef _Nonnull self, AddressSpaceRef _Nonnull other);
 
 #endif /* AddressSpace_h */

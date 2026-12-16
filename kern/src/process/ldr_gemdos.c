@@ -99,15 +99,15 @@ errno_t ldr_gemdos_load(proc_img_t* _Nonnull self)
         throw(ENOEXEC);
     }
     if (hdr->text_size <= 0) {
-        throw(EINVAL);
+        throw(ENOEXEC);
     }
     if (hdr->data_size < 0
         || hdr->bss_size < 0
         || hdr->symbol_table_size < 0) {
-        throw(EINVAL);   // these fields are really unsigned
+        throw(ENOEXEC);  // these fields are really unsigned
     }
     if (hdr->is_absolute != 0) {
-        throw(EINVAL);
+        throw(ENOEXEC);
     }
 
 

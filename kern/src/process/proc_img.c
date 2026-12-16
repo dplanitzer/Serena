@@ -210,7 +210,7 @@ void proc_img_destroy(proc_img_t* _Nullable pimg)
 
 errno_t proc_img_replace_arg0(proc_img_t* _Nonnull pimg, const char* _Nonnull interp, const char* _Nullable interp_arg, const char* _Nonnull script_path)
 {
-    if (pimg->orig_argv == &pimg->argv_buf[0]) {
+    if (pimg->orig_argv != &pimg->argv_buf[2]) {
         // already replaced arg0
         return EINVAL;
     }
@@ -226,6 +226,8 @@ errno_t proc_img_replace_arg0(proc_img_t* _Nonnull pimg, const char* _Nonnull in
         pimg->argv_buf[2] = script_path;
         pimg->orig_argv = &pimg->argv_buf[1];
     }
+
+    return EOK;
 }
 
 errno_t proc_img_open_file(proc_img_t* _Nonnull pimg, const char* _Nonnull path)
