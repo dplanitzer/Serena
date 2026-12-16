@@ -103,7 +103,8 @@ static errno_t parse_disk_layout(FILE* _Nonnull fp, disk_layout_t* _Nonnull lp)
         const uint64_t blockCount = be64toh(hdr.physicalBlockCount);        // size of the disk
         const uint64_t storedBlockCount = be64toh(hdr.logicalBlockCount);   // blocks stored in the file
 
-        if (headerSize < sizeof(SMG_Header) || headerSize > LONG_MAX
+        // The header size must fit in the 'long' that fseek() takes (32 bits on Windows)
+        if (headerSize < sizeof(SMG_Header) || (unsigned long)headerSize > (unsigned long)LONG_MAX
             || blockSize < SMG_MIN_BLOCK_SIZE || !ispow2_sz(blockSize)
             || blockCount == 0 || blockCount > SIZE_MAX / blockSize
             || storedBlockCount > blockCount) {

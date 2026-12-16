@@ -62,6 +62,27 @@ static int max_width(int width, int valueWidth)
     return (valueWidth > width) ? valueWidth : width;
 }
 
+// Returns the number of characters that "%llu" produces for 'val'. Computed by
+// hand since this file is compiled with _ANSI_SOURCE, which hides snprintf()
+// on some hosts.
+static int ull_width(unsigned long long val)
+{
+    int width = 1;
+
+    while (val >= 10ull) {
+        val /= 10ull;
+        width++;
+    }
+    return width;
+}
+
+// Returns the number of characters that "%lld" produces for 'val'
+static int ll_width(long long val)
+{
+    // 0 - val in unsigned arithmetic also works for LLONG_MIN
+    return (val < 0ll) ? 1 + ull_width(0ull - (unsigned long long)val) : ull_width((unsigned long long)val);
+}
+
 // The attribute values are explicitly converted to the types that the format
 // strings expect since the host's attribute types may differ from Serena's
 static int format_inode(list_ctx_t* _Nonnull self, const char* _Nonnull path, const char* _Nonnull entryName)
@@ -72,11 +93,11 @@ static int format_inode(list_ctx_t* _Nonnull self, const char* _Nonnull path, co
         return -1;
     }
     
-    self->linkCountWidth = max_width(self->linkCountWidth, snprintf(NULL, 0, "%d", (int)attr.nlink));
-    self->uidWidth = max_width(self->uidWidth, snprintf(NULL, 0, "%u", (unsigned int)attr.uid));
-    self->gidWidth = max_width(self->gidWidth, snprintf(NULL, 0, "%u", (unsigned int)attr.gid));
-    self->sizeWidth = max_width(self->sizeWidth, snprintf(NULL, 0, "%lld", (long long)attr.size));
-    self->inodeIdWidth = max_width(self->inodeIdWidth, snprintf(NULL, 0, "%llu", (unsigned long long)attr.ino));
+    self->linkCountWidth = max_width(self->linkCountWidth, ll_width((long long)attr.nlink));
+    self->uidWidth = max_width(self->uidWidth, ull_width((unsigned long long)attr.uid));
+    self->gidWidth = max_width(self->gidWidth, ull_width((unsigned long long)attr.gid));
+    self->sizeWidth = max_width(self->sizeWidth, ll_width((long long)attr.size));
+    self->inodeIdWidth = max_width(self->inodeIdWidth, ull_width((unsigned long long)attr.ino));
 
     return 0;
 }
