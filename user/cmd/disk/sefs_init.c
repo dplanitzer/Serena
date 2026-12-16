@@ -47,6 +47,10 @@ errno_t sefs_init(intptr_t fd, sefs_block_write_t _Nonnull block_write, blkcnt_t
     if (strlen(label) > kSFSMaxVolumeLabelLength) {
         return ERANGE;
     }
+    if (blockCount > UINT32_MAX) {
+        // The volume header stores the block count in 32 bits
+        return EFBIG;
+    }
 
 
     void* bp = malloc(blockSize);
@@ -93,7 +97,9 @@ errno_t sefs_init(intptr_t fd, sefs_block_write_t _Nonnull block_write, blkcnt_t
 
 
     // Write the allocation bitmap
-    // Note that we mark the blocks that we already know are in use as in-use
+    // Note that we mark the blocks that we already know are in use as in-use.
+    // The bits past the end of the volume in the last bitmap block stay clear;
+    // the SerenaFS allocator never looks beyond 'volBlockCount'.
     const size_t nAllocationBitsPerBlock = blockSize << 3;
     const blkno_t nBlocksToAllocate = 1 + allocBitmapBlockCount + 1 + 1; // volume header + alloc bitmap + root dir inode + root dir content
     blkno_t nBlocksAllocated = 0;

@@ -8,7 +8,6 @@
 
 #include "dd.h"
 #include "dd_priv.h"
-#include <assert.h>
 #include <stdlib.h>
 #include <string.h>
 #include <filemanager/FileHierarchy.h>
@@ -46,8 +45,10 @@ catch:
     return -1;
 }
 
-void dd_unmount(dd_disk_t disk)
+int dd_unmount(dd_disk_t disk)
 {
+    errno_t err = EOK;
+
     if (disk->isFmUp) {
         FileManager_Deinit(&disk->fm);
         disk->isFmUp = false;
@@ -55,11 +56,19 @@ void dd_unmount(dd_disk_t disk)
 
     if (disk->fs) {
         if (disk->isFsUp) {
-            assert(Filesystem_Stop(disk->fs, true) == EOK);
+            err = Filesystem_Stop(disk->fs, true);
             disk->isFsUp = false;
         }
         Filesystem_Disconnect(disk->fs);
         Object_Release(disk->fs);
         disk->fs = NULL;
+    }
+
+    if (err == EOK) {
+        return 0;
+    }
+    else {
+        errno = err;
+        return -1;
     }
 }

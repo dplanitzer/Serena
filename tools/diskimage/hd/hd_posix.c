@@ -8,9 +8,13 @@
 
 #if defined(__unix__) || (defined(__APPLE__) && defined(__MACH__))
 
+#define _POSIX_C_SOURCE 200809L     /* clock_gettime() */
+
 #include "hd.h"
+#include "hd_time.h"
 #include <errno.h>
 #include <stdlib.h>
+#include <time.h>
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -61,6 +65,20 @@ int hd_create_dir(const char *path, int *created)
 FILE *hd_fopen(const char *path, const char *mode)
 {
     return fopen(path, mode);
+}
+
+void hd_current_time(long long* sec, long* nsec)
+{
+    struct timespec ts;
+
+    if (clock_gettime(CLOCK_REALTIME, &ts) == 0) {
+        *sec = (long long)ts.tv_sec;
+        *nsec = (long)ts.tv_nsec;
+    }
+    else {
+        *sec = (long long)time(NULL);
+        *nsec = 0;
+    }
 }
 
 #endif /* __POSIX__ */

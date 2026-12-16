@@ -13,6 +13,10 @@
 #include <ext/stdlib.h>
 #include <stdio.h>
 
+// Host stand-ins for the Serena libc conversion functions. Like the originals
+// they don't take a buffer size: 'buf' must be big enough for the longest
+// result in the given radix (see DIGIT_BUFFER_CAPACITY in kern/kernlib.h).
+
 #if defined(__APPLE__)
 // Valid values for 'radix' are: 2, 8, 10, 16
 char * _Nullable itoa(int val, char * _Nullable buf, int radix)

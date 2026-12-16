@@ -57,26 +57,14 @@ void cnd_broadcast(cnd_t* pCondVar)
 
 errno_t cnd_wait(cnd_t* pCondVar, mtx_t* mtx)
 {
-    if (pthread_cond_wait(pCondVar, mtx) == 0) {
-        return 0;
-    }
-    else {
-        const int err = errno;
-        errno = 0;
-        return err;
-    }
+    // pthread functions return the error code; they don't set errno
+    return pthread_cond_wait(pCondVar, mtx);
 }
 
 errno_t cnd_timedwait(cnd_t* pCondVar, mtx_t* mtx, const nanotime_t* _Nonnull deadline)
 {
-    if (pthread_cond_timedwait(pCondVar, mtx, (const struct timespec*)deadline) == 0) {
-        return 0;
-    }
-    else {
-        const int err = errno;
-        errno = 0;
-        return err;
-    }
+    // pthread functions return the error code; they don't set errno
+    return pthread_cond_timedwait(pCondVar, mtx, (const struct timespec*)deadline);
 }
 
 
@@ -96,38 +84,20 @@ void rwmtx_deinit(rwmtx_t* self)
 
 errno_t rwmtx_rdlock(rwmtx_t* self)
 {
-    if (pthread_rwlock_rdlock(self) == 0) {
-        return 0;
-    }
-    else {
-        const int err = errno;
-        errno = 0;
-        return err;
-    }
+    // pthread functions return the error code; they don't set errno
+    return pthread_rwlock_rdlock(self);
 }
 
 errno_t rwmtx_wrlock(rwmtx_t* self)
 {
-    if (pthread_rwlock_wrlock(self) == 0) {
-        return 0;
-    }
-    else {
-        const int err = errno;
-        errno = 0;
-        return err;
-    }
+    // pthread functions return the error code; they don't set errno
+    return pthread_rwlock_wrlock(self);
 }
 
 errno_t rwmtx_unlock(rwmtx_t* self)
 {
-    if (pthread_rwlock_unlock(self) == 0) {
-        return 0;
-    }
-    else {
-        const int err = errno;
-        errno = 0;
-        return err;
-    }
+    // pthread functions return the error code; they don't set errno
+    return pthread_rwlock_unlock(self);
 }
 
 #endif /* __APPLE__ */

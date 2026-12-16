@@ -27,9 +27,6 @@
     #define _SSIZE_T_DECLARED
     typedef ptrdiff_t ssize_t;
     #endif
-#elif defined(Win32)
-#include <BaseTsd.h>
-    typedef SSIZE_T ssize_t;
 #else
     typedef ptrdiff_t ssize_t;
 #endif

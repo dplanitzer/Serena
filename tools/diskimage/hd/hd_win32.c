@@ -9,10 +9,12 @@
 #ifdef _WIN32
 
 #include "hd.h"
+#include "hd_time.h"
 #include "utils_win32.h"
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <windows.h>
 
 int hd_path_kind(const char *path)
@@ -115,6 +117,20 @@ FILE *hd_fopen(const char *path, const char *mode)
     free(wpath);
 
     return fp;
+}
+
+void hd_current_time(long long* sec, long* nsec)
+{
+    struct timespec ts;
+
+    if (timespec_get(&ts, TIME_UTC) == TIME_UTC) {
+        *sec = (long long)ts.tv_sec;
+        *nsec = (long)ts.tv_nsec;
+    }
+    else {
+        *sec = (long long)time(NULL);
+        *nsec = 0;
+    }
 }
 
 #endif  /* _WIN32 */

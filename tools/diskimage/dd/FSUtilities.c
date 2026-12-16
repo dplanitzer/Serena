@@ -9,18 +9,20 @@
 #include <stdlib.h>
 #include <time.h>
 #include <filesystem/FSUtilities.h>
+#include <hd/hd_time.h>
 
 
 // Returns the current time. This time value is suitable for use as a timestamp
 // for filesystem objects.
+// The host clock is read by the hd package, which may use host APIs.
 void FSGetCurrentTime(nanotime_t* _Nonnull ts)
 {
-#if defined(__unix__) || (defined(__APPLE__) && defined(__MACH__))
-    ts->tv_sec = time(NULL);
-    ts->tv_nsec = 0;
-#else
-    timespec_get((struct timespec*)ts, TIME_UTC);
-#endif
+    long long sec;
+    long nsec;
+
+    hd_current_time(&sec, &nsec);
+    ts->tv_sec = (time_t)sec;
+    ts->tv_nsec = nsec;
 }
 
 

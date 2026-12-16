@@ -12,6 +12,7 @@
 #include "sefs_init.h"
 #include <filesystem/FSBlock.h>
 #include <filesystem/FSUtilities.h>
+#include <errno.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,6 +22,7 @@ dd_disk_t dd_open_disk(const char* path, int flags, const dd_disk_params_t* para
 {
     dd_disk_t self = calloc(1, sizeof(struct dd_disk));
     if (self == NULL) {
+        errno = ENOMEM;
         return NULL;
     }
 
@@ -33,7 +35,11 @@ dd_disk_t dd_open_disk(const char* path, int flags, const dd_disk_params_t* para
 
     if ((flags & DDO_MOUNT) == DDO_MOUNT) {
         if (dd_mount(self) < 0) {
+            const int saved = errno;
+
             dd_close_disk(self, 0);
+            errno = saved;
+            return NULL;
         }
     }
 
@@ -44,17 +50,24 @@ int dd_close_disk(dd_disk_t disk, int flags)
 {
     decl_try_err();
 
-    if (disk->isFmUp || disk->isFsUp) {
-        dd_unmount(disk);
+    if (disk == NULL) {
+        return 0;
     }
 
-    if (disk) {
-        if ((flags & DDC_SYNC) == DDC_SYNC) {
-            err = RamContainer_Sync(disk->fsContainer);
+    // Unmounting writes the filesystem's pending changes to the container.
+    // Don't sync a disk image whose filesystem couldn't be stopped cleanly.
+    if (disk->isFmUp || disk->fs) {
+        if (dd_unmount(disk) < 0) {
+            err = errno;
         }
-        Object_Release(disk->fsContainer);
-        disk->fsContainer = NULL;
     }
+
+    if (err == EOK && (flags & DDC_SYNC) == DDC_SYNC) {
+        err = RamContainer_Sync(disk->fsContainer);
+    }
+    Object_Release(disk->fsContainer);
+    disk->fsContainer = NULL;
+    free(disk);
 
     if (err == EOK) {
         return 0;

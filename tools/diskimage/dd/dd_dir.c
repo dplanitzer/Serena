@@ -8,6 +8,7 @@
 
 #include "dd_dir.h"
 #include "dd_priv.h"
+#include <errno.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <kpi/dir.h>
@@ -34,11 +35,15 @@ dd_dir_t dd_opendir(dd_disk_t disk, const char* path)
 {
     dd_dir_t dir = calloc(1, sizeof(struct dd_dir));
 
-    if (dir) {
+    if (dir == NULL) {
+        errno = ENOMEM;
+    }
+    else {
         const errno_t err = FileManager_OpenDirectory(&disk->fm, path, &dir->hnd);
 
         if (err != EOK) {
             free(dir);
+            errno = err;
             return NULL;
         }
 
@@ -73,7 +78,12 @@ const dir_entry_t* dd_dirnext(dd_dir_t dir)
         ssize_t nBytesRead;
         const errno_t err = Handler_Read(dir->hnd, dir->entbuf, sizeof(dir_entry_t) * __DIRENT_COUNT, &nBytesRead);
 
-        if (err != EOK || nBytesRead == 0) {
+        if (err != EOK) {
+            errno = err;
+            return NULL;
+        }
+        if (nBytesRead == 0) {
+            errno = 0;
             return NULL;
         }
 

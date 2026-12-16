@@ -50,6 +50,9 @@ int dd_path_kind(dd_disk_t disk, const char *path)
     errno_t err = FileManager_GetAttributes(&disk->fm, path, &attr);
 
     if (err != EOK) {
+        if (err == ENOENT) {
+            return DD_KIND_NONE;
+        }
         errno = err;
         return DD_KIND_ERROR;
     }
@@ -217,7 +220,9 @@ ssize_t dd_write_all(dd_fd_t fd, const void *buf, size_t count)
             return -1;
         }
         if (n == 0) {
-            break;
+            // No progress and no error: don't silently write a short file
+            errno = EIO;
+            return -1;
         }
         nTotalWritten += (size_t)n;
     }

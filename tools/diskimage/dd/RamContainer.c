@@ -9,6 +9,8 @@
 #include "RamContainer.h"
 #include "diskimage.h"
 #include <errno.h>
+#include <limits.h>
+#include <stdint.h>
 #include <ext/bit.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -58,42 +60,100 @@ static const char *flags_to_fopen_mode(int flags) {
 }
 
 
-static errno_t parse_disk_params(FILE* fp, dd_disk_params_t* params, size_t* dataOffset)
+#define ADF_DD_BLOCK_COUNT  (ADF_CYLS_PER_DISK * ADF_HEADS_PER_CYL * ADF_DD_SECS_PER_TRACK)
+#define ADF_HD_BLOCK_COUNT  (ADF_CYLS_PER_DISK * ADF_HEADS_PER_CYL * ADF_HD_SECS_PER_TRACK)
+#define ADF_DD_FILE_SIZE    ((size_t)ADF_DD_BLOCK_COUNT * ADF_SECTOR_DATA_SIZE)
+#define ADF_HD_FILE_SIZE    ((size_t)ADF_HD_BLOCK_COUNT * ADF_SECTOR_DATA_SIZE)
+
+// Smallest block size of a Serena disk image that we accept
+#define SMG_MIN_BLOCK_SIZE  512
+
+
+// The layout of an existing disk image file
+typedef struct disk_layout {
+    dd_disk_params_t    params;
+    long                dataOffset;         // Offset of the first stored block in the file
+    blkcnt_t            storedBlockCount;   // Number of blocks stored in the file
+    uint32_t            options;            // SMG_OPTION_XXX
+} disk_layout_t;
+
+
+// Returns the errno of a failed stdio call or EIO if the call didn't set it
+static errno_t io_error(void)
 {
-    SMG_Header smgHdr;
+    return (errno != 0) ? errno : EIO;
+}
 
-    fseek(fp, 0, SEEK_END);
-    const long fileSize = ftell(fp);
-    fseek(fp, 0, SEEK_SET);
-    
-    if (fileSize < sizeof(SMG_Header)) {
-        return EINVAL;
-    }
-    if (fread(&smgHdr, sizeof(SMG_Header), 1, fp) != 1) {
-        return errno;
+// Determines the format and layout of the disk image file 'fp' without relying
+// on ftell() (which is limited to 'long' and thus 2GB on some hosts). A Serena
+// disk image is identified by its header and an ADF by its exact file size.
+static errno_t parse_disk_layout(FILE* _Nonnull fp, disk_layout_t* _Nonnull lp)
+{
+    SMG_Header hdr;
+
+    errno = 0;
+    const size_t nHdrBytes = fread(&hdr, 1, sizeof(SMG_Header), fp);
+    if (ferror(fp)) {
+        return io_error();
     }
 
-    if (smgHdr.signature == htobe32(SMG_SIGNATURE)) {
-        params->format = DD_FORMAT_SERENA;
-        params->blockSize = be32toh(smgHdr.blockSize);
-        params->blocksPerDisk = be32toh(smgHdr.logicalBlockCount);
-        *dataOffset = be32toh(smgHdr.headerSize);
+    if (nHdrBytes == sizeof(SMG_Header) && hdr.signature == htobe32(SMG_SIGNATURE)) {
+        const uint32_t headerSize = be32toh(hdr.headerSize);
+        const uint32_t blockSize = be32toh(hdr.blockSize);
+        const uint64_t blockCount = be64toh(hdr.physicalBlockCount);        // size of the disk
+        const uint64_t storedBlockCount = be64toh(hdr.logicalBlockCount);   // blocks stored in the file
+
+        if (headerSize < sizeof(SMG_Header) || headerSize > LONG_MAX
+            || blockSize < SMG_MIN_BLOCK_SIZE || !ispow2_sz(blockSize)
+            || blockCount == 0 || blockCount > SIZE_MAX / blockSize
+            || storedBlockCount > blockCount) {
+            return EINVAL;
+        }
+
+        lp->params.format = DD_FORMAT_SERENA;
+        lp->params.blockSize = blockSize;
+        lp->params.blocksPerDisk = (size_t)blockCount;
+        lp->dataOffset = (long)headerSize;
+        lp->storedBlockCount = (blkcnt_t)storedBlockCount;
+        lp->options = be32toh(hdr.options);
+        return EOK;
     }
-    else if (fileSize == ADF_CYLS_PER_DISK*ADF_HEADS_PER_CYL*ADF_DD_SECS_PER_TRACK*ADF_SECTOR_DATA_SIZE) {
-        params->format = DD_FORMAT_AMIGA_DD;
-        params->blockSize = ADF_SECTOR_DATA_SIZE;
-        params->blocksPerDisk = ADF_CYLS_PER_DISK * ADF_HEADS_PER_CYL * ADF_DD_SECS_PER_TRACK;
-        *dataOffset = 0;
+
+
+    // Not a Serena disk image. Find out whether the file has the exact size of
+    // a DD or a HD ADF
+    char buf[4096];
+    size_t fileSize = 0;
+
+    rewind(fp);
+    for (;;) {
+        const size_t nBytesRead = fread(buf, 1, sizeof(buf), fp);
+
+        fileSize += nBytesRead;
+        if (nBytesRead < sizeof(buf) || fileSize > ADF_HD_FILE_SIZE) {
+            break;
+        }
     }
-    else if (fileSize == ADF_CYLS_PER_DISK*ADF_HEADS_PER_CYL*ADF_HD_SECS_PER_TRACK*ADF_SECTOR_DATA_SIZE) {
-        params->format = DD_FORMAT_AMIGA_DD;
-        params->blockSize = ADF_SECTOR_DATA_SIZE;
-        params->blocksPerDisk = ADF_CYLS_PER_DISK * ADF_HEADS_PER_CYL * ADF_DD_SECS_PER_TRACK;
-        *dataOffset = 0;
+    if (ferror(fp)) {
+        return io_error();
+    }
+
+    if (fileSize == ADF_DD_FILE_SIZE) {
+        lp->params.format = DD_FORMAT_AMIGA_DD;
+        lp->params.blocksPerDisk = ADF_DD_BLOCK_COUNT;
+    }
+    else if (fileSize == ADF_HD_FILE_SIZE) {
+        lp->params.format = DD_FORMAT_AMIGA_HD;
+        lp->params.blocksPerDisk = ADF_HD_BLOCK_COUNT;
     }
     else {
         return EINVAL;
     }
+
+    lp->params.blockSize = ADF_SECTOR_DATA_SIZE;
+    lp->dataOffset = 0;
+    lp->storedBlockCount = lp->params.blocksPerDisk;
+    lp->options = 0;
 
     return EOK;
 }
@@ -102,12 +162,20 @@ static errno_t _RamContainer_Create(const dd_disk_params_t* _Nonnull params, Ram
 {
     RamContainerRef self;
 
+    if (params->blockSize == 0 || !ispow2_sz(params->blockSize) || params->blocksPerDisk == 0) {
+        return EINVAL;
+    }
+    if (params->blocksPerDisk > SIZE_MAX / params->blockSize) {
+        return EFBIG;
+    }
+
     const errno_t err = FSContainer_Create(class(RamContainer), params->blocksPerDisk, params->blockSize, 0, (FSContainerRef*)&self);
     if (err != EOK) {
         return err;
     }
 
-    self->diskImage = malloc(params->blocksPerDisk * params->blockSize);
+    // Blocks that aren't loaded from the disk image file read as zeros
+    self->diskImage = calloc(params->blocksPerDisk, params->blockSize);
     self->mappedFlags = calloc(params->blocksPerDisk, sizeof(uint8_t));
     if (self->diskImage == NULL || self->mappedFlags == NULL) {
         Object_Release(self);
@@ -130,7 +198,7 @@ errno_t RamContainer_Open(const char* _Nonnull path, int flags, const dd_disk_pa
     RamContainerRef self = NULL;
     FILE* fp = NULL;
     dd_disk_params_t dip;
-    size_t dataOffset;
+    disk_layout_t layout;
     const bool isCreate = ((flags & DDO_CREAT) == DDO_CREAT) ? true : false;
     const char* mode = flags_to_fopen_mode(flags);
 
@@ -144,10 +212,14 @@ errno_t RamContainer_Open(const char* _Nonnull path, int flags, const dd_disk_pa
     }
 
     if (!isCreate) {
-        err = parse_disk_params(fp, &dip, &dataOffset);
+        err = parse_disk_layout(fp, &layout);
         throw_iferr(err);
 
-        fseek(fp, dataOffset, SEEK_SET);
+        errno = 0;
+        if (fseek(fp, layout.dataOffset, SEEK_SET) != 0) {
+            throw(io_error());
+        }
+        dip = layout.params;
     }
     else if (params) {
         dip = *params;
@@ -162,9 +234,18 @@ errno_t RamContainer_Open(const char* _Nonnull path, int flags, const dd_disk_pa
 
 
     if (!isCreate) {
-        if (fread(self->diskImage, dip.blockSize, dip.blocksPerDisk, fp) != dip.blocksPerDisk) {
-            throw(EIO);
+        // Load the stored blocks. The remaining blocks of a Serena disk image are zero
+        if (layout.storedBlockCount > 0) {
+            errno = 0;
+            if (fread(self->diskImage, dip.blockSize, layout.storedBlockCount, fp) != layout.storedBlockCount) {
+                // A file that is shorter than its header says is not a valid disk image
+                throw((ferror(fp)) ? io_error() : EINVAL);
+            }
+
+            // The next sync must write all stored blocks back
+            self->highestWrittenToLba = layout.storedBlockCount - 1;
         }
+        self->smgOptions = layout.options;
         rewind(fp);
     }
     else {
@@ -206,6 +287,10 @@ errno_t RamContainer_mapBlock(struct RamContainer* _Nonnull self, blkno_t lba, M
 {
     decl_try_err();
 
+    if (lba >= FSContainer_GetBlockCount(self)) {
+        return ENXIO;
+    }
+
     if (self->mappedFlags[lba]) {
         abort();
         //XXX for now. Should really wait until the block has been unmapped
@@ -216,13 +301,8 @@ errno_t RamContainer_mapBlock(struct RamContainer* _Nonnull self, blkno_t lba, M
         case kMapBlock_Update:
         case kMapBlock_Replace:
         case kMapBlock_Cleared:
-            if (lba < FSContainer_GetBlockCount(self)) {
-                blk->token = lba + 1;
-                blk->data = &self->diskImage[lba << self->blockShift];
-            }
-            else {
-                err = ENXIO;
-            }
+            blk->token = lba + 1;
+            blk->data = &self->diskImage[lba << self->blockShift];
             break;
 
         default:
@@ -254,7 +334,11 @@ errno_t RamContainer_unmapBlock(struct RamContainer* _Nonnull self, intptr_t tok
         return EOK;
     }
 
-    blkno_t lba = token - 1;
+    const blkno_t lba = token - 1;
+    if (lba >= FSContainer_GetBlockCount(self)) {
+        return ENXIO;
+    }
+
     switch (mode) {
         case kWriteBlock_None:
             self->mappedFlags[lba] = false;
@@ -262,20 +346,15 @@ errno_t RamContainer_unmapBlock(struct RamContainer* _Nonnull self, intptr_t tok
 
         case kWriteBlock_Sync:
         case kWriteBlock_Deferred:
-            if (lba < FSContainer_GetBlockCount(self)) {
-                if (lba < self->lowestWrittenToLba) {
-                    self->lowestWrittenToLba = lba;
-                }
-                if (lba > self->highestWrittenToLba) {
-                    self->highestWrittenToLba = lba;
-                }
+            if (lba < self->lowestWrittenToLba) {
+                self->lowestWrittenToLba = lba;
+            }
+            if (lba > self->highestWrittenToLba) {
+                self->highestWrittenToLba = lba;
+            }
 
-                self->isDirty = true;
-                self->mappedFlags[lba] = false;
-            }
-            else {
-                err = ENXIO;
-            }
+            self->isDirty = true;
+            self->mappedFlags[lba] = false;
             break;
 
         default:
@@ -318,11 +397,10 @@ errno_t RamContainer_Sync(RamContainerRef _Nonnull self)
         hdr.physicalBlockCount = htobe64(blockCount);
         hdr.logicalBlockCount = htobe64((uint64_t)self->highestWrittenToLba + 1ull);
         hdr.blockSize = htobe32(blockSize);
-        hdr.options = 0;
+        hdr.options = htobe32(self->smgOptions);
 
-        fwrite(&hdr, SMG_HEADER_SIZE, 1, self->fp);
-        if (ferror(self->fp)) {
-            return errno;
+        if (fwrite(&hdr, SMG_HEADER_SIZE, 1, self->fp) != 1) {
+            return io_error();
         }
     }
 
@@ -331,10 +409,11 @@ errno_t RamContainer_Sync(RamContainerRef _Nonnull self)
         nBlocksToWrite = __min(nBlocksToWrite, self->highestWrittenToLba + 1);
     }
 
-    fwrite(self->diskImage, blockSize, nBlocksToWrite, self->fp);
-    fflush(self->fp);
-    if (ferror(self->fp)) {
-        return errno;
+    if (fwrite(self->diskImage, blockSize, nBlocksToWrite, self->fp) != nBlocksToWrite) {
+        return io_error();
+    }
+    if (fflush(self->fp) != 0) {
+        return io_error();
     }
 
     self->isDirty = false;
@@ -366,10 +445,10 @@ void RamContainer_GetDiskInfo(RamContainerRef _Nonnull self, dd_disk_info_t* _No
             break;
 
         case DD_FORMAT_AMIGA_HD:
-            info->format = DD_FORMAT_AMIGA_DD;
+            info->format = DD_FORMAT_AMIGA_HD;
             info->cylindersPerDisk = ADF_CYLS_PER_DISK;
             info->headsPerCylinder = ADF_HEADS_PER_CYL;
-            info->sectorsPerTrack = ADF_DD_SECS_PER_TRACK;
+            info->sectorsPerTrack = ADF_HD_SECS_PER_TRACK;
             info->bytesPerSector = ADF_SECTOR_DATA_SIZE;
             info->physicalOffset = 0;
             info->physicalSize = info->cylindersPerDisk * info->headsPerCylinder * info->sectorsPerTrack * info->bytesPerSector;

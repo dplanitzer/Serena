@@ -23,6 +23,8 @@
 #include <kpi/_access.h>
 #include <kpi/_seek.h>
 
+__CPP_BEGIN
+
 
 //
 // NOTE: All kernel related code must be compiled with a pure C environment. Eg

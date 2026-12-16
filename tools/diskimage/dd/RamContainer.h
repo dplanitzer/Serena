@@ -24,6 +24,7 @@ open_class(RamContainer, FSContainer,
     blkno_t             lowestWrittenToLba;
     blkno_t             highestWrittenToLba;
     int                 format;
+    uint32_t            smgOptions;     // SMG_OPTION_XXX of a Serena disk image; preserved by RamContainer_Sync()
     bool                isDirty;
 );
 open_class_funcs(RamContainer, FSContainer,

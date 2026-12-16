@@ -36,7 +36,10 @@ extern void dd_disk_info(dd_disk_t disk, dd_disk_info_t* info);
 
 // Working with a filesystem
 extern int dd_mount(dd_disk_t disk);
-extern void dd_unmount(dd_disk_t disk);
+// Stops the filesystem, which writes its pending changes to the disk image
+// container. Returns -1 and sets errno if the filesystem could not be stopped
+// cleanly.
+extern int dd_unmount(dd_disk_t disk);
 
 extern int dd_path_kind(dd_disk_t disk, const char *path);
 
@@ -49,6 +52,8 @@ extern int dd_attr(dd_disk_t disk, const char *path, fs_attr_t *attr);
 
 extern dd_fd_t dd_open(dd_disk_t disk, const char *path, int flags);
 extern dd_fd_t dd_create(dd_disk_t disk, const char *path, int flags, fs_perms_t perms);
+// Releases the file descriptor. The file is closed when the last reference to
+// it is dropped, which can not fail. Always returns 0.
 extern int dd_close(dd_fd_t fd);
 
 extern ssize_t dd_read(dd_fd_t fd, void *buf, size_t count);

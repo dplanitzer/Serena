@@ -11,39 +11,35 @@
 
 #include <limits.h>
 
-#define OFF_MIN     0x8000000000000000l
-#define OFF_MAX     0x7fffffffffffffffl
+// The dd package is compiled as pure C without any host POSIX declarations, so
+// the POSIX and Serena limits that the kernel sources need are defined here.
+// They follow the bridge's types in kpi/types.h: off_t is always a long long
+// and ssize_t is a ptrdiff_t, whose width depends on the host's data model.
+
+#define OFF_MAX     0x7fffffffffffffffll
+#define OFF_MIN     (-OFF_MAX - 1ll)
 #define OFF_WIDTH   64
 
-
-#if defined(_WIN32) || defined(_WIN64)
-#define SSIZE_MIN   0x8000000000000000l
-#define SSIZE_MAX   0x7fffffffffffffffl
+#if defined(_WIN64) || defined(__LP64__) || defined(_LP64)
+#ifndef SSIZE_MAX
+#define SSIZE_MAX   0x7fffffffffffffffll
+#endif
+#define SSIZE_MIN   (-SSIZE_MAX - 1ll)
 #define SSIZE_WIDTH 64
-
-// SIZE_MAX is defined in <limits.h>
+#ifndef SIZE_WIDTH
 #define SIZE_WIDTH  64
 #endif
-
-#if defined(__APPLE__)
-#if defined(__LP64__)
-#define SSIZE_MIN   0x8000000000000000l
-#define SSIZE_MAX   0x7fffffffffffffffl
-#define SSIZE_WIDTH 64
-
-#define SIZE_WIDTH  64
 #else
-#define OFF_MIN     0x80000000ll
-#define OFF_MAX     0x7fffffffll
-#define OFF_WIDTH   32
-
-#define SSIZE_MIN   0x80000000ll
-#define SSIZE_MAX   0x7fffffffll
-#define SSIZE_WIDTH 32
-
-#define SIZE_WIDTH  32
-#endif /* __LP64__ */
-
+#ifndef SSIZE_MAX
+#define SSIZE_MAX   0x7fffffffl
 #endif
+#define SSIZE_MIN   (-SSIZE_MAX - 1l)
+#define SSIZE_WIDTH 32
+#ifndef SIZE_WIDTH
+#define SIZE_WIDTH  32
+#endif
+#endif
+
+// SIZE_MAX is defined in <stdint.h>
 
 #endif /* _DI_LIMITS_H */
