@@ -43,7 +43,7 @@ any_class(Any);
 
 // Returns the superclass of the given instance.
 #define superclassof(__self)\
-    classof(__self)->super
+    (classof(__self)->super)
 
 
 // Returns 'self' if it is non-NULL and it conforms to 'className'. Returns NULL
@@ -61,10 +61,12 @@ any_class(Any);
 // Returns the implementation pointer of a method. You must cast this pointer to
 // the correct method signature in order to invoke it correctly.
 #define implementationof(__func, __className, __class) \
-    (MethodImpl)((struct __className##MethodTable*)((__class)->vtable))->__func
+    ((MethodImpl)((struct __className##MethodTable*)((__class)->vtable))->__func)
 
 
 // Non-resilient, inline method dispatcher
+// Note that the dispatch and invoke macros evaluate '__self' more than once.
+// '__self' must be an expression without side effects.
 #define dispatch_0(__func, __className, __class, __self) \
     ((struct __className##MethodTable*)((__class)->vtable))->__func(__self)
 

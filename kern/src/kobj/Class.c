@@ -32,6 +32,21 @@ void _RegisterClass(Class* _Nonnull pClass)
     }
 
 
+    // Make sure that our method table and instance layout extend the ones of
+    // the super class. This catches a class whose super class doesn't match the
+    // super class named in its class_func_defs()
+    if (pSuperClass) {
+        if (pClass->methodCount < pSuperClass->methodCount) {
+            fatal("RegisterClass: %s has fewer methods than its super class %s\n", pClass->name, pSuperClass->name);
+            // NOT REACHED
+        }
+        if (pClass->instanceSize < pSuperClass->instanceSize) {
+            fatal("RegisterClass: %s is smaller than its super class %s\n", pClass->name, pSuperClass->name);
+            // NOT REACHED
+        }
+    }
+
+
     // Copy the super class vtable
     if (pSuperClass) {
         memcpy(pClass->vtable, pSuperClass->vtable, pSuperClass->methodCount * sizeof(MethodImpl));
@@ -41,6 +56,13 @@ void _RegisterClass(Class* _Nonnull pClass)
     // Initialize our vtable with the methods from our method list
     const struct MethodDecl* pCurMethod = pClass->methodList;
     while (pCurMethod->method) {
+        // Make sure that the method slot is inside of our vtable
+        if ((pCurMethod->offset % sizeof(MethodImpl)) != 0
+            || (pCurMethod->offset / sizeof(MethodImpl)) >= pClass->methodCount) {
+            fatal("RegisterClass: invalid %s method offset %zu\n", pClass->name, pCurMethod->offset);
+            // NOT REACHED
+        }
+
         MethodImpl* pSlot = (MethodImpl*)((char*)pClass->vtable + pCurMethod->offset);
 
         *pSlot = pCurMethod->method;
@@ -48,7 +70,7 @@ void _RegisterClass(Class* _Nonnull pClass)
     }
 
 
-    // Make sure that none if the VTable entries is NULL or a bogus pointer
+    // Make sure that none of the VTable entries is NULL or a bogus pointer
     const size_t parentMethodCount = (pSuperClass) ? pSuperClass->methodCount : 0;
     for (size_t i = parentMethodCount; i < pClass->methodCount; i++) {
         if (pClass->vtable[i] == NULL) {
@@ -66,44 +88,22 @@ void _RegisterClass(Class* _Nonnull pClass)
 // - builds the vtable for each class
 // - validates the vtable
 // Must be called after the DATA and BSS segments have been established and before
-// and code is invoked that might use objects.
+// any code is invoked that might use objects.
 // Note that this function is not concurrency safe.
 void RegisterClasses(void)
 {
     Class* pClass = (Class*)&_class;
     Class* pEndClass = (Class*)&_eclass;
 
+    if ((((uintptr_t)pClass) & (sizeof(void*) - 1)) != 0
+        || ((size_t)((char*)pEndClass - (char*)pClass) % sizeof(Class)) != 0) {
+        fatal("RegisterClasses: malformed __class section\n");
+        // NOT REACHED
+    }
+
     while (pClass < pEndClass) {
         _RegisterClass(pClass);
         pClass++;
     }
 }
-
-#if 0
-// Prints all registered classes
-// Note that this function is not concurrency safe.
-void PrintClasses(void)
-{
-    Class* pClass = (Class*)&_class;
-    Class* pEndClass = (Class*)&_eclass;
-
-    printf("_class: %p, _eclass: %p\n", pClass, pEndClass);
-
-    while (pClass < pEndClass) {
-        if (pClass->super) {
-            printf("%s : %s\t\t", pClass->name, pClass->super->name);
-        } else {
-            printf("%s\t\t\t\t", pClass->name);
-        }
-        printf("mcount: %d\tisize: %zd\n", pClass->methodCount, pClass->instanceSize);
-
-#if 0
-        for (size_t i = 0; i < pClass->methodCount; i++) {
-            printf("%zu: 0x%p\n", i, pClass->vtable[i]);
-        }
-#endif
-        pClass++;
-    }
-}
-#endif
 #endif /* __DISKIMAGE__ */

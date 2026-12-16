@@ -7,7 +7,6 @@
 //
 
 #include "Any.h"
-#include <assert.h>
 #include <kern/kernlib.h>
 
 any_class_def(Any);
@@ -40,8 +39,12 @@ Class* _Nonnull _superimplementationof(Class* _Nonnull staticType, size_t method
 
     for(;;) {
         Class* pCurClass = pPrevClass->super;
-        if (pCurClass == NULL || pCurClass == pPrevClass) {
+        if (pCurClass == NULL) {
             // The top type can't call super for obvious reasons
+            abort();
+        }
+        if (methodOffset >= pCurClass->methodCount * sizeof(MethodImpl)) {
+            // The method isn't defined by the super class
             abort();
         }
 

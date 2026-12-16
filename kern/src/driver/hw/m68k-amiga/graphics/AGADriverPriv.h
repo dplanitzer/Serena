@@ -13,7 +13,7 @@
 #include "gdc.h"
 
 
-final_class_ivars(AGADriver, IODriver,
+final_class_ivars(AGADriver, IOGraphicsDriver,
 );
 
 #endif /* AGADriverPriv_h */

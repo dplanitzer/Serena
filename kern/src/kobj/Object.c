@@ -7,6 +7,7 @@
 //
 
 #include "Object.h"
+#include <stdint.h>
 #include <kern/kalloc.h>
 #include <kern/kernlib.h>
 
@@ -25,7 +26,12 @@ func_def(deinit, Object)
 errno_t Object_Create(Class* _Nonnull pClass, size_t extraByteCount, void* _Nullable * _Nonnull pOutObject)
 {
     decl_try_err();
-    ObjectRef pObject;
+    ObjectRef pObject = NULL;
+
+    if (extraByteCount > SIZE_MAX - pClass->instanceSize) {
+        *pOutObject = NULL;
+        return ENOMEM;
+    }
 
     err = kalloc_cleared(pClass->instanceSize + extraByteCount, (void**) &pObject);
     if (err == EOK) {
@@ -63,6 +69,10 @@ static void _Object_Deinit(ObjectRef _Nonnull self)
         }
 
         pCurClass = pCurClass->super;
+        if (pCurClass == NULL) {
+            // Not an Object subclass
+            abort();
+        }
     }
 }
 

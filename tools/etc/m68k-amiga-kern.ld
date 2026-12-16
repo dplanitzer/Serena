@@ -10,7 +10,7 @@ SECTIONS {
     
     .data 0x3000 : AT(LOADADDR(.text) + SIZEOF(.text))
         { __data = . ; *(DATA) ;
-          __class = . ; *(__class) __eclass = . ; __edata = . ; } AT> kernel_rom
+          . = ALIGN(4) ; __class = . ; *(__class) __eclass = . ; __edata = . ; } AT> kernel_rom
     
     .bss : AT(LOADADDR(.data) + SIZEOF(.data))
         { __bss = . ; *(BSS) __ebss = . ; } AT> kernel_rom

@@ -56,6 +56,6 @@ extern void Object_Release(void* _Nullable self);
 
 // For debugging purposes only: returns the current retain count.
 #define Object_GetRetainCount(__self) \
-rc_getcount(&(ObjectRef)(__self))->retainCount)
+rc_getcount(&((ObjectRef)(__self))->retainCount)
 
 #endif /* Object_h */

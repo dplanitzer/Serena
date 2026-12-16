@@ -49,9 +49,9 @@ struct __name { Class* _Nonnull clazz; }
 
 // Used to provide the definition of the Any type.
 #define any_class_def(__name) \
-static void* g##__name##VTable[1] = {(void*)0x5555}; \
+static MethodImpl g##__name##VTable[1]; \
 static const struct MethodDecl g##__name##MDecls[1] = { {NULL, 0} }; \
-Class _ClassSection k##__name##Class = {(MethodImpl*)g##__name##VTable, NULL, #__name, sizeof(struct __name), 0, 0, g##__name##MDecls}
+Class _ClassSection k##__name##Class = {g##__name##VTable, NULL, #__name, sizeof(struct __name), 0, 0, g##__name##MDecls}
 
 
 // Declares the methods of a class that is a direct descendent of the Any class.
@@ -122,7 +122,7 @@ __CLASS_METHOD_DEFS(__name, &k##__super##Class, __VA_ARGS__)
 // 2.a add the implementation of dynamically dispatched methods
 // 2.b class_func_defs() with one func_def() or override_func_def() per dynamically dispatched method
 //
-// 3. In kobj/ObjectRefs.h add a class_ref() for the new class
+// 3. In kobj/AnyRefs.h add a class_ref() for the new class
 //
 //
 // Defining a final class which can not be subclassed:
@@ -138,13 +138,14 @@ __CLASS_METHOD_DEFS(__name, &k##__super##Class, __VA_ARGS__)
 // 3.a add the implementation of dynamically dispatched methods
 // 3.b class_func_defs() with one func_def() or override_func_def() per dynamically dispatched method
 //
-// 4. In kobj/ObjectRefs.h add a class_ref() for the new class
+// 4. In kobj/AnyRefs.h add a class_ref() for the new class
 //
 
 typedef void (*MethodImpl)(void* _Nonnull self, ...);
 
+// A method list is terminated by an entry with a NULL method.
 typedef struct MethodDecl {
-    MethodImpl _Nonnull method;
+    MethodImpl _Nullable method;
     size_t              offset;
 } MethodDecl;
 
@@ -153,7 +154,7 @@ typedef struct MethodDecl {
 
 typedef struct Class {
     MethodImpl* _Nonnull        vtable;
-    struct Class* _Nonnull      super;
+    struct Class* _Nullable     super;  // NULL for the Any class
     const char* _Nonnull        name;
     size_t                      instanceSize;
     uint16_t                    flags;
@@ -171,10 +172,6 @@ typedef struct Class {
 // any code is invoked that might use objects.
 // Note that this function is not concurrency safe.
 extern void RegisterClasses(void);
-
-// Prints all registered classes
-// Note that this function is not concurrency safe.
-extern void PrintClasses(void);
 #else
 extern void _RegisterClass(Class* _Nonnull pClass);
 #endif /* __DISKIMAGE__ */

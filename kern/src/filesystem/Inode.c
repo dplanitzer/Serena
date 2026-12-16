@@ -58,7 +58,7 @@ errno_t Inode_Create(Class* _Nonnull pClass,
     return err;
 }
 
-void Inode_deinit(ObjectRef _Nonnull self)
+void Inode_deinit(InodeRef _Nonnull self)
 {
 }
 
@@ -80,16 +80,20 @@ static void _Inode_Deinit(InodeRef _Nonnull self)
         }
 
         pCurClass = pCurClass->super;
+        if (pCurClass == NULL) {
+            // Not an Inode subclass
+            abort();
+        }
     }
 }
 
 void Inode_Destroy(InodeRef _Nullable self)
 {
     if (self) {
+        _Inode_Deinit(self);
+
         self->filesystem = NULL;
         mtx_deinit(&self->mtx);
-
-        _Inode_Deinit(self);
         FSDeallocate(self);
     }
 }
