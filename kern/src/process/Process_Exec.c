@@ -103,6 +103,7 @@ errno_t Process_Exec(ProcessRef _Nonnull self, const char* _Nonnull execPath, co
     self->arg_strings = pimg->arg_strings;
     self->env_size = pimg->env_size;
     self->env_strings = pimg->env_strings;
+    _proc_set_short_name(self);
 
 
 catch:

@@ -92,6 +92,8 @@ void _proc_reap_vcpus(ProcessRef _Nonnull self)
 
 // Zombify the process by freeing resources we no longer need at this point. The
 // calling VP is the only one left touching the process. So this is safe.
+// Note that other processes may still query our properties. Process_GetProperty()
+// does not touch the freed resources once PROC_FLAG_TERMINATING is set.
 static void _proc_zombify(ProcessRef _Nonnull self)
 {
     HandlerTable_CloseAll(&self->HandlerTable);

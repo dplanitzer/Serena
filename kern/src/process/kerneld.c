@@ -45,6 +45,7 @@ errno_t kerneld_init(void)
     g_kernel_ctx.argv = g_kernel_argv;
     g_kernel_ctx.envv = g_kernel_env;
     g_kernel_proc_storage.ctx_base= &g_kernel_ctx;
+    _proc_set_short_name(&g_kernel_proc_storage);
     g_kernel_proc_storage.run_state = PROC_STATE_RUNNING;
 
     vcpu_t main_vp = vcpu_current();

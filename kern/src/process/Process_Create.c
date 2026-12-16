@@ -27,6 +27,7 @@ void Process_Init(ProcessRef _Nonnull self, ProcessRef _Locked _Nullable parent,
     self->run_state_reason.reason = _WAIT_REASON_NONE;
     self->pid = 0;
     self->sig_routes = DEQUE_INIT;
+    self->short_name[0] = '\0';
 
     if (isUser) {
         self->flags |= PROC_FLAG_USER;

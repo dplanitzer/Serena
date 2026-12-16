@@ -180,14 +180,67 @@ static errno_t _proc_path(ProcessRef _Nonnull self, char* _Nonnull buf, size_t b
     return strtobuf(buf, bufSize, (arg0) ? arg0 : "");
 }
 
-// 'bufSize' has to be >= 1
-static errno_t _proc_name(ProcessRef _Nonnull self, char* _Nonnull buf, size_t bufSize)
+// Returns the filename component of argv[0]. Returns "" if there is no argv[0].
+static const char* _Nonnull _proc_filename(ProcessRef _Nonnull self)
 {
     const char* arg0 = (self->ctx_base) ? self->ctx_base->argv[0] : NULL;
     const char* lpc = (arg0) ? strrchr(arg0, '/') : NULL;
     const char* fname = (lpc) ? lpc + 1 : arg0;
 
-    return strtobuf(buf, bufSize, (fname) ? fname : "");
+    return (fname) ? fname : "";
+}
+
+void _proc_set_short_name(ProcessRef _Nonnull _Locked self)
+{
+    const char* fname = _proc_filename(self);
+    size_t i = 0;
+
+    while (i < PROC_SHORT_NAME_SIZE - 1 && fname[i] != '\0') {
+        self->short_name[i] = fname[i];
+        i++;
+    }
+    self->short_name[i] = '\0';
+}
+
+// Returns true if the process is a zombie (PROC_STATE_TERMINATED) or on its way
+// to becoming one. _proc_zombify() frees the address space, file manager and
+// handlers before the process enters PROC_STATE_TERMINATED. PROC_FLAG_TERMINATING
+// is set (with 'mtx' held) before that happens and it covers this window.
+static bool _proc_is_zombie(ProcessRef _Nonnull self)
+{
+    return (self->run_state == PROC_STATE_TERMINATED || _proc_is_terminating(self)) ? true : false;
+}
+
+// 'bufSize' has to be >= 1
+static errno_t _proc_name(ProcessRef _Nonnull self, char* _Nonnull buf, size_t bufSize)
+{
+    if (_proc_is_zombie(self)) {
+        // The address space and thus argv[0] is gone
+        return strtobuf(buf, bufSize, self->short_name);
+    }
+
+    return strtobuf(buf, bufSize, _proc_filename(self));
+}
+
+// Returns the properties of a zombie process. Its address space, file manager
+// and handlers are gone. The short name is the only property that survives.
+// 'bufSize' has to be >= 1
+static errno_t _proc_zombie_property(ProcessRef _Nonnull _Locked self, int flavor, char* _Nonnull buf, size_t bufSize)
+{
+    switch (flavor) {
+        case PROC_PROP_NAME:
+            return _proc_name(self, buf, bufSize);
+
+        case PROC_PROP_CWD:
+        case PROC_PROP_PATH:
+        case PROC_PROP_CMDLINE:
+        case PROC_PROP_ENVIRON:
+            *buf = '\0';
+            return EOK;
+
+        default:
+            return EINVAL;
+    }
 }
 
 errno_t Process_GetNameUnlocked(ProcessRef _Nonnull self, char* _Nonnull buf, size_t bufSize)
@@ -204,6 +257,12 @@ errno_t Process_GetProperty(ProcessRef _Nonnull self, int flavor, char* _Nonnull
     }
 
     mtx_lock(&self->mtx);
+
+    if (_proc_is_zombie(self)) {
+        err = _proc_zombie_property(self, flavor, buf, bufSize);
+        mtx_unlock(&self->mtx);
+        return err;
+    }
 
     switch (flavor) {
         case PROC_PROP_CWD:
