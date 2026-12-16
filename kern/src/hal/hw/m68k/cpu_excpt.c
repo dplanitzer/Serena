@@ -349,10 +349,11 @@ int cpu_exception(struct vcpu* _Nonnull vp, excpt_0_frame_t* _Nonnull utp)
     // - nested exception
     // - no exception handler provided by user space
     // - 68060, an misaligned read-modify-write instruction [MC68060UM, p8-25 (257)]
-    // - 68060, a move in which the destination op writes over its source op [MC68060UM, p8-25 (257)]
+    // Note that the FSLW doesn't tell us whether a write access error was caused
+    // by a move whose destination overwrites its source operand. Its RW field
+    // only tells us whether the access was a read, write or read-modify-write.
     if (is_nested
         || (is_f4_access_err && fslw_is_misaligned_rmw(efp->u.f4_access_error.fslw))
-        || (is_f4_access_err && fslw_is_self_overwriting_move(efp->u.f4_access_error.fslw))
         || eh.func == NULL) {
         // double fault or no exception handler -> exit
         Process_Terminate(vp->proc, WAIT_REASON_EXCEPTION, vp->excpt_state.code);

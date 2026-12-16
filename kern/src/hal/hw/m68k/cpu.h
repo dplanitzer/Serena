@@ -391,9 +391,6 @@ typedef struct excpt_frame {
 #define fslw_is_misaligned_rmw(__fslw) \
 ((fslw_get_rw(__fslw) == 3) && (((__fslw) & FSLW_IO) == 0) && (((__fslw) & FSLW_MA) == FSLW_MA))
 
-#define fslw_is_self_overwriting_move(__fslw) \
-(fslw_get_rw(__fslw) == 1)
-
 
 
 // FPU exception stack frame
