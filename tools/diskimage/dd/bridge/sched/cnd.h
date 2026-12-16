@@ -12,18 +12,18 @@
 #include <ext/nanotime.h>
 #include <ext/try.h>
 #include <sched/mtx.h>
+#include <hd/hd_sched.h>
 
-#ifdef _WIN32
-typedef CONDITION_VARIABLE cnd_t;
-#else
-typedef pthread_cond_t cnd_t;
-#endif
+// Opaque storage; see <sched/mtx.h>
+typedef hd_cnd_t cnd_t;
 
 extern void cnd_init(cnd_t* pCondVar);
 extern void cnd_deinit(cnd_t* pCondVar);
 extern void cnd_signal(cnd_t* pCondVar);
 extern void cnd_broadcast(cnd_t* pCondVar);
 extern errno_t cnd_wait(cnd_t* pCondVar, mtx_t* mtx);
+
+// 'deadline' is an absolute UTC (CLOCK_REALTIME) time
 extern errno_t cnd_timedwait(cnd_t* pCondVar, mtx_t* mtx, const nanotime_t* _Nonnull deadline);
 
 #endif /* di_ConditionVariable_h */

@@ -9,15 +9,11 @@
 #ifndef di_mtx_h
 #define di_mtx_h
 
-#ifdef _WIN32
-#include <windows.h>
+#include <hd/hd_sched.h>
 
-typedef SRWLOCK mtx_t; 
-#else
-#include <pthread.h>
-
-typedef pthread_mutex_t mtx_t;
-#endif
+// The lock is opaque storage here. The hd package maps it to the host's lock
+// type, so that the dd package and the kernel sources never see host headers.
+typedef hd_mtx_t mtx_t;
 
 extern void mtx_init(mtx_t* self);
 extern void mtx_deinit(mtx_t* self);

@@ -13,9 +13,14 @@
 
 __CPP_BEGIN
 
-#if defined(__M68K__) || defined(__BIG_ENDIAN__)
+// __BYTE_ORDER__ is predefined by gcc and clang on every target (e.g. ARM Linux
+// with gcc, which doesn't define __LITTLE_ENDIAN__). MSVC defines neither, so
+// its targets are listed explicitly.
+#if defined(__M68K__) || defined(__BIG_ENDIAN__) \
+    || (defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
 #define __BYTE_ORDER_BIG__ 1
-#elif defined(_M_IX86) || defined(_M_X64) || defined(__x86_64__) || defined(__i386__) || defined(__LITTLE_ENDIAN__)
+#elif defined(_M_IX86) || defined(_M_X64) || defined(_M_ARM64) || defined(__x86_64__) || defined(__i386__) || defined(__LITTLE_ENDIAN__) \
+    || (defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
 #define __BYTE_ORDER_LITTLE__ 1
 #else
 #error "Unknown platform"
