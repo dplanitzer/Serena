@@ -13,7 +13,6 @@
 #include <filemanager/FilesystemManager.h>
 #include <filesystem/DiskContainer.h>
 #include <filesystem/serenafs/SerenaFS.h>
-#include <kei/kei.h>
 #include <kern/kalloc.h>
 #include <kern/log.h>
 #include <kpi/fd.h>

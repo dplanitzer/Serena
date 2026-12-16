@@ -10,7 +10,6 @@
 #include "proc_img.h"
 #include <assert.h>
 #include <ext/string.h>
-#include <kei/kei.h>
 #include <kern/kalloc.h>
 #include <process/ProcessManager.h>
 #include <sched/vcpu.h>

@@ -6,7 +6,7 @@
 ;  Copyright © 2026 Dietmar Planitzer. All rights reserved.
 ;
 
-    include <machine/amiga/kei.i>
+    include <machine/m68k/kei.i>
 
 
     xdef _atomic_int_exchange

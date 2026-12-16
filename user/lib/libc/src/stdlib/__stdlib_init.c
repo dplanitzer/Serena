@@ -9,12 +9,12 @@
 #include <__stdlib.h>
 #include <stdio.h>
 #include <string.h>
-#include <kpi/kei.h>
+#include <__kei.h>
 #include <serena/mtx.h>
 #include <vcpu/__vcpu.h>
 
 const proc_ctx_t* _Nonnull __gProcCtx;
-kei_func_t*     __gKeiTab;
+const kei_func_t* __gKeiTab;
 
 spinlock_t               __gAtExitLock;
 at_exit_func_t _Nullable __gAtExitFuncs[ATEXIT_MAX];
@@ -35,7 +35,7 @@ void __stdlibc_init(proc_ctx_t* _Nonnull pctx)
             break;
         }
         else if (ae->type == AT_KEI) {
-            __gKeiTab = ae->u.p;
+            __gKeiTab = (const kei_func_t*)ae->u.p;
         }
         
         ae++;

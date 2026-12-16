@@ -10,11 +10,10 @@
 
 
     xdef _rc_release
-    xdef __rc_release_reg
 
 
 ;-------------------------------------------------------------------------------
-; int rc_release(volatile ref_count_t* _Nonnull rc)
+; bool rc_release(volatile ref_count_t* _Nonnull rc)
 ; Atomically releases a single strong reference and adjusts the retain count
 ; accordingly. Returns true if the retain count has reached zero and the caller
 ; should destroy the associated resources.
@@ -24,7 +23,6 @@ _rc_release:
     cargs release_rc_ptr.l
         move.l  release_rc_ptr(sp), a0
 
-__rc_release_reg:
         moveq.l #0, d0
         DISABLE_INTERRUPTS_SP
         subq.l  #1, (a0)

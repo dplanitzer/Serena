@@ -23,10 +23,11 @@ void kei_init(void)
     gKeiTable[KEI_lsr64] = (kei_func_t)_rshuint64;
     gKeiTable[KEI_lsl64] = (kei_func_t)_lshint64;
 
-    gKeiTable[KEI_divs64] = (kei_func_t)(is060 ? _divsint64_060 : _divsint64_020);
-    gKeiTable[KEI_divu64] = (kei_func_t)(is060 ? _divuint64_060 : _divuint64_020);
-    gKeiTable[KEI_mods64] = (kei_func_t)(is060 ? _modsint64_060 : _modsint64_020);
-    gKeiTable[KEI_modu64] = (kei_func_t)(is060 ? _moduint64_060 : _moduint64_020);
+    // The _020 and _060 division functions are the same code
+    gKeiTable[KEI_divs64] = (kei_func_t)_divsint64_020;
+    gKeiTable[KEI_divu64] = (kei_func_t)_divuint64_020;
+    gKeiTable[KEI_mods64] = (kei_func_t)_modsint64_020;
+    gKeiTable[KEI_modu64] = (kei_func_t)_moduint64_020;
     gKeiTable[KEI_divmods64] = (kei_func_t)_divmods64;
     gKeiTable[KEI_divmodu64] = (kei_func_t)_divmodu64;
 

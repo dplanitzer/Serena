@@ -14,7 +14,6 @@
     include "cpu.i"
     include "lowmem.i"
     include <hal/errno.i>
-    include <machine/amiga/kei.i>
 
     xref _Reset
     xref _OnReset
@@ -34,15 +33,10 @@
     xref _g_sched
     xref __syscall_handler
 
-    xref __atomic_int_exchange_reg
-    xref __atomic_int_compare_exchange_strong_reg
-    xref __atomic_int_fetch_add_reg
-    xref __atomic_int_fetch_sub_reg
-    xref __atomic_int_fetch_or_reg
-    xref __atomic_int_fetch_xor_reg
-    xref __atomic_int_fetch_and_reg
-
-    xref __rc_release_reg
+    xref __line_a_exception
+    xref __aline_fault
+    xref __aline_ops_start
+    xref __aline_ops_end
 
 
     xdef _cpu_vector_table
@@ -58,7 +52,7 @@
 _cpu_vector_table:
     dc.l RESET_STACK_BASE               ; 00, Reset SSP
     dc.l _Reset                         ; 01, Reset PC
-    dc.l __cpu_exception                ; 02, Bus error / Access fault; (will be set to __cpu_access_error_060 on 68060 systems)
+    dc.l __cpu_bus_error                ; 02, Bus error / Access fault
     dc.l __cpu_exception                ; 03, Address error
     dc.l __cpu_exception                ; 04, Illegal Instruction
     dc.l __cpu_exception                ; 05, Zero Divide
@@ -124,34 +118,18 @@ _cpu_vector_table:
 
 
 ;-------------------------------------------------------------------------------
-; Line A exception handler
-__line_a_exception:
-    movem.l d2/a2, -(sp)
-    move.l  10(sp), a2              ; load PC pointing to the $Axxx instruction
-    move.w  (a2), d2                ; load the $Axxx instruction
-    and.w   #$0fff, d2
-    cmp.w   #ATOMIC_INSTR_LAST, d2
-    bgt.s   .not_a_line_a_exception
-    lea     __aline_table(pc, d2.w*4), a2
-    move.l  (a2), a2                ; avoid using double indirect memory addressing modes because of the 68060 errata I16
-    jsr     (a2)
-    addq.l  #2, 10(sp)              ; move PC past the $Axxx instruction
-    movem.l (sp)+, d2/a2
-    rte
-
-.not_a_line_a_exception:
-    movem.l (sp)+, d2/a2
-    bra.s   __cpu_exception
-
-__aline_table:
-    dc.l    __atomic_int_exchange_reg
-    dc.l    __atomic_int_compare_exchange_strong_reg
-    dc.l    __atomic_int_fetch_add_reg
-    dc.l    __atomic_int_fetch_sub_reg
-    dc.l    __atomic_int_fetch_or_reg
-    dc.l    __atomic_int_fetch_xor_reg
-    dc.l    __atomic_int_fetch_and_reg
-    dc.l    __rc_release_reg
+; Bus error / access fault handler
+; A bus error that a Line A operation (see aline.s) triggered in supervisor mode
+; while accessing user memory is handed to __aline_fault, which turns it into a
+; user space exception. Everything else goes to the regular exception handler.
+__cpu_bus_error:
+    btst    #5, (sp)                    ; S bit of the stacked SR
+    beq     __cpu_exception             ; user mode
+    cmp.l   #__aline_ops_start, 2(sp)
+    blo     __cpu_exception
+    cmp.l   #__aline_ops_end, 2(sp)
+    bhs     __cpu_exception
+    bra     __aline_fault
 
 
 ;-------------------------------------------------------------------------------

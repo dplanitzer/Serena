@@ -71,6 +71,11 @@ _Noreturn void OnBoot(sys_desc_t* _Nonnull pSysDesc)
     g_sys_desc = pSysDesc;
 
 
+    // Initialize the Kernel Express Interface table. It only depends on the CPU
+    // type and it has to be ready before the first user process is created
+    kei_init();
+
+
     // Register all classes from the __class section
     RegisterClasses();
 
@@ -161,11 +166,6 @@ _Noreturn static void OnStartup(const sys_desc_t* _Nonnull pSysDesc)
     
     // Start the filesystem management services
     try(FilesystemManager_Start(gFilesystemManager));
-
-
-    // Initialize the Kernel Runtime Services so that we can make it available
-    // to userspace in the form of the Userspace Runtime Services.
-    kei_init();
 
 
     // Spawn systemd

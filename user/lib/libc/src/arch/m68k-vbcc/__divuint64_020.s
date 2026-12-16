@@ -7,12 +7,17 @@
 ;
 
     xdef __divuint64_020
+    xdef __divuint64_060
     xref __divmodu64
 
 
 ;-------------------------------------------------------------------------------
 ; unsigned long long _divuint64_020(unsigned long long dividend, unsigned long long divisor)
+; unsigned long long _divuint64_060(unsigned long long dividend, unsigned long long divisor)
+; The 32bit DIVSL.L/DIVUL.L instructions are implemented by the 68060, so the
+; 68020 and 68060 versions are the same code.
 __divuint64_020:
+__divuint64_060:
             cargs   #(8 + 4), dividend_h.l, dividend_l.l, divisor_h.l, divisor_l.l
 quotient_l  equ     4
 quotient_h  equ     0

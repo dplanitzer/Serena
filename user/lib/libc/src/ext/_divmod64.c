@@ -141,6 +141,21 @@ void _divmodu64(const iu64_t _Nonnull dividend_divisor[2], iu64_t* _Nonnull _Res
     const iu64_t* divisor = &dividend_divisor[DIVISOR];
     int m = 4, n = 4;
 
+    if (divisor->u64 == 0ull) {
+        // Division by zero is undefined behavior. Raise the same hardware
+        // divide-by-zero exception that the 32bit fast paths of the 64bit
+        // division functions raise. The volatile read keeps the compiler from
+        // folding the division. If the exception handler continues execution,
+        // return 0 like the code did before.
+        volatile unsigned int zero = 0u;
+        volatile unsigned int dummy = 1u / zero;
+
+        (void)dummy;
+        quotient->u64 = 0ull;
+        if (remainder) remainder->u64 = 0ull;
+        return;
+    }
+
     if (dividend->u64 == 0ull) {
         quotient->u64 = 0ull;
         if (remainder) remainder->u64 = 0ull;

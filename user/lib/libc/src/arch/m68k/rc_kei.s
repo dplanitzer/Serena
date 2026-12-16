@@ -6,14 +6,14 @@
 ;  Copyright © 2025 Dietmar Planitzer. All rights reserved.
 ;
 
-    include <machine/amiga/kei.i>
+    include <machine/m68k/kei.i>
 
 
     xdef _rc_release
 
 
 ;-------------------------------------------------------------------------------
-; int rc_release(volatile ref_count_t* _Nonnull rc)
+; bool rc_release(volatile ref_count_t* _Nonnull rc)
 ; Atomically releases a single strong reference and adjusts the retain count
 ; accordingly. Returns true if the retain count has reached zero and the caller
 ; should destroy the associated resources.
