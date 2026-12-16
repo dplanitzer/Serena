@@ -216,12 +216,18 @@ static void fp_fsave_fixup(struct vcpu* _Nonnull vp)
 {
     const int fpu_type = cpu_68k_fpu(g_sys_desc->cpu_subtype);
 
-    if (fpu_type == CPU_FPU_68882) {
+    if (fpu_type == CPU_FPU_68881 || fpu_type == CPU_FPU_68882) {
         // MC68881/MC68882 User's Manual, page 5-10 (211)
-        struct m68882_idle_frame* idle_p = (struct m68882_idle_frame*)vp->excpt_sa->f.fsave;
+        // Bit 27 in the BIU flags of the idle frame is 0 while an exception is
+        // pending. Setting it clears the pending exception. Otherwise the FPU
+        // would take the same exception again after the frestore.
+        fsave_frame_t* fsp = (fsave_frame_t*)vp->excpt_sa->f.fsave;
 
-        if (idle_p->format == FSAVE_FORMAT_882_IDLE) {
-            idle_p->biu_flags |= BIU_FP_EXCPT_PENDING;
+        if (fsp->null.format == FSAVE_FORMAT_881_IDLE) {
+            fsp->idle881.biu_flags |= BIU_FP_EXCPT_PENDING;
+        }
+        else if (fsp->null.format == FSAVE_FORMAT_882_IDLE) {
+            fsp->idle882.biu_flags |= BIU_FP_EXCPT_PENDING;
         }
         return;
     }

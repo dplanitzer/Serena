@@ -280,6 +280,7 @@ __irq_level_1:
     ENTER_IRQ_CTX
 
     move.w  CUSTOM_BASE + INTREQR, d7
+    and.w   CUSTOM_BASE + INTENAR, d7  ; only handle enabled IRQ sources
 
     btst    #INTB_TBE, d7
     beq.s   irq_handler_dskblk
@@ -358,6 +359,7 @@ irq_handler_ciaa_flag:
 
 irq_handler_ports:
     move.w  CUSTOM_BASE + INTREQR, d7
+    and.w   CUSTOM_BASE + INTENAR, d7  ; only handle enabled IRQ sources
     btst    #INTB_PORTS, d7
     beq     irq_handler_done
 
@@ -373,6 +375,7 @@ __irq_level_3:
     ENTER_IRQ_CTX
 
     move.w  CUSTOM_BASE + INTREQR, d7
+    and.w   CUSTOM_BASE + INTENAR, d7  ; only handle enabled IRQ sources
 
     btst    #INTB_VERTB, d7
     beq.s   irq_handler_blitter
@@ -400,26 +403,27 @@ __irq_level_4:
     ENTER_IRQ_CTX
 
     move.w  CUSTOM_BASE + INTREQR, d7
+    and.w   CUSTOM_BASE + INTENAR, d7  ; only handle enabled IRQ sources
 
-    btst    #INTB_AUD2, d7
-    beq.s   irq_handler_audio0
+    btst    #INTB_AUD0, d7
+    beq.s   irq_handler_audio1
 ;    CALL_IRQ_HANDLERS irc_handlers_AUDIO0
     move.w  #INTF_AUD0, CUSTOM_BASE + INTREQ
 
-irq_handler_audio0:
-    btst    #INTB_AUD0, d7
-    beq.s   irq_handler_audio3
+irq_handler_audio1:
+    btst    #INTB_AUD1, d7
+    beq.s   irq_handler_audio2
 ;    CALL_IRQ_HANDLERS irc_handlers_AUDIO1
     move.w  #INTF_AUD1, CUSTOM_BASE + INTREQ
 
-irq_handler_audio3:
-    btst    #INTB_AUD3, d7
-    beq.s   irq_handler_audio1
+irq_handler_audio2:
+    btst    #INTB_AUD2, d7
+    beq.s   irq_handler_audio3
 ;    CALL_IRQ_HANDLERS irc_handlers_AUDIO2
     move.w  #INTF_AUD2, CUSTOM_BASE + INTREQ
 
-irq_handler_audio1:
-    btst    #INTB_AUD1, d7
+irq_handler_audio3:
+    btst    #INTB_AUD3, d7
     beq     irq_handler_done
 ;    CALL_IRQ_HANDLERS irc_handlers_AUDIO3
     move.w  #INTF_AUD3, CUSTOM_BASE + INTREQ
@@ -432,6 +436,7 @@ __irq_level_5:
     ENTER_IRQ_CTX
 
     move.w  CUSTOM_BASE + INTREQR, d7
+    and.w   CUSTOM_BASE + INTENAR, d7  ; only handle enabled IRQ sources
 
     btst    #INTB_RBF, d7
     beq.s   irq_handler_dsksync
@@ -484,6 +489,7 @@ irq_handler_ciab_flag:
 
 irq_handler_exter:
     move.w  CUSTOM_BASE + INTREQR, d7
+    and.w   CUSTOM_BASE + INTENAR, d7  ; only handle enabled IRQ sources
     btst    #INTB_EXTER, d7
     beq.s   irq_handler_done
 

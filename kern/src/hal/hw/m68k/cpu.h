@@ -427,6 +427,7 @@ struct m68882_idle_frame {
     uint8_t     format;
     uint16_t    reserved;
     uint16_t    cmd_ccr;
+    uint16_t    reserved2;
     uint32_t    reg[8];
     uint32_t    ex_oper[3];
     uint32_t    oper_reg;
