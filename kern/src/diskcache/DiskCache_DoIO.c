@@ -117,7 +117,7 @@ static bool _DiskCache_AcquireClusterNeighbor(DiskCacheRef _Nonnull _Locked self
         ASSERT_LOCKED_EXCLUSIVE(pOther);
         pOther->flags.op = kDiskBlockOp_Read;
         pOther->flags.async = 1;
-        pOther->flags.readError = EOK;
+        pOther->flags.ioError = EOK;
 
         *pOutBlock = pOther;
         return true;
@@ -125,6 +125,28 @@ static bool _DiskCache_AcquireClusterNeighbor(DiskCacheRef _Nonnull _Locked self
 
     _DiskCache_PutBlock(self, pOther);
     return false;
+}
+
+// Undoes a disk op that could not be submitted to the disk driver. The disk
+// driver never calls the completion of an op that it didn't accept. Resets the
+// I/O state of all blocks in the op, unlocks and puts all blocks except
+// 'pBlock' (cluster read neighbors), and relinquishes the op. The caller of
+// _DiskCache_DoIO() remains responsible for unlocking and putting 'pBlock'.
+static void _DiskCache_AbortDiskOp(DiskCacheRef _Nonnull _Locked self, DiskOp* _Nonnull dop, DiskBlockRef _Nonnull pBlock, errno_t err)
+{
+    for (int i = 0; i < dop->cnt; i++) {
+        DiskBlockRef pb = dop->blk[i];
+
+        pb->flags.op = kDiskBlockOp_Idle;
+        pb->flags.async = 0;
+        pb->flags.ioError = err;
+
+        if (pb != pBlock) {
+            _DiskCache_UnlockContentAndPutBlock(self, pb);
+        }
+    }
+
+    _DiskCache_RelinquishDiskOp(self, dop);
 }
 
 static errno_t _DiskCache_StartReadOp(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s, DiskBlockRef _Nonnull pBlock, bool isSync)
@@ -166,7 +188,7 @@ static errno_t _DiskCache_StartReadOp(DiskCacheRef _Nonnull _Locked self, DiskSe
     // 'pBlock' itself
     pBlock->flags.op = kDiskBlockOp_Read;
     pBlock->flags.async = (isSync) ? 0 : 1;
-    pBlock->flags.readError = EOK;
+    pBlock->flags.ioError = EOK;
     p->blk[n++] = pBlock;
 
 
@@ -186,7 +208,12 @@ static errno_t _DiskCache_StartReadOp(DiskCacheRef _Nonnull _Locked self, DiskSe
     p->cnt = (int)n;
 
     const off_t offset = lbaRunStart * s->s2bFactor * s->sectorSize;
-    return DiskDriver_ReadAsync(s->disk, &p->iov[0], p->cnt, offset, &p->completion);
+    const errno_t err = DiskDriver_ReadAsync(s->disk, &p->iov[0], p->cnt, offset, &p->completion);
+    if (err != EOK) {
+        _DiskCache_AbortDiskOp(self, p, pBlock, err);
+    }
+
+    return err;
 }
 
 static errno_t _DiskCache_StartWriteOp(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s, DiskBlockRef _Nonnull pBlock, bool isSync)
@@ -202,9 +229,14 @@ static errno_t _DiskCache_StartWriteOp(DiskCacheRef _Nonnull _Locked self, DiskS
 
     pBlock->flags.op = kDiskBlockOp_Write;
     pBlock->flags.async = (isSync) ? 0 : 1;
-    pBlock->flags.readError = EOK;
+    pBlock->flags.ioError = EOK;
 
-    return DiskDriver_WriteAsync(s->disk, p->iov, p->cnt, offset, &p->completion);
+    const errno_t err = DiskDriver_WriteAsync(s->disk, p->iov, p->cnt, offset, &p->completion);
+    if (err != EOK) {
+        _DiskCache_AbortDiskOp(self, p, pBlock, err);
+    }
+
+    return err;
 }
 
 // Starts an operation to read the contents of the provided block from disk or
@@ -213,6 +245,10 @@ static errno_t _DiskCache_StartWriteOp(DiskCacheRef _Nonnull _Locked self, DiskS
 // I/O operation returns with the block locked in exclusive mode. If 'isSync' is
 // false then the I/O operation is executed asynchronously and the block is
 // unlocked and put once the I/O operation is done.
+// A synchronous I/O operation returns the error of the read or write. An
+// asynchronous one returns only whether it could be started. If the operation
+// could not be started, the block keeps its lock and the caller remains
+// responsible for unlocking and putting it.
 //
 // NOTE: this function assumes that the data of a block that should be read from
 // disk is zeroed out.
@@ -234,27 +270,34 @@ errno_t _DiskCache_DoIO(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnul
     // Just join an already ongoing I/O operation if one is active (and of the
     // same type as 'op')
     if (pBlock->flags.op == op) {
-        return (isSync) ? _DiskCache_WaitIO(self, pBlock, op) : EOK;
+        if (!isSync) {
+            return EOK;
+        }
     }
+    else {
+        // Start a new disk request
+        switch (op) {
+            case kDiskBlockOp_Read:
+                err = _DiskCache_StartReadOp(self, s, pBlock, isSync);
+                break;
 
+            case kDiskBlockOp_Write:
+                err = _DiskCache_StartWriteOp(self, s, pBlock, isSync);
+                break;
 
-    // Start a new disk request
-    switch (op) {
-        case kDiskBlockOp_Read:
-            err = _DiskCache_StartReadOp(self, s, pBlock, isSync);
-            break;
-
-        case kDiskBlockOp_Write:
-            err = _DiskCache_StartWriteOp(self, s, pBlock, isSync);
-            break;
-
-        default:
-            abort();
+            default:
+                abort();
+        }
     }
 
     if (err == EOK && isSync) {
         err = _DiskCache_WaitIO(self, pBlock, op);
         // The lock is now held in exclusive mode again, if succeeded
+
+        if (err == EOK) {
+            // Return the error of the read or write
+            err = pBlock->flags.ioError;
+        }
     }
 
     return err;
@@ -295,13 +338,9 @@ static void _DiskCache_OnBlockRequestDone(DiskCacheRef _Locked _Nonnull self, Di
             break;
     }
 
-    if (type == kIODiskCommand_Read) {
-        // We only note read related errors since there's noone who could ever
-        // look at a write-related error (because writes are often deferred and
-        // thus they may happen a long time after the process that initiated the
-        // write exited).
-        pBlock->flags.readError = status;
-    }
+    // Synchronous reads and writes report this error to their caller.
+    // A failed write leaves the block dirty, so that a later sync retries it
+    pBlock->flags.ioError = status;
     pBlock->flags.async = 0;
     pBlock->flags.op = kDiskBlockOp_Idle;
 

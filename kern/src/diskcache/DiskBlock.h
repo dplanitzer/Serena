@@ -39,7 +39,7 @@ typedef struct DiskBlock {
         unsigned int    isPinned:1;     // Protected by INterlock
         unsigned int    op:2;           // Protected by Interlock
         unsigned int    async:1;        // Protected by Interlock
-        unsigned int    readError:8;    // Read: shared lock; Modify: exclusive lock
+        unsigned int    ioError:8;      // Error of the most recent read or write. Read: shared lock; Modify: exclusive lock or I/O completion (block op owner)
         unsigned int    reserved:17;
     }               flags;
     uint8_t         data[1];            // Read: shared lock; Modify: exclusive lock

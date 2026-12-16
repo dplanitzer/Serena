@@ -288,8 +288,8 @@ errno_t DiskCache_MapBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s, 
             ASSERT_LOCKED_EXCLUSIVE(pBlock);
             if (!pBlock->flags.hasData) {
                 err = _DiskCache_DoIO(self, s, pBlock, kDiskBlockOp_Read, true);
-                if (err == EOK && pBlock->flags.readError != EOK) {
-                    err = pBlock->flags.readError;
+                if (err == EOK && pBlock->flags.ioError != EOK) {
+                    err = pBlock->flags.ioError;
                 }
             }
             break;
@@ -299,8 +299,8 @@ errno_t DiskCache_MapBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s, 
                 ASSERT_LOCKED_EXCLUSIVE(pBlock);
 
                 err = _DiskCache_DoIO(self, s, pBlock, kDiskBlockOp_Read, true);
-                if (err == EOK && pBlock->flags.readError != EOK) {
-                    err = pBlock->flags.readError;
+                if (err == EOK && pBlock->flags.ioError != EOK) {
+                    err = pBlock->flags.ioError;
                 }
 
                 _DiskCache_DowngradeBlockContentLock(self, pBlock);
@@ -361,6 +361,14 @@ errno_t DiskCache_UnmapBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s
             _DiskCache_DowngradeBlockContentLock(self, pBlock);
             ASSERT_LOCKED_SHARED(pBlock);
             err = _DiskCache_DoIO(self, s, pBlock, kDiskBlockOp_Write, true);
+
+            if (err != EOK && pBlock->flags.isDirty == 0) {
+                // The write failed (or the block is pinned). Mark the block
+                // dirty so that the modified data isn't dropped from the cache
+                // and a later sync retries the write
+                pBlock->flags.isDirty = 1;
+                self->dirtyBlockCount++;
+            }
             break;
 
         case kWriteBlock_Deferred:
