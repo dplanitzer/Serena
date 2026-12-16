@@ -7,15 +7,10 @@
 //
 
 #include "syscalldecls.h"
-#include <ext/limits.h>
 #include <vm/AddressSpace.h>
 
 
 SYSCALL_2(vm_allocate, size_t nbytes, void * _Nullable * _Nonnull pOutMem)
 {
-    if (pa->nbytes > SSIZE_MAX) {
-        return E2BIG;
-    }
-
     return AddressSpace_Allocate(&(vp->proc->addr_space), pa->nbytes, pa->pOutMem);
 }

@@ -52,7 +52,7 @@ size_t AddressSpace_GetVirtualSize(AddressSpaceRef _Nonnull self)
 // address space portion is return in 'pOutMem'. 'pOutMem' is set to NULL and a
 // suitable error is returned if the allocation failed. 'nbytes' must be greater
 // than 0 and a multiple of the CPU page size.
-errno_t AddressSpace_Allocate(AddressSpaceRef _Nonnull self, ssize_t nbytes, void* _Nullable * _Nonnull pOutMem)
+errno_t AddressSpace_Allocate(AddressSpaceRef _Nonnull self, size_t nbytes, void* _Nullable * _Nonnull pOutMem)
 {
     decl_try_err();
     MemBlocks* bp = NULL;

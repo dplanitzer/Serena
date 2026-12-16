@@ -142,7 +142,7 @@ errno_t ldr_gemdos_load(proc_img_t* _Nonnull self)
     // Allocate the text, data and BSS segments
     const size_t nbytes_to_read = (size_t)hdr_txt_data_size;
     const size_t reloc_size = (size_t)reloc_size64;
-    const ssize_t nbytes_to_alloc = __Ceil_PowerOf2((ssize_t)nbytes_to_alloc64, CPU_PAGE_SIZE);
+    const size_t nbytes_to_alloc = __Ceil_PowerOf2((size_t)nbytes_to_alloc64, CPU_PAGE_SIZE);
     uint8_t* img_base = NULL;
     try(AddressSpace_Allocate(&self->as, nbytes_to_alloc, (void**)&img_base));
 

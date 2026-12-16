@@ -29,7 +29,7 @@ extern void AddressSpace_Deinit(AddressSpaceRef _Nonnull self);
 extern size_t AddressSpace_GetVirtualSize(AddressSpaceRef _Nonnull self);
 
 // Allocates a memory block of size 'nbytes' and adds it to the address space.
-extern errno_t AddressSpace_Allocate(AddressSpaceRef _Nonnull self, ssize_t nbytes, void* _Nullable * _Nonnull pOutMem);
+extern errno_t AddressSpace_Allocate(AddressSpaceRef _Nonnull self, size_t nbytes, void* _Nullable * _Nonnull pOutMem);
 
 // Removes and frees all mappings from the address space. The result is a
 // completely empty address space that owns no memory.

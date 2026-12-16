@@ -124,7 +124,7 @@ static errno_t _build_ctx(proc_img_t* _Nonnull pimg, const char* _Nullable argv[
     const size_t envv_size = sizeof(char*) * (dst_env.tbc + 1);
     const size_t aux_size = sizeof(proc_aux_entry_t) * AUX_ENTRY_COUNT;
     const size_t pure_ctx_rgn_size = sizeof(proc_ctx_t) + argv_size + envv_size + aux_size + dst_argv.tb_strings_size + dst_env.tb_strings_size;
-    const ssize_t ctx_rgn_size = __Ceil_PowerOf2(pure_ctx_rgn_size, CPU_PAGE_SIZE);
+    const size_t ctx_rgn_size = __Ceil_PowerOf2(pure_ctx_rgn_size, CPU_PAGE_SIZE);
 
     try(AddressSpace_Allocate(&pimg->as, ctx_rgn_size, (void**)&pctx));
 
