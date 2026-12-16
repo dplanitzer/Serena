@@ -207,7 +207,9 @@ static errno_t _DiskCache_StartReadOp(DiskCacheRef _Nonnull _Locked self, DiskSe
     }
     p->cnt = (int)n;
 
-    const off_t offset = lbaRunStart * s->s2bFactor * s->sectorSize;
+    // Compute the byte offset in off_t: blkno_t and size_t are 32 bit wide and
+    // the product would wrap around for disks >= 4GB
+    const off_t offset = (off_t)lbaRunStart * (off_t)s->s2bFactor * (off_t)s->sectorSize;
     const errno_t err = DiskDriver_ReadAsync(s->disk, &p->iov[0], p->cnt, offset, &p->completion);
     if (err != EOK) {
         _DiskCache_AbortDiskOp(self, p, pBlock, err);
@@ -219,7 +221,7 @@ static errno_t _DiskCache_StartReadOp(DiskCacheRef _Nonnull _Locked self, DiskSe
 static errno_t _DiskCache_StartWriteOp(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s, DiskBlockRef _Nonnull pBlock, bool isSync)
 {
     DiskOp* p = _DiskCache_AcquireDiskOp(self, s);
-    const off_t offset = pBlock->lba * s->s2bFactor * s->sectorSize;
+    const off_t offset = (off_t)pBlock->lba * (off_t)s->s2bFactor * (off_t)s->sectorSize;
 
     p->type = kIODiskCommand_Write;
     p->cnt = 1;
