@@ -112,7 +112,7 @@ _sem_trywait:
 
 .claim_permit:
         subq.l  #1, sem_value(a0)
-        moveq.l #-1, d0
+        moveq.l #1, d0
 
 .done:
         RESTORE_PREEMPTION d7

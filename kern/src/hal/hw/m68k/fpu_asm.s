@@ -1,5 +1,5 @@
 ;
-;  machine/hw/m68k/cpu_asm.s
+;  machine/hw/m68k/fpu_asm.s
 ;  kernel
 ;
 ;  Created by Dietmar Planitzer on 2/4/21.

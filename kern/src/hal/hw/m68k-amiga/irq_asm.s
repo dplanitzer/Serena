@@ -123,6 +123,7 @@ _irq_restore_mask:
     cargs irm_mask.l
 
     move.l  irm_mask(sp), d1
+    and.w   #$0700, d1          ; only the IPL bits of 'mask' may change the SR
     move.w  sr, d0
     and.w   #$f8ff, d0
     or.w    d1, d0

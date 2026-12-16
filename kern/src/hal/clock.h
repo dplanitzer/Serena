@@ -58,8 +58,10 @@ extern void clock_start(clock_ref_t _Nonnull self);
 
 // Returns the duration of a single clock tick in terms of seconds and nanoseconds.
 #define clock_getresolution(__self, __res) \
-(__res)->tv_sec = 0; \
-(__res)->tv_nsec = (__self)->ns_per_tick
+do { \
+    (__res)->tv_sec = 0; \
+    (__res)->tv_nsec = (__self)->ns_per_tick; \
+} while (0)
 
 // Returns the current time of the clock in terms of the clock tick resolution.
 extern void clock_gettime(clock_ref_t _Nonnull self, nanotime_t* _Nonnull ts);

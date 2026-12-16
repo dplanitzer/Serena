@@ -679,6 +679,4 @@ extern void chipset_wait_bof(void);
 extern bool chipset_is_ntsc(void);
 extern char* chipset_get_upper_dma_limit(int agnus_version);
 
-extern uint32_t chipset_get_hsync_counter(void);
-
 #endif /* _CHIPSET_H */
