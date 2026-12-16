@@ -125,26 +125,30 @@ static errno_t _DiskCache_StartReadOp(DiskCacheRef _Nonnull _Locked self, DiskSe
             // We'll request all blocks in the request range that haven't already
             // been read in earlier. Note that we just ignore blocks that don't
             // fit our requirements since this is just for prefetching.
+            // _DiskCache_GetBlock() returns EBUSY if the block is currently in
+            // use. Skip it in this case.
             err = _DiskCache_GetBlock(self, s, lba, kGetBlock_Allocate | kGetBlock_Exclusive, &pOther);
-            if (err == EOK && !pOther->flags.hasData && pOther->flags.op != kDiskBlockOp_Read) {
-                err = _DiskCache_LockBlockContent(self, pOther, kLockMode_Exclusive);
+            if (err == EOK) {
+                if (!pOther->flags.hasData && pOther->flags.op != kDiskBlockOp_Read) {
+                    err = _DiskCache_LockBlockContent(self, pOther, kLockMode_Exclusive);
 
-                if (err == EOK) {
-                    // Trigger the async read. Note that endIO() will unlock-and-put the
-                    // block for us.
-                    ASSERT_LOCKED_EXCLUSIVE(pOther);
-                    pOther->flags.op = kDiskBlockOp_Read;
-                    pOther->flags.async = 1;
-                    pOther->flags.readError = EOK;
+                    if (err == EOK) {
+                        // Trigger the async read. Note that endIO() will unlock-and-put the
+                        // block for us.
+                        ASSERT_LOCKED_EXCLUSIVE(pOther);
+                        pOther->flags.op = kDiskBlockOp_Read;
+                        pOther->flags.async = 1;
+                        pOther->flags.readError = EOK;
 
-                    p->iov[idx].iov_base = pOther->data;
-                    p->iov[idx].iov_len = self->blockSize - s->trailPadSize;
-                    p->blk[idx] = pOther;
-                    idx++;
+                        p->iov[idx].iov_base = pOther->data;
+                        p->iov[idx].iov_len = self->blockSize - s->trailPadSize;
+                        p->blk[idx] = pOther;
+                        idx++;
+                    }
                 }
-            }
-            if (err != EOK) {
-                _DiskCache_PutBlock(self, pOther);
+                if (err != EOK) {
+                    _DiskCache_PutBlock(self, pOther);
+                }
             }
         }
     }

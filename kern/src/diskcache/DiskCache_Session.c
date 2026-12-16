@@ -83,11 +83,19 @@ static errno_t _DiskCache_PrefetchBlock(DiskCacheRef _Nonnull _Locked self, Disk
 {
     decl_try_err();
     DiskBlockRef pBlock = NULL;
-    bool doingIO = false;
 
     // Get the block
     err = _DiskCache_GetBlock(self, s, lba, kGetBlock_Allocate | kGetBlock_RecentUse | kGetBlock_Exclusive, &pBlock);
-    if (err == EOK && !pBlock->flags.hasData && pBlock->flags.op != kDiskBlockOp_Read) {
+    if (err == EBUSY) {
+        // Someone is using the block. Its data is either already available or
+        // being loaded. Nothing to prefetch
+        return EOK;
+    }
+    else if (err != EOK) {
+        return err;
+    }
+
+    if (!pBlock->flags.hasData && pBlock->flags.op != kDiskBlockOp_Read) {
         err = _DiskCache_LockBlockContent(self, pBlock, kLockMode_Exclusive);
 
         if (err == EOK) {
@@ -95,11 +103,17 @@ static errno_t _DiskCache_PrefetchBlock(DiskCacheRef _Nonnull _Locked self, Disk
             // block for us.
             ASSERT_LOCKED_EXCLUSIVE(pBlock);
             err = _DiskCache_DoIO(self, s, pBlock, kDiskBlockOp_Read, false);
-            doingIO = (err == EOK) ? true : false;
+            if (err != EOK) {
+                _DiskCache_UnlockContentAndPutBlock(self, pBlock);
+            }
+        }
+        else {
+            _DiskCache_PutBlock(self, pBlock);
         }
     }
-    if (!doingIO && pBlock) {
-        _DiskCache_UnlockContentAndPutBlock(self, pBlock);
+    else {
+        // Block content was never locked
+        _DiskCache_PutBlock(self, pBlock);
     }
 
     return err;
@@ -151,10 +165,16 @@ errno_t DiskCache_SyncBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s,
     mtx_lock(&self->interlock);
 
     if (s->isOpen) {
-        // Find the block and only sync it if no one else is currently using it
-        if ((err = _DiskCache_GetBlock(self, s, lba, kGetBlock_Exclusive, &pBlock)) == EOK) {
+        // Find the block and only sync it if no one else is currently using it.
+        // A block that isn't cached has nothing to sync. EBUSY is returned if
+        // the block is currently in use.
+        err = _DiskCache_GetBlock(self, s, lba, kGetBlock_Exclusive, &pBlock);
+        if (err == EOK) {
             err = _DiskCache_SyncBlock(self, s, pBlock);
             _DiskCache_PutBlock(self, pBlock);
+        }
+        else if (err == ENOENT) {
+            err = EOK;
         }
     }
     else {
@@ -174,7 +194,9 @@ errno_t DiskCache_PinBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s, 
     mtx_lock(&self->interlock);
 
     if (s->isOpen) {
-        if ((err = _DiskCache_GetBlock(self, s, lba, 0, &pBlock)) == EOK) {
+        // Allocate the block if it isn't cached yet to ensure that the pin
+        // isn't lost
+        if ((err = _DiskCache_GetBlock(self, s, lba, kGetBlock_Allocate, &pBlock)) == EOK) {
             pBlock->flags.isPinned = 1;
             _DiskCache_PutBlock(self, pBlock);
         }
@@ -195,9 +217,13 @@ errno_t DiskCache_UnpinBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s
     mtx_lock(&self->interlock);
 
     if (s->isOpen) {
+        // A block that isn't cached isn't pinned
         if ((err = _DiskCache_GetBlock(self, s, lba, 0, &pBlock)) == EOK) {
             pBlock->flags.isPinned = 0;
             _DiskCache_PutBlock(self, pBlock);
+        }
+        else if (err == ENOENT) {
+            err = EOK;
         }
     }
     else {
@@ -374,7 +400,6 @@ errno_t DiskCache_Sync(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s)
     }
 
     if (self->dirtyBlockCount > 0) {
-        size_t myLruChainGeneration = self->lruChainGeneration;
         bool done = false;
 
         // We push dirty blocks to the disk, starting at the block that has been
@@ -383,6 +408,11 @@ errno_t DiskCache_Sync(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s)
         // check here whether the LRU chain has changed on us while we were unlocked.
         // If so, we restart the iteration.
         while (!done) {
+            // Take a fresh snapshot of the generation for every pass. Otherwise
+            // a pass that was restarted because of a LRU chain change would
+            // see the same mismatch again and loop forever
+            const size_t myLruChainGeneration = self->lruChainGeneration;
+
             done = true;
 
             deque_for_each_reversed(&self->lruChain, deque_node_t, it,

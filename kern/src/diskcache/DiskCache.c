@@ -247,6 +247,10 @@ static DiskBlockRef _DiskCache_ReuseCachedBlock(DiskCacheRef _Nonnull _Locked se
 // A new block is created if needed or an existing block is retrieved from the
 // cached list of blocks. The caller must lock the content of the block before
 // doing I/O on it or before handing it to a filesystem.
+// Returns EOK and a block on success. Otherwise returns NULL and:
+// ENOENT  the block isn't cached and kGetBlock_Allocate wasn't requested
+// EBUSY   the block is in use and kGetBlock_Exclusive was requested
+// ENOMEM  a new block could not be allocated
 errno_t _DiskCache_GetBlock(DiskCacheRef _Nonnull _Locked self, const DiskSession* _Nonnull s, blkno_t lba, unsigned int options, DiskBlockRef _Nullable * _Nonnull pOutBlock)
 {
     decl_try_err();
@@ -266,7 +270,11 @@ errno_t _DiskCache_GetBlock(DiskCacheRef _Nonnull _Locked self, const DiskSessio
         )
 
 
-        if (pBlock || (pBlock == NULL && (options & kGetBlock_Allocate) == 0)) {
+        if (pBlock) {
+            break;
+        }
+        if ((options & kGetBlock_Allocate) == 0) {
+            err = ENOENT;
             break;
         }
 
@@ -295,14 +303,12 @@ errno_t _DiskCache_GetBlock(DiskCacheRef _Nonnull _Locked self, const DiskSessio
     if (pBlock) {
         if ((options & kGetBlock_Exclusive) == kGetBlock_Exclusive && DiskBlock_InUse(pBlock)) {
             pBlock = NULL;
+            err = EBUSY;
         }
-
-        if (pBlock) {
-            if ((options & kGetBlock_RecentUse) == kGetBlock_RecentUse) {
-                deque_remove(&self->lruChain, &pBlock->lruNode);
-                deque_add_first(&self->lruChain, &pBlock->lruNode);
-                self->lruChainGeneration++;
-            }
+        else if ((options & kGetBlock_RecentUse) == kGetBlock_RecentUse) {
+            deque_remove(&self->lruChain, &pBlock->lruNode);
+            deque_add_first(&self->lruChain, &pBlock->lruNode);
+            self->lruChainGeneration++;
         }
     }
 
