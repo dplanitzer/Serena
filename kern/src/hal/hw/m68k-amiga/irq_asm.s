@@ -274,6 +274,19 @@ __irq_run_handlers:
 
 
 ;-------------------------------------------------------------------------------
+; Uninitialized interrupt vector, spurious interrupt and level 7 (NMI) handlers.
+; A device that returned the uninitialized vector, a bus error during the
+; interrupt acknowledge cycle or a NMI (nothing on the Amiga generates one in
+; normal operation) aren't fatal. Just ignore them and resume the interrupted
+; code
+    align 4
+__irq_uninitialized:
+__irq_spurious:
+__irq_level_7:
+    rte
+
+
+;-------------------------------------------------------------------------------
 ; Level 1 IRQ handler
     align 4
 __irq_level_1:
