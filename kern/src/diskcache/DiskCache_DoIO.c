@@ -49,26 +49,23 @@ void DiskOp_Destroy(DiskOp* _Nullable op)
 
 
 // Blocks the caller until the given block has finished the given I/O operation
-// type. Expects to be called with the lock held.
-static errno_t _DiskCache_WaitIO(DiskCacheRef _Nonnull _Locked self, DiskBlockRef _Nonnull pBlock, DiskBlockOp op)
+// type. Expects to be called with the lock held. This wait can not be aborted:
+// the caller must not unlock the block while the I/O operation is still in
+// flight since the disk driver would otherwise transfer data from/to a block
+// that someone else may already be using.
+static void _DiskCache_WaitIO(DiskCacheRef _Nonnull _Locked self, DiskBlockRef _Nonnull pBlock, DiskBlockOp op)
 {
-    decl_try_err();
-
     while (pBlock->flags.op == op) {
-        err = cnd_wait(&self->condition, &self->interlock);
-        if (err != EOK) {
-            return err;
-        }
+        (void)cnd_wait(&self->condition, &self->interlock);
     }
-
-    return EOK;
 }
 
 static DiskOp* _Nonnull _DiskCache_AcquireDiskOp(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s)
 {
     while (queue_empty(&s->dopsCache)) {
         s->wantsDop = true;
-        assert(cnd_wait(&self->condition, &self->interlock) == EOK);
+        // Retry if the wait fails: the loop re-checks the condition
+        (void)cnd_wait(&self->condition, &self->interlock);
     }
     s->wantsDop = false;
 
@@ -298,13 +295,11 @@ errno_t _DiskCache_DoIO(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnul
     }
 
     if (err == EOK && isSync) {
-        err = _DiskCache_WaitIO(self, pBlock, op);
-        // The lock is now held in exclusive mode again, if succeeded
+        _DiskCache_WaitIO(self, pBlock, op);
+        // The lock is now held in exclusive mode again
 
-        if (err == EOK) {
-            // Return the error of the read or write
-            err = pBlock->flags.ioError;
-        }
+        // Return the error of the read or write
+        err = pBlock->flags.ioError;
     }
 
     return err;

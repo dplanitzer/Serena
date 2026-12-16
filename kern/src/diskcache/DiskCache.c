@@ -349,7 +349,8 @@ errno_t _DiskCache_GetBlock(DiskCacheRef _Nonnull _Locked self, const DiskSessio
             break;
         }
 
-        try_bang(cnd_wait(&self->condition, &self->interlock));
+        // Retry if the wait fails: the loop re-checks everything
+        (void)cnd_wait(&self->condition, &self->interlock);
         err = EOK;
     }
 
