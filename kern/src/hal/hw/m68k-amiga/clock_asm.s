@@ -30,11 +30,18 @@ __clock_getticks_ns:
 .1:
     move.l  mtc_tick_count(a0), d0
 
-    ; read the current timer value
-    moveq.l #0, d1
-    move.b  CIAATBHI, d1
-    lsl.w   #8, d1
+    ; read the current timer value. The 8520 doesn't latch the timer when the
+    ; high byte is read. Read the high byte again to detect that the low byte
+    ; has wrapped around between the two reads and retry if so
+.2:
+    move.b  CIAATBHI, d2
     move.b  CIAATBLO, d1
+    cmp.b   CIAATBHI, d2
+    bne.s   .2
+    lsl.w   #8, d2
+    move.b  d1, d2
+    moveq.l #0, d1
+    move.w  d2, d1                      ; d1 = timer value
 
     cmp.l   mtc_tick_count(a0), d0
     bne.s   .1

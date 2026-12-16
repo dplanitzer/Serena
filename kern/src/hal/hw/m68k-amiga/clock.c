@@ -168,11 +168,36 @@ void clock_gettime(clock_ref_t _Nonnull self, nanotime_t* _Nonnull ts)
     clock_ticks2time(self, self->tick_count, ts);
 }
 
+// Returns true if 'a' is earlier than 'b'
+static bool ticks_ns_lt(const struct ticks_ns* _Nonnull a, const struct ticks_ns* _Nonnull b)
+{
+    return (a->ticks < b->ticks) || (a->ticks == b->ticks && a->ns < b->ns);
+}
+
 void clock_gettime_hires(clock_ref_t _Nonnull self, nanotime_t* _Nonnull ts)
 {
+    // The most recent time returned by this function (monotonic clock only)
+    static struct ticks_ns last_ticks_ns;
     struct ticks_ns ticks_ns;
-    
+
+    const unsigned sim = irq_set_mask(IRQ_MASK_ALL);
     _clock_getticks_ns(self, &ticks_ns);
+
+    // The CIA timer may have underflowed and been reloaded while the clock IRQ
+    // hasn't run yet (IRQs masked by the caller or IRQ latency). The tick count
+    // is one tick behind in this case and the time appears to go backwards.
+    // Correct this by moving to the next tick. Never return a time that is
+    // earlier than the one we returned before.
+    if (ticks_ns_lt(&ticks_ns, &last_ticks_ns)) {
+        ticks_ns.ticks++;
+
+        if (ticks_ns_lt(&ticks_ns, &last_ticks_ns)) {
+            ticks_ns = last_ticks_ns;
+        }
+    }
+    last_ticks_ns = ticks_ns;
+    irq_restore_mask(sim);
+
     clock_ticks2time(self, ticks_ns.ticks, ts);
     ts->tv_nsec += ticks_ns.ns;
     if (ts->tv_nsec >= NSEC_PER_SEC) {
