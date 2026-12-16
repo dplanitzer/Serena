@@ -334,8 +334,15 @@ errno_t Process_GetInfo(ProcessRef _Nonnull self, int flavor, proc_info_ref _Non
             ip->vcpu_lifetime_count = self->vcpu_lifetime_count;
             ip->vcpu_waiting_count = self->vcpu_waiting_count;
             ip->vm_size = AddressSpace_GetVirtualSize(&self->addr_space);
-            ip->cmdline_size = self->arg_size;
-            ip->env_size = self->env_size;
+            if (_proc_is_zombie(self)) {
+                // The command line and environment are gone
+                ip->cmdline_size = 0;
+                ip->env_size = 0;
+            }
+            else {
+                ip->cmdline_size = self->arg_size;
+                ip->env_size = self->env_size;
+            }
             break;
         }
 
