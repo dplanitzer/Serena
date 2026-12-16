@@ -21,5 +21,9 @@ int cmd_create(const char* _Nonnull path, const dd_disk_params_t* _Nonnull param
         r = dd_close_disk(disk, DDC_SYNC);
     }
 
+    if (r != 0) {
+        // Errors are about the disk image file: name it in the error message
+        di_note_error_path(path);
+    }
     return r;
 }
