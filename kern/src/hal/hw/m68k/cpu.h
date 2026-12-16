@@ -265,7 +265,7 @@ typedef struct excpt_frame {
 #define sswab_get_size(__ssw) \
 (((__ssw) >> SSWAB_SIZE_SHIFT) & SSWAB_SIZE_MASK)
 
-#define sswab_get_fc(__ef) \
+#define sswab_get_fc(__ssw) \
 ((__ssw) & SSWAB_FCx_MASK)
 
 #define sswab_is_datafault(__ssw) \
@@ -330,10 +330,10 @@ typedef struct excpt_frame {
 #define wbs7_get_size(__wbs) \
 (((__wbs) >> WBS7_SIZE_SHIFT) & WBS7_SIZE_MASK)
 
-#define wbs7_get_tt(__ef) \
+#define wbs7_get_tt(__wbs) \
 (((__wbs) >> WBS7_TT_SHIFT) & WBS7_TT_MASK)
 
-#define wbs7_get_tm(__ef) \
+#define wbs7_get_tm(__wbs) \
 ((__wbs) & WBS7_TM_MASK)
 
 

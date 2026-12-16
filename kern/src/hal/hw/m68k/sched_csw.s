@@ -101,7 +101,7 @@ _sched_switch_to_boot_vcpu:
         jmp     __csw_restore
         ; NOT REACHED
         move.l  #RGB_YELLOW, -(sp)
-        jmp _cpu_non_recoverable_error
+        jsr _cpu_non_recoverable_error
     einline
 
 

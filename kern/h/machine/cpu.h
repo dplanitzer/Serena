@@ -21,13 +21,13 @@ typedef unsigned long   cpu_subtype_t;
 
 
 #define _CPU_DEF(__isa, __flags) \
-(cpu_type_t)(((__flags) & 0xff) << 24) | ((__isa) & 0xffffff)
+((cpu_type_t)((((__flags) & 0xff) << 24) | ((__isa) & 0xffffff)))
 
 #define CPU_FLAG_BIG_ENDIAN     0
 #define CPU_FLAG_LITTLE_ENDIAN  1
 
 #define CPU_FLAG_32BIT  0
-#define CPU_FLAG_64BIT  1
+#define CPU_FLAG_64BIT  2
 
 #define CPU_TYPE_68K        _CPU_DEF(0x01, CPU_FLAG_32BIT|CPU_FLAG_BIG_ENDIAN)
 #define CPU_TYPE_88K        _CPU_DEF(0x02, CPU_FLAG_32BIT|CPU_FLAG_BIG_ENDIAN)

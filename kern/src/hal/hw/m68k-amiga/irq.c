@@ -12,19 +12,29 @@
 #include <kern/kernlib.h>
 
 
-static void _nop_irq_handler(void)
+static void _nop_clock_irq_handler(void* _Nullable arg, excpt_frame_t* _Nonnull efp)
+{
+    // do nothing
+}
+
+static void _nop_key_irq_handler(void* _Nullable arg, int key)
+{
+    // do nothing
+}
+
+static void _nop_direct_irq_handler(void* _Nullable arg)
 {
     // do nothing
 }
 
 
-irq_clock_func_t    g_irq_clock_func = (irq_clock_func_t)_nop_irq_handler;
+irq_clock_func_t    g_irq_clock_func = _nop_clock_irq_handler;
 void* _Nullable     g_irq_clock_arg;
 
-irq_key_func_t      g_irq_key_func = (irq_key_func_t)_nop_irq_handler;
+irq_key_func_t      g_irq_key_func = _nop_key_irq_handler;
 void* _Nullable     g_irq_key_arg;
 
-irq_direct_func_t   g_irq_disk_block_func = (irq_direct_func_t)_nop_irq_handler;
+irq_direct_func_t   g_irq_disk_block_func = _nop_direct_irq_handler;
 void* _Nullable     g_irq_disk_block_arg;
 
 
@@ -33,9 +43,10 @@ void irq_add_handler(irq_handler_t* _Nonnull h)
 {
     assert(h->func != NULL);
 
-    const unsigned sim = irq_set_mask(IRQ_MASK_ALL);
-
     irq_handler_t** listp = irq_handlers_for_id(h->id);
+    assert(listp != NULL);
+
+    const unsigned sim = irq_set_mask(IRQ_MASK_ALL);
     register irq_handler_t* ph = NULL;
     register irq_handler_t* ch = *listp;
 
@@ -62,9 +73,16 @@ void irq_add_handler(irq_handler_t* _Nonnull h)
 
 void irq_remove_handler(irq_handler_t* _Nullable h)
 {
-    const unsigned sim = irq_set_mask(IRQ_MASK_ALL);
+    if (h == NULL) {
+        return;
+    }
 
     irq_handler_t** listp = irq_handlers_for_id(h->id);
+    if (listp == NULL) {
+        return;
+    }
+
+    const unsigned sim = irq_set_mask(IRQ_MASK_ALL);
     irq_handler_t* ph = NULL;
     irq_handler_t* ch = *listp;
     bool found = false;

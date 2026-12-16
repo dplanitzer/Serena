@@ -56,7 +56,7 @@ _Reset:
         cmp.b   #CPU_FAMILY_68020, d0
         bge     .3
         move.l  #RGB_YELLOW, -(sp)
-        jmp     _cpu_non_recoverable_error
+        jsr     _cpu_non_recoverable_error
 
 .3:
         ; The MC68060 doesn't implement the 64 bit forms of MULx.L and DIVx.L.
@@ -79,7 +79,7 @@ _Reset:
 
         ; NOT REACHED
         move.l  #RGB_YELLOW, -(sp)
-        jmp     _cpu_non_recoverable_error
+        jsr     _cpu_non_recoverable_error
     einline
 
 

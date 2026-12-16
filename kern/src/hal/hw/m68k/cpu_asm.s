@@ -136,7 +136,7 @@ _pop_exception_stack_frame:
         jmp     (a0)
 .1:
         move.l  #RGB_YELLOW, -(sp)
-        jmp     _cpu_non_recoverable_error
+        jsr     _cpu_non_recoverable_error
         ; NOT REACHED
     einline
 

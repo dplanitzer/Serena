@@ -58,7 +58,7 @@ static int get_ecode(int cpu_family, int cpu_code, excpt_frame_t* _Nonnull efp)
             return EXCPT_ILLEGAL_INSTRUCTION;
 
         case CPU_VEC_LINE_F:
-            if (cpu_family < 68060 || (cpu_family >= CPU_FAMILY_68060 && excpt_frame_getformat(efp) == 4)) {
+            if (cpu_family < CPU_FAMILY_68060 || (cpu_family >= CPU_FAMILY_68060 && excpt_frame_getformat(efp) == 4)) {
                 // Either a < 68060 CPU with no FPU present (e.g. 68LC040 or 68030 with no 68881/68882 co-proc)
                 // or a MC68060 class CPU with FPU disabled or a MC68LC060/MC68EC060 (no FPU)
                 return EXCPT_ILLEGAL_INSTRUCTION;
