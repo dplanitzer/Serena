@@ -358,6 +358,21 @@ int cpu_exception(struct vcpu* _Nonnull vp, excpt_0_frame_t* _Nonnull utp)
     vp->excpt_state.pc = (void*)efp->pc;
     vp->excpt_state.fault_addr = (void*)get_fault_addr(cpu_family, efp);
 
+    // MC68881/MC68882: most FP exceptions are reported when the next FP
+    // instruction starts (pre-instruction exception, format $0 frame). The
+    // stacked PC points to this next instruction and not the one that caused
+    // the exception. The FPIAR holds the address of the faulted instruction
+    // [MC68881/MC68882UM, p2-8]. Note that a format $9 (mid-instruction) frame
+    // already has the right instruction address.
+    if (is_hw_excpt && ef_format == 0
+        && vp->excpt_state.code >= EXCPT_FLT_NAN && vp->excpt_state.code <= EXCPT_FLT_INEXACT) {
+        const int fpu = cpu_68k_fpu(g_sys_desc->cpu_subtype);
+
+        if ((fpu == CPU_FPU_68881 || fpu == CPU_FPU_68882) && sa->f.fsave[0] != 0) {
+            vp->excpt_state.fault_addr = (void*)sa->f.fpiar;
+        }
+    }
+
 
     // Halt system, if:
     // - exception triggered by supervisor (kernel)
