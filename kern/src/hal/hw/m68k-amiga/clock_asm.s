@@ -64,8 +64,11 @@ _clock_time2ticks_floor:
     move.l  d2, -(sp)
 
     move.l  ct2tf_ts_ptr(sp), a0
+    moveq.l #0, d0
+    tst.l   0(a0)
+    bmi.s   .done                       ; tv_sec < 0 -> 0 ticks
     move.l  #$3B9ACA00, d0              ; NSEC_PER_SEC
-    mulu.l  0(a0), d1:d0                ; ts->tv_sec * NSEC_PER_SEC -> [d0:d1]
+    mulu.l  0(a0), d1:d0                ; ts->tv_sec * NSEC_PER_SEC -> [d1:d0]
 
     moveq.l #0, d2
     add.l   4(a0), d0                   ; 64bit add of ts->tv_nsec
@@ -73,7 +76,10 @@ _clock_time2ticks_floor:
 
     move.l  ct2tf_clock_ptr(sp), a0
     divu.l  mtc_ns_per_tick(a0), d1:d0  ; d0 -> ticks
+    bvc.s   .done
+    moveq.l #-1, d0                     ; quotient doesn't fit in 32 bits -> kTicks_Infinity
 
+.done:
     move.l  (sp)+, d2
     rts
 
@@ -93,8 +99,11 @@ _clock_time2ticks_ceil:
     move.l  d2, -(sp)
 
     move.l  ct2tc_ts_ptr(sp), a0
+    moveq.l #0, d0
+    tst.l   0(a0)
+    bmi.s   .1                          ; tv_sec < 0 -> 0 ticks
     move.l  #$3B9ACA00, d0              ; NSEC_PER_SEC
-    mulu.l  0(a0), d1:d0                ; ts->tv_sec * NSEC_PER_SEC -> [d0:d1]
+    mulu.l  0(a0), d1:d0                ; ts->tv_sec * NSEC_PER_SEC -> [d1:d0]
 
     moveq.l #0, d2
     add.l   4(a0), d0                   ; 64bit add of ts->tv_nsec
@@ -102,7 +111,11 @@ _clock_time2ticks_ceil:
 
     move.l  ct2tc_clock_ptr(sp), a0
     divu.l  mtc_ns_per_tick(a0), d1:d0  ; [d1:d0] -> remainder, ticks
-        
+    bvc.s   .2
+    moveq.l #-1, d0                     ; quotient doesn't fit in 32 bits -> kTicks_Infinity
+    bra.s   .1
+
+.2:
     tst.l   d1
     beq.s   .1
     addq.l  #1, d0
