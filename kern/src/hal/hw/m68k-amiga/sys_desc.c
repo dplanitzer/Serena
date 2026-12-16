@@ -213,6 +213,14 @@ void sys_desc_init(sys_desc_t* _Nonnull pSysDesc, char* _Nullable pBootServicesM
     pSysDesc->cpu_type = CPU_TYPE_68K;
     pSysDesc->cpu_subtype = _CPU_68K_DEF(cpu_family, fpu);
 
+
+    // 68060: disable the store/load bypass before we size the RAM. Otherwise a
+    // read right after a store to the same address may return the stored data
+    // instead of the data in memory (68060 errata I14, I15)
+    if (cpu_family == CPU_FAMILY_68060) {
+        cpu060_set_pcr_bits(M68060_PCR_DSLBP);
+    }
+
     pSysDesc->chipset_version = (int8_t)chipset_get_agnus_version();
     pSysDesc->chipset_ramsey_version = (int8_t)ramsey_version();
     pSysDesc->chipset_upper_dma_limit = chipset_get_upper_dma_limit(pSysDesc->chipset_version);
@@ -236,7 +244,7 @@ void sys_desc_init(sys_desc_t* _Nonnull pSysDesc, char* _Nullable pBootServicesM
 
     // Enable super scalar mode and branch caching on the 68060
     if (cpu_family == CPU_FAMILY_68060) {
-        cpu060_set_pcr_bits(M68060_PCR_ESS | M68060_PCR_DSLBP);
+        cpu060_set_pcr_bits(M68060_PCR_ESS);
         cpu_enable_branch_cache(1);
     }
 }

@@ -168,7 +168,10 @@ _cpu_verify_ram_4b:
         ; verify the bytes
         move.l  #$55555555, d0
 
+        ; The nop after the store makes sure that the read really comes from
+        ; memory (68060 errata I15: store/load bypass)
         move.l  d0, (a0)
+        nop
         move.l  (a0), d1
         cmp.l   d0, d1
         bne.s   .failed
@@ -176,6 +179,7 @@ _cpu_verify_ram_4b:
         move.l  #$aaaaaaaa, d0
 
         move.l  d0, (a0)
+        nop
         move.l  (a0), d1
         cmp.l   d0, d1
         bne.s   .failed
