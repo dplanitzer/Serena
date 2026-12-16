@@ -380,6 +380,11 @@ int cpu_exception(struct vcpu* _Nonnull vp, excpt_0_frame_t* _Nonnull utp)
 
         if (is_f4_access_err) {
             if (!recov_access_error_060(efp)) {
+                // Branch prediction error only: RTE back without invoking the
+                // user exception handler. cpu_exception_return() doesn't run in
+                // this case, so leave the exception state here. Otherwise the
+                // next exception would be treated as a nested exception.
+                vp->excpt_state.code = 0;
                 return 0;
             }
         }
