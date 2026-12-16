@@ -21,7 +21,26 @@ extern int8_t cpu_probe_fpu(void);
 sys_desc_t* _Nonnull g_sys_desc;
 
 
-bool mem_size_region(void* _Nullable p0, void* _Nullable p1, size_t stepSize, int8_t type, mem_layout_t* _Nonnull pMemLayout)
+// Writes a marker to the RAM location 'p' and returns true if 'p' is an alias
+// of the RAM location 'ref'. This is the case if writing to 'p' changed the
+// marker at 'ref'. 'ref' must be the first location that we tested in a region
+// and it receives its marker when it is passed as 'p'. Note that the data cache
+// is off while we size the RAM.
+static bool mem_is_alias(uint8_t* _Nonnull p, uint8_t* _Nonnull ref)
+{
+    volatile uint32_t* vp = (volatile uint32_t*)p;
+    volatile uint32_t* vref = (volatile uint32_t*)ref;
+
+    *vp = (uint32_t)p;
+    return (p != ref && *vref != (uint32_t)ref);
+}
+
+// Scans the address range [p0, p1) if p0 < p1 and the range [p1, p0) if
+// p0 > p1. The scan starts at p0 and stops at the first 'stepSize' chunk that
+// doesn't hold working RAM or that is an alias of the first chunk (incomplete
+// address decoding). Adds a memory descriptor for the working RAM if there is
+// any. Returns true if a descriptor was added and false otherwise.
+static bool mem_size_region(void* _Nullable p0, void* _Nullable p1, size_t stepSize, int8_t type, mem_layout_t* _Nonnull pMemLayout)
 {
     if (pMemLayout->desc_count >= MEM_DESC_CAPACITY) {
         return false;
@@ -31,19 +50,20 @@ bool mem_size_region(void* _Nullable p0, void* _Nullable p1, size_t stepSize, in
     bool okay = false;
 
     if (p0 < p1) {
+        // Scan upwards. Every chunk [p, p + stepSize) is tested at p
         uint8_t* pLower = __Ceil_Ptr_PowerOf2((uint8_t*)p0, CPU_PAGE_SIZE);
         uint8_t* pUpper = __Floor_Ptr_PowerOf2((uint8_t*)p1, CPU_PAGE_SIZE);
         uint8_t* p = pLower;
 
-        while (pUpper - p >= 4) {
-            if (cpu_verify_ram_4b(p) != 0) {
+        while (p < pUpper) {
+            if (cpu_verify_ram_4b(p) != 0 || mem_is_alias(p, pLower)) {
                 break;
             }
 
-            p = __min(p + stepSize, (uint8_t*)p1);
+            p = ((size_t)(pUpper - p) > stepSize) ? p + stepSize : pUpper;
         }
 
-        if (p - pLower > 0) {
+        if (p > pLower) {
             pMemDesc->lower = pLower;
             pMemDesc->upper = p;
             pMemDesc->type = type;
@@ -52,20 +72,27 @@ bool mem_size_region(void* _Nullable p0, void* _Nullable p1, size_t stepSize, in
         }
     }
     else if (p0 > p1) {
+        // Scan downwards. Every chunk [q, p) is tested at q. The lowest chunk
+        // may be smaller than 'stepSize'
         uint8_t* pLower = __Ceil_Ptr_PowerOf2((uint8_t*)p1, CPU_PAGE_SIZE);
         uint8_t* pUpper = __Floor_Ptr_PowerOf2((uint8_t*)p0, CPU_PAGE_SIZE);
-        uint8_t* p = pUpper - stepSize;
+        uint8_t* pFirst = NULL;
+        uint8_t* p = pUpper;
 
-        while (p >= pLower && (p - pLower) >= 4) {
-            if (cpu_verify_ram_4b(p) != 0) {
-                p += stepSize;
+        while (p > pLower) {
+            uint8_t* q = ((size_t)(p - pLower) > stepSize) ? p - stepSize : pLower;
+
+            if (pFirst == NULL) {
+                pFirst = q;
+            }
+            if (cpu_verify_ram_4b(q) != 0 || mem_is_alias(q, pFirst)) {
                 break;
             }
 
-            p = __max(p - stepSize, (uint8_t*)p1);
+            p = q;
         }
 
-        if (pUpper - p > 0) {
+        if (p < pUpper) {
             pMemDesc->lower = p;
             pMemDesc->upper = pUpper;
             pMemDesc->type = type;
