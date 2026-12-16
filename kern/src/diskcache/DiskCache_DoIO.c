@@ -91,68 +91,100 @@ static void _DiskCache_RelinquishDiskOp(DiskCacheRef _Nonnull _Locked self, Disk
     }
 }
 
+// Tries to acquire the cluster neighbor block at 'lba' for reading. Returns
+// true and the block locked exclusively and marked for an async read if the
+// block exists or could be created, isn't in use, has no data and isn't
+// being read right now. Returns false otherwise.
+static bool _DiskCache_AcquireClusterNeighbor(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s, blkno_t lba, DiskBlockRef _Nullable * _Nonnull pOutBlock)
+{
+    DiskBlockRef pOther;
+
+    *pOutBlock = NULL;
+
+    // We pass kGetBlock_Allocate because the whole point of the cluster read is
+    // to have the disk driver read in neighbor blocks that don't exist in the
+    // cache yet, so that we can cache them. _DiskCache_GetBlock() returns EBUSY
+    // if the block is currently in use
+    if (_DiskCache_GetBlock(self, s, lba, kGetBlock_Allocate | kGetBlock_Exclusive, &pOther) != EOK) {
+        return false;
+    }
+
+    if (!pOther->flags.hasData && pOther->flags.op != kDiskBlockOp_Read
+        && _DiskCache_LockBlockContent(self, pOther, kLockMode_Exclusive) == EOK) {
+        // Trigger the async read. Note that endIO() will unlock-and-put the
+        // block for us.
+        ASSERT_LOCKED_EXCLUSIVE(pOther);
+        pOther->flags.op = kDiskBlockOp_Read;
+        pOther->flags.async = 1;
+        pOther->flags.readError = EOK;
+
+        *pOutBlock = pOther;
+        return true;
+    }
+
+    _DiskCache_PutBlock(self, pOther);
+    return false;
+}
+
 static errno_t _DiskCache_StartReadOp(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s, DiskBlockRef _Nonnull pBlock, bool isSync)
 {
-    decl_try_err();
     DiskOp* p = _DiskCache_AcquireDiskOp(self, s);
 
     // This is experimental: read all sectors in a single R/W cluster in one
     // go. This allows us to cache everything from a track right away. This makes
-    // sense for track orientated disk drives like the Amiga disk drive. 
+    // sense for track orientated disk drives like the Amiga disk drive.
+    // The driver fills the iovecs from consecutive sectors. Thus we only read
+    // the contiguous run of blocks around 'pBlock' that need reading. The run
+    // ends at the first neighbor that already has data, is in use or is being
+    // read right now.
     const blkcnt_t nBlocksToCluster = s->rwClusterSize;
     const blkno_t lbaClusterStart = (nBlocksToCluster > 1) ? (pBlock->lba * s->s2bFactor) / s->rwClusterSize * s->rwClusterSize / s->s2bFactor : pBlock->lba;
-    const off_t offset = lbaClusterStart * s->s2bFactor * s->sectorSize;
-    size_t idx = 0;
+    const blkno_t lbaClusterEnd = lbaClusterStart + nBlocksToCluster;
+    blkno_t lbaRunStart = pBlock->lba;
+    blkcnt_t n = 0;
+    DiskBlockRef pOther;
 
     p->type = kIODiskCommand_Read;
-    p->cnt = nBlocksToCluster;
 
-    for (blkcnt_t i = 0; i < nBlocksToCluster; i++) {
-        const blkno_t lba = lbaClusterStart + i;
-        DiskBlockRef pOther;
 
-        if (lba == pBlock->lba) {
-            pBlock->flags.op = kDiskBlockOp_Read;
-            pBlock->flags.async = (isSync) ? 0 : 1;
-            pBlock->flags.readError = EOK;
-        
-            p->iov[idx].iov_base = pBlock->data;
-            p->iov[idx].iov_len = self->blockSize - s->trailPadSize;
-            p->blk[idx] = pBlock;
-            idx++;
-        }
-        else {
-            // We'll request all blocks in the request range that haven't already
-            // been read in earlier. Note that we just ignore blocks that don't
-            // fit our requirements since this is just for prefetching.
-            // _DiskCache_GetBlock() returns EBUSY if the block is currently in
-            // use. Skip it in this case.
-            err = _DiskCache_GetBlock(self, s, lba, kGetBlock_Allocate | kGetBlock_Exclusive, &pOther);
-            if (err == EOK) {
-                if (!pOther->flags.hasData && pOther->flags.op != kDiskBlockOp_Read) {
-                    err = _DiskCache_LockBlockContent(self, pOther, kLockMode_Exclusive);
-
-                    if (err == EOK) {
-                        // Trigger the async read. Note that endIO() will unlock-and-put the
-                        // block for us.
-                        ASSERT_LOCKED_EXCLUSIVE(pOther);
-                        pOther->flags.op = kDiskBlockOp_Read;
-                        pOther->flags.async = 1;
-                        pOther->flags.readError = EOK;
-
-                        p->iov[idx].iov_base = pOther->data;
-                        p->iov[idx].iov_len = self->blockSize - s->trailPadSize;
-                        p->blk[idx] = pOther;
-                        idx++;
-                    }
-                }
-                if (err != EOK) {
-                    _DiskCache_PutBlock(self, pOther);
-                }
-            }
-        }
+    // Neighbors below 'pBlock'. These are collected in descending LBA order
+    while (lbaRunStart > lbaClusterStart && _DiskCache_AcquireClusterNeighbor(self, s, lbaRunStart - 1, &pOther)) {
+        p->blk[n++] = pOther;
+        lbaRunStart--;
     }
 
+    // Put them in ascending LBA order
+    for (blkcnt_t i = 0; i < n / 2; i++) {
+        DiskBlockRef t = p->blk[i];
+
+        p->blk[i] = p->blk[n - 1 - i];
+        p->blk[n - 1 - i] = t;
+    }
+
+
+    // 'pBlock' itself
+    pBlock->flags.op = kDiskBlockOp_Read;
+    pBlock->flags.async = (isSync) ? 0 : 1;
+    pBlock->flags.readError = EOK;
+    p->blk[n++] = pBlock;
+
+
+    // Neighbors above 'pBlock'
+    for (blkno_t lba = pBlock->lba + 1; lba < lbaClusterEnd; lba++) {
+        if (!_DiskCache_AcquireClusterNeighbor(self, s, lba, &pOther)) {
+            break;
+        }
+        p->blk[n++] = pOther;
+    }
+
+
+    for (blkcnt_t i = 0; i < n; i++) {
+        p->iov[i].iov_base = p->blk[i]->data;
+        p->iov[i].iov_len = self->blockSize - s->trailPadSize;
+    }
+    p->cnt = (int)n;
+
+    const off_t offset = lbaRunStart * s->s2bFactor * s->sectorSize;
     return DiskDriver_ReadAsync(s->disk, &p->iov[0], p->cnt, offset, &p->completion);
 }
 
