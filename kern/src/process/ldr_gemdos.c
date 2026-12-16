@@ -8,41 +8,66 @@
 
 #include "ldr_gemdos.h"
 #include <string.h>
+#include <ext/limits.h>
 #include <ext/math.h>
 #include <handler/Handler.h>
 #include <machine/cpu.h>
 
 
-static void _gemdos_reloc(proc_img_t* _Nonnull self, uint8_t* _Nonnull reloc_base, uint8_t* txt_base)
+// Applies the relocation information at 'reloc_base' to the text and data
+// segments starting at 'txt_base'. 'reloc_size' is the size of the relocation
+// information in bytes and it must be >= 4. 'txt_data_size' is the combined size
+// of the text and data segments. Every location that is to be relocated must lie
+// entirely inside the text and data segments and the relocation information must
+// be terminated by a 0 byte. Returns ENOEXEC if the relocation information is
+// malformed.
+static errno_t _gemdos_reloc(uint8_t* _Nonnull reloc_base, size_t reloc_size, uint8_t* _Nonnull txt_base, size_t txt_data_size)
 {
-    const int32_t firstRelocOffset = *((uint32_t*)reloc_base);
+    const uint32_t firstRelocOffset = *((uint32_t*)reloc_base);
 
     if (firstRelocOffset == 0) {
-        return;
+        return EOK;
+    }
+    if (txt_data_size < sizeof(uint32_t)) {
+        return ENOEXEC;
     }
 
+    const size_t maxLocOffset = txt_data_size - sizeof(uint32_t);
     const uint32_t offset = (uint32_t)txt_base;
-    uint8_t* pLoc = (uint8_t*) (offset + firstRelocOffset);
-    uint8_t* p = (uint8_t*) (reloc_base + sizeof(uint32_t));
-    bool done = false;
+    const uint8_t* p = reloc_base + sizeof(uint32_t);
+    const uint8_t* ep = reloc_base + reloc_size;
+    size_t locOffset = firstRelocOffset;
 
-    *((uint32_t*) pLoc) += offset;
+    if (locOffset > maxLocOffset) {
+        return ENOEXEC;
+    }
+    *((uint32_t*) (txt_base + locOffset)) += offset;
 
-    while (!done) {
+    for (;;) {
+        if (p >= ep) {
+            // Missing terminator
+            return ENOEXEC;
+        }
+
         const uint8_t b = *p++;
 
         switch (b) {
             case 0:
-                done = true;
-                break;
+                return EOK;
 
             case 1:
-                pLoc += 254;
+                locOffset += 254;
+                if (locOffset > maxLocOffset) {
+                    return ENOEXEC;
+                }
                 break;
 
             default:
-                pLoc += b;
-                *((uint32_t*) pLoc) += offset;
+                locOffset += b;
+                if (locOffset > maxLocOffset) {
+                    return ENOEXEC;
+                }
+                *((uint32_t*) (txt_base + locOffset)) += offset;
                 break;
         }
     }
@@ -86,11 +111,38 @@ errno_t ldr_gemdos_load(proc_img_t* _Nonnull self)
     }
 
 
-    // Allocate the text, data and BSS segments 
-    const size_t nbytes_to_read = sizeof(gemdos_hdr_t) + hdr->text_size + hdr->data_size;
-    const size_t fileOffset_to_reloc = nbytes_to_read + hdr->symbol_table_size;
-    const size_t reloc_size = (size_t)(self->file_attr.size - fileOffset_to_reloc);
-    const size_t nbytes_to_alloc = __Ceil_PowerOf2(nbytes_to_read + __max(hdr->bss_size, reloc_size), CPU_PAGE_SIZE);
+    // Validate the segment sizes against the file size. The file is laid out
+    // like this: header, text, data, symbol table, relocation information. The
+    // math is done in 64bit off_t because the sum of the 32bit header fields may
+    // not fit in a size_t.
+    const off_t file_size = self->file_attr.size;
+    const off_t hdr_txt_data_size = (off_t)hdr->text_size + (off_t)hdr->data_size + (off_t)sizeof(gemdos_hdr_t);
+    const off_t reloc_offset = hdr_txt_data_size + (off_t)hdr->symbol_table_size;
+
+    if (reloc_offset > file_size) {
+        throw(ENOEXEC);
+    }
+
+    const off_t reloc_size64 = file_size - reloc_offset;
+    if (reloc_size64 < (off_t)sizeof(uint32_t)) {
+        // The relocation information starts with a 32bit offset which is 0 if
+        // there is nothing to relocate
+        throw(ENOEXEC);
+    }
+
+    // The relocation information is loaded into the BSS segment and the BSS
+    // segment is cleared after the relocation has been applied
+    const off_t bss_or_reloc_size = (reloc_size64 > (off_t)hdr->bss_size) ? reloc_size64 : (off_t)hdr->bss_size;
+    const off_t nbytes_to_alloc64 = hdr_txt_data_size + bss_or_reloc_size;
+    if (nbytes_to_alloc64 > (off_t)SSIZE_MAX - (off_t)(CPU_PAGE_SIZE - 1)) {
+        throw(ENOMEM);
+    }
+
+
+    // Allocate the text, data and BSS segments
+    const size_t nbytes_to_read = (size_t)hdr_txt_data_size;
+    const size_t reloc_size = (size_t)reloc_size64;
+    const ssize_t nbytes_to_alloc = __Ceil_PowerOf2((ssize_t)nbytes_to_alloc64, CPU_PAGE_SIZE);
     uint8_t* img_base = NULL;
     try(AddressSpace_Allocate(&self->as, nbytes_to_alloc, (void**)&img_base));
 
@@ -105,7 +157,7 @@ errno_t ldr_gemdos_load(proc_img_t* _Nonnull self)
 
     // Read the relocation information into memory
     uint8_t* reloc_base = img_base + nbytes_to_read;
-    Handler_Seek(fp, fileOffset_to_reloc, NULL, SEEK_SET);
+    Handler_Seek(fp, reloc_offset, NULL, SEEK_SET);
     try(Handler_Read(fp, reloc_base, reloc_size, &nBytesRead));
     if (nBytesRead != reloc_size) {
         throw(EIO);
@@ -114,7 +166,7 @@ errno_t ldr_gemdos_load(proc_img_t* _Nonnull self)
 
     // Relocate the executable
     uint8_t* txt_base = img_base + sizeof(gemdos_hdr_t);
-    _gemdos_reloc(self, reloc_base, txt_base);
+    try(_gemdos_reloc(reloc_base, reloc_size, txt_base, nbytes_to_read - sizeof(gemdos_hdr_t)));
 
 
     // Initialize the BSS segment
