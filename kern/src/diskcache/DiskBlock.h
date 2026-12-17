@@ -45,7 +45,7 @@ typedef struct DiskBlock {
         unsigned int    isReplaced:1;   // Protected by Interlock. Block is mapped kMapBlock_Cleared or kMapBlock_Replace: its data no longer matches the disk or a pending write
         unsigned int    reserved:16;
     }               flags;
-    uint8_t         data[1];            // Read: shared lock; Modify: exclusive lock
+    uint8_t         data[];             // Read: shared lock; Modify: exclusive lock
 } DiskBlock;
 
 
@@ -62,12 +62,16 @@ extern void DiskBlock_Destroy(DiskBlockRef _Nullable self);
     DiskBlock_IsEqualKey(__self, (__other)->sessionId, (__other)->lba)
 
 #define DiskBlock_PurgeData(__self, __blockSize) \
-    memset((__self)->data, 0, __blockSize);\
-    (__self)->flags.hasData = 0
+do { \
+    memset((__self)->data, 0, __blockSize); \
+    (__self)->flags.hasData = 0; \
+} while (0)
 
-#define DiskBlock_SetDiskAddress(__self, __sessionId, __lba)\
-    (__self)->sessionId = __sessionId;\
-    (__self)->lba = __lba;
+#define DiskBlock_SetDiskAddress(__self, __sessionId, __lba) \
+do { \
+    (__self)->sessionId = __sessionId; \
+    (__self)->lba = __lba; \
+} while (0)
 
 
 #define DiskBlock_HashKey(__sessionId, __lba) \

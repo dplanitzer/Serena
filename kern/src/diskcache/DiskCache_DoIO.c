@@ -24,7 +24,7 @@ errno_t DiskOp_Create(blkcnt_t clusterSize, DiskCacheRef _Nonnull cache, DiskOp*
 {
     decl_try_err();
     const size_t iov_size = sizeof(struct iovec) * clusterSize;
-    const size_t blk_size = sizeof(DiskBlockRef) * (clusterSize - 1);
+    const size_t blk_size = sizeof(DiskBlockRef) * clusterSize;
     const size_t op_size = sizeof(struct DiskOp) + blk_size + iov_size;
     DiskOp* p = NULL;
 
@@ -80,7 +80,16 @@ static void _DiskCache_RelinquishDiskOp(DiskCacheRef _Nonnull _Locked self, Disk
 {
     DiskSession* s = dop->session;
 
-    queue_remove_first(&s->dopsInUse);
+    queue_node_t* prev = NULL;
+
+    // Remove 'dop'
+    queue_for_each(&s->dopsInUse, queue_node_t, it,
+        if (it == &dop->qe) {
+            break;
+        }
+        prev = it;
+    )
+    queue_remove(&s->dopsInUse, prev, &dop->qe);
     queue_add_first(&s->dopsCache, &dop->qe);
 
     if (s->wantsDop) {

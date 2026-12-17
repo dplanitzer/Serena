@@ -8,6 +8,7 @@
 
 #include "DiskCachePriv.h"
 #include <assert.h>
+#include <limits.h>
 #include <string.h>
 #include <ext/bit.h>
 #include <kern/kernlib.h>
@@ -80,8 +81,8 @@ errno_t DiskCache_OpenSession(DiskCacheRef _Nonnull self, DiskDriverRef _Nonnull
     s->isOpen = true;
     s->wantsDop = false;
 
+    assert(self->nextAvailSessionId < INT_MAX);  // no wrap around
     self->nextAvailSessionId++;
-    assert(self->nextAvailSessionId >= 0);  // no wrap around
 
     queue_add_last(&s->dopsCache, &dop->qe);
 

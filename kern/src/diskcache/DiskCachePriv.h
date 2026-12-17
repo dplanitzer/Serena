@@ -136,7 +136,7 @@
 #define ASSERT_LOCKED_EXCLUSIVE(__block) assert((__block)->flags.exclusive == 1)
 #define ASSERT_LOCKED_SHARED(__block) assert((__block)->shareCount > 0 && (__block)->flags.exclusive == 0)
 #else
-#define REQUIRE_LOCKED_EXCLUSIVE(__block)
+#define ASSERT_LOCKED_EXCLUSIVE(__block)
 #define ASSERT_LOCKED_SHARED(__block)
 #endif
 
@@ -157,7 +157,7 @@ enum {
 };
 
 
-#define DISK_BLOCK_HASH_CHAIN_COUNT         8
+#define DISK_BLOCK_HASH_CHAIN_COUNT         64
 #define DISK_BLOCK_HASH_CHAIN_MASK          (DISK_BLOCK_HASH_CHAIN_COUNT - 1)
 
 
@@ -186,7 +186,7 @@ extern void _DiskCache_DowngradeBlockContentLock(DiskCacheRef _Nonnull _Locked s
 extern errno_t _DiskCache_GetBlock(DiskCacheRef _Nonnull _Locked self, const DiskSession* _Nonnull s, blkno_t lba, unsigned int options, DiskBlockRef _Nullable * _Nonnull pOutBlock);
 extern void _DiskCache_PutBlock(DiskCacheRef _Nonnull _Locked self, DiskBlockRef _Nonnull pBlock);
 extern void _DiskCache_DestroyBlock(DiskCacheRef _Nonnull _Locked self, DiskBlockRef _Nonnull pBlock);
-extern void _DiskCache_UnlockContentAndPutBlock(DiskCacheRef _Nonnull _Locked self, DiskBlockRef _Nullable pBlock);
+extern void _DiskCache_UnlockContentAndPutBlock(DiskCacheRef _Nonnull _Locked self, DiskBlockRef _Nonnull pBlock);
 
 extern errno_t _DiskCache_SyncBlock(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s, DiskBlockRef pBlock);
 
@@ -200,7 +200,7 @@ typedef struct DiskOp {
     int                     type;
     int                     cnt;
     iovec_t* _Nonnull       iov;
-    DiskBlockRef _Nonnull   blk[1];
+    DiskBlockRef _Nonnull   blk[];
 } DiskOp;
 
 extern errno_t DiskOp_Create(blkcnt_t clusterSize, DiskCacheRef _Nonnull cache, DiskOp* _Nullable * _Nonnull pOutOp);

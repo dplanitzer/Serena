@@ -394,7 +394,7 @@ void _DiskCache_PutBlock(DiskCacheRef _Nonnull _Locked self, DiskBlockRef _Nonnu
     }
 }
 
-void _DiskCache_UnlockContentAndPutBlock(DiskCacheRef _Nonnull _Locked self, DiskBlockRef _Nullable pBlock)
+void _DiskCache_UnlockContentAndPutBlock(DiskCacheRef _Nonnull _Locked self, DiskBlockRef _Nonnull pBlock)
 {
     _DiskCache_UnlockBlockContent(self, pBlock);
     _DiskCache_PutBlock(self, pBlock);
