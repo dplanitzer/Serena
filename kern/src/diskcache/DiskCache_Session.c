@@ -431,6 +431,7 @@ errno_t DiskCache_MapBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s, 
             ASSERT_LOCKED_EXCLUSIVE(pBlock);
             memset(pBlock->data, 0, self->blockSize);
             pBlock->flags.hasData = 1;
+            pBlock->flags.isReplaced = 1;
             break;
 
         case kMapBlock_Replace:
@@ -438,6 +439,7 @@ errno_t DiskCache_MapBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s, 
             // going to replace every byte anyway.
             ASSERT_LOCKED_EXCLUSIVE(pBlock);
             pBlock->flags.hasData = 1;
+            pBlock->flags.isReplaced = 1;
             break;
 
         case kMapBlock_Update:
@@ -508,6 +510,18 @@ errno_t DiskCache_UnmapBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s
 
     switch (mode) {
         case kWriteBlock_None:
+            if (pBlock->flags.isReplaced) {
+                // The block was mapped cleared or for replacement and the
+                // caller doesn't want it written back. Its data neither
+                // matches the disk nor a pending deferred write anymore. Drop
+                // the data so that the next mapping reads the block from disk
+                ASSERT_LOCKED_EXCLUSIVE(pBlock);
+                if (pBlock->flags.isDirty) {
+                    pBlock->flags.isDirty = 0;
+                    self->dirtyBlockCount--;
+                }
+                DiskBlock_PurgeData(pBlock, self->blockSize);
+            }
             break;
 
         case kWriteBlock_Sync:
@@ -542,6 +556,7 @@ errno_t DiskCache_UnmapBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s
             abort();
             break;
     }
+    pBlock->flags.isReplaced = 0;
     s->activeMappingsCount--;
 
     _DiskCache_UnlockContentAndPutBlock(self, pBlock);

@@ -42,7 +42,8 @@ typedef struct DiskBlock {
         unsigned int    op:2;           // Protected by Interlock
         unsigned int    async:1;        // Protected by Interlock
         unsigned int    ioError:8;      // Error of the most recent read or write. Read: shared lock; Modify: exclusive lock or I/O completion (block op owner)
-        unsigned int    reserved:17;
+        unsigned int    isReplaced:1;   // Protected by Interlock. Block is mapped kMapBlock_Cleared or kMapBlock_Replace: its data no longer matches the disk or a pending write
+        unsigned int    reserved:16;
     }               flags;
     uint8_t         data[1];            // Read: shared lock; Modify: exclusive lock
 } DiskBlock;
