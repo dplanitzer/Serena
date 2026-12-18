@@ -358,6 +358,7 @@ errno_t SfsDirectory_InsertEntry(InodeRef _Nonnull _Locked self, const PathCompo
         blk.b.data = fsblk.data;
         blk.lba = ih->lba;
         blk.wasAlloced = false;
+        blk.isZeroFill = false;
         blockOffset = ih->blockOffset;
     }
     else {
@@ -365,7 +366,15 @@ errno_t SfsDirectory_InsertEntry(InodeRef _Nonnull _Locked self, const PathCompo
 
         SfsFile_ConvertOffset((SfsFileRef)self, Inode_GetFileSize(self), &fba, &blockOffset);
         try(SfsFile_MapBlock((SfsFileRef)self, fba, kMapBlock_Update, &blk));
-        try(SfsAllocator_CommitToDisk(&fs->blockAllocator, fsContainer));
+
+        err = SfsAllocator_CommitToDisk(&fs->blockAllocator, fsContainer);
+        if (err != EOK) {
+            // Don't leave the block mapped. The directory size stays as is, so
+            // a newly allocated block remains unused and the next insertion
+            // picks it up again
+            SfsFile_UnmapBlock((SfsFileRef)self, &blk, kWriteBlock_None);
+            throw(err);
+        }
         Inode_IncrementFileSize(self, sizeof(sfs_dirent_t));
     }
 
