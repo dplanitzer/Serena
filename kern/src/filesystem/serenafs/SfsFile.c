@@ -170,8 +170,12 @@ errno_t SfsFile_MapBlock(SfsFileRef _Nonnull _Locked self, sfs_bno_t fba, MapBlo
         SfsFileBlock i0_block;
         blkno_t i0_lba = be32toh(bmap->indirect);
 
-        // Get the indirect block
-        try(map_disk_block(fs, i0_lba, kMapBlock_Update, &bmap->indirect, &i0_block));
+        // Get the indirect block. A read maps it read-only and never allocates
+        // it: a missing indirect block reads as the zero-fill block, so that
+        // the data block comes out as a zero-fill block too. A write maps it
+        // for update and allocates it if it doesn't exist yet.
+        const MapBlock i0_mode = (mode == kMapBlock_ReadOnly) ? kMapBlock_ReadOnly : kMapBlock_Update;
+        try(map_disk_block(fs, i0_lba, i0_mode, &bmap->indirect, &i0_block));
 
 
         // Get the data block
@@ -180,7 +184,19 @@ errno_t SfsFile_MapBlock(SfsFileRef _Nonnull _Locked self, sfs_bno_t fba, MapBlo
 
         err = map_disk_block(fs, dat_lba, mode, &i0_bmap[fba], blk);
         
-        FSContainer_UnmapBlock(fsContainer, i0_block.b.token, (blk->wasAlloced) ? kWriteBlock_Deferred : kWriteBlock_None);
+
+        // Undo the allocation of the indirect block if we couldn't get the data
+        // block. The indirect block would be empty
+        if (err != EOK && i0_block.wasAlloced) {
+            FSContainer_UnmapBlock(fsContainer, i0_block.b.token, kWriteBlock_None);
+            SfsAllocator_Deallocate(&fs->blockAllocator, i0_block.lba);
+            bmap->indirect = 0;
+        }
+        // Write the indirect block back if we allocated it or if we stored a
+        // newly allocated data block pointer in it
+        else if (!i0_block.isZeroFill) {
+            FSContainer_UnmapBlock(fsContainer, i0_block.b.token, (i0_block.wasAlloced || blk->wasAlloced) ? kWriteBlock_Deferred : kWriteBlock_None);
+        }
         return err;
     }
 
@@ -274,8 +290,9 @@ bool SfsFile_Trim(SfsFileRef _Nonnull _Locked self, off_t newLength)
                 FSContainer_UnmapBlock(fsContainer, blk.token, kWriteBlock_Deferred);
             }
             else {
-                // We abandoned all of the i0 level
+                // We abandoned all of the i0 level. Free the indirect block too
                 FSContainer_UnmapBlock(fsContainer, blk.token, kWriteBlock_None);
+                SfsAllocator_Deallocate(&fs->blockAllocator, i0_lba);
                 bmap->indirect = 0;
                 didTrim = true;
             }
