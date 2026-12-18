@@ -19,7 +19,6 @@
 #include <kpi/fd.h>
 #include <kpi/file.h>
 #include <sched/vcpu.h>
-#include <limits.h>
 #include "boot_screen.h"
 
 IOCATS_DEF(g_ram_cats, IODISK_RAMDISK);
@@ -27,6 +26,9 @@ IOCATS_DEF(g_rom_cats, IODISK_ROMDISK);
 IOCATS_DEF(g_fd_cats,  IODISK_FLOPPY);
 
 extern void auto_discover_boot_rd(void);
+
+// Max number of floppy drives that we consider for booting
+#define MAX_BOOT_FLOPPY_DRIVES  4
 
 
 // Finds a RAM or ROM disk to boot from and returns a strong reference to the
@@ -43,99 +45,15 @@ static DiskDriverRef _Nullable get_boot_mem_driver(void)
     return drv;
 }
 
-static int comp_by_boot_pri(DiskDriverRef* _Nonnull p0, DiskDriverRef* _Nonnull p1)
+// Sorts floppy drivers by descending boot priority
+static int comp_by_boot_pri(const void* _Nonnull p0, const void* _Nonnull p1)
 {
-    const int pri0 = DiskDriver_GetBootPriority(p0[0]);
-    const int pri1 = DiskDriver_GetBootPriority(p1[0]);
+    const int pri0 = DiskDriver_GetBootPriority(*(DiskDriverRef const *)p0);
+    const int pri1 = DiskDriver_GetBootPriority(*(DiskDriverRef const *)p1);
 
     if (pri0 < pri1) return 1;
     if (pri0 > pri1) return -1;
     return 0;
-}
-
-// Finds a floppy disk to boot from and returns a strong reference to it if it
-// exists; NULL otherwise.
-static DiskDriverRef _Nullable get_boot_floppy_driver(void)
-{
-    decl_try_err();
-    IOIterator iter;
-    DiskDriverRef disk = NULL;
-    static int g_pri_cutoff = INT_MAX;
-    
-    err = IORegistry_CopyMatchingDrivers(gIORegistry, g_fd_cats, &iter);
-    if (err != EOK) {
-        return NULL;
-    }
-
-
-    // Sort by descending boot priority
-    qsort(iter.drivers, iter.count, sizeof(void*), (int (*)(const void*, const void*))comp_by_boot_pri);
-
-    
-    // Pick the disk with the priority equal or just below the current priority
-    // cutoff
-    while (IOIterator_HasNext(&iter) && (g_pri_cutoff >= 0)) {
-        DiskDriverRef cdp = (DiskDriverRef)IOIterator_GetNext(&iter);
-        const int curPri = DiskDriver_GetBootPriority(cdp);
-
-        if (curPri <= g_pri_cutoff) {
-            g_pri_cutoff = curPri - 1;
-            disk = Object_Retain(cdp);
-            break;
-        }
-    }
-    IOIterator_Destroy(&iter);
-
-    return disk;
-}
-
-// Checks whether 'disk' holds a disk that is different from the disk with id
-// 'diskId' and returns true and the id of the new disk if so. Waits until such
-// a disk has been inserted if 'shouldWait' is true; returns false right away if
-// 'shouldWait' is false and there is no new disk.
-static bool wait_for_disk_inserted(bt_screen_t* _Nonnull bscr, DiskDriverRef _Nonnull disk, bool shouldWait, uint32_t* _Nonnull diskId)
-{
-    decl_try_err();
-    bool isWaitingForDisk = false;
-    bool hasDisk = false;
-
-    err = IODriver_Open(disk, O_RDWR);
-    if (err == EOK) {
-        for (;;) {
-            disk_info_t info;
-
-            err = DiskDriver_SenseDisk(disk);
-            if (err == EOK) {
-                err = DiskDriver_GetDiskInfo(disk, &info);
-            }
-            if (err == EOK) {
-                if (info.diskId != *diskId) {
-                    *diskId = info.diskId;
-                    hasDisk = true;
-                    break;
-                }
-            }
-
-            if (!shouldWait) {
-                break;
-            }
-
-            if (!isWaitingForDisk) {
-                bt_drawicon(bscr, &g_icon_floppy);
-                isWaitingForDisk = true;
-            }
-
-            IOSleep(3000);  // 3secs
-        }
-
-        IODriver_Close(disk);
-    } 
-
-    if (isWaitingForDisk) {
-        bt_drawicon(bscr, &g_icon_serena);
-    }
-
-    return hasDisk;
 }
 
 // SerenaFS is the only FS we support at this time for booting.
@@ -172,94 +90,108 @@ catch:
     return err;
 }
 
-// Tries to mount the root filesystem stored on the mass storage device
-// represented by 'disk'. Waits for a disk to be inserted and retries with the
-// next disk if mounting fails and 'shouldRetry' is true. Otherwise tries the
-// disk that is in the drive right now, if any, and returns an error if there is
-// no disk or it can not be mounted.
-static errno_t boot_from_disk(DiskDriverRef _Nonnull disk, bool shouldRetry, bt_screen_t* _Nonnull bscr, FilesystemRef _Nullable * _Nonnull pOutFS)
+// Returns true if 'disk' holds a disk with an id that is different from
+// '*diskId' and updates '*diskId' to the id of that disk. Returns false if
+// there's no disk, the disk is the one we've already seen, or the drive can not
+// be opened right now.
+static bool has_new_disk(DiskDriverRef _Nonnull disk, uint32_t* _Nonnull diskId)
 {
-    decl_try_err();
-    uint32_t diskId = 0;
-    FilesystemRef fs;
+    disk_info_t info;
+    bool r = false;
 
-    // Try to boot from the disk
-    while (true) {
-        if (!wait_for_disk_inserted(bscr, disk, shouldRetry, &diskId)) {
-            // No disk and we have a fallback. Let the caller try another option
-            *pOutFS = NULL;
-            return ENOMEDIUM;
+    if (IODriver_Open(disk, O_RDWR) == EOK) {
+        if (DiskDriver_SenseDisk(disk) == EOK
+            && DiskDriver_GetDiskInfo(disk, &info) == EOK
+            && info.diskId != *diskId) {
+            *diskId = info.diskId;
+            r = true;
         }
 
-        fs = NULL;
-        err = start_boot_fs(disk, &fs);
-        if (err == EOK) {
-            break;
-        }
-        if (!shouldRetry) {
-            // No disk or no mountable disk. We have a fallback though so bail
-            // out and let the caller try another option.
-            *pOutFS = NULL;
-            return err;
-        }
+        IODriver_Close(disk);
     }
 
-//    printf("Booting from %s...\n\n", &driverPath[1]);
-
-    *pOutFS = fs;
-    return EOK;
+    return r;
 }
 
-// Locates the boot device and creates the boot filesystem. Halts the machine if
-// a boot device/filesystem can not be found.
-FilesystemRef _Nullable create_boot_filesystem(bt_screen_t* _Nonnull bscr)
+// Tries to mount the root filesystem from every floppy drive that holds a disk
+// that we haven't tried yet. Drives are tried in the order of 'drives'.
+// 'diskIds' holds the id of the disk we tried last for each drive. Returns the
+// filesystem on success and NULL otherwise.
+static FilesystemRef _Nullable boot_from_floppies(DiskDriverRef _Nonnull * _Nullable drives, size_t count, uint32_t* _Nonnull diskIds)
 {
-    decl_try_err();
-    int state = 0;
     FilesystemRef fs = NULL;
-    DiskDriverRef memDisk = get_boot_mem_driver();
-    DiskDriverRef disk = NULL;
-    bool shouldRetry = false;
 
-    while (true) {
-        switch (state) {
-            case 0:
-                // Boot floppy disk. A floppy disk that is in the drive at boot
-                // time takes precedence over the ROM/RAM disk. We only wait for
-                // a floppy disk if there is no ROM/RAM disk to fall back to
-                disk = get_boot_floppy_driver();
-                shouldRetry = (memDisk == NULL) ? true : false;
-                break;
-
-            case 1:
-                // ROM/RAM disk image, if it exists
-                disk = memDisk;
-                memDisk = NULL;
-                shouldRetry = false;
-                break;
-
-            default:
-                state = -1;
-                break;
-        }
-        if (state < 0) {
-            break;
-        }
-
-        if (disk) {
-            err = boot_from_disk(disk, shouldRetry, bscr, &fs);
-
-            Object_Release(disk);
-            disk = NULL;
-            
-            if (err == EOK) {
-                break;
+    for (size_t i = 0; i < count; i++) {
+        if (has_new_disk(drives[i], &diskIds[i])) {
+            if (start_boot_fs(drives[i], &fs) == EOK) {
+                return fs;
             }
         }
-
-        state++;
     }
-    Object_Release(memDisk);
+
+    return NULL;
+}
+
+// Locates the boot device and creates the boot filesystem. Returns NULL if no
+// boot device/filesystem can be found. The boot device is chosen like this:
+// 1. a floppy disk that is in a drive at boot time (drives in order of
+//    descending boot priority)
+// 2. the ROM/RAM disk, if one exists
+// 3. wait until a bootable floppy disk is inserted into any floppy drive. A
+//    disk that failed to mount is not tried again until it has been replaced
+FilesystemRef _Nullable create_boot_filesystem(bt_screen_t* _Nonnull bscr)
+{
+    IOIterator iter;
+    bool hasIter = false;
+    DiskDriverRef* drives = NULL;
+    size_t count = 0;
+    uint32_t diskIds[MAX_BOOT_FLOPPY_DRIVES];
+    FilesystemRef fs = NULL;
+
+    if (IORegistry_CopyMatchingDrivers(gIORegistry, g_fd_cats, &iter) == EOK) {
+        hasIter = true;
+        drives = (DiskDriverRef*)iter.drivers;
+        count = (iter.count < MAX_BOOT_FLOPPY_DRIVES) ? iter.count : MAX_BOOT_FLOPPY_DRIVES;
+
+        // Sort by descending boot priority
+        qsort(drives, iter.count, sizeof(DiskDriverRef), comp_by_boot_pri);
+    }
+    for (size_t i = 0; i < MAX_BOOT_FLOPPY_DRIVES; i++) {
+        diskIds[i] = 0;
+    }
+
+
+    // A floppy disk that is in a drive at boot time
+    fs = boot_from_floppies(drives, count, diskIds);
+
+
+    // The ROM/RAM disk
+    if (fs == NULL) {
+        DiskDriverRef memDisk = get_boot_mem_driver();
+
+        if (memDisk) {
+            start_boot_fs(memDisk, &fs);
+            Object_Release(memDisk);
+        }
+    }
+
+
+    // Wait for a bootable floppy disk
+    if (fs == NULL && count > 0) {
+        bt_drawicon(bscr, &g_icon_floppy);
+
+        while (fs == NULL) {
+            IOSleep(3000);  // 3secs
+            fs = boot_from_floppies(drives, count, diskIds);
+        }
+
+        bt_drawicon(bscr, &g_icon_serena);
+    }
+
+
+    if (hasIter) {
+        IOIterator_Destroy(&iter);
+    }
 
     return fs;
 }
