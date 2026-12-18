@@ -236,8 +236,8 @@ errno_t SerenaFS_unlink(SerenaFSRef _Nonnull self, InodeRef _Nonnull _Locked tar
 {
     decl_try_err();
 
-    // A directory must be empty in order to be allowed to unlink its
-    if (Inode_IsDirectory(target) && Inode_GetLinkCount(target) > 1 && SfsDirectory_IsNotEmpty(target)) {
+    // A directory must be empty in order to be allowed to unlink it
+    if (Inode_IsDirectory(target) && SfsDirectory_IsNotEmpty(target)) {
         throw(EBUSY);
     }
 
@@ -292,12 +292,12 @@ errno_t SerenaFS_move(SerenaFSRef _Nonnull self, InodeRef _Nonnull _Locked pNode
 
 
     // If we're moving a directory then we need to re-point its parent entry '..'
-    // to the new parent directory
+    // to the new parent directory. Note that SfsDirectory_InsertEntry() has
+    // already incremented the link count of the destination directory and
+    // SfsDirectory_RemoveEntry() has already decremented the link count of the
+    // source directory to account for our '..' entry.
     if (isMovingDir) {
         try(SfsDirectory_UpdateParentEntry(pNode, Inode_GetId(pDstDir)));
-        
-        // Our parent receives a +1 on the link count because of our .. entry
-        Inode_Link(pDstDir);
     }
 
 catch:

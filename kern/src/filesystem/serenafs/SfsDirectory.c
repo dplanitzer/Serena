@@ -106,10 +106,51 @@ catch:
 }
 
 // Returns true if the given directory node is not empty (contains more than
-// just "." and ".." or has a link count > 1).
+// just "." and ".." or has a link count > 1). Note that the size of the
+// directory file is no indication of whether the directory is empty because
+// removing an entry only shrinks the file if it was the last entry. So we scan
+// all entries past "." and ".." for one that is in use. Returns true if a
+// directory block can not be read since we can not prove that the directory
+// is empty in this case.
 bool SfsDirectory_IsNotEmpty(InodeRef _Nonnull _Locked self)
 {
-    return Inode_GetLinkCount(self) > 1 || Inode_GetFileSize(self) > 2 * sizeof(sfs_dirent_t);
+    SerenaFSRef fs = Inode_GetFilesystemAs(self, SerenaFS);
+    const off_t fileSize = Inode_GetFileSize(self);
+    off_t offset = 2 * sizeof(sfs_dirent_t);   // Skip "." and ".."
+    bool isNotEmpty = false;
+
+    if (Inode_GetLinkCount(self) > 1) {
+        // Has at least one subdirectory
+        return true;
+    }
+
+
+    while (!isNotEmpty && offset < fileSize) {
+        sfs_bno_t blockIdx;
+        ssize_t blockOffset;
+        SfsFileBlock blk;
+
+        SfsFile_ConvertOffset((SfsFileRef)self, offset, &blockIdx, &blockOffset);
+        if (SfsFile_MapBlock((SfsFileRef)self, blockIdx, kMapBlock_ReadOnly, &blk) != EOK) {
+            return true;
+        }
+
+        const sfs_dirent_t* sp = (const sfs_dirent_t*)(blk.b.data + blockOffset);
+        const sfs_dirent_t* ep = (const sfs_dirent_t*)(blk.b.data + fs->blockSize);
+
+        while (sp < ep && offset < fileSize) {
+            if (sp->id > 0) {
+                isNotEmpty = true;
+                break;
+            }
+
+            offset += sizeof(sfs_dirent_t);
+            sp++;
+        }
+        SfsFile_UnmapBlock((SfsFileRef)self, &blk, kWriteBlock_None);
+    }
+
+    return isNotEmpty;
 }
 
 // Returns true if the function can establish that 'pDir' is a subdirectory of
