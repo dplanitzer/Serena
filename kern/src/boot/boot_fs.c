@@ -144,13 +144,16 @@ static errno_t start_boot_fs(DiskDriverRef _Nonnull disk, FilesystemRef _Nullabl
     decl_try_err();
     FSContainerRef fsContainer = NULL;
     FilesystemRef fs = NULL;
+    bool isRegistered = false;
 
     try(DiskContainer_Create(disk, O_RDWR, &fsContainer));
     try(SerenaFS_Create(fsContainer, (SerenaFSRef*)&fs));
 
+    // The filesystem manager takes over our reference to 'fs' on success
     try(FilesystemManager_RegisterFilesystem(gFilesystemManager, fs));
+    isRegistered = true;
     try(Filesystem_Start(fs, ""));
-   
+
     Object_Release(fsContainer);
     *pOutFs = fs;
     return EOK;
@@ -158,8 +161,11 @@ static errno_t start_boot_fs(DiskDriverRef _Nonnull disk, FilesystemRef _Nullabl
 catch:
     Object_Release(fsContainer);
 
-    if (fs) {
+    if (isRegistered) {
         FilesystemManager_DeregisterFilesystem(gFilesystemManager, fs);
+    }
+    else {
+        Object_Release(fs);
     }
 
     *pOutFs = NULL;

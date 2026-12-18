@@ -7,6 +7,7 @@
 //
 
 #include "boot_screen.h"
+#include <ext/math.h>
 #include <driver/IOGraphicsDriver.h>
 #include <driver/IORegistry.h>
 #include <hal/hw/m68k-amiga/chipset.h>
@@ -29,14 +30,22 @@ errno_t bt_open(bt_screen_t* _Nonnull bscr)
 
 
     IOGraphicsDriver_GetDisplayInfo(drv, GD_DISPLAY_MODE, &dpy_mode);
+
+    err = IOGraphicsDriver_MapImage(drv, GD_FRONT_BUFFER, GD_MAP_RW, &bscr->mp);
+    if (err != EOK) {
+        // No boot screen. bscr->drv stays NULL, so that bt_drawicon() and
+        // bt_close() do nothing
+        IODriver_Close(drv);
+        Object_Release(drv);
+        memset(bscr, 0, sizeof(bt_screen_t));
+        return err;
+    }
+
     bscr->width = dpy_mode.width;
     bscr->height = dpy_mode.height;
     bscr->drv = drv;
 
 
-    try(IOGraphicsDriver_MapImage(drv, GD_FRONT_BUFFER, GD_MAP_RW, &bscr->mp));
-
-        
     // Draw the boot logo
     bt_drawicon(bscr, &g_icon_serena);
 
@@ -52,14 +61,25 @@ void bt_drawicon(const bt_screen_t* _Restrict _Nonnull bscr, const bt_icon_t* _R
 
     const size_t w = icp->width;
     const size_t h = icp->height;
+    const size_t dbpr = bscr->mp.bytesPerRow;
+    const uint8_t* sp = (const uint8_t*)icp->pixels;
+    const size_t sbpr = w >> 3;
+    const size_t planeCount = __min(bscr->mp.planeCount, (size_t)3);
 
-    for (int i = 0; i < 3; i++) {
+    // The icon has to fit on the screen
+    if (w > bscr->width || h > bscr->height) {
+        return;
+    }
+
+    const size_t xb = ((bscr->width - w) >> 3) >> 1;
+    const size_t yb = (bscr->height - h) >> 1;
+
+    if (xb + sbpr > dbpr) {
+        return;
+    }
+
+    for (size_t i = 0; i < planeCount; i++) {
         uint8_t* dp = bscr->mp.plane[i];
-        const size_t dbpr = bscr->mp.bytesPerRow;
-        const uint8_t* sp = (const uint8_t*)icp->pixels;
-        const size_t sbpr = w >> 3;
-        const size_t xb = ((bscr->width - w) >> 3) >> 1;
-        const size_t yb = (bscr->height - h) >> 1;
 
         for (size_t y = 0; y < h; y++) {
             memcpy(dp + (y + yb) * dbpr + xb, sp + y * sbpr, sbpr);
