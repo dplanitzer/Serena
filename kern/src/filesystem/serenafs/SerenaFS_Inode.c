@@ -22,6 +22,7 @@ errno_t SerenaFS_createNode(SerenaFSRef _Nonnull self, InodeRef _Nonnull _Locked
     blkno_t dirContLba = 0;
     off_t fileSize = 0ll;
     InodeRef pNode = NULL;
+    bool isEntryInserted = false;
     FSBlock blk = {0};
     const sfs_itype_t itype = SfsITypeFromFileType(ftype);
     const sfs_perm_t iperms = SfsPermissionsFromFsPerms(fsperms);
@@ -84,6 +85,7 @@ errno_t SerenaFS_createNode(SerenaFSRef _Nonnull self, InodeRef _Nonnull _Locked
     Inode_Lock(pNode);
     err = SfsDirectory_InsertEntry(dir, name, pNode, pDirInsertionHint);
     if (err == EOK) {
+        isEntryInserted = true;
         Inode_Writeback(dir);
     }
     Inode_Unlock(pNode);
@@ -96,8 +98,24 @@ errno_t SerenaFS_createNode(SerenaFSRef _Nonnull self, InodeRef _Nonnull _Locked
 
 catch:
     if (pNode) {
-        Filesystem_Unlink((FilesystemRef)self, pNode, dir);
+        // The node owns its inode and directory content blocks now. Drop its
+        // link count to 0 so that relinquishing it deletes the node and frees
+        // these blocks. We must not free them a second time below
+        Inode_Lock(pNode);
+        if (isEntryInserted) {
+            // Removes the directory entry and drops the link count to 0. The
+            // node stays alive if the entry can not be removed
+            Filesystem_Unlink((FilesystemRef)self, pNode, dir);
+        }
+        else {
+            Inode_Unlink(pNode);
+            Inode_SetModified(pNode, kInodeFlag_StatusChanged);
+        }
+        Inode_Unlock(pNode);
         Filesystem_RelinquishNode((FilesystemRef)self, pNode);
+
+        dirContLba = 0;
+        inodeLba = 0;
     }
 
     if (dirContLba != 0) {
