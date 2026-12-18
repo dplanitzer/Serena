@@ -73,6 +73,12 @@ _Noreturn void OnBoot(sys_desc_t* _Nonnull pSysDesc)
     memset(&_bss, 0, bss_size);
 
 
+    // Initialize the kernel logging package. This has to happen before anything
+    // that may call printf(), assert() or fatal(), since those depend on the
+    // log formatters. It only touches static data.
+    log_init();
+
+
     // Carve the kernel data and bss out from memory descriptor #0 to ensure that
     // our kernel heap is not going to try to override the data/bss region.
     gInitialHeapBottom = pSysDesc->motherboard_ram.desc[0].lower + __Ceil_PowerOf2(data_size + bss_size, CPU_PAGE_SIZE);
@@ -120,6 +126,10 @@ _Noreturn static void OnStartup(const sys_desc_t* _Nonnull pSysDesc)
 {
     decl_try_err();
 
+    // We're running on the boot vcpu now, so the log package can use its lock
+    log_start_locking();
+
+
     // Initialize the kernel heap
     try_bang(kalloc_init(pSysDesc, gInitialHeapBottom, gInitialHeapTop));
 
@@ -138,10 +148,6 @@ _Noreturn static void OnStartup(const sys_desc_t* _Nonnull pSysDesc)
 
     // Enable interrupt processing
     irq_restore_mask(IRQ_MASK_NONE);
-
-    
-    // Initialize the kernel logging package 
-    log_init();
 
 
     // Create the process manager

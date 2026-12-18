@@ -19,6 +19,11 @@
 // ring buffer.
 extern void log_init(void);
 
+// Enables the log lock. The log package doesn't lock before this function has
+// been called, because its lock needs a current vcpu. Call this once from the
+// boot vcpu before IRQs are enabled and before any other vcpu may run.
+extern void log_start_locking(void);
+
 // Switches the log package from the ring buffer to the kernel console. Note that
 // once switched to the kernel console, there's no way to switch back to the ring
 // buffer. This function should only be called when the machine encountered a

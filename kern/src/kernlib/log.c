@@ -31,6 +31,25 @@ static cbuf_t       gRingBuffer;
 static char         gLogBuffer[LOG_BUFFER_SIZE];
 static int          gCurrentSink;
 static bool         gIsPanicking;
+static bool         gIsLocking;         // false until the scheduler is up; the kernel is single-threaded with IRQs off until then
+
+
+// The log lock is a mutex which records the current vcpu as its owner. There is
+// no current vcpu before the scheduler exists, so we don't lock until
+// log_start_locking() has been called.
+static void _log_lock(void)
+{
+    if (gIsLocking) {
+        mtx_lock(&gLock);
+    }
+}
+
+static void _log_unlock(void)
+{
+    if (gIsLocking) {
+        mtx_unlock(&gLock);
+    }
+}
 
 
 static ssize_t _lwrite(void* _Nullable _Restrict s, const void * _Restrict buffer, ssize_t nbytes)
@@ -78,10 +97,16 @@ static ssize_t _lputc(char ch, void* _Nullable s)
 void log_init(void)
 {
     mtx_init(&gLock);
+    gIsLocking = false;
     gCurrentSink = kSink_RingBuffer;
     cbuf_init_extbuf(&gRingBuffer, gLogBuffer, LOG_BUFFER_SIZE);
     __fmt_init_i(&gFormatter, NULL, _lputc, _lwrite, false);
     __fmt_init_i(&gPanicFormatter, NULL, _lputc, _lwrite, false);
+}
+
+void log_start_locking(void)
+{
+    gIsLocking = true;
 }
 
 static errno_t log_open_console(void)
@@ -94,7 +119,7 @@ bool log_switch_to_console(void)
     decl_try_err();
     bool r = false;
 
-    mtx_lock(&gLock);
+    _log_lock();
 
     if (gCurrentSink != kSink_Console) {
         err = log_open_console();
@@ -107,7 +132,7 @@ bool log_switch_to_console(void)
         r = true;
     }
 
-    mtx_unlock(&gLock);
+    _log_unlock();
     return r;
 }
 
@@ -139,23 +164,23 @@ void log_panic_vprintf(const char* _Nonnull format, va_list ap)
 
 void log_write(const char* _Nonnull buf, ssize_t nbytes)
 {
-    mtx_lock(&gLock);
+    _log_lock();
     _lwrite(NULL, buf, nbytes);
-    mtx_unlock(&gLock);
+    _log_unlock();
 }
 
 ssize_t log_read(void* _Nonnull buf, ssize_t nBytesToRead)
 {
     ssize_t nbytes;
 
-    mtx_lock(&gLock);
+    _log_lock();
     if (gCurrentSink == kSink_RingBuffer) {
         nbytes = cbuf_gets(&gRingBuffer, buf, nBytesToRead);
     }
     else {
         nbytes = 0;
     }
-    mtx_unlock(&gLock);
+    _log_unlock();
     return nbytes;
 }
 
@@ -175,7 +200,7 @@ void printf(const char* _Nonnull format, ...)
 
 void vprintf(const char* _Nonnull format, va_list ap)
 {
-    mtx_lock(&gLock);
+    _log_lock();
     __fmt_print(&gFormatter, format, ap);
-    mtx_unlock(&gLock);
+    _log_unlock();
 }
