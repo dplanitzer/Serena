@@ -14,23 +14,22 @@
 
 
 typedef struct BootAllocator {
-    mem_desc_t* _Nonnull  mem_descs;
-    char* _Nonnull              current_top;
-    int                         current_desc_index;
+    char* _Nonnull  lower;          // Lower bound of the memory region we allocate from
+    char* _Nonnull  current_top;    // Lowest allocated address so far
 } BootAllocator;
 
 
 extern void BootAllocator_Init(BootAllocator* _Nonnull self, sys_desc_t* _Nonnull pSysDesc);
 extern void BootAllocator_Deinit(BootAllocator* _Nonnull self);
 
-// Allocates a memory block from CPU-only RAM that is able to hold at least
-// 'nbytes'. This allocator only allocates from unified memory if it can not be
-// avoided. Memory is allocated top-down. Note that this function never returns
-// NULL.
+// Allocates a memory block that is able to hold at least 'nbytes' and that is
+// 4-byte aligned. Memory is allocated top-down from the highest memory region,
+// which is CPU-only RAM if the machine has any. Halts the machine if the region
+// is exhausted. Note that this function never returns NULL.
 extern void* _Nonnull BootAllocator_Allocate(BootAllocator* _Nonnull self, size_t nbytes);
 
-// Returns the lowest address used by the boot allocator. This address is always
-// page aligned.
+// Returns the lowest address used by the boot allocator. This address is 4-byte
+// aligned.
 extern void* _Nonnull BootAllocator_GetLowestAllocatedAddress(BootAllocator* _Nonnull self);
 
 #endif /* BootAllocator_h */

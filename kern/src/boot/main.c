@@ -6,6 +6,7 @@
 //  Copyright © 2021 Dietmar Planitzer. All rights reserved.
 //
 
+#include <assert.h>
 #include <string.h>
 #include <ext/math.h>
 #include <console/Console.h>
@@ -81,9 +82,17 @@ _Noreturn void OnBoot(sys_desc_t* _Nonnull pSysDesc)
 
 
     // Carve the kernel data and bss out from memory descriptor #0 to ensure that
-    // our kernel heap is not going to try to override the data/bss region.
-    gInitialHeapBottom = pSysDesc->motherboard_ram.desc[0].lower + __Ceil_PowerOf2(data_size + bss_size, CPU_PAGE_SIZE);
-    pSysDesc->motherboard_ram.desc[0].lower = gInitialHeapBottom;
+    // our kernel heap is not going to try to override the data/bss region. The
+    // linker script places the data and bss segments at the bottom of chip RAM,
+    // which is described by memory descriptor #0. Note that we go by the end
+    // address of the bss segment since there may be padding between the data
+    // and the bss segment.
+    mem_desc_t* md0 = &pSysDesc->motherboard_ram.desc[0];
+    assert(pSysDesc->motherboard_ram.desc_count > 0);
+    assert(md0->lower <= &_data && &_ebss <= md0->upper);
+
+    gInitialHeapBottom = __Ceil_Ptr_PowerOf2(&_ebss, CPU_PAGE_SIZE);
+    md0->lower = gInitialHeapBottom;
 
 
     // Store a reference to the system description in our globals
