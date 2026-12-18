@@ -42,6 +42,8 @@ static int wipe_disk(int ioc, const disk_info_t* _Nonnull ip)
     if (fd_cntl(ioc, IOCMD_DISK_FORMAT, 0) != 0) {
         if (errno == ENOTSUP) {
             // Try formatting individual tracks next
+            errno = 0;
+            
             r = (fd_seek(ioc, 0ll, SEEK_SET) < 0) ? -1 : 0;
             didShowProgress = (r == 0 && trackCount > 0);
 

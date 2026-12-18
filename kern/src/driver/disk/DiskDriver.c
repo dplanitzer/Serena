@@ -220,10 +220,10 @@ static void _do_rw(DiskDriverRef _Nonnull self, IORWCommand* _Nonnull iop, bool 
             if (lsa >= self->sectorCount) {
                 err = ENXIO;
             }
-            else if (iop->s.type == kIODiskCommand_ReadAsync) {
+            else if (iop->s.type == kIODiskCommand_Read || iop->s.type == kIODiskCommand_ReadAsync) {
                 err = DiskDriver_GetSector(self, &chs, data, self->sectorSize);
             }
-            else if (iop->s.type == kIODiskCommand_WriteAsync) {
+            else if (iop->s.type == kIODiskCommand_Write || iop->s.type == kIODiskCommand_WriteAsync) {
                 err = DiskDriver_PutSector(self, &chs, data, self->sectorSize);
             }
             else {
@@ -449,7 +449,15 @@ static errno_t _DiskDriver_rdwr(DiskDriverRef _Nonnull self, int type, fd_flags_
     p.iovcnt = 1;
     p.iov = &iov;
 
+    p.u.res.err = EOK;
+    p.u.res.rlen = 0;
+
+    // _do_rw() stores the result of a synchronous R/W in 'u.res' and not in
+    // the command status
     err = DiskDriver_DoIO(self, (IODiskCommand*)&p);
+    if (err == EOK) {
+        err = p.u.res.err;
+    }
 
     if (p.u.res.rlen > 0) {
         *pOffset += p.u.res.rlen;
