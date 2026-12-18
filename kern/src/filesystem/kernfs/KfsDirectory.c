@@ -183,20 +183,35 @@ errno_t KfsDirectory_createHandler(KfsDirectoryRef _Nonnull _Locked self, fd_fla
     return InodeHandler_Create((InodeRef)self, O_RDONLY, pOutHandler);
 }
 
+// Directory file offsets are byte offsets. Every entry counts as
+// sizeof(KfsDirectoryEntry) bytes, which matches how the directory file size
+// is maintained by InsertEntry() and RemoveEntry().
 errno_t KfsDirectory_read(KfsDirectoryRef _Nonnull _Locked self, off_t* _Nonnull pOffset, void* _Nonnull pBuffer, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead)
 {
     decl_try_err();
     dir_entry_t* pOutEntry = (dir_entry_t*)pBuffer;
-    off_t offset = *pOffset;  // in terms of #entries
+    off_t offset = *pOffset;
     ssize_t nAllDirEntriesRead = 0;
     ssize_t nBytesRead = 0;
 
-    KfsDirectoryEntry* curEntry = (KfsDirectoryEntry*)self->entries.first;
+    if (nBytesToRead < 0) {
+        throw(EINVAL);
+    }
+    if (nBytesToRead > 0 && offset < 0ll) {
+        throw(EOVERFLOW);
+    }
+    if ((offset % (off_t)sizeof(KfsDirectoryEntry)) != 0) {
+        throw(EINVAL);
+    }
 
-    // Move to the first entry that we are supposed to read
-    while (offset > 0) {
+    KfsDirectoryEntry* curEntry = (KfsDirectoryEntry*)self->entries.first;
+    off_t idx = offset / (off_t)sizeof(KfsDirectoryEntry);
+
+    // Move to the first entry that we are supposed to read. There is nothing
+    // to read if the offset is at or past the end of the directory
+    while (curEntry && idx > 0) {
         curEntry = (KfsDirectoryEntry*)curEntry->sibling.next;
-        offset--;
+        idx--;
     }
 
     // Read as many entries as we can fit into 'nBytesToRead'
@@ -214,14 +229,12 @@ errno_t KfsDirectory_read(KfsDirectoryRef _Nonnull _Locked self, off_t* _Nonnull
         curEntry = (KfsDirectoryEntry*)curEntry->sibling.next;
     }
 
-    if (nBytesRead > 0) {
-        *pOffset += nAllDirEntriesRead;
-    }
-    *nOutBytesRead = nBytesRead;
+    *pOffset += (off_t)nAllDirEntriesRead * (off_t)sizeof(KfsDirectoryEntry);
 
+catch:
+    *nOutBytesRead = nBytesRead;
     return err;
 }
-
 
 class_func_defs(KfsDirectory, KfsNode,
 override_func_def(deinit, KfsDirectory, Inode)
