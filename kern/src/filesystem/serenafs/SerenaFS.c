@@ -74,7 +74,7 @@ errno_t SerenaFS_onStart(SerenaFSRef _Nonnull self, const char* _Nonnull params,
     if (signature != kSFSSignature_SerenaFS || version != kSFSVersion_v0_1) {
         throw(EIO);
     }
-    if (blockSize != fscBlockSize) {
+    if (blockSize != fscBlockSize || blockSize < kSFSVolume_MinBlockSize) {
         throw(EIO);
     }
 
@@ -90,6 +90,11 @@ errno_t SerenaFS_onStart(SerenaFSRef _Nonnull self, const char* _Nonnull params,
 
     // Cache the allocation bitmap in RAM
     try(SfsAllocator_Start(&self->blockAllocator, fsContainer, vhp, blockSize));
+
+    if (!SfsAllocator_IsDataLba(&self->blockAllocator, (blkno_t)pOutProps->rootDirectoryId)) {
+        SfsAllocator_Stop(&self->blockAllocator);
+        throw(EIO);
+    }
 
 
     // Calculate various parameters that depend on the concrete disk block size

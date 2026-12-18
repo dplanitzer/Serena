@@ -121,8 +121,14 @@ errno_t SerenaFS_onAcquireNode(SerenaFSRef _Nonnull self, ino_t id, InodeRef _Nu
     InodeRef pNode = NULL;
     FSBlock blk = {0};
 
+    // The inode id comes from a directory entry on the disk. Don't follow it if
+    // it points outside the volume or to the FS metadata
+    if ((ino_t)lba != id || !SfsAllocator_IsDataLba(&self->blockAllocator, lba)) {
+        throw(EIO);
+    }
+
     try(FSContainer_MapBlock(fsContainer, lba, kMapBlock_ReadOnly, &blk));
-    
+
     const sfs_inode_t* ip = (const sfs_inode_t*)blk.data;
     if (be32toh(ip->signature) != kSFSSignature_Inode || be32toh(ip->id) != id) {
         throw(EIO);

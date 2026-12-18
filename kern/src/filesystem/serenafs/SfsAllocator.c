@@ -31,15 +31,27 @@ errno_t SfsAllocator_Start(SfsAllocator* _Nonnull self, FSContainerRef _Nonnull 
     decl_try_err();
     const uint32_t volumeBlockCount = be32toh(vhp->volBlockCount);
     const uint32_t allocationBitmapByteSize = be32toh(vhp->allocBitmapByteSize);
+    const blkno_t allocationBitmapLba = be32toh(vhp->lbaAllocBitmap);
     FSBlock blk = {0};
 
-    if (allocationBitmapByteSize < 1 || volumeBlockCount < kSFSVolume_MinBlockCount) {
+    // Validate the volume geometry. The volume must fit on the disk, the bitmap
+    // must cover exactly the blocks of the volume and it must be stored inside
+    // the volume, behind the volume header.
+    if (volumeBlockCount < kSFSVolume_MinBlockCount || volumeBlockCount > FSContainer_GetBlockCount(fsContainer)) {
+        return EIO;
+    }
+    if (allocationBitmapByteSize != (volumeBlockCount >> 3) + (((volumeBlockCount & 0x07) != 0) ? 1 : 0)) {
+        return EIO;
+    }
+
+    const blkcnt_t allocationBitmapBlockCount = allocationBitmapByteSize / blockSize + (((allocationBitmapByteSize % blockSize) != 0) ? 1 : 0);
+    if (allocationBitmapLba <= kSFSVolume_HeaderBno || allocationBitmapLba >= volumeBlockCount || allocationBitmapBlockCount > volumeBlockCount - allocationBitmapLba) {
         return EIO;
     }
 
     size_t allocBitmapByteSize = allocationBitmapByteSize;
-    self->bitmapLba = be32toh(vhp->lbaAllocBitmap);
-    self->bitmapBlockCount = (allocBitmapByteSize + (blockSize - 1)) / blockSize;
+    self->bitmapLba = allocationBitmapLba;
+    self->bitmapBlockCount = allocationBitmapBlockCount;
     self->bitmapByteSize = allocBitmapByteSize;
     self->blockSize = blockSize;
     self->volumeBlockCount = volumeBlockCount;
@@ -100,6 +112,21 @@ void AllocationBitmap_SetBlockInUse(uint8_t *bitmap, blkno_t lba, bool inUse)
     }
 }
 
+// Returns true if 'lba' is the address of a block that may store inode or file
+// data. Note that the volume geometry doesn't change while the FS is mounted
+// and thus this function doesn't need to take the allocator lock.
+bool SfsAllocator_IsDataLba(SfsAllocator* _Nonnull self, blkno_t lba)
+{
+    if (lba == kSFSVolume_HeaderBno || lba >= self->volumeBlockCount) {
+        return false;
+    }
+    if (lba >= self->bitmapLba && lba - self->bitmapLba < self->bitmapBlockCount) {
+        return false;
+    }
+
+    return true;
+}
+
 errno_t SfsAllocator_Allocate(SfsAllocator* _Nonnull self, blkno_t* _Nonnull pOutLba)
 {
     decl_try_err();
@@ -107,8 +134,10 @@ errno_t SfsAllocator_Allocate(SfsAllocator* _Nonnull self, blkno_t* _Nonnull pOu
 
     mtx_lock(&self->mtx);
 
+    // Never hand out the volume header or a block of the allocation bitmap,
+    // even if a damaged bitmap marks them as free
     for (blkno_t i = 1; i < self->volumeBlockCount; i++) {
-        if (!AllocationBitmap_IsBlockInUse(self->bitmap, i)) {
+        if (!AllocationBitmap_IsBlockInUse(self->bitmap, i) && SfsAllocator_IsDataLba(self, i)) {
             lba = i;
             break;
         }
@@ -136,7 +165,9 @@ catch:
 
 void SfsAllocator_Deallocate(SfsAllocator* _Nonnull self, blkno_t lba)
 {
-    if (lba == 0) {
+    // Ignore 0 (no block) and block addresses from a damaged inode or indirect
+    // block that point outside the volume or to the FS metadata
+    if (!SfsAllocator_IsDataLba(self, lba)) {
         return;
     }
 

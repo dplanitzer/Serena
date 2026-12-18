@@ -38,6 +38,12 @@ extern errno_t SfsAllocator_Start(SfsAllocator* _Nonnull self, FSContainerRef _N
 extern void SfsAllocator_Stop(SfsAllocator* _Nonnull self);
 extern void AllocationBitmap_SetBlockInUse(uint8_t *bitmap, blkno_t lba, bool inUse);
 
+// Returns true if 'lba' is the address of a block that may store inode or file
+// data. This means that the block lies inside the volume and that it is neither
+// the volume header nor a block of the allocation bitmap. Use this function to
+// validate block addresses that were read from the disk.
+extern bool SfsAllocator_IsDataLba(SfsAllocator* _Nonnull self, blkno_t lba);
+
 extern errno_t SfsAllocator_Allocate(SfsAllocator* _Nonnull self, blkno_t* _Nonnull pOutLba);
 extern void SfsAllocator_Deallocate(SfsAllocator* _Nonnull self, blkno_t lba);
 

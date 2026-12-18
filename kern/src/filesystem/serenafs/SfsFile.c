@@ -109,7 +109,14 @@ static errno_t map_disk_block(SerenaFSRef _Nonnull fs, blkno_t lba, MapBlock mod
     blk->isZeroFill = false;
 
     if (lba > 0) {
-        err = FSContainer_MapBlock(fsContainer, lba, mode, &blk->b);
+        // 'lba' comes from the disk. Don't follow it if it points outside the
+        // volume or to the FS metadata
+        if (SfsAllocator_IsDataLba(&fs->blockAllocator, lba)) {
+            err = FSContainer_MapBlock(fsContainer, lba, mode, &blk->b);
+        }
+        else {
+            err = EIO;
+        }
     }
     else {
         if (mode == kMapBlock_ReadOnly) {
@@ -240,7 +247,15 @@ bool SfsFile_Trim(SfsFileRef _Nonnull _Locked self, off_t newLength)
     const blkno_t i0_lba = be32toh(bmap->indirect);
     FSBlock blk = {0};
 
-    if (i0_lba > 0) {
+    if (i0_lba > 0 && !SfsAllocator_IsDataLba(&fs->blockAllocator, i0_lba)) {
+        // Damaged indirect block pointer. There's nothing we can free. Drop the
+        // pointer if the whole i0 level goes away
+        if (!is_i0_update) {
+            bmap->indirect = 0;
+            didTrim = true;
+        }
+    }
+    else if (i0_lba > 0) {
         err = FSContainer_MapBlock(fsContainer, i0_lba, (is_i0_update) ? kMapBlock_Update : kMapBlock_ReadOnly, &blk);
         
         if (err == EOK) {
