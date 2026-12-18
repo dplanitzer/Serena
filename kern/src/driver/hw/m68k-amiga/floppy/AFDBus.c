@@ -292,8 +292,9 @@ static void _disk_block_irq(AFDBusRef _Nonnull self)
 
 // Synchronously reads/writes 'nWords' 16bit words from/to the given word buffer.
 // Blocks the caller until the DMA is available and all words have been
-// transferred from disk. Returns EOK on success and EDISKChANGE if a disk change
-// has been detected.
+// transferred from disk. Returns EOK on success, EDISKCHANGE if a disk change
+// has been detected, EROFS if this is a write and the disk is write protected
+// and EIO on any other error.
 errno_t AFDBus_Dma(AFDBusRef _Nonnull self, DriveState cb, uint16_t precompensation, uint16_t* _Nonnull pData, int16_t nWords, bool bWrite)
 {
     decl_try_err();
@@ -321,16 +322,14 @@ errno_t AFDBus_Dma(AFDBusRef _Nonnull self, DriveState cb, uint16_t precompensat
     // Check for disk change
     status = ~(hw_cia_a->pra);
     if ((status & CIAA_PRAF_DSKCHNG) == CIAA_PRAF_DSKCHNG) {
-        mtx_unlock(&self->mtx);
-        return EDISKCHANGE;
+        throw(EDISKCHANGE);
     }
 
 
     // Check for disk-write-protected if this is a write
     if (bWrite) {
         if ((status & CIAA_PRAF_DSKWPRO) == CIAA_PRAF_DSKWPRO) {
-            mtx_unlock(&self->mtx);
-            return EROFS;
+            throw(EROFS);
         }
     }
 
@@ -367,6 +366,10 @@ errno_t AFDBus_Dma(AFDBusRef _Nonnull self, DriveState cb, uint16_t precompensat
     nanotime_from_ms(&dly, 500);
     nanotime_add(&deadline, &now, &dly);
     err = sem_timedwait(&self->done_sem, &deadline);
+    if (err != EOK) {
+        // DMA timed out
+        err = EIO;
+    }
 
 
     mtx_lock(&self->mtx);
@@ -384,21 +387,22 @@ errno_t AFDBus_Dma(AFDBusRef _Nonnull self, DriveState cb, uint16_t precompensat
     }
 
 
-    // Deselect all drives
-    hw_cia_b->prb = cb | CIAB_PRBF_DSKSELALL;
-
-
     // Wait for everything to settle if we just completed a write
     if (bWrite) {
         IOSleep(2);  // 2ms
     }
 
+catch:
+    // Deselect all drives and make the DMA available to the next request. Note
+    // that we must do this on the error paths too, otherwise all following DMA
+    // requests would block forever
+    hw_cia_b->prb = cb | CIAB_PRBF_DSKSELALL;
 
     self->flags.inUse = 0;
     cnd_broadcast(&self->cv);
     mtx_unlock(&self->mtx);
 
-    return (err == EOK) ? EOK : EIO;
+    return err;
 }
 
 

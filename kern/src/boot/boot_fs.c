@@ -105,7 +105,9 @@ static bool wait_for_disk_inserted(bt_screen_t* _Nonnull bscr, DiskDriverRef _No
 
             err = DiskDriver_SenseDisk(disk);
             if (err == EOK) {
-                DiskDriver_GetDiskInfo(disk, &info);
+                err = DiskDriver_GetDiskInfo(disk, &info);
+            }
+            if (err == EOK) {
                 if (info.diskId != *diskId) {
                     *diskId = info.diskId;
                     hasDisk = true;
