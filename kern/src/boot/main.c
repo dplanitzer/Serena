@@ -23,6 +23,7 @@
 #include <kpi/filesystem.h>
 #include <process/kerneld.h>
 #include <process/ProcessManager.h>
+#include <sched/mtx.h>
 #include <sched/sched.h>
 #include <sched/vcpu_pool.h>
 #include <kern/kalloc.h>
@@ -207,17 +208,27 @@ catch:
 }
 
 // Invoked via system call by login. Shut down the boot screen and initialize
-// the VT100 console.
+// the VT100 console. Only the first successful call does anything; later calls
+// return EOK, so that e.g. a login that systemd restarted finds the console in
+// place.
 // XXX This is a temporary solution until the VT100 console has been moved to
 // XXX user space.
 errno_t SwitchToFullConsole(void)
 {
+    static mtx_t gConsoleSwitchLock;    // BSS which gives us effectively MTX_INIT
+    static bool gIsFullConsole;
     decl_try_err();
 
-    bt_close(&gBootScreen);
-    try(init_console());
-    log_switch_to_console();
+    mtx_lock(&gConsoleSwitchLock);
+    if (!gIsFullConsole) {
+        bt_close(&gBootScreen);
+        err = init_console();
+        if (err == EOK) {
+            log_switch_to_console();
+            gIsFullConsole = true;
+        }
+    }
+    mtx_unlock(&gConsoleSwitchLock);
 
-catch:
     return err;
 }

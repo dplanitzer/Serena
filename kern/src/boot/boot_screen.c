@@ -67,7 +67,7 @@ void bt_drawicon(const bt_screen_t* _Restrict _Nonnull bscr, const bt_icon_t* _R
     }
 }
 
-void bt_close(const bt_screen_t* _Nonnull bscr)
+void bt_close(bt_screen_t* _Nonnull bscr)
 {
     // Remove the screen and turn video off again
     if (bscr->drv) {
@@ -75,5 +75,6 @@ void bt_close(const bt_screen_t* _Nonnull bscr)
 
         IODriver_Close(bscr->drv);
         Object_Release(bscr->drv);
+        bscr->drv = NULL;
     }
 }

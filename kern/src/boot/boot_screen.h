@@ -31,7 +31,8 @@ typedef struct bt_icon {
 
 
 extern errno_t bt_open(bt_screen_t* _Nonnull bscr);
-extern void bt_close(const bt_screen_t* _Nonnull bscr);
+// Removes the boot screen. Safe to call more than once.
+extern void bt_close(bt_screen_t* _Nonnull bscr);
 
 extern void bt_drawicon(const bt_screen_t* _Nonnull bscr, const bt_icon_t* _Restrict _Nonnull icp);
 
