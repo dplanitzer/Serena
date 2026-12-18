@@ -174,10 +174,14 @@ errno_t SfsAllocator_CommitToDisk(SfsAllocator* _Nonnull self, FSContainerRef _N
     for (blkno_t i = 0; i < self->bitmapBlockCount; i++) {
         if (AllocationBitmap_IsBlockInUse(self->dirtyBitmapBlocks, i)) {
             const blkno_t allocationBitmapBlockLba = self->bitmapLba + i;
-            const uint8_t* pBitmapData = &self->bitmap[i * self->blockSize];
+            const size_t byteOffset = (size_t)i * self->blockSize;
+            const uint8_t* pBitmapData = &self->bitmap[byteOffset];
+            const size_t nBytesToCopy = __min(self->blockSize, self->bitmapByteSize - byteOffset);
 
+            // The last bitmap block may only be partially covered by the bitmap.
+            // Its remaining bytes are cleared by the mapping
             if ((err = FSContainer_MapBlock(fsContainer, allocationBitmapBlockLba, kMapBlock_Cleared, &blk)) == EOK) {
-                memcpy(blk.data, pBitmapData, self->bitmapByteSize);
+                memcpy(blk.data, pBitmapData, nBytesToCopy);
                 FSContainer_UnmapBlock(fsContainer, blk.token, kWriteBlock_Deferred);
             }
             
