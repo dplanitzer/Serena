@@ -700,9 +700,13 @@ static void AFDDevice_EncodeTrack(AFDDeviceRef _Nonnull self)
     }
 
 
-    // Extra words to work around the DMA write bug (dropping 3 last bits)
+    // Extra words to work around the DMA write bug (dropping 3 last bits).
+    // These fill the rest of the write DMA (dmaWriteWordCount) so that no
+    // uninitialized words are written to the disk
     pt->sync[0] = ADF_MFM_PRESYNC;
     pt->sync[1] = ADF_MFM_PRESYNC;
+    pt->sync[2] = ADF_MFM_PRESYNC;
+    pt->sync[3] = ADF_MFM_PRESYNC;
 
 
     // Adjust the MFM clock bits in the header and data portions of every sector

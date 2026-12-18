@@ -61,8 +61,23 @@ final_class_ivars(AFDBus, IODriver,
 
 static void AFDBus_Destroy(AFDBusRef _Nullable self);
 static void _AFDBus_SetMotor(AFDBusRef _Locked _Nonnull self, DriveState* _Nonnull cb, bool onoff);
+static void _AFDBus_LockIdle(AFDBusRef _Nonnull self);
 static void _disk_block_irq(AFDBusRef _Nonnull self);
 
+
+// Locks the bus and waits until no DMA is in progress. Every function that
+// changes the CIA B port B (drive select, motor, side, step) must use this
+// instead of a plain mtx_lock() because AFDBus_Dma() drops the lock while the
+// DMA is running and the DMA requires that its drive stays selected until it
+// is done. Selecting another drive in the middle of a DMA would cut off the
+// read or write.
+static void _AFDBus_LockIdle(AFDBusRef _Nonnull self)
+{
+    mtx_lock(&self->mtx);
+    while (self->flags.inUse) {
+        (void)cnd_wait(&self->cv, &self->mtx);
+    }
+}
 
 // Creates the floppy controller
 errno_t AFDBus_Create(AFDBusRef _Nullable * _Nonnull pOutSelf)
@@ -155,7 +170,7 @@ DriveState AFDBus_ResetDrive(AFDBusRef _Nonnull self, int drive)
     r &= ~(1 << (CIAB_PRBB_DSKSEL0 + (drive & 0x03)));
 
     // Make sure that the motor is off and then deselect the drive
-    mtx_lock(&self->mtx);
+    _AFDBus_LockIdle(self);
     hw_cia_b->prb = r;
     IODelay(1);
     hw_cia_b->prb = r | CIAB_PRBF_DSKSELALL;
@@ -169,7 +184,7 @@ uint32_t AFDBus_GetDriveType(AFDBusRef _Nonnull self, DriveState* _Nonnull cb)
 {
     uint32_t dt = 0;
 
-    mtx_lock(&self->mtx);
+    _AFDBus_LockIdle(self);
 
     // Reset the drive's serial register
     _AFDBus_SetMotor(self, cb, true);
@@ -196,7 +211,7 @@ uint32_t AFDBus_GetDriveType(AFDBusRef _Nonnull self, DriveState* _Nonnull cb)
 // Returns the current drive status
 uint8_t AFDBus_GetStatus(AFDBusRef _Nonnull self, DriveState cb)
 {
-    mtx_lock(&self->mtx);
+    _AFDBus_LockIdle(self);
     hw_cia_b->prb = cb;
     IODelay(1);
     const uint8_t r = hw_cia_a->pra;
@@ -232,14 +247,14 @@ static void _AFDBus_SetMotor(AFDBusRef _Nonnull _Locked self, DriveState* _Nonnu
 // the motor to reach its final speed.
 void AFDBus_SetMotor(AFDBusRef _Nonnull self, DriveState* _Nonnull cb, bool onoff)
 {
-    mtx_lock(&self->mtx);
+    _AFDBus_LockIdle(self);
     _AFDBus_SetMotor(self, cb, onoff);
     mtx_unlock(&self->mtx);
 }
 
 void AFDBus_SelectHead(AFDBusRef _Nonnull self, DriveState* _Nonnull cb, int head)
 {
-    mtx_lock(&self->mtx);
+    _AFDBus_LockIdle(self);
 
     // Update the disk side bit
     const uint8_t r = (head == 0) ? *cb | CIAB_PRBF_DSKSIDE : *cb & ~CIAB_PRBF_DSKSIDE;
@@ -258,7 +273,7 @@ void AFDBus_SelectHead(AFDBusRef _Nonnull self, DriveState* _Nonnull cb, int hea
 // of the drive.
 void AFDBus_StepHead(AFDBusRef _Nonnull self, DriveState cb, int delta)
 {
-    mtx_lock(&self->mtx);
+    _AFDBus_LockIdle(self);
 
     // Update the seek direction bit
     uint8_t r = (delta < 0) ? cb | CIAB_PRBF_DSKDIR : cb & ~CIAB_PRBF_DSKDIR;
@@ -350,6 +365,13 @@ errno_t AFDBus_Dma(AFDBusRef _Nonnull self, DriveState cb, uint16_t precompensat
     if (bWrite) {
         dlen |= (1 << 14);
     }
+
+
+    // Drop a stale DMA-done signal. A DMA that timed out may have completed
+    // after we gave up on it. Its signal would otherwise end the wait for this
+    // DMA right away. The DMA is off at this point, so no new signal can come
+    // in until we turn it on below
+    while (sem_trywait(&self->done_sem)) {}
 
 
     // Turn DMA on
