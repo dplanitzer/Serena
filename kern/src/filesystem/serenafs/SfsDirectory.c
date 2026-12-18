@@ -37,6 +37,11 @@ errno_t SfsDirectory_read(SfsDirectoryRef _Nonnull _Locked self, off_t* _Nonnull
     if (nDstBytesToRead > 0 && offset < 0ll) {
         throw(EOVERFLOW);
     }
+    if ((offset % (off_t)sizeof(sfs_dirent_t)) != 0) {
+        // Directory entries start at multiples of sizeof(sfs_dirent_t). Any
+        // other offset would read entries that straddle the end of a block
+        throw(EINVAL);
+    }
 
 
     // Calculate the amount of bytes available in the directory starting at
@@ -74,6 +79,13 @@ errno_t SfsDirectory_read(SfsDirectoryRef _Nonnull _Locked self, off_t* _Nonnull
         const sfs_dirent_t* sp = (const sfs_dirent_t*)(blk.b.data + blockOffset);
         while (nBytesToReadInBlock > 0 && nDstBytesToRead >= sizeof(dir_entry_t)) {
             if (sp->id > 0) {
+                if (sp->len > kSFSMaxFilenameLength) {
+                    // Corrupted entry
+                    err = (nSrcBytesRead == 0) ? EIO : EOK;
+                    nSrcBytesToRead = 0;
+                    break;
+                }
+
                 dp->inid = be32toh(sp->id);
                 memcpy(dp->name, sp->filename, sp->len);
                 dp->name[sp->len] = '\0';
@@ -249,6 +261,12 @@ errno_t SfsDirectory_Query(InodeRef _Nonnull _Locked self, sfs_query_t* _Nonnull
 
         while (sp < ep && offset < fileSize) {
             if (sp->id > 0) {
+                if (sp->len > kSFSMaxFilenameLength) {
+                    // Corrupted entry
+                    err = EIO;
+                    break;
+                }
+
                 switch (q->kind) {
                     case kSFSQuery_PathComponent:
                         done = PathComponent_EqualsString(q->u.pc, sp->filename, sp->len);
@@ -285,10 +303,13 @@ errno_t SfsDirectory_Query(InodeRef _Nonnull _Locked self, sfs_query_t* _Nonnull
         }
         SfsFile_UnmapBlock((SfsFileRef)self, &blk, kWriteBlock_None);
 
+        if (err != EOK) {
+            break;
+        }
         blockIdx++;
     }
 
-    return (done) ? err : ENOENT;
+    return (done || err != EOK) ? err : ENOENT;
 }
 
 // Validates that adding an entry with name 'name' and inode type 'itype' to this
