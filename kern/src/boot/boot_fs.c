@@ -14,6 +14,7 @@
 #include <filesystem/DiskContainer.h>
 #include <filesystem/serenafs/SerenaFS.h>
 #include <kern/kalloc.h>
+#include <kern/kernlib.h>
 #include <kern/log.h>
 #include <kpi/fd.h>
 #include <kpi/file.h>
@@ -269,8 +270,7 @@ FileHierarchyRef _Nonnull create_root_file_hierarchy(bt_screen_t* _Nonnull bscr)
 
     fs = create_boot_filesystem(bscr);
     if (fs == NULL) {
-        printf("No boot device found.\nHalting...\n");
-        while(true);
+        fatal("No boot device found");
         /* NOT REACHED */
     }
 
@@ -278,7 +278,6 @@ FileHierarchyRef _Nonnull create_root_file_hierarchy(bt_screen_t* _Nonnull bscr)
     return fh;
 
 catch:
-    printf("Unable to boot (%d).\nHalting...\n", err);
-    while(true);
+    fatal("Unable to boot: %d", err);
     /* NOT REACHED */
 }

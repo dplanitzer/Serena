@@ -18,6 +18,7 @@
 #include <hal/irq.h>
 #include <hal/sched.h>
 #include <kei/kei.h>
+#include <kern/kernlib.h>
 #include <kern/log.h>
 #include <kpi/filesystem.h>
 #include <process/kerneld.h>
@@ -192,9 +193,10 @@ _Noreturn static void OnStartup(const sys_desc_t* _Nonnull pSysDesc)
     vcpu_pool_reaper_main(g_vcpu_pool);
 
 catch:
-    irq_set_mask(IRQ_MASK_ALL);
-    printf("Error: unable to complete startup: %d\nHalting.\n", err);
-    while(1);
+    // Note that printf() would only write to the log buffer at this point since
+    // the console doesn't exist yet. fatal() halts the machine with the fatal
+    // error screen and makes the message available in memory dumps.
+    fatal("Error: unable to complete startup: %d", err);
     /* NOT REACHED */
 }
 
