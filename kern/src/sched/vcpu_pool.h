@@ -45,6 +45,7 @@ extern void vcpu_pool_checkin(vcpu_pool_t _Nonnull self, vcpu_t _Nonnull vp);
 // Returns the number of vcpus in the pool.
 extern size_t vcpu_pool_size(vcpu_pool_t _Nonnull self);
 
-extern void vcpu_pool_reaper_main(vcpu_pool_t _Nonnull self);
+// Runs the vcpu reaper loop on the calling vcpu. Never returns.
+_Noreturn extern void vcpu_pool_reaper_main(vcpu_pool_t _Nonnull self);
 
 #endif /* _VCPU_POOL_H */

@@ -44,12 +44,12 @@ PACK_U64( _,_,_,_,o,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,o,_,_,_,_ ), \
 PACK_U64( _,_,_,_,o,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,o,_,_,_,_ ), \
 PACK_U64( _,_,_,_,o,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,o,_,_,_,_ ), \
 PACK_U64( _,_,_,_,o,o,o,o,o,o,o,o,o,o,o,o,o,o,o,o,o,o,o,o,o,o,o,o,_,_,_,_ ),
-static uint32_t g_icon_serena_plane_0[] = {
+static const uint32_t g_icon_serena_plane_0[] = {
     SERENA_PLANE0
 };
 
 const bt_icon_t g_icon_serena = {
-    (uint16_t*)g_icon_serena_plane_0,
+    (const uint16_t*)g_icon_serena_plane_0,
     64, 24
 };
 
@@ -79,11 +79,11 @@ PACK_U64( _,_,_,_,o,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,o,_,_,_,_ ), \
 PACK_U64( _,_,_,_,o,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,o,_,_,_,_ ), \
 PACK_U64( _,_,_,_,o,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,o,_,_,_,_ ), \
 PACK_U64( _,_,_,_,o,o,o,o,o,o,o,o,o,o,o,o,o,o,o,o,o,o,o,o,o,o,o,o,_,_,_,_ ),
-static uint32_t g_icon_floppy_plane_0[] = {
+static const uint32_t g_icon_floppy_plane_0[] = {
     FLOPPY_PLANE0
 };
 
 const bt_icon_t g_icon_floppy = {
-    (uint16_t*)g_icon_floppy_plane_0,
+    (const uint16_t*)g_icon_floppy_plane_0,
     64, 24
 };

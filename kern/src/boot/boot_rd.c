@@ -14,6 +14,7 @@
 #include <kern/log.h>
 #include <kpi/fd.h>
 #include <kpi/smg.h>
+#include "boot.h"
 
 // Smallest block size that we accept in a boot disk image
 #define SMG_MIN_BLOCK_SIZE  512

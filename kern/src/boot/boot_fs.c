@@ -19,13 +19,12 @@
 #include <kpi/fd.h>
 #include <kpi/file.h>
 #include <sched/vcpu.h>
+#include "boot.h"
 #include "boot_screen.h"
 
 IOCATS_DEF(g_ram_cats, IODISK_RAMDISK);
 IOCATS_DEF(g_rom_cats, IODISK_ROMDISK);
 IOCATS_DEF(g_fd_cats,  IODISK_FLOPPY);
-
-extern void auto_discover_boot_rd(void);
 
 // Max number of floppy drives that we consider for booting
 #define MAX_BOOT_FLOPPY_DRIVES  4

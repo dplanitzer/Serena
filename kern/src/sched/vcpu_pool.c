@@ -88,7 +88,7 @@ void vcpu_pool_checkin(vcpu_pool_t _Nonnull self, vcpu_t _Nonnull vp)
     /* NOT REACHED if 'vp' == vcpu_current() */
 }
 
-void vcpu_pool_reaper_main(vcpu_pool_t _Nonnull self)
+_Noreturn void vcpu_pool_reaper_main(vcpu_pool_t _Nonnull self)
 {
     mtx_lock(&self->mtx);
     self->reaper_vcpu = vcpu_current();
@@ -118,8 +118,7 @@ void vcpu_pool_reaper_main(vcpu_pool_t _Nonnull self)
         // Sleep until we got something to do
         cnd_wait(&self->cnd, &self->mtx);
     }
-
-    mtx_unlock(&self->mtx);
+    /* NOT REACHED */
 }
 
 size_t vcpu_pool_size(vcpu_pool_t _Nonnull self)

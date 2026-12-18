@@ -7,13 +7,12 @@
 //
 
 #include "syscalldecls.h"
+#include <boot/boot.h>
 #include <kpi/exception.h>
 
 
 SYSCALL_0(coninit)
 {
-    extern errno_t SwitchToFullConsole(void);
-
     return SwitchToFullConsole();
 }
 

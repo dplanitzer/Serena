@@ -1,5 +1,5 @@
 //
-//  boot_drivers.c
+//  boot_devices.c
 //  kernel
 //
 //  Created by Dietmar Planitzer on 8/2/25.
@@ -17,6 +17,7 @@
 #include <kpi/fs_perms.h>
 #include <kpi/uid.h>
 #include <sched/sem.h>
+#include "boot.h"
 
 
 errno_t init_pseudo_devices(void)
@@ -57,6 +58,9 @@ catch:
     return err;
 }
 
+// Runs on a kernel vcpu of its own (see init_console()). Halts the machine if
+// the console can not be created or published, since we have no other way to
+// show anything to the user at this point.
 static void _init_console(sem_t* _Nonnull sem)
 {
     devfs_entry_t en;
