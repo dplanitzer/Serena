@@ -18,6 +18,7 @@
 final_class_ivars(RomDisk, DiskDriver,
     const char* _Nonnull    diskImage;
     scnt_t                  sectorCount;
+    scnt_t                  imageSectorCount;   // Sectors stored in 'diskImage'; sectors past that read as zero
     size_t                  sectorShift;
     size_t                  sectorSize;
     bool                    freeDiskImageOnClose;
@@ -27,12 +28,12 @@ final_class_ivars(RomDisk, DiskDriver,
 IOCATS_DEF(g_cats, IODISK_ROMDISK);
 
 
-errno_t RomDisk_Create(const char* _Nonnull name, const void* _Nonnull pImage, size_t sectorSize, scnt_t sectorCount, bool freeOnClose, RomDiskRef _Nullable * _Nonnull pOutSelf)
+errno_t RomDisk_Create(const char* _Nonnull name, const void* _Nonnull pImage, size_t sectorSize, scnt_t sectorCount, scnt_t imageSectorCount, bool freeOnClose, RomDiskRef _Nullable * _Nonnull pOutSelf)
 {
     decl_try_err();
     RomDiskRef self = NULL;
 
-    if (pImage == NULL || !ispow2_sz(sectorSize)) {
+    if (pImage == NULL || !ispow2_sz(sectorSize) || imageSectorCount > sectorCount) {
         throw(EINVAL);
     }
 
@@ -43,6 +44,7 @@ errno_t RomDisk_Create(const char* _Nonnull name, const void* _Nonnull pImage, s
     try(DiskDriver_Create(class(RomDisk), 0, g_cats, &drvi, (IODriverRef*)&self));
     self->diskImage = pImage;
     self->sectorCount = sectorCount;
+    self->imageSectorCount = imageSectorCount;
     self->sectorShift = log2_ceil_sz(sectorSize);
     self->sectorSize = sectorSize;
     self->freeDiskImageOnClose = freeOnClose;
@@ -89,7 +91,12 @@ errno_t RomDisk_getDFSInfo(RomDiskRef _Nonnull self, IODFSInfo* _Nonnull info)
 
 errno_t RomDisk_getSector(RomDiskRef _Nonnull self, const chs_t* _Nonnull chs, uint8_t* _Nonnull data, size_t secSize)
 {
-    memcpy(data, self->diskImage + (chs->s << self->sectorShift), secSize);
+    if (chs->s < self->imageSectorCount) {
+        memcpy(data, self->diskImage + (chs->s << self->sectorShift), secSize);
+    }
+    else {
+        memset(data, 0, secSize);
+    }
     return EOK;
 }
 

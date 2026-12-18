@@ -31,8 +31,8 @@
 typedef struct SMG_Header {
     uint32_t    signature;
     uint32_t    headerSize;         // Size including the signature
-    uint64_t    physicalBlockCount; // Physical size of the disk image in terms of blocks
-    uint64_t    logicalBlockCount;  // Logical/actual size of the disk represented by the disk image
+    uint64_t    physicalBlockCount; // Size of the disk represented by the disk image in terms of blocks
+    uint64_t    logicalBlockCount;  // Number of blocks actually stored in the image (<= physicalBlockCount). All blocks past that are zero
     uint32_t    blockSize;
     uint32_t    options;
 } SMG_Header;

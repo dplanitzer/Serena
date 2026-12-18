@@ -88,10 +88,15 @@ static DiskDriverRef _Nullable get_boot_floppy_driver(void)
     return disk;
 }
 
-static void wait_for_disk_inserted(bt_screen_t* _Nonnull bscr, DiskDriverRef _Nonnull disk, uint32_t* _Nonnull diskId)
+// Checks whether 'disk' holds a disk that is different from the disk with id
+// 'diskId' and returns true and the id of the new disk if so. Waits until such
+// a disk has been inserted if 'shouldWait' is true; returns false right away if
+// 'shouldWait' is false and there is no new disk.
+static bool wait_for_disk_inserted(bt_screen_t* _Nonnull bscr, DiskDriverRef _Nonnull disk, bool shouldWait, uint32_t* _Nonnull diskId)
 {
     decl_try_err();
     bool isWaitingForDisk = false;
+    bool hasDisk = false;
 
     err = IODriver_Open(disk, O_RDWR);
     if (err == EOK) {
@@ -103,8 +108,13 @@ static void wait_for_disk_inserted(bt_screen_t* _Nonnull bscr, DiskDriverRef _No
                 DiskDriver_GetDiskInfo(disk, &info);
                 if (info.diskId != *diskId) {
                     *diskId = info.diskId;
+                    hasDisk = true;
                     break;
                 }
+            }
+
+            if (!shouldWait) {
+                break;
             }
 
             if (!isWaitingForDisk) {
@@ -121,6 +131,8 @@ static void wait_for_disk_inserted(bt_screen_t* _Nonnull bscr, DiskDriverRef _No
     if (isWaitingForDisk) {
         bt_drawicon(bscr, &g_icon_serena);
     }
+
+    return hasDisk;
 }
 
 // SerenaFS is the only FS we support at this time for booting.
@@ -152,7 +164,10 @@ catch:
 }
 
 // Tries to mount the root filesystem stored on the mass storage device
-// represented by 'disk'.
+// represented by 'disk'. Waits for a disk to be inserted and retries with the
+// next disk if mounting fails and 'shouldRetry' is true. Otherwise tries the
+// disk that is in the drive right now, if any, and returns an error if there is
+// no disk or it can not be mounted.
 static errno_t boot_from_disk(DiskDriverRef _Nonnull disk, bool shouldRetry, bt_screen_t* _Nonnull bscr, FilesystemRef _Nullable * _Nonnull pOutFS)
 {
     decl_try_err();
@@ -161,7 +176,11 @@ static errno_t boot_from_disk(DiskDriverRef _Nonnull disk, bool shouldRetry, bt_
 
     // Try to boot from the disk
     while (true) {
-        wait_for_disk_inserted(bscr, disk, &diskId);
+        if (!wait_for_disk_inserted(bscr, disk, shouldRetry, &diskId)) {
+            // No disk and we have a fallback. Let the caller try another option
+            *pOutFS = NULL;
+            return ENOMEDIUM;
+        }
 
         fs = NULL;
         err = start_boot_fs(disk, &fs);
@@ -189,21 +208,24 @@ FilesystemRef _Nullable create_boot_filesystem(bt_screen_t* _Nonnull bscr)
     decl_try_err();
     int state = 0;
     FilesystemRef fs = NULL;
-    DiskDriverRef memDisk = NULL; //get_boot_mem_driver();
+    DiskDriverRef memDisk = get_boot_mem_driver();
     DiskDriverRef disk = NULL;
     bool shouldRetry = false;
 
     while (true) {
         switch (state) {
             case 0:
-                // Boot floppy disk
+                // Boot floppy disk. A floppy disk that is in the drive at boot
+                // time takes precedence over the ROM/RAM disk. We only wait for
+                // a floppy disk if there is no ROM/RAM disk to fall back to
                 disk = get_boot_floppy_driver();
                 shouldRetry = (memDisk == NULL) ? true : false;
                 break;
 
             case 1:
-                // ROM disk image, if it exists
+                // ROM/RAM disk image, if it exists
                 disk = memDisk;
+                memDisk = NULL;
                 shouldRetry = false;
                 break;
 
@@ -228,6 +250,7 @@ FilesystemRef _Nullable create_boot_filesystem(bt_screen_t* _Nonnull bscr)
 
         state++;
     }
+    Object_Release(memDisk);
 
     return fs;
 }

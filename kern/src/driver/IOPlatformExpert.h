@@ -33,8 +33,11 @@ open_class_funcs(IOPlatformExpert, IODriver,
 
     // Override in a subclass to return a Rom-based disk image from which to boot
     // the system off. Return NULL if no such image exists and the system should
-    // boot off eg a disk instead.
-    const struct SMG_Header* _Nullable (*getBootImage)(void* _Nonnull self);
+    // boot off eg a disk instead. Returns the number of bytes, counted from the
+    // start of the header, that are readable at the image address in
+    // 'pOutMaxSize'. Callers must not access the image beyond that size.
+    // Default: Returns NULL and 0
+    const struct SMG_Header* _Nullable (*getBootImage)(void* _Nonnull self, size_t* _Nonnull pOutMaxSize);
 );
 
 
@@ -51,7 +54,7 @@ extern errno_t IOPlatformExpert_Create(Class* _Nonnull pClass, IODriverRef _Null
 #define IOPlatformExpert_GetPhysicalMemorySize(__self) \
 invoke_0(getPhysicalMemorySize, IOPlatformExpert, __self)
 
-#define IOPlatformExpert_GetBootImage(__self) \
-invoke_0(getBootImage, IOPlatformExpert, __self)
+#define IOPlatformExpert_GetBootImage(__self, __pOutMaxSize) \
+invoke_n(getBootImage, IOPlatformExpert, __self, __pOutMaxSize)
 
 #endif /* IOPlatformExpert_h */

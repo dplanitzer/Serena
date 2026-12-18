@@ -23,9 +23,10 @@ uint64_t IOPlatformExpert_getPhysicalMemorySize(IOPlatformExpertRef _Nonnull sel
     return 0ull;
 }
 
-const struct SMG_Header* _Nullable IOPlatformExpert_getBootImage(IOPlatformExpertRef _Nonnull self)
+const struct SMG_Header* _Nullable IOPlatformExpert_getBootImage(IOPlatformExpertRef _Nonnull self, size_t* _Nonnull pOutMaxSize)
 {
-    return EOK;
+    *pOutMaxSize = 0;
+    return NULL;
 }
 
 

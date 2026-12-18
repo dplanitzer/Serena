@@ -21,9 +21,11 @@
 final_class(RomDisk, DiskDriver);
 
 
-// Creates a new ROM disk instance. The disk data is provided by the contiguous
-// memory block 'pDiskImage' which contains 'sectorCount' sectors of size
-// 'sectorSize'. 'sectorSize' must be a power-of-2. The disk instance takes
+// Creates a new ROM disk instance with 'sectorCount' sectors of size
+// 'sectorSize'. The disk data is provided by the contiguous memory block
+// 'pDiskImage' which contains the first 'imageSectorCount' sectors of the disk.
+// The sectors past that read as zero. 'imageSectorCount' must be <=
+// 'sectorCount'. 'sectorSize' must be a power-of-2. The disk instance takes
 // ownership of the provided disk image if 'freeOnClose' is true. This means
 // that the RomDisk object will call free() on the provided 'pDiskImage' when
 // the RomDisk instance is deallocated. The RomDisk instance will do nothing
@@ -31,6 +33,6 @@ final_class(RomDisk, DiskDriver);
 // deallocated.
 // Note that the provided disk image is expected to be initialized with a valid
 // file system since there is no way to write to this disk.
-extern errno_t RomDisk_Create(const char* _Nonnull name, const void* _Nonnull pImage, size_t blockSize, scnt_t blockCount, bool freeOnClose, RomDiskRef _Nullable * _Nonnull pOutSelf);
+extern errno_t RomDisk_Create(const char* _Nonnull name, const void* _Nonnull pImage, size_t sectorSize, scnt_t sectorCount, scnt_t imageSectorCount, bool freeOnClose, RomDiskRef _Nullable * _Nonnull pOutSelf);
 
 #endif /* RomDisk_h */

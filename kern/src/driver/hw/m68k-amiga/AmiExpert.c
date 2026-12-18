@@ -165,28 +165,35 @@ uint64_t AmiExpert_getPhysicalMemorySize(struct AmiExpert* _Nonnull self)
 }
 
 // Scans the ROM area following the end of the kernel looking for an embedded
-// Serena disk image with a root filesystem.
-const struct SMG_Header* _Nullable AmiExpert_getBootImage(struct AmiExpert* _Nonnull self)
+// Serena disk image with a root filesystem. The image may extend up to the end
+// of the ROM.
+const struct SMG_Header* _Nullable AmiExpert_getBootImage(struct AmiExpert* _Nonnull self, size_t* _Nonnull pOutMaxSize)
 {
     extern char _text, _etext, _data, _edata;
     const size_t txt_size = &_etext - &_text;
     const size_t dat_size = &_edata - &_data;
     const char* ps = (const char*)(BOOT_ROM_BASE + txt_size + dat_size);
-    const uint32_t* pe4 = (const uint32_t*)__min((const char*)(BOOT_ROM_BASE + BOOT_ROM_SIZE), ps + CPU_PAGE_SIZE);
+    const char* pe = (const char*)(BOOT_ROM_BASE + BOOT_ROM_SIZE);
+    const uint32_t* pe4 = (const uint32_t*)__min(pe, ps + CPU_PAGE_SIZE);
     const uint32_t* p4 = (const uint32_t*)__Ceil_Ptr_PowerOf2(ps, 4);
-    const SMG_Header* smg_hdr = NULL;
     const uint32_t smg_sig = htobe32(SMG_SIGNATURE);
 
     while (p4 < pe4) {
-        if (*p4 == smg_sig) {
-            smg_hdr = (const SMG_Header*)p4;
+        // The whole header has to be inside the ROM
+        if ((size_t)(pe - (const char*)p4) < sizeof(SMG_Header)) {
             break;
+        }
+
+        if (*p4 == smg_sig) {
+            *pOutMaxSize = (size_t)(pe - (const char*)p4);
+            return (const SMG_Header*)p4;
         }
 
         p4++;
     }
 
-    return smg_hdr;
+    *pOutMaxSize = 0;
+    return NULL;
 }
 
 class_func_defs(AmiExpert, IOPlatformExpert,
