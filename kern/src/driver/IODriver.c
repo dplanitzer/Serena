@@ -50,6 +50,17 @@ static int _get_state(IODriverRef _Nonnull self)
     return curState;
 }
 
+// Moves a driver whose launch has failed from launching state back to
+// initialized state. The driver may then be launched again or released.
+static void _abort_launch(IODriverRef _Nonnull self)
+{
+    mtx_lock(&self->mtx);
+    if (self->state == kIODriverState_Launching) {
+        self->state = kIODriverState_Initialized;
+    }
+    mtx_unlock(&self->mtx);
+}
+
 
 errno_t IODriver_Create(Class* _Nonnull pClass, const iocat_t* _Nonnull cats, IODriverRef _Nullable * _Nonnull pOutSelf)
 {
@@ -72,7 +83,11 @@ errno_t IODriver_Create(Class* _Nonnull pClass, const iocat_t* _Nonnull cats, IO
 
 void IODriver_deinit(IODriverRef _Nonnull self)
 {
-    if (_get_state(self) < kIODriverState_Terminated) {
+    // A driver that was never (successfully) launched may be released right
+    // away. A launched driver must be terminated first.
+    const int state = _get_state(self);
+
+    if (state != kIODriverState_Initialized && state != kIODriverState_Terminated) {
         abort();
         /* NOT REACHED */
     }
@@ -214,6 +229,7 @@ errno_t IODriver_launch(IODriverRef _Nonnull self, IODriverRef _Nullable provide
     if (provider) {
         err = IODriver_AttachProvider(self, provider);
         if (err != EOK) {
+            _abort_launch(self);
             return err;
         }
     }
@@ -225,8 +241,11 @@ errno_t IODriver_launch(IODriverRef _Nonnull self, IODriverRef _Nullable provide
         _create_dfs_entry(self);
         _set_state(self, kIODriverState_Launched);
     }
-    else if (provider) {
-        IODriver_DetachProvider(self, provider);
+    else {
+        if (provider) {
+            IODriver_DetachProvider(self, provider);
+        }
+        _abort_launch(self);
     }
 
 

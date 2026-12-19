@@ -56,7 +56,7 @@ typedef struct IODFSInfo {
 //     - Driver_Start()         driver start() override is invoked
 //     - Driver_OnLaunched()    driver onLaunched() override is invoked
 // - Driver_Open()              user app, kernel or another driver is opening the driver for use
-// - Commands                   driver user is issuing I/O commands to the driver
+//     - Commands               driver user is issuing I/O commands to the driver
 // - Driver_Close()             driver user is no longer interested in using the driver
 // - Driver_Terminate()         driver is told to shut down and stop accessing its provider/hardware
 //     - Driver_OnTerminating() driver onTerminating() override is invoked
@@ -71,14 +71,20 @@ typedef struct IODFSInfo {
 // or until it calls IODriver_TerminationCompleted().
 // 
 // Once a driver has terminated and before it has launched, it may not access nor
-// program its hardware. A driver client that call IODriver_Terminate() on a driver
-// and that needs to know when the driver has stopped accessing and programming
-// its hardware must call IODriver_AwaitTermination() after IODriver_Terminate()
-// has returned. Then and only then is it safe to access the hardware in question.
+// program its hardware. A driver client that calls IODriver_Terminate() on a
+// driver and that needs to know when the driver has stopped accessing and
+// programming its hardware must call IODriver_AwaitTermination() after
+// IODriver_Terminate() has returned. Then and only then is it safe to access
+// the hardware in question.
 //
 // A driver must be launched before it can be opened and a driver can not be
 // opened anymore once IODriver_Terminate() has been called on it. However, you
 // can still call IODriver_Close() even after a driver has been terminated.
+//
+// A driver that was never launched or whose launch failed may simply be
+// released. It returns to its initial state if its launch fails and it may be
+// launched again. A driver that was launched successfully must be terminated
+// before its last reference is released.
 //
 open_class(IODriver, Object,
     deque_node_t                ioreg_qe;   // dequeue is owned and managed by IORegistry
