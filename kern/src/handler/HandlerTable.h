@@ -26,7 +26,9 @@ extern void HandlerTable_Deinit(HandlerTable* _Nonnull self);
 
 // Finds an empty slot in the handler table and stores the handler there.
 // Returns the handler descriptor and EOK on success and a suitable error and
-// -1 otherwise. Note that this function takes ownership of the provided handler.
+// -1 otherwise. Note that this function takes ownership of the provided handler
+// on success only. The caller keeps ownership and has to release the handler if
+// this function fails.
 extern errno_t HandlerTable_AdoptHandler(HandlerTable* _Nonnull self, HandlerRef _Consuming _Nonnull hnd, int * _Nonnull pOutIoc);
 
 // Returns the handler that is named by the descriptor 'fd'. The handler is
@@ -47,9 +49,8 @@ extern errno_t HandlerTable_DupHandlerTo(HandlerTable* _Nonnull self, int fd, Ha
 // Closes the handler at the index 'fd'. Releasing a handler means that
 // the entry (name/descriptor) 'fd' is removed from the table and that one
 // strong reference is dropped. The handler is closed altogether if the last
-// reference is removed. The error that this function returns is the error from
-// the close operation. Note that this error is purely informative. The close
-// will proceed and finish even if an error is encountered while doing so.
+// reference is removed. Returns EBADF if 'fd' does not name an open handler and
+// EOK otherwise. The close itself always succeeds.
 extern errno_t HandlerTable_CloseHandler(HandlerTable* _Nonnull self, int fd);
 
 // Close all handlers.

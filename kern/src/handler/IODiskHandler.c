@@ -24,6 +24,11 @@ errno_t IODiskHandler_Create(InodeRef _Nonnull ip, fd_flags_t flags, HandlerRef 
     return err;
 }
 
+void IODiskHandler_deinit(struct IODiskHandler* _Nonnull self)
+{
+    mtx_deinit(&self->mtx);
+}
+
 errno_t IODiskHandler_read(struct IODiskHandler* _Nonnull self, void* _Nonnull pBuffer, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead)
 {
     decl_try_err();
@@ -125,6 +130,7 @@ errno_t IODiskHandler_control(struct IODiskHandler* _Nonnull self, int cmd, va_l
 
 
 class_func_defs(IODiskHandler, IODriverHandler,
+override_func_def(deinit, IODiskHandler, Object)
 override_func_def(read, IODiskHandler, Handler)
 override_func_def(write, IODiskHandler, Handler)
 override_func_def(seek, IODiskHandler, Handler)

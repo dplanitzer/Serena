@@ -15,7 +15,7 @@ errno_t ConsoleHandler_Create(InodeRef _Nonnull ip, fd_flags_t flags, HandlerRef
     return PseudoHandler_Create(class(ConsoleHandler), FD_TYPE_TERMINAL, ip, flags, pOutHandler);
 }
 
-errno_t ConsoleHandler_read(struct ConsoleHandler* _Nonnull _Locked self, void* _Nonnull pBuffer, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead)
+errno_t ConsoleHandler_read(struct ConsoleHandler* _Nonnull self, void* _Nonnull pBuffer, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead)
 {
     const fd_flags_t flags = Handler_GetFlags(self);
 
@@ -27,7 +27,7 @@ errno_t ConsoleHandler_read(struct ConsoleHandler* _Nonnull _Locked self, void* 
     }
 }
 
-errno_t ConsoleHandler_write(struct ConsoleHandler* _Nonnull _Locked self, const void* _Nonnull pBuffer, ssize_t nBytesToWrite, ssize_t* _Nonnull nOutBytesWritten)
+errno_t ConsoleHandler_write(struct ConsoleHandler* _Nonnull self, const void* _Nonnull pBuffer, ssize_t nBytesToWrite, ssize_t* _Nonnull nOutBytesWritten)
 {
     const fd_flags_t flags = Handler_GetFlags(self);
 

@@ -119,7 +119,9 @@ any_subclass_funcs(Inode,
     //
 
     // Creates and returns a handler that is suitable for reading/writing data.
-    errno_t (*createHandler)(void* _Nonnull _Locked self, fd_flags_t flags, HandlerRef _Nullable * _Nonnull pOutHandler);
+    // Called with the inode unlocked. An override may only use constant inode
+    // state or it has to lock the inode itself.
+    errno_t (*createHandler)(void* _Nonnull self, fd_flags_t flags, HandlerRef _Nullable * _Nonnull pOutHandler);
 
 
     //

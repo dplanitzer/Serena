@@ -71,16 +71,15 @@ open_class_funcs(Handler, Object,
     // lock the channel and then invoke do_seek().
     errno_t (*seek)(void* _Nonnull self, off_t offset, off_t* _Nullable pOutOldPosition, int whence);
 
-    // Returns the attributes of the Inode to which the channel is connected if
-    // the channel is an Inode channel. Returns EBADF otherwise.
+    // Returns the attributes of the Inode to which the handler is connected.
     // Override: Optional
-    // Default: Returns EBADF
+    // Default: Returns EINVAL
     errno_t (*getAttributes)(void* _Nonnull self, fs_attr_t* _Nonnull attr);
 
-    // Reduces or increases the size of a regular file if the channel is connected
-    // to an Inode. Returns EBADF otherwise
+    // Reduces or increases the size of a regular file if the handler is connected
+    // to an Inode.
     // Override: Optional
-    // Default: Returns EBADF
+    // Default: Returns EINVAL
     errno_t (*truncate)(void* _Nonnull self, off_t length);
 
     // Execute a resource specific command.

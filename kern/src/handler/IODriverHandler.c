@@ -16,8 +16,14 @@
 errno_t IODriverHandler_Create(Class* _Nonnull pClass, int type, InodeRef _Nonnull ip, fd_flags_t flags, HandlerRef _Nullable * _Nonnull pOutHandler)
 {
     decl_try_err();
-    IODriverRef drv = (IODriverRef)Inode_GetResource(ip);
+    IODriverRef drv;
     struct IODriverHandler* self = NULL;
+
+    // The inode only gives us a weak reference to the driver. Take our own
+    // strong reference while the inode is locked.
+    Inode_Lock(ip);
+    drv = Object_Retain(Inode_GetResource(ip));
+    Inode_Unlock(ip);
 
     err = IODriver_Open(drv, flags);
     if (err == EOK) {
@@ -32,6 +38,10 @@ errno_t IODriverHandler_Create(Class* _Nonnull pClass, int type, InodeRef _Nonnu
         }
     }
 
+    if (err != EOK) {
+        Object_Release(drv);
+    }
+
     *pOutHandler = (HandlerRef)self;
     return err;
 }
@@ -39,6 +49,7 @@ errno_t IODriverHandler_Create(Class* _Nonnull pClass, int type, InodeRef _Nonnu
 void IODriverHandler_deinit(struct IODriverHandler* _Nonnull self)
 {
     IODriver_Close(self->driver);
+    Object_Release(self->driver);
     self->driver = NULL;
 
     (void)Inode_Relinquish(self->ino);

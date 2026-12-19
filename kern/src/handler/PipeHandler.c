@@ -43,7 +43,7 @@ void PipeHandler_deinit(PipeHandlerRef _Nonnull self)
     self->pipe = NULL;
 }
 
-errno_t PipeHandler_read(PipeHandlerRef _Nonnull _Locked self, void* _Nonnull pBuffer, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead)
+errno_t PipeHandler_read(PipeHandlerRef _Nonnull self, void* _Nonnull pBuffer, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead)
 {
     const fd_flags_t flags = Handler_GetFlags(self);
 
@@ -55,7 +55,7 @@ errno_t PipeHandler_read(PipeHandlerRef _Nonnull _Locked self, void* _Nonnull pB
     return Pipe_Read(self->pipe, pBuffer, nBytesToRead, nOutBytesRead);
 }
 
-errno_t PipeHandler_write(PipeHandlerRef _Nonnull _Locked self, const void* _Nonnull pBuffer, ssize_t nBytesToWrite, ssize_t* _Nonnull nOutBytesWritten)
+errno_t PipeHandler_write(PipeHandlerRef _Nonnull self, const void* _Nonnull pBuffer, ssize_t nBytesToWrite, ssize_t* _Nonnull nOutBytesWritten)
 {
     const fd_flags_t flags = Handler_GetFlags(self);
     

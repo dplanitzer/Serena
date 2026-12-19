@@ -30,7 +30,7 @@ void InodeHandler_deinit(InodeHandlerRef _Nonnull self)
     self->ino = NULL;
 }
 
-errno_t InodeHandler_read(InodeHandlerRef _Nonnull _Locked self, void* _Nonnull pBuffer, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead)
+errno_t InodeHandler_read(InodeHandlerRef _Nonnull self, void* _Nonnull pBuffer, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead)
 {
     decl_try_err();
     const fd_flags_t flags = Handler_GetFlags(self);
@@ -47,7 +47,7 @@ errno_t InodeHandler_read(InodeHandlerRef _Nonnull _Locked self, void* _Nonnull 
     return err;
 }
 
-errno_t InodeHandler_write(InodeHandlerRef _Nonnull _Locked self, const void* _Nonnull pBuffer, ssize_t nBytesToWrite, ssize_t* _Nonnull nOutBytesWritten)
+errno_t InodeHandler_write(InodeHandlerRef _Nonnull self, const void* _Nonnull pBuffer, ssize_t nBytesToWrite, ssize_t* _Nonnull nOutBytesWritten)
 {
     decl_try_err();
     const fd_flags_t flags = Handler_GetFlags(self);
@@ -79,7 +79,7 @@ errno_t InodeHandler_write(InodeHandlerRef _Nonnull _Locked self, const void* _N
 }
 
 
-errno_t InodeHandler_seek(InodeHandlerRef _Nonnull _Locked self, off_t offset, off_t* _Nullable pOutNewPos, int whence)
+errno_t InodeHandler_seek(InodeHandlerRef _Nonnull self, off_t offset, off_t* _Nullable pOutNewPos, int whence)
 {
     decl_try_err();
     off_t endPos = 0ll;

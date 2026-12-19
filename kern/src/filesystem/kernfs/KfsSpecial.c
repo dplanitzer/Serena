@@ -52,7 +52,7 @@ void KfsSpecial_deinit(KfsSpecialRef _Nullable self)
     self->createHandlerFunc = NULL;
 }
 
-errno_t KfsSpecial_createHandler(KfsSpecialRef _Nonnull _Locked self, fd_flags_t flags, HandlerRef _Nullable * _Nonnull pOutHandler)
+errno_t KfsSpecial_createHandler(KfsSpecialRef _Nonnull self, fd_flags_t flags, HandlerRef _Nullable * _Nonnull pOutHandler)
 {
     return self->createHandlerFunc((InodeRef)self, flags, pOutHandler);
 }
