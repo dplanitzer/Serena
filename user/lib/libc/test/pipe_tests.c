@@ -42,7 +42,7 @@ void pipe_test(int argc, char *argv[])
     ssize_t nBytesRead = fd_read(fds[PIPE_FD_READ], pBuffer, nBytesWritten);
     assert_ssize_ge(0, nBytesRead);
     printf("read: %s, nbytes: %zd\n", pBuffer, nBytesRead);
-    assert_ssize_eq(nBytesToWrite, nBytesWritten);
+    assert_ssize_eq(nBytesToWrite, nBytesRead);
     assert_int_eq(0, strcmp(pBuffer, pBytesToWrite));
 
     // Should get EOF now since we already closed the write side
@@ -59,7 +59,7 @@ void pipe_test(int argc, char *argv[])
 static void OnReadFromPipe(int fd)
 {
     char buf[16];
-    size_t nBytesToRead = sizeof(buf);
+    size_t nBytesToRead = sizeof(buf) - 1;  // leave room for the terminating NUL
     nanotime_t dly;
     
     nanotime_from_ms(&dly, 200);

@@ -7,11 +7,10 @@
 //
 
 #include "Pipe.h"
+#include <assert.h>
 #include <ext/math.h>
-#include <ext/nanotime.h>
 #include <kern/cbuf.h>
 #include <kern/kernlib.h>
-#include <kpi/file.h>
 #include <sched/cnd.h>
 #include <sched/mtx.h>
 
@@ -53,7 +52,7 @@ catch:
     return err;
 }
 
-void Pipe_deinit(PipeRef _Nullable self)
+void Pipe_deinit(PipeRef _Nonnull self)
 {
     cbuf_deinit(&self->buffer);
     cnd_deinit(&self->reader);
@@ -70,20 +69,11 @@ size_t Pipe_GetNonBlockingReadableCount(PipeRef _Nonnull self)
     return nbytes;
 }
 
-// Returns the number of bytes can be written without blocking.
+// Returns the number of bytes that can be written without blocking.
 size_t Pipe_GetNonBlockingWritableCount(PipeRef _Nonnull self)
 {
     mtx_lock(&self->mtx);
     const size_t nbytes = cbuf_writable(&self->buffer);
-    mtx_unlock(&self->mtx);
-    return nbytes;
-}
-
-// Returns the maximum number of bytes that the pipe is capable at storing.
-size_t Pipe_GetCapacity(PipeRef _Nonnull self)
-{
-    mtx_lock(&self->mtx);
-    const size_t nbytes = self->buffer.capacity;
     mtx_unlock(&self->mtx);
     return nbytes;
 }
@@ -104,8 +94,8 @@ void Pipe_Open(PipeRef _Nonnull self, int end)
             abort();
     }
 
-    cnd_broadcast(&self->reader);
-    cnd_broadcast(&self->writer);
+    // No wakeup needed: readers only wait for data and writers only wait
+    // for space. Opening a pipe end provides neither.
     mtx_unlock(&self->mtx);
 }
 
@@ -114,15 +104,14 @@ void Pipe_Close(PipeRef _Nonnull self, int end)
     mtx_lock(&self->mtx);
     switch (end) {
         case kPipeEnd_Read:
-            if (self->readerCount > 0) {
-                self->readerCount--;
-            }
+            // Every Pipe_Close() must balance a Pipe_Open()
+            assert(self->readerCount > 0);
+            self->readerCount--;
             break;
 
         case kPipeEnd_Write:
-            if (self->writerCount > 0) {
-                self->writerCount--;
-            }
+            assert(self->writerCount > 0);
+            self->writerCount--;
             break;
 
         default:

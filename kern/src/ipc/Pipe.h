@@ -32,13 +32,10 @@ extern void Pipe_Open(PipeRef _Nonnull self, int end);
 extern void Pipe_Close(PipeRef _Nonnull self, int end);
 
 // Returns the number of bytes that can be read from the pipe without blocking.
-extern size_t Pipe_GetNonBlockingReadableCount(PipeRef _Nonnull pPipe);
+extern size_t Pipe_GetNonBlockingReadableCount(PipeRef _Nonnull self);
 
-// Returns the number of bytes can be written without blocking.
-extern size_t Pipe_GetNonBlockingWritableCount(PipeRef _Nonnull pPipe);
-
-// Returns the maximum number of bytes that the pipe is capable at storing.
-extern size_t Pipe_GetCapacity(PipeRef _Nonnull pPipe);
+// Returns the number of bytes that can be written without blocking.
+extern size_t Pipe_GetNonBlockingWritableCount(PipeRef _Nonnull self);
 
 // Reads up to 'nBytesToRead' bytes from the pipe. Blocks the caller while the
 // pipe is empty and at least one write end is open. Returns as soon as some
