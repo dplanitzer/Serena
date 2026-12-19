@@ -71,9 +71,15 @@ errno_t IOHIDManager_Create(IOHIDManagerRef _Nullable * _Nonnull pOutSelf)
     self->vblHandler.func = (irq_handler_func_t)_vbl_handler;
     self->vblHandler.arg = self;
 
+    *pOutSelf = self;
+    return EOK;
 
 catch:
-    *pOutSelf = self;
+    if (self) {
+        kfree(self->evqQueue);
+        Object_Release(self);
+    }
+    *pOutSelf = NULL;
     return err;
 }
 

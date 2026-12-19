@@ -31,7 +31,7 @@ final_class_ivars(RamDisk, DiskDriver,
     size_t      sectorShift;
     size_t      sectorSize;
     char        fillByte;
-    char        name[MAX_NAME_LENGTH];
+    char        name[MAX_NAME_LENGTH + 1];
 );
 
 IOCATS_DEF(g_cats, IODISK_RAMDISK);
@@ -42,7 +42,7 @@ errno_t RamDisk_Create(const char* _Nonnull name, size_t sectorSize, scnt_t sect
     decl_try_err();
     RamDiskRef self = NULL;
 
-    if (!ispow2_sz(sectorSize)) {
+    if (!ispow2_sz(sectorSize) || sectorCount == 0 || extentSectorCount == 0) {
         throw(EINVAL);
     }
 
