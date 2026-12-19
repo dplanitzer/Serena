@@ -274,18 +274,32 @@ void HandlerTable_CloseHandlersOnExec(HandlerTable* _Nonnull self)
     mtx_lock(&self->mtx);
     fd = self->max_fd_num;
 
-    while (fd >= 0) {
-        HandlerRef hnd = self->table[fd];
+    for (;;) {
+        HandlerRef hnd = NULL;
 
-        if (hnd && (Handler_GetFlags(hnd) & O_PERSISTEXEC) == 0) {
-            Object_Release(hnd);
-            self->table[fd] = NULL;
+        while (fd >= 0 && hnd == NULL) {
+            HandlerRef cur = self->table[fd];
+
+            if (cur && (Handler_GetFlags(cur) & O_PERSISTEXEC) == 0) {
+                hnd = cur;
+                _clear_fd_slot(self, fd);
+            }
+            fd--;
         }
-        fd--;
-    }
 
-    while (self->max_fd_num >= 0 && self->table[self->max_fd_num] == NULL) {
-        self->max_fd_num--;
+        if (hnd == NULL) {
+            break;
+        }
+
+
+        // Close the handler outside the table lock because the close may take
+        // a while (see HandlerTable_CloseHandler()). The table may have changed
+        // while we didn't hold the lock: continue below the current highest fd.
+        mtx_unlock(&self->mtx);
+        Object_Release(hnd);
+        mtx_lock(&self->mtx);
+
+        fd = __min(fd, self->max_fd_num);
     }
 
     mtx_unlock(&self->mtx);
