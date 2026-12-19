@@ -227,8 +227,11 @@ invoke_n(launch, IODriver, __self, __provider)
 invoke_0(terminate, IODriver, __self)
 
 
-// Awaits the termination of the driver by blocing the caller until the driver
-// has reached terminated state.
+// Awaits the termination of the driver by blocking the caller until the driver
+// has reached terminated state. The caller must hold its own reference to the
+// driver. The driver has stopped using its provider and it is detached from its
+// provider by the time this function returns. So the caller may attach a new
+// driver to the same provider right away.
 extern void IODriver_AwaitTermination(IODriverRef _Nonnull self);
 
 
@@ -274,7 +277,8 @@ extern bool IODriver_HasSomeCategories(IODriverRef _Nonnull self, const iocat_t*
 extern errno_t IODriver_Create(Class* _Nonnull pClass, const iocat_t* _Nonnull cats, IODriverRef _Nullable * _Nonnull pOutSelf);
 
 // Notifies the framework that the driver 'self' has completed termination. This
-// call will wake up a blocked IODriver_AwaitTermination() call.
+// call will wake up a blocked IODriver_AwaitTermination() call. Must be called
+// without holding the driver lock. Calls after the first one do nothing.
 extern void IODriver_TerminationCompleted(IODriverRef _Nonnull self);
 
 

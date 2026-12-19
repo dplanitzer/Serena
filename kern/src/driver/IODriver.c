@@ -21,7 +21,8 @@
 #define kIODriverState_Launching    1
 #define kIODriverState_Launched     2
 #define kIODriverState_Terminating  3
-#define kIODriverState_Terminated   4
+#define kIODriverState_Finalizing   4   /* stopped; detaching from the provider */
+#define kIODriverState_Terminated   5
 
 
 static cnd_t                g_await_termination;
@@ -218,6 +219,7 @@ errno_t IODriver_launch(IODriverRef _Nonnull self, IODriverRef _Nullable provide
             return EBUSY;
 
         case kIODriverState_Terminating:
+        case kIODriverState_Finalizing:
         case kIODriverState_Terminated:
             return ENODEV;
 
@@ -277,16 +279,49 @@ static void _terminate_client_drivers(IODriverRef _Nonnull self)
     }
 }
 
+// Detaches the driver from its provider, moves it to terminated state and wakes
+// up all IODriver_AwaitTermination() callers. The detach is done before the
+// state change so that a IODriver_AwaitTermination() caller may immediately
+// attach a new driver to the same provider. Releases the temporary reference
+// that IODriver_Terminate() took. Does nothing if the driver is not in
+// terminating state. Must be called without holding the driver lock.
 static void _finalize_termination(IODriverRef _Nonnull self)
 {
-    IODriver_DetachProvider(self, self->provider);
-    _set_state(self, kIODriverState_Terminated);
+    mtx_lock(&self->mtx);
+    const bool doFinalize = (self->state == kIODriverState_Terminating) ? true : false;
+    if (doFinalize) {
+        self->state = kIODriverState_Finalizing;
+    }
+    mtx_unlock(&self->mtx);
+
+    if (!doFinalize) {
+        return;
+    }
+
+
+    // The detach takes the I/O registry lock. Do it without holding the driver
+    // lock
+    if (self->provider) {
+        IODriver_DetachProvider(self, self->provider);
+    }
+
+
+    mtx_lock(&self->mtx);
+    self->state = kIODriverState_Terminated;
+    cnd_broadcast(&g_await_termination);
+    mtx_unlock(&self->mtx);
+
+
+    // Balance the temporary retain that IODriver_Terminate() did before it
+    // removed the driver from the I/O registry
+    Object_Release(self);
 }
 
 void IODriver_terminate(IODriverRef _Nonnull self)
 {
     switch (_set_state(self, kIODriverState_Terminating)) {
         case kIODriverState_Terminating:
+        case kIODriverState_Finalizing:
         case kIODriverState_Terminated:
             return;
 
@@ -312,7 +347,6 @@ void IODriver_terminate(IODriverRef _Nonnull self)
 
     if (IODriver_Stop(self)) {
         _finalize_termination(self);
-        Object_Release(self);
     }
     // else we'll stay in terminating state until a call to TerminationCompleted()
     // since termination is async
@@ -325,20 +359,11 @@ void IODriver_AwaitTermination(IODriverRef _Nonnull self)
         cnd_wait(&g_await_termination, &self->mtx);
     }
     mtx_unlock(&self->mtx);
-
-    // Balance the tmp retain we did before removing ourselves from the I/O
-    // registry in IODriver_Terminate().
-    Object_Release(self);
 }
 
 void IODriver_TerminationCompleted(IODriverRef _Nonnull self)
 {
-    mtx_lock(&self->mtx);
-    if (self->state == kIODriverState_Terminating) {
-        _finalize_termination(self);
-        cnd_broadcast(&g_await_termination);
-    }
-    mtx_unlock(&self->mtx);
+    _finalize_termination(self);
 }
 
 
