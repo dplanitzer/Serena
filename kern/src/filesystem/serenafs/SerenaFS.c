@@ -308,24 +308,42 @@ errno_t SerenaFS_move(SerenaFSRef _Nonnull self, InodeRef _Nonnull _Locked pNode
     }
 
 
-    // Add a new entry in the destination directory and remove the old entry from
-    // the source directory
-    try(SerenaFS_link(self, pNode, pDstDir, pNewName, uid, gid, pDirInstHint));
-    try(SerenaFS_unlinkCore(self, pNode, pSrcDir));  // XXX should theoretically be able to use unlink() here. Fails with resource busy because we trigger the empty check on the destination directory
+    // The steps below are ordered so that a failure in any step can be undone
+    // and leaves the filesystem as it was before the move:
+    // 1) re-point the '..' entry of a directory to the new parent
+    // 2) add the new entry to the destination directory
+    // 3) remove the old entry from the source directory
+    // SfsDirectory_InsertEntry() increments the link count of the destination
+    // directory and SfsDirectory_RemoveEntry() decrements the link count of the
+    // source directory to account for the '..' entry of a moved directory.
+    if (isMovingDir) {
+        try(SfsDirectory_UpdateParentEntry(pNode, Inode_GetId(pDstDir)));
+    }
+
+    err = SerenaFS_link(self, pNode, pDstDir, pNewName, uid, gid, pDirInstHint);
+    if (err != EOK) {
+        if (isMovingDir) {
+            SfsDirectory_UpdateParentEntry(pNode, Inode_GetId(pSrcDir));
+        }
+        throw(err);
+    }
+
+    err = SerenaFS_unlinkCore(self, pNode, pSrcDir);  // XXX should theoretically be able to use unlink() here. Fails with resource busy because we trigger the empty check on the destination directory
+    if (err != EOK) {
+        // Undo the link to the destination directory
+        SfsDirectory_RemoveEntryWithName(pDstDir, pNewName, isMovingDir);
+        Inode_Writeback(pDstDir);
+        SfsAllocator_CommitToDisk(&self->blockAllocator, fsContainer);
+        Inode_Unlink(pNode);
+        if (isMovingDir) {
+            SfsDirectory_UpdateParentEntry(pNode, Inode_GetId(pSrcDir));
+        }
+        throw(err);
+    }
 
 
     // Re-point the moved inode to its new parent node
     Inode_SetParentId(pNode, Inode_GetId(pDstDir));
-
-
-    // If we're moving a directory then we need to re-point its parent entry '..'
-    // to the new parent directory. Note that SfsDirectory_InsertEntry() has
-    // already incremented the link count of the destination directory and
-    // SfsDirectory_RemoveEntry() has already decremented the link count of the
-    // source directory to account for our '..' entry.
-    if (isMovingDir) {
-        try(SfsDirectory_UpdateParentEntry(pNode, Inode_GetId(pDstDir)));
-    }
 
 catch:
     mtx_unlock(&self->moveLock);

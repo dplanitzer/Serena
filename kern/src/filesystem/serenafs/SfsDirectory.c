@@ -402,20 +402,17 @@ catch:
     return err;
 }
 
-errno_t SfsDirectory_RemoveEntry(InodeRef _Nonnull _Locked self, InodeRef _Nonnull _Locked pNodeToRemove)
+// Removes the directory entry that matches the query 'q'. 'isDir' tells
+// whether the entry refers to a subdirectory.
+static errno_t remove_entry(InodeRef _Nonnull _Locked self, sfs_query_t* _Nonnull q, bool isDir)
 {
     decl_try_err();
     SerenaFSRef fs = Inode_GetFilesystemAs(self, SerenaFS);
     FSContainerRef fsContainer = Filesystem_GetContainer(fs);
     FSBlock blk = {0};
-    sfs_query_t q;
     sfs_query_result_t qr;
 
-    q.kind = kSFSQuery_InodeId;
-    q.u.id = Inode_GetId(pNodeToRemove);
-    q.mpc = NULL;
-    q.ih = NULL;
-    try(SfsDirectory_Query(self, &q, &qr));
+    try(SfsDirectory_Query(self, q, &qr));
 
     try(FSContainer_MapBlock(fsContainer, qr.lba, kMapBlock_Update, &blk));
     sfs_dirent_t* dep = (sfs_dirent_t*)(blk.data + qr.blockOffset);
@@ -431,7 +428,7 @@ errno_t SfsDirectory_RemoveEntry(InodeRef _Nonnull _Locked self, InodeRef _Nonnu
 
 
     // Reduce our link count by one if we removed a subdirectory
-    if (Inode_IsDirectory(pNodeToRemove)) {
+    if (isDir) {
         Inode_Unlink(self);
     }
 
@@ -441,6 +438,30 @@ errno_t SfsDirectory_RemoveEntry(InodeRef _Nonnull _Locked self, InodeRef _Nonnu
 
 catch:
     return err;
+}
+
+errno_t SfsDirectory_RemoveEntry(InodeRef _Nonnull _Locked self, InodeRef _Nonnull _Locked pNodeToRemove)
+{
+    sfs_query_t q;
+
+    q.kind = kSFSQuery_InodeId;
+    q.u.id = Inode_GetId(pNodeToRemove);
+    q.mpc = NULL;
+    q.ih = NULL;
+    return remove_entry(self, &q, Inode_IsDirectory(pNodeToRemove));
+}
+
+// Removes the directory entry with the name 'name'. 'isDir' tells whether the
+// entry refers to a subdirectory.
+errno_t SfsDirectory_RemoveEntryWithName(InodeRef _Nonnull _Locked self, const PathComponent* _Nonnull name, bool isDir)
+{
+    sfs_query_t q;
+
+    q.kind = kSFSQuery_PathComponent;
+    q.u.pc = name;
+    q.mpc = NULL;
+    q.ih = NULL;
+    return remove_entry(self, &q, isDir);
 }
 
 errno_t SfsDirectory_UpdateParentEntry(InodeRef _Nonnull _Locked self, ino_t pnid)
@@ -462,7 +483,7 @@ errno_t SfsDirectory_UpdateParentEntry(InodeRef _Nonnull _Locked self, ino_t pni
     try(FSContainer_MapBlock(fsContainer, qr.lba, kMapBlock_Update, &blk));
 
     sfs_dirent_t* dep = (sfs_dirent_t*)(blk.data + qr.blockOffset);
-    dep->id = pnid;
+    dep->id = htobe32(pnid);
 
     FSContainer_UnmapBlock(fsContainer, blk.token, kWriteBlock_Deferred);
 
