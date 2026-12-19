@@ -191,14 +191,52 @@ size_t FilesystemManager_GetFilesystemCount(FilesystemManagerRef _Nonnull self)
     return r;
 }
 
+// Returns a strong reference to the registered filesystem with the smallest id
+// that is greater than 'id'. Returns NULL if no such filesystem exists.
+static FilesystemRef _Nullable _FilesystemManager_CopyNextFilesystem(FilesystemManagerRef _Nonnull self, fsid_t id)
+{
+    FilesystemRef fs = NULL;
+
+    mtx_lock(&self->mtx);
+    deque_for_each(&self->filesystems, fsentry_t, it,
+        const fsid_t curId = Filesystem_GetId(it->fs);
+
+        if (curId > id && (fs == NULL || curId < Filesystem_GetId(fs))) {
+            fs = it->fs;
+        }
+    )
+    if (fs) {
+        Object_Retain(fs);
+    }
+    mtx_unlock(&self->mtx);
+
+    return fs;
+}
+
+// Syncs the registered filesystems one at a time in the order of their ids. We
+// hold a strong reference to a filesystem while we sync it but we do not hold
+// the manager lock. Syncing may block for a long time on slow disks and we don't
+// want to block (de)registration and filesystem lookups meanwhile. Filesystems
+// that are registered while we're syncing may or may not be synced in this
+// round; filesystems that are deregistered while we're syncing are skipped.
+// Note that a filesystem may be stopped while we sync it. That's fine: a stopped
+// filesystem has no acquired inodes left and its container ignores syncs once
+// it is disconnected.
 void FilesystemManager_Sync(FilesystemManagerRef _Nonnull self)
 {
-    mtx_lock(&self->mtx);
-    // XXX change this to run the syncs outside of the lock
-    deque_for_each(&self->filesystems, fsentry_t, it,
-        Filesystem_Sync(it->fs);
-    )
-    mtx_unlock(&self->mtx);
+    fsid_t lastId = 0;
+
+    for (;;) {
+        FilesystemRef fs = _FilesystemManager_CopyNextFilesystem(self, lastId);
+
+        if (fs == NULL) {
+            break;
+        }
+
+        Filesystem_Sync(fs);
+        lastId = Filesystem_GetId(fs);
+        Object_Release(fs);
+    }
 }
 
 static void _reap_fs(FilesystemManagerRef _Nonnull self, deque_t* _Nonnull queue, fsentry_t* _Nonnull ep)
