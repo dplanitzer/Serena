@@ -698,7 +698,12 @@ static errno_t FileHierarchy_AcquireParentDirectory(FileHierarchyRef _Nonnull _L
     }
 
 
-    try(perm_check_node_access(pDir, uid, gid, X_OK));
+    // Search permission only applies to directories. 'pDir' may be some other
+    // kind of node if FileHierarchy_GetPath() was asked for the path of a
+    // non-directory node (e.g. a device driver node)
+    if (Inode_IsDirectory(pDir)) {
+        try(perm_check_node_access(pDir, uid, gid, X_OK));
+    }
     try(Filesystem_AcquireParentNode(Inode_GetFilesystem(pDir), pDir, &pParentDir));
 
     if (!Inode_Equals(pDir, pParentDir)) {

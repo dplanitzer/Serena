@@ -10,10 +10,10 @@
 #define _KPI_FS_PERMS_H 1
 
 // File permissions. Every file and directory has 3 sets of permissions associated
-// with it (also knows as "permission classes"):
+// with it (also known as "permission classes"):
 // Owner class (of the file)
 // Group class (the file is associated with)
-// Other class (anyone else who isn't the owner)
+// Other class (anyone who is neither the owner nor in the group)
 //
 // The meaning of the permission bits for files are:
 // R    Allow reading of the file contents
@@ -77,7 +77,7 @@
 (((__perms) >> (__class)) & FS_CLS_MASK)
 
 // Returns true if the permission '__perm' is set in the class '__class'
-// of the permissions '__perm'.
+// of the permissions '__perms'.
 #define fs_perms_has(__perms, __class, __perm) \
 ((fs_perms_get(__perms, __class) & (__perm)) == (__perm))
 

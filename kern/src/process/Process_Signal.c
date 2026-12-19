@@ -350,7 +350,7 @@ errno_t Process_ReceiveSignal(ProcessRef _Nonnull self, const sig_sndr_t* _Nonnu
         return EINVAL;
     }
 
-    err = perm_check_send_signal(sndr, target, self->pid, FileManager_GetRealUserId(&self->fm), signo);
+    err = perm_check_send_signal(sndr, target, self->pid, FileManager_GetRealUserId(&self->fm));
     if (err != EOK) {
         return err;
     }

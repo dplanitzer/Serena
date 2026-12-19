@@ -326,6 +326,10 @@ errno_t FileManager_CheckAccess(FileManagerRef _Nonnull self, const char* _Nonnu
     decl_try_err();
     ResolvedPath r;
 
+    if ((mode & ~(R_OK | W_OK | X_OK)) != 0) {
+        return EINVAL;
+    }
+
     if ((err = FileHierarchy_AcquireNodeForPath(self->fileHierarchy, kPathResolution_Target, path, self->rootDirectory, self->workingDirectory, self->ruid, self->rgid, &r)) == EOK) {
         if (mode != F_OK) {
             Inode_Lock(r.inode);

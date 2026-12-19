@@ -192,7 +192,10 @@ SYSCALL_3(proc_setschedparam, pid_t pid, int type, int* _Nonnull param)
         ProcessRef the_pp = ProcessManager_CopyProcessForPid(gProcessManager, pa->pid);
 
         if (the_pp) {
-            Process_SetSchedParam(the_pp, pa->type, pa->param);
+            err = perm_check_proc_control(FileManager_GetRealUserId(&pp->fm), Process_GetId(the_pp), FileManager_GetRealUserId(&the_pp->fm));
+            if (err == EOK) {
+                err = Process_SetSchedParam(the_pp, pa->type, pa->param);
+            }
             Process_Release(the_pp);
         }
         else {

@@ -11,6 +11,7 @@
 #include <assert.h>
 #include <filemanager/FileHierarchy.h>
 #include <kern/kalloc.h>
+#include <kpi/uid.h>
 
 
 void Process_Init(ProcessRef _Nonnull self, ProcessRef _Locked _Nullable parent, bool isUser, FileHierarchyRef _Nonnull fh, InodeRef _Nonnull pRootDir, InodeRef _Nonnull pWorkingDir)
@@ -68,24 +69,40 @@ void Process_Init(ProcessRef _Nonnull self, ProcessRef _Locked _Nullable parent,
     FileManager_Init(&self->fm, fh, uid, gid, pRootDir, pWorkingDir, umask);
 }
 
-errno_t Process_CreateUserChild(ProcessRef _Nonnull self, const proc_spawnattr_t* _Nonnull attr, FileHierarchyRef _Nullable ovrFh, ProcessRef _Nullable * _Nonnull pOutChild)
+errno_t Process_CreateUserChild(ProcessRef _Nonnull self, const proc_spawnattr_t* _Nonnull pAttr, FileHierarchyRef _Nullable ovrFh, ProcessRef _Nullable * _Nonnull pOutChild)
 {
     decl_try_err();
     ProcessRef cp = NULL;
     InodeRef rootDir = NULL;
     InodeRef workDir = NULL;
+    proc_spawnattr_t a;
+    const proc_spawnattr_t* attr = &a;
 
     mtx_lock(&self->mtx);
 
+    // Copy the spawn attributes before we look at them. They may live in user
+    // space memory and another vcpu of the calling process could change them
+    // between our validation and our use of them.
+    if (pAttr == NULL) {
+        throw(EINVAL);
+    }
+    a = *pAttr;
+
+
     // Validate the spawn attributes and bail out if something is wrong
-    if (attr == NULL || attr->version < _SPAWNATTR_VERSION) {
+    if (attr->version < _SPAWNATTR_VERSION) {
         throw(EINVAL);
     }
     if (attr->type < SPAWN_GROUP_MEMBER || attr->type > SPAWN_SESSION_LEADER) {
         throw(EINVAL);
     }
-    if ((attr->flags & (_SPAWN_UID|_SPAWN_GID)) != 0 && FileManager_GetRealUserId(&self->fm) != 0) {
+    if ((attr->flags & (_SPAWN_UID|_SPAWN_GID)) != 0 && FileManager_GetRealUserId(&self->fm) != UID_ROOT) {
         throw(EPERM);
+    }
+    if (((attr->flags & _SPAWN_UID) == _SPAWN_UID && attr->uid == (uid_t)-1)
+        || ((attr->flags & _SPAWN_GID) == _SPAWN_GID && attr->gid == (gid_t)-1)) {
+        // -1 means "leave unchanged" in fs_setowner() and is not a valid id
+        throw(EINVAL);
     }
 
 
