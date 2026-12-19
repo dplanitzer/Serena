@@ -384,8 +384,10 @@ static void destroy_key_collection(deque_t* _Nonnull keys)
 
 // Detaches the filesystem who's directory 'dir' is attached to another filesystem.
 // The detachment will fail if the filesystem which is attached to 'dir' hosts
-// other attached filesystems. However, the detachment will be recursively
-// applied if 'forced' is true.
+// other attached filesystems or if it still has inodes in use.
+// XXX 'forced' is ignored for now. A forced detach would have to recursively
+// XXX stop and deregister all nested filesystems and it would have to revoke
+// XXX all inodes that are still in use. Neither is supported yet.
 errno_t FileHierarchy_DetachFilesystemAt(FileHierarchyRef _Nonnull self, InodeRef _Consuming _Nonnull dir, bool forced)
 {
     decl_try_err();
@@ -414,7 +416,7 @@ errno_t FileHierarchy_DetachFilesystemAt(FileHierarchyRef _Nonnull self, InodeRe
     // attached to it.
     atNode = upKey->at;
     fs = atNode->attachedFsNode->filesystem;
-    if (!forced && !deque_empty(&atNode->attachedFsNode->attachmentPoints)) {
+    if (!deque_empty(&atNode->attachedFsNode->attachmentPoints)) {
         throw(EBUSY);
     }
 
@@ -425,7 +427,7 @@ errno_t FileHierarchy_DetachFilesystemAt(FileHierarchyRef _Nonnull self, InodeRe
     Inode_Relinquish(dir);
 #ifndef __DISKIMAGE__
     if (!instanceof(fs, KernFS)) {
-        err = Filesystem_Stop(fs, forced);
+        err = Filesystem_Stop(fs, false);
     }
 #endif
 

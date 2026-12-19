@@ -56,8 +56,8 @@ extern errno_t FileHierarchy_AttachFilesystem(FileHierarchyRef _Nonnull self, Fi
 
 // Detaches the filesystem who's directory 'dir' is attached to another filesystem.
 // The detachment will fail if the filesystem which is attached to 'dir' hosts
-// other attached filesystems. However, the detachment will be recursively
-// applied if 'forced' is true.
+// other attached filesystems or if it still has inodes in use. 'forced' is
+// ignored for now (forced detach is not supported yet).
 extern errno_t FileHierarchy_DetachFilesystemAt(FileHierarchyRef _Nonnull self, InodeRef _Nonnull dir, bool forced);
 
 // Returns true if the given (directory) inode is an attachment point for another
