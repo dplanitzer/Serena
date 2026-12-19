@@ -252,7 +252,7 @@ void HandlerTable_CloseAll(HandlerTable* _Nonnull self)
     mtx_unlock(&self->mtx);
 
 
-    for (int i = 0; i < max_fd_num; i++) {
+    for (int i = 0; i <= max_fd_num; i++) {
         if (table[i]) {
             Object_Release(table[i]);
             table[i] = NULL;
