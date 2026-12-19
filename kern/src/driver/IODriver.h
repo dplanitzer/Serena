@@ -169,6 +169,53 @@ typedef struct IODFSInfo {
 // framework that termination is done. This will then cause a pending
 // IODriver_AwaitTermination() to return to its caller.
 //
+//
+// A Driver's Provider
+//
+// A driver may itself depend on another driver to get its job done. This other
+// driver is called its provider. Drivers which depend on a provider are typically
+// clients of a bus. The provider driver is the driver that controls the bus
+// hardware and the client driver controls a device that hangs off this bus. E.g.
+// a SCSI disk driver requires a provider that manages a SCSI bus and knows how
+// to create and send a SCSI command packet and how to receive the device
+// response.
+//
+// A driver receives its provider when IODriver_Launch() is called. The driver
+// stays attached to the provider until after the driver's stop() override has
+// returned. Note also that once IODriver_Terminate() (synchronous termination
+// model) or IODriver_AwaitTermination() (asynchronous termination model) has
+// returned that the IODriver class guarantees that the driver is no longer
+// attached to its provider. Thus it is then safe to reuse the same provider for
+// another driver instance.
+//
+// All drivers which attach to a provider driver are known as the clients of
+// this provider. There is a 1:N relationship here: A driver can attach to at
+// most one provider while one provider can accept multiple client drivers. Thus
+// related drivers form a tree and the set of all instantiated drivers in a
+// system forms a forest of driver trees.
+//
+//
+// Driver I/O Categories
+//
+// A driver belongs to I/O categories. It declares these categories internally
+// and makes them available through the IODriver_GetCategories() call. Though it is usually
+// easier to verify that a driver instance belongs to a particular I/O category by
+// calling IODriver_HasCategory() with the iocat_t that you want to check.
+// The IODriver_HasSomeCategories() function can be used to verify that a driver
+// instance belongs to at least one of the provided I/O categories.
+// 
+// I/O categories are used to specify what kind of a driver a driver is. E.g.
+// whether it is a disk driver and what specific kind of disk driver. 
+//
+//
+// The I/O Platform Expert
+//
+// The I/O platform expert is the first driver that is instantiated at boot time.
+// It is a platform-specific subclass of IOPlatformExpert. Its job is to detect
+// and set up the most fundamental hardware components in the system (e.g.
+// some motherboard hardware) and to create drivers for key system components
+// like SCSI, IDE busses and the I/O HID system.
+//
 open_class(IODriver, Object,
     deque_node_t                ioreg_qe;   // dequeue is owned and managed by IORegistry
     IODriverRef _Nullable       provider;   // strong ref to the provider driver; immutable between start() and stop()
