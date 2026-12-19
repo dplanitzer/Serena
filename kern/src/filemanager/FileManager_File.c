@@ -128,14 +128,12 @@ errno_t FileManager_CreateFile(FileManagerRef _Nonnull self, const char* _Nonnul
         const fs_perms_t filePerms = ~self->umask & (fsperms & 0777);
 
 
-        // The user provided read/write mode must match up with the provided (user) permissions
+        // At least one of read and write access must be requested. Note that
+        // the permissions of the new file do not restrict the access mode of
+        // this open: the file is opened with the requested access mode even if
+        // 'fsperms' does not grant it (POSIX). The permissions only apply to
+        // later opens.
         if ((oflags & O_RDWR) == 0) {
-            throw(EACCESS);
-        }
-        if ((oflags & O_RDONLY) == O_RDONLY && !fs_perms_has(filePerms, FS_CLS_USR, FS_PRM_R)) {
-            throw(EACCESS);
-        }
-        if ((oflags & O_WRONLY) == O_WRONLY && !fs_perms_has(filePerms, FS_CLS_USR, FS_PRM_W)) {
             throw(EACCESS);
         }
 
