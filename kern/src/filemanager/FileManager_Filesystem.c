@@ -50,14 +50,31 @@ catch:
     return err;
 }
 
+// Stops and deregisters a registered disk filesystem that could not be mounted.
+// The caller still has to release its own reference. Releasing the last
+// reference closes the disk session and the disk driver.
+static void discard_disk_fs(FilesystemRef _Nonnull fs)
+{
+    // Nobody else has seen the filesystem yet: it isn't attached to the file
+    // hierarchy and the periodic sync only takes out references on modified
+    // inodes. So the stop can not fail with EBUSY. It fails with ENXIO if the
+    // filesystem was never started, which is fine.
+    if (Filesystem_Stop(fs, false) != EBUSY) {
+        FilesystemManager_DeregisterFilesystem(gFilesystemManager, fs);
+    }
+}
+
 // Establishes and starts the filesystem stored on the disk managed by the disk
-// driver 'diskPath' and returns the filesystem object in 'pOutFs'.
+// driver 'diskPath' and returns the filesystem object in 'pOutFs'. The
+// filesystem is registered with the filesystem manager on success and NULL is
+// returned on failure.
 static errno_t establish_and_start_disk_fs(FileManagerRef _Nonnull self, const char* _Nonnull fsName, const char* _Nonnull diskPath, const char* _Nonnull params, FilesystemRef _Nullable * _Nonnull pOutFs)
 {
     decl_try_err();
     const unsigned int mode = O_RDWR;
     FilesystemRef fs = NULL;
-    ResolvedPath rp_disk;
+    bool isRegistered = false;
+    ResolvedPath rp_disk = {NULL};
 
     // SeFS only for now
     if (strcmp(fsName, FS_MOUNT_SEFS)) {
@@ -83,12 +100,21 @@ static errno_t establish_and_start_disk_fs(FileManagerRef _Nonnull self, const c
 
     // Start the filesystem
     try(FilesystemManager_RegisterFilesystem(gFilesystemManager, fs));
+    isRegistered = true;
     try(Filesystem_Start(fs, params));
 
 catch:
     ResolvedPath_Deinit(&rp_disk);
+
+    if (err != EOK && fs) {
+        if (isRegistered) {
+            discard_disk_fs(fs);
+        }
+        Object_Release(fs);
+        fs = NULL;
+    }
     *pOutFs = fs;
-    
+
     return err;
 }
 
@@ -131,7 +157,9 @@ errno_t FileManager_Mount(FileManagerRef _Nonnull self, const char* _Nonnull obj
     }
     
 
-    if (!strcmp(objectType, FS_MOUNT_CATALOG)) {
+    const bool isCatalog = (strcmp(objectType, FS_MOUNT_CATALOG) == 0) ? true : false;
+
+    if (isCatalog) {
         err = lookup_catalog(self, objectName, &fs);
     }
     else {
@@ -139,9 +167,15 @@ errno_t FileManager_Mount(FileManagerRef _Nonnull self, const char* _Nonnull obj
     }
 
 
-    // Attach the filesystem
+    // Attach the filesystem. A disk filesystem that we can not attach has to be
+    // stopped and deregistered again. Otherwise it would keep the disk open
+    // forever.
     if (err == EOK) {
         err = FileHierarchy_AttachFilesystem(self->fileHierarchy, fs, rp_atDir.inode);
+
+        if (err != EOK && !isCatalog) {
+            discard_disk_fs(fs);
+        }
     }
 
 
