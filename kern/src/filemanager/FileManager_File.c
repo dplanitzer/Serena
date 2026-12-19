@@ -645,6 +645,13 @@ errno_t FileManager_Rename(FileManagerRef _Nonnull self, const char* oldPath, co
     }
 
 
+    // Moving a directory to a new parent directory updates its '..' entry. This
+    // requires write permission for the directory that is moved
+    if (isMove && Inode_IsDirectory(oldNode)) {
+        try(perm_check_node_access(oldNode, self->ruid, self->rgid, W_OK));
+    }
+
+
     // Do the move or rename. The filesystem replaces 'newNode' if it exists.
     // This fails with ENOTEMPTY without changing anything if 'newNode' is a
     // non-empty directory.

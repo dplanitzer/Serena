@@ -18,6 +18,11 @@
 
 __CPP_BEGIN
 
+#ifdef _POSIX_SOURCE
+// POSIX spelling of EACCESS
+#define EACCES EACCESS
+#endif
+
 extern int* _Nonnull __vcpu_errno(void);
 
 #define errno (*__vcpu_errno())
