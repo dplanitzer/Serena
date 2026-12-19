@@ -23,7 +23,7 @@ errno_t PipeHandler_Create(PipeRef _Nonnull pipe, unsigned int mode, HandlerRef 
         return EACCESS;
     }
 
-    err = Handler_Create(&kPipeHandlerClass, FD_TYPE_INODE, mode, (HandlerRef*)&self);
+    err = Handler_Create(&kPipeHandlerClass, FD_TYPE_PIPE, mode, (HandlerRef*)&self);
     if (err == EOK) {
         self->pipe = Object_Retain(pipe);
         Pipe_Open(self->pipe, (mode & O_RDONLY) == O_RDONLY ? kPipeEnd_Read : kPipeEnd_Write);
