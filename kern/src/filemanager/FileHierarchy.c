@@ -564,6 +564,37 @@ static errno_t get_name_of_node(ino_t idOfNodeToLookup, InodeRef _Nonnull pDir, 
     return err;
 }
 
+// Looks up the name of the node 'idOfNodeToLookup' in the directory 'pDir' and
+// prepends '/' plus the name to the path that starts at '*pp'. The path is
+// built right aligned in 'pBuffer' and '*pp' is updated to point to the new
+// start of the path.
+static errno_t prepend_name_of_node(ino_t idOfNodeToLookup, InodeRef _Nonnull pDir, uid_t uid, gid_t gid, char* _Nonnull pBuffer, char* _Nonnull * _Nonnull pp)
+{
+    decl_try_err();
+    MutablePathComponent pc;
+    char* p = *pp;
+
+    pc.name = pBuffer;
+    pc.count = 0;
+    pc.capacity = p - pBuffer;
+    try(get_name_of_node(idOfNodeToLookup, pDir, uid, gid, &pc));
+
+    // The name was stored at the start of the buffer and it may overlap
+    // with its final position
+    p -= pc.count;
+    memmove(p, pc.name, pc.count);
+
+    if (p <= pBuffer) {
+        throw(ERANGE);
+    }
+
+    *(--p) = '/';
+    *pp = p;
+
+catch:
+    return err;
+}
+
 // Returns a path from 'rootDir' to 'node' in 'buffer'. This function guarantees
 // that it will always be able to produce a path if 'node' is a directory (assuming
 // that the caller has the necessary permissions). However, some filesystem
@@ -573,7 +604,6 @@ static errno_t get_name_of_node(ino_t idOfNodeToLookup, InodeRef _Nonnull pDir, 
 errno_t FileHierarchy_GetPath(FileHierarchyRef _Nonnull self, InodeRef _Nonnull node, InodeRef _Nonnull rootDir, uid_t uid, gid_t gid, char* _Nonnull  pBuffer, size_t bufferSize)
 {
     decl_try_err();
-    MutablePathComponent pc;
 
     try_bang(rwmtx_rdlock(&self->lock));
     InodeRef pCurDir = Inode_Reacquire(node);
@@ -587,6 +617,26 @@ errno_t FileHierarchy_GetPath(FileHierarchyRef _Nonnull self, InodeRef _Nonnull 
     // the path such that it'll start at 'pBuffer' once we're done.
     char* p = &pBuffer[bufferSize - 1];
     *p = '\0';
+
+
+    // A node that isn't a directory can be neither the root of a filesystem
+    // nor a mount point. So we ask its filesystem directly for its parent
+    // directory and look up its name there. Walking up from a directory is done
+    // by the loop below.
+    if (!Inode_IsDirectory(pCurDir)) {
+        InodeRef pParentDir = NULL;
+        const ino_t idOfNodeToLookup = Inode_GetId(pCurDir);
+
+        Inode_Lock(pCurDir);
+        err = Filesystem_AcquireParentNode(Inode_GetFilesystem(pCurDir), pCurDir, &pParentDir);
+        Inode_Unlock(pCurDir);
+        throw_iferr(err);
+        Inode_Relinquish(pCurDir);
+        pCurDir = pParentDir; pParentDir = NULL;
+
+        try(prepend_name_of_node(idOfNodeToLookup, pCurDir, uid, gid, pBuffer, &p));
+    }
+
 
     while (!Inode_Equals(pCurDir, rootDir)) {
         ino_t childInodeIdToLookup = Inode_GetId(pCurDir);
@@ -605,21 +655,7 @@ errno_t FileHierarchy_GetPath(FileHierarchyRef _Nonnull self, InodeRef _Nonnull 
         Inode_Relinquish(pCurDir);
         pCurDir = pParentDir; pParentDir = NULL;
 
-        pc.name = pBuffer;
-        pc.count = 0;
-        pc.capacity = p - pBuffer;
-        try(get_name_of_node(childInodeIdToLookup, pCurDir, uid, gid, &pc));
-
-        // The name was stored at the start of the buffer and it may overlap
-        // with its final position
-        p -= pc.count;
-        memmove(p, pc.name, pc.count);
-
-        if (p <= pBuffer) {
-            throw(ERANGE);
-        }
-
-        *(--p) = '/';
+        try(prepend_name_of_node(childInodeIdToLookup, pCurDir, uid, gid, pBuffer, &p));
     }
 
     if (*p == '\0') {
@@ -681,7 +717,8 @@ bool FileHierarchy_IsDescendantOf(FileHierarchyRef _Nonnull self, InodeRef _Nonn
 // Acquires the parent directory of the directory 'pDir'. Returns 'pDir' again
 // if that inode is the path resolver's root directory. Returns a suitable error
 // code and leaves the iterator unchanged if an error (eg access denied) occurs.
-// Walking up means resolving a path component of the form '..'.
+// Walking up means resolving a path component of the form '..'. 'pDir' must be
+// a directory.
 static errno_t FileHierarchy_AcquireParentDirectory(FileHierarchyRef _Nonnull _Locked self, InodeRef _Nonnull _Locked pDir, InodeRef _Nonnull rootDir, uid_t uid, gid_t gid, ino_t* _Nullable pInOutMountingDirId, InodeRef _Nullable * _Nonnull pOutParentDir)
 {
     decl_try_err();
@@ -698,12 +735,7 @@ static errno_t FileHierarchy_AcquireParentDirectory(FileHierarchyRef _Nonnull _L
     }
 
 
-    // Search permission only applies to directories. 'pDir' may be some other
-    // kind of node if FileHierarchy_GetPath() was asked for the path of a
-    // non-directory node (e.g. a device driver node)
-    if (Inode_IsDirectory(pDir)) {
-        try(perm_check_node_access(pDir, uid, gid, X_OK));
-    }
+    try(perm_check_node_access(pDir, uid, gid, X_OK));
     try(Filesystem_AcquireParentNode(Inode_GetFilesystem(pDir), pDir, &pParentDir));
 
     if (!Inode_Equals(pDir, pParentDir)) {
