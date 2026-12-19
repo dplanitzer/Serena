@@ -139,6 +139,8 @@ SYSCALL_3(fd_dup, int fd, int min_fd, int* _Nonnull new_fd)
 SYSCALL_3(fd_dup_to, int fd, int target_fd, int* _Nonnull new_fd)
 {
     ProcessRef pp = vp->proc;
+    const errno_t err = HandlerTable_DupHandlerTo(&pp->HandlerTable, pa->fd, &pp->HandlerTable, pa->target_fd);
 
-    return HandlerTable_DupHandlerTo(&pp->HandlerTable, pa->fd, &pp->HandlerTable, pa->target_fd);
+    *(pa->new_fd) = (err == EOK) ? pa->target_fd : -1;
+    return err;
 }

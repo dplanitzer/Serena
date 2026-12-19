@@ -143,7 +143,13 @@ errno_t HandlerTable_DupHandler(HandlerTable* _Nonnull self, int fd, int min_fd,
 
     mtx_lock(&self->mtx);
 
-    if (fd >= 0 && fd <= self->max_fd_num && self->table[fd]) {
+    if (fd < 0 || fd > self->max_fd_num || self->table[fd] == NULL) {
+        err = EBADF;
+    }
+    else if (min_fd < 0 || min_fd > _FDNO_MAX) {
+        err = EINVAL;
+    }
+    else {
         err = _alloc_fd_slot(self, min_fd, &new_fd);
         if (err == EOK) {
             self->table[new_fd] = Object_Retain(self->table[fd]);
