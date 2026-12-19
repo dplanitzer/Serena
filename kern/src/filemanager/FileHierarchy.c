@@ -607,8 +607,10 @@ errno_t FileHierarchy_GetPath(FileHierarchyRef _Nonnull self, InodeRef _Nonnull 
         pc.capacity = p - pBuffer;
         try(get_name_of_node(childInodeIdToLookup, pCurDir, uid, gid, &pc));
 
+        // The name was stored at the start of the buffer and it may overlap
+        // with its final position
         p -= pc.count;
-        memcpy(p, pc.name, pc.count);
+        memmove(p, pc.name, pc.count);
 
         if (p <= pBuffer) {
             throw(ERANGE);
@@ -624,14 +626,16 @@ errno_t FileHierarchy_GetPath(FileHierarchyRef _Nonnull self, InodeRef _Nonnull 
         *(--p) = '/';
     }
     
-    memcpy(pBuffer, p, &pBuffer[bufferSize] - p);
+    memmove(pBuffer, p, &pBuffer[bufferSize] - p);
     Inode_Relinquish(pCurDir);
     try_bang(rwmtx_unlock(&self->lock));
     return EOK;
 
 catch:
     Inode_Relinquish(pCurDir);
-    pBuffer[0] = '\0';
+    if (bufferSize > 0) {
+        pBuffer[0] = '\0';
+    }
     try_bang(rwmtx_unlock(&self->lock));
     return err;
 }
