@@ -47,10 +47,18 @@ catch:
 
 // Sets the receiver's root directory to the given path. Note that the path must
 // point to a directory that is a child or the current root directory of the
-// process.
+// process. The current working directory is moved to the new root directory if
+// it is not inside the new root directory.
 errno_t FileManager_SetRootDirectoryPath(FileManagerRef _Nonnull self, const char* _Nonnull path)
 {
-    return _FileManager_SetDirectoryPath(self, path, &self->rootDirectory);
+    const errno_t err = _FileManager_SetDirectoryPath(self, path, &self->rootDirectory);
+
+    if (err == EOK && !FileHierarchy_IsDescendantOf(self->fileHierarchy, self->workingDirectory, self->rootDirectory)) {
+        Inode_Relinquish(self->workingDirectory);
+        self->workingDirectory = Inode_Reacquire(self->rootDirectory);
+    }
+
+    return err;
 }
 
 // Sets the receiver's current working directory to the given path.

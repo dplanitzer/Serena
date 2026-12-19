@@ -64,6 +64,11 @@ extern errno_t FileHierarchy_DetachFilesystemAt(FileHierarchyRef _Nonnull self, 
 // filesystem.
 extern bool FileHierarchy_IsAttachmentPoint(FileHierarchyRef _Nonnull self, InodeRef _Nonnull inode);
 
+// Returns true if 'node' is the directory 'dir' or a descendant of it. Walks
+// from 'node' up to the root of the file hierarchy, crossing mount points.
+// Permissions are not checked. Returns false if the walk fails.
+extern bool FileHierarchy_IsDescendantOf(FileHierarchyRef _Nonnull self, InodeRef _Nonnull node, InodeRef _Nonnull dir);
+
 
 // Returns a path from 'rootDir' to 'node' in 'buffer'. This function guarantees
 // that it will always be able to produce a path if 'node' is a directory (assuming

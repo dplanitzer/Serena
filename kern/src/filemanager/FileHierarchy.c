@@ -12,6 +12,7 @@
 #include <ext/hash.h>
 #include <filesystem/FSUtilities.h>
 #include <filesystem/kernfs/KernFS.h>
+#include <kpi/uid.h>
 #include <sched/rwmtx.h>
 #include <security/perm_check.h>
 
@@ -553,6 +554,12 @@ errno_t FileHierarchy_GetPath(FileHierarchyRef _Nonnull self, InodeRef _Nonnull 
         ino_t childInodeIdToLookup = Inode_GetId(pCurDir);
         InodeRef pParentDir = NULL;
 
+        // We've reached the root of the file hierarchy without passing through
+        // 'rootDir'. 'node' is not reachable from 'rootDir'.
+        if (Inode_Equals(pCurDir, self->rootDirectory)) {
+            throw(ENOENT);
+        }
+
         try(FileHierarchy_AcquireParentDirectory(self, pCurDir, rootDir, uid, gid, &childInodeIdToLookup, &pParentDir));
         Inode_Relinquish(pCurDir);
         pCurDir = pParentDir; pParentDir = NULL;
@@ -589,6 +596,41 @@ catch:
     pBuffer[0] = '\0';
     try_bang(rwmtx_unlock(&self->lock));
     return err;
+}
+
+// Returns true if 'node' is the directory 'dir' or a descendant of it. Walks
+// from 'node' up to the root of the file hierarchy, crossing mount points.
+// Permissions are not checked. Returns false if the walk fails.
+bool FileHierarchy_IsDescendantOf(FileHierarchyRef _Nonnull self, InodeRef _Nonnull node, InodeRef _Nonnull dir)
+{
+    bool r = false;
+
+    try_bang(rwmtx_rdlock(&self->lock));
+    InodeRef pCurDir = Inode_Reacquire(node);
+
+    for (;;) {
+        if (Inode_Equals(pCurDir, dir)) {
+            r = true;
+            break;
+        }
+        if (Inode_Equals(pCurDir, self->rootDirectory)) {
+            break;
+        }
+
+        InodeRef pParentDir = NULL;
+        Inode_Lock(pCurDir);
+        const errno_t err = FileHierarchy_AcquireParentDirectory(self, pCurDir, self->rootDirectory, UID_ROOT, GID_ROOT, NULL, &pParentDir);
+        Inode_UnlockRelinquish(pCurDir);
+        pCurDir = pParentDir;
+
+        if (err != EOK || pCurDir == NULL) {
+            break;
+        }
+    }
+
+    Inode_Relinquish(pCurDir);
+    try_bang(rwmtx_unlock(&self->lock));
+    return r;
 }
 
 // Acquires the parent directory of the directory 'pDir'. Returns 'pDir' again
@@ -631,6 +673,15 @@ static errno_t FileHierarchy_AcquireParentDirectory(FileHierarchyRef _Nonnull _L
         // is (because you can not mount a file system on the root node of another
         // file system).
         try(_FileHierarchy_AcquireDirectoryMountingDirectory(self, pDir, &pMountingDir));
+
+        if (pMountingDir == NULL) {
+            // 'pDir' is the root directory of the file hierarchy. It is its
+            // own parent. We get here if 'rootDir' is not an ancestor of 'pDir'
+            // (e.g. a process whose working directory is outside of its root
+            // directory).
+            *pOutParentDir = Inode_Reacquire(pDir);
+            return EOK;
+        }
 
         if (pInOutMountingDirId) {
             *pInOutMountingDirId = Inode_GetId(pMountingDir);
