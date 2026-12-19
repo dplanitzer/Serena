@@ -13,7 +13,7 @@
 errno_t IODiskHandler_Create(InodeRef _Nonnull ip, fd_flags_t flags, HandlerRef _Nullable * _Nonnull pOutHandler)
 {
     decl_try_err();
-    struct IODiskHandler* self;
+    struct IODiskHandler* self = NULL;
 
     err = IODriverHandler_Create(class(IODiskHandler), FD_TYPE_DEVICE, ip, flags, (HandlerRef*)&self);
     if (err == EOK) {

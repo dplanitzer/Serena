@@ -17,21 +17,22 @@ errno_t IODriverHandler_Create(Class* _Nonnull pClass, int type, InodeRef _Nonnu
 {
     decl_try_err();
     IODriverRef drv = (IODriverRef)Inode_GetResource(ip);
-    struct IODriverHandler* self;
+    struct IODriverHandler* self = NULL;
 
     err = IODriver_Open(drv, flags);
     if (err == EOK) {
         err = Handler_Create(pClass, type, flags, (HandlerRef*)&self);
-        if (err != EOK) {
-            IODriver_Close(drv);
-            return err;
+        if (err == EOK) {
+            self->ino = Inode_Reacquire(ip);
+            self->driver = drv;
         }
-
-        self->ino = Inode_Reacquire(ip);
-        self->driver = drv;
-        *pOutHandler = (HandlerRef)self;
+        else {
+            IODriver_Close(drv);
+            self = NULL;
+        }
     }
 
+    *pOutHandler = (HandlerRef)self;
     return err;
 }
 
