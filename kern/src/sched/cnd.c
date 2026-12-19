@@ -10,6 +10,8 @@
 #include "sched.h"
 #include <assert.h>
 #include <hal/sched.h>
+#include <kern/sigset.h>
+#include "vcpu.h"
 
 
 void cnd_init(cnd_t* _Nonnull self)
@@ -53,6 +55,36 @@ errno_t cnd_wait(cnd_t* _Nonnull self, mtx_t* _Nonnull mtx)
     // was able to sneak in between and do a broadcast() before the consumer was
     // ready to receive it.
     const errno_t err = mtx_unlock_then_wait(mtx, &self->wq, TICKS_MAX);
+    mtx_lock(mtx);
+
+    return err;
+}
+
+errno_t cnd_wait_abortable(cnd_t* _Nonnull self, mtx_t* _Nonnull mtx)
+{
+    decl_try_err();
+    vcpu_t vp = vcpu_current();
+
+    // Preemption (and thus IRQs) stays disabled from the abort check until we
+    // have entered the wait state. This guarantees that an aborting signal
+    // which arrives after the check finds us on the wait queue with 'wait_sigs'
+    // set and thus wakes us up.
+    const int sps = preempt_disable();
+
+    if (vcpu_testabort_np() == EABORTED) {
+        preempt_restore(sps);
+        return EABORTED;
+    }
+
+    vp->wait_sigs = SIGSET_ABORTS;
+    err = mtx_unlock_then_wait(mtx, &self->wq, TICKS_MAX);
+    vp->wait_sigs = 0;
+
+    if (err == EOK) {
+        err = vcpu_testabort_np();
+    }
+    preempt_restore(sps);
+
     mtx_lock(mtx);
 
     return err;

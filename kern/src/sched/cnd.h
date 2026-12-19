@@ -44,11 +44,17 @@ _cnd_wake(__self, true, 0)
 _cnd_wake(__self, true, __boost)
 
 
-// Blocks the caller until the condition variable has received a signal or the
-// wait has timed out. Note that this function may return ECANCELED which means that
-// the cnd_wait() call is happening in the context of a system call that should
-// be aborted.
+// Blocks the caller until the condition variable has received a signal. Note
+// that this wait is not interrupted by aborting signals (SIG_FORCE_QUIT). Use
+// cnd_wait_abortable() for waits that may block a system call indefinitely.
 extern errno_t cnd_wait(cnd_t* _Nonnull self, mtx_t* _Nonnull mtx);
+
+// Same as cnd_wait() but the wait is aborted if an aborting signal is pending
+// or arrives while the caller is waiting. Returns EABORTED in this case and
+// EOK otherwise. The mutex is held by the caller on return in both cases. The
+// caller should return from its system call with the EABORTED error. The
+// system call epilog then relinquishes the vcpu or terminates the process.
+extern errno_t cnd_wait_abortable(cnd_t* _Nonnull self, mtx_t* _Nonnull mtx);
 
 // Version of Wait() with an absolute timeout.
 extern errno_t cnd_timedwait(cnd_t* _Nonnull self, mtx_t* _Nonnull mtx, const nanotime_t* _Nonnull deadline);

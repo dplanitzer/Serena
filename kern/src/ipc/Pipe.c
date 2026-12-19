@@ -160,8 +160,8 @@ errno_t Pipe_Read(PipeRef _Nonnull self, void* _Nonnull pBuffer, ssize_t nBytesT
                     cnd_broadcast(&self->writer);
                     
                     // Wait for the writer to make data available
-                    if ((err = cnd_wait(&self->reader, &self->mtx)) != EOK) {
-                        err = (nBytesRead == 0) ? ECANCELED : EOK;
+                    if ((err = cnd_wait_abortable(&self->reader, &self->mtx)) != EOK) {
+                        err = (nBytesRead == 0) ? err : EOK;
                         break;
                     }
                 } else {
@@ -202,8 +202,8 @@ errno_t Pipe_Write(PipeRef _Nonnull self, const void* _Nonnull pBytes, ssize_t n
                     cnd_broadcast(&self->reader);
                     
                     // Wait for the reader to make space available
-                    if (( err = cnd_wait(&self->writer, &self->mtx)) != EOK) {
-                        err = (nBytesWritten == 0) ? ECANCELED : EOK;
+                    if ((err = cnd_wait_abortable(&self->writer, &self->mtx)) != EOK) {
+                        err = (nBytesWritten == 0) ? err : EOK;
                         break;
                     }
                 } else {
