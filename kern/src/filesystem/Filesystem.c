@@ -285,8 +285,20 @@ errno_t Filesystem_RelinquishNode(FilesystemRef _Nonnull self, InodeRef _Nullabl
             else {
                 err = EROFS;
             }
-            
+
             mtx_lock(&self->inLock);
+
+            // Someone else may have acquired the node while we were writing it
+            // back. It stays cached in this case. Note that this doesn't lose
+            // their changes: they can only modify the node after we've dropped
+            // the inode lock. Their relinquish has to wait for the inode
+            // management lock that we hold until after we've dropped our
+            // reference below. So it sees a use count of 1 and writes their
+            // changes back. A deleted node stays in the deleting state so that
+            // no one can acquire it anymore.
+            if (pNode->state == kInodeState_Writeback) {
+                pNode->state = kInodeState_Cached;
+            }
         }
         Inode_Unlock(pNode);
     }
