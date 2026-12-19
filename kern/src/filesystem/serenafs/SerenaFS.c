@@ -126,7 +126,7 @@ errno_t SerenaFS_onStart(SerenaFSRef _Nonnull self, const char* _Nonnull params,
 
 
     // XXX should be drive->is_readonly || mount-params->is_readonly
-    if (fscIsReadOnly || (vhp->attributes & kSFSVolAttrib_ReadOnly) == kSFSVolAttrib_ReadOnly) {
+    if (fscIsReadOnly || (be32toh(vhp->attributes) & kSFSVolAttrib_ReadOnly) == kSFSVolAttrib_ReadOnly) {
         pOutProps->isReadOnly = true;
     }
     
