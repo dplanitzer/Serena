@@ -345,9 +345,64 @@ void Filesystem_onRelinquishNode(FilesystemRef _Nonnull self, InodeRef _Nonnull 
     Inode_Destroy(pNode);
 }
 
+// Writes all modified inodes that are currently cached (acquired by someone)
+// back to disk. Nodes that aren't acquired anymore are written back when they
+// are relinquished for the last time.
+// We process one node at a time: we take out a reference on a modified node
+// while holding the inode management lock, drop the lock, write the node back
+// under its own lock and then relinquish it. We rescan the hash chain after
+// every node since the chain may change while we don't hold the lock. Writing a
+// node back clears its modified flags, so it isn't picked again unless someone
+// modifies it again in the meantime. The number of nodes that we write back per
+// chain is limited to the length of the chain when we started so that we can't
+// livelock on a node that someone keeps modifying.
+// Note that reading the inode flags without holding the inode lock is fine
+// here. We just use them to decide whether a node is worth locking. We check
+// them again with the inode lock held.
 void Filesystem_syncNodes(FilesystemRef _Nonnull self)
 {
-    //XXX Implement me
+    if (Filesystem_IsReadOnly(self)) {
+        return;
+    }
+
+    for (size_t i = 0; i < IN_CACHED_HASH_CHAINS_COUNT; i++) {
+        size_t budget = 0;
+
+        mtx_lock(&self->inLock);
+        deque_for_each(&self->inCached[i], struct Inode, it,
+            budget++;
+        )
+
+        while (budget > 0) {
+            InodeRef pNode = NULL;
+
+            deque_for_each(&self->inCached[i], struct Inode, it,
+                InodeRef curNode = InodeFromHashChainPointer(it);
+
+                if (curNode->state == kInodeState_Cached && Inode_IsModified(curNode)) {
+                    pNode = curNode;
+                    break;
+                }
+            )
+            if (pNode == NULL) {
+                break;
+            }
+
+            pNode->useCount++;
+            budget--;
+            mtx_unlock(&self->inLock);
+
+            Inode_Lock(pNode);
+            if (Inode_IsModified(pNode)) {
+                Inode_Writeback(pNode);
+            }
+            Inode_Unlock(pNode);
+            Filesystem_RelinquishNode(self, pNode);
+
+            mtx_lock(&self->inLock);
+        }
+        mtx_unlock(&self->inLock);
+    }
 }
 
 
