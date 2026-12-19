@@ -22,6 +22,6 @@ typedef struct ResolvedPath {
 
 
 // Must be called once you no longer need the path resolver result.
-extern void ResolvedPath_Deinit(ResolvedPath* self);
+extern void ResolvedPath_Deinit(ResolvedPath* _Nonnull self);
 
 #endif /* ResolvedPath_h */

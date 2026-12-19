@@ -79,10 +79,6 @@ extern errno_t FileManager_CreateFile(FileManagerRef _Nonnull self, const char* 
 // FileManager_OpenDirectory() function.
 extern errno_t FileManager_OpenFile(FileManagerRef _Nonnull self, const char* _Nonnull pPath, fd_flags_t oflags, HandlerRef _Nullable * _Nonnull pOutHandler);
 
-// Opens the directory at the given path and returns an I/O channel that represents
-// the open directory.
-extern errno_t FileManager_OpenDirectory(FileManagerRef _Nonnull self, const char* _Nonnull pPath, HandlerRef _Nullable * _Nonnull pOutHandler);
-
 // Returns the attributes of the file at the given path.
 extern errno_t FileManager_GetAttributes(FileManagerRef _Nonnull self, const char* _Nonnull pPath, fs_attr_t* _Nonnull attr);
 
@@ -123,6 +119,6 @@ extern errno_t FileManager_GetPathForDriver(FileManagerRef _Nonnull self, IODriv
 // Internal
 //
 
-extern errno_t _FileManager_OpenFile(FileManagerRef _Nonnull self, InodeRef _Nonnull _Locked pFile, int oflags);
+extern errno_t _FileManager_OpenFile(FileManagerRef _Nonnull self, InodeRef _Nonnull _Locked pFile, fd_flags_t oflags);
 
 #endif /* FileManager_h */

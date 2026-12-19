@@ -212,7 +212,7 @@ catch:
     return err;
 }
 
-void FileHierarchy_deinit(FileHierarchyRef _Nullable self)
+void FileHierarchy_deinit(FileHierarchyRef _Nonnull self)
 {
     _FileHierarchy_DestroyAllKeys(self);
     if (self->rootDirectory) {
@@ -549,8 +549,8 @@ static InodeRef _Nullable _FileHierarchy_AcquireDirectoryMountedAtDirectory(File
 // Atomically looks up the name of the node 'idOfNodeToLookup' in the directory
 // 'pDir' and returns it in 'pc' if successful. This lookup may fail with ENOENT
 // which happens if the node has been removed from the directory. It may fail
-// with EACCESS if the directory lacks search and read permissions for the user
-// 'uid'.
+// with EACCESS if the user 'uid' lacks read or search permission for the
+// directory.
 static errno_t get_name_of_node(ino_t idOfNodeToLookup, InodeRef _Nonnull pDir, uid_t uid, gid_t gid, MutablePathComponent* _Nonnull pc)
 {
     decl_try_err();
@@ -598,7 +598,10 @@ errno_t FileHierarchy_GetPath(FileHierarchyRef _Nonnull self, InodeRef _Nonnull 
             throw(ENOENT);
         }
 
-        try(FileHierarchy_AcquireParentDirectory(self, pCurDir, rootDir, uid, gid, &childInodeIdToLookup, &pParentDir));
+        Inode_Lock(pCurDir);
+        err = FileHierarchy_AcquireParentDirectory(self, pCurDir, rootDir, uid, gid, &childInodeIdToLookup, &pParentDir);
+        Inode_Unlock(pCurDir);
+        throw_iferr(err);
         Inode_Relinquish(pCurDir);
         pCurDir = pParentDir; pParentDir = NULL;
 
