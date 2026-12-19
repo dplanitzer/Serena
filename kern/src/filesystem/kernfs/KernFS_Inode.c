@@ -17,9 +17,11 @@ static errno_t _KernFS_createNode(KernFSRef _Nonnull self, InodeRef _Nonnull _Lo
 {
     decl_try_err();
 
-    try(KfsDirectory_CanAcceptEntry((KfsDirectoryRef)dir, name, ftype));
-
+    // Add the node to the inode table first so that the caller's
+    // _KernFS_DestroyInode() finds and frees it if we fail below
     _KernFS_AddInode(self, ip);
+
+    try(KfsDirectory_CanAcceptEntry((KfsDirectoryRef)dir, name, ftype));
 
     Inode_Lock(ip);
     err = KfsDirectory_InsertEntry((KfsDirectoryRef)dir, Inode_GetId(ip), Inode_IsDirectory(ip), name);
@@ -29,7 +31,12 @@ static errno_t _KernFS_createNode(KernFSRef _Nonnull self, InodeRef _Nonnull _Lo
     Inode_Unlock(ip);
     throw_iferr(err);
     
-    try(Filesystem_AcquireNodeWithId((FilesystemRef)self, Inode_GetId(ip), pOutNode));
+    err = Filesystem_AcquireNodeWithId((FilesystemRef)self, Inode_GetId(ip), pOutNode);
+    if (err != EOK) {
+        // Remove the directory entry again since the caller destroys the node
+        KfsDirectory_RemoveEntry((KfsDirectoryRef)dir, (InodeRef)ip);
+        Inode_Writeback(dir);
+    }
 
 catch:
     return err;

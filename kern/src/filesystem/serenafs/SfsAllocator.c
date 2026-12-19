@@ -183,7 +183,6 @@ void SfsAllocator_Deallocate(SfsAllocator* _Nonnull self, blkno_t lba)
 
 blkcnt_t SfsAllocator_GetAllocatedBlockCount(SfsAllocator* _Nonnull self)
 {
-    decl_try_err();
     blkcnt_t count = 0;
 
     mtx_lock(&self->mtx);

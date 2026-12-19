@@ -63,7 +63,7 @@ errno_t InodeHandler_write(InodeHandlerRef _Nonnull _Locked self, const void* _N
     Inode_Lock(self->ino);
 
     if ((flags & O_APPEND) == O_APPEND) {
-        offset = Inode_GetFileSize(self);
+        offset = Inode_GetFileSize(self->ino);
     }
     else {
         offset = self->offset;

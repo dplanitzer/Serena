@@ -17,7 +17,7 @@ errno_t KfsDirectory_Create(KernFSRef _Nonnull fs, ino_t inid, fs_perms_t fsperm
 {
     decl_try_err();
     nanotime_t now;
-    KfsDirectoryRef self;
+    KfsDirectoryRef self = NULL;
 
     FSGetCurrentTime(&now);
     
@@ -40,6 +40,10 @@ errno_t KfsDirectory_Create(KernFSRef _Nonnull fs, ino_t inid, fs_perms_t fsperm
     try(KfsDirectory_InsertEntry(self, pnid, false, &kPathComponent_Parent));
     
 catch:
+    if (err != EOK) {
+        Inode_Destroy((InodeRef)self);
+        self = NULL;
+    }
     *pOutSelf = (KfsNodeRef)self;
     return err;
 }

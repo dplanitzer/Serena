@@ -219,7 +219,7 @@ void Inode_getAttributes(InodeRef _Nonnull _Locked self, fs_attr_t* _Nonnull att
     attr->fsid = Filesystem_GetId(self->filesystem);
     attr->ino = self->inid;
     attr->blk_size = Filesystem_GetNodeBlockSize(self->filesystem, self);
-    attr->blocks = (attr->blk_size > 0) ? ((attr->size + (attr->blk_size >> 1)) / attr->blk_size) : 0;
+    attr->blocks = (attr->blk_size > 0) ? ((attr->size + (attr->blk_size - 1)) / attr->blk_size) : 0;
 }
 
 void Inode_setPermissions(InodeRef _Nonnull _Locked self, fs_perms_t fsperms)
