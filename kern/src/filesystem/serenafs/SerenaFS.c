@@ -201,7 +201,12 @@ static errno_t copyout_label(SerenaFSRef _Nonnull self, char* _Nonnull buf, size
     if (err == EOK) {
         const sfs_vol_header_t* vhp = (const sfs_vol_header_t*)blk.data;
 
-        if (bufSize >= (vhp->labelLength + 1)) {
+        if (vhp->labelLength > kSFSMaxVolumeLabelLength) {
+            // Corrupted volume header
+            *buf = '\0';
+            err = EIO;
+        }
+        else if (bufSize >= (vhp->labelLength + 1)) {
             memcpy(buf, vhp->label, vhp->labelLength);
             buf[vhp->labelLength] = '\0';
         }

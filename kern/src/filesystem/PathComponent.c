@@ -33,28 +33,25 @@ PathComponent PathComponent_MakeFromCString(const char* _Nonnull pCString)
 bool PathComponent_EqualsCString(const PathComponent* _Nonnull pc, const char* _Nonnull rhs)
 {
     const char* lhs = pc->name;
-    int n = pc->count;
+    size_t n = pc->count;
 
-    if (rhs[pc->count] != '\0') {
-        return false;
-    }
-
-    while (*rhs && n > 0) {
-        if (*rhs != *lhs) {
+    // Note that we must not look at rhs[pc->count] before we know that 'rhs'
+    // is at least that long
+    while (n > 0) {
+        if (*rhs == '\0' || *rhs != *lhs) {
             return false;
         }
 
         n--; lhs++; rhs++;
     }
 
-    return (*rhs == '\0' && n == 0) ? true : false;
+    return (*rhs == '\0') ? true : false;
 }
 
 bool PathComponent_EqualsString(const PathComponent* _Nonnull pc, const char* _Nonnull rhs, size_t rhsLength)
 {
     size_t lhsLength = pc->count;
     const char* lhs = pc->name;
-    int n = pc->count;
 
     if (lhsLength != rhsLength) {
         return false;
