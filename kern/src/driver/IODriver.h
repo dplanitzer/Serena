@@ -63,28 +63,111 @@ typedef struct IODFSInfo {
 //     - Driver_Stop()          driver stop() override is invoked
 // - Driver_AwaitTermination()  driver user is potentially waiting for driver termination to complete
 //
-// Every driver implements a set of I/O commands that require that the driver either
-// uses the services of its provider or that it programs the hardware that it manages.
-// 
-// A driver is allowed to access and program its hardware from the beginning of
-// its start() override until it either returns true from its stop() override
-// or until it calls IODriver_TerminationCompleted().
-// 
-// Once a driver has terminated and before it has launched, it may not access nor
-// program its hardware. A driver client that calls IODriver_Terminate() on a
-// driver and that needs to know when the driver has stopped accessing and
-// programming its hardware must call IODriver_AwaitTermination() after
-// IODriver_Terminate() has returned. Then and only then is it safe to access
-// the hardware in question.
 //
-// A driver must be launched before it can be opened and a driver can not be
-// opened anymore once IODriver_Terminate() has been called on it. However, you
-// can still call IODriver_Close() even after a driver has been terminated.
+// Permissible lifecycle state changes
+//
+// Created -> Launched (Started) -> Opened
+//
+// A driver starts out in created state. It may not access hardware at this
+// point nor is opening and invoking any of its operations that require that the
+// driver is open, allowed. E.g. the usual read/write functions may not be invoked
+// at this point since they require that the driver is open.
+//
+// Next a driver must be launched before it can be used. The IODriver_Launch()
+// function first attaches the driver to its provider, then it invokes
+// IODriver_Start() and then it finally registers the driver with the IORegistry
+// and optionally with devfs. The IODriver_Start() function invokes the start()
+// override. This is the first time where a driver may access and program its
+// hardware. It is allowed to access and program its hardware until it returns
+// from its stop() override. Finally the onLaunched() method is invoked to give
+// a driver a chance to finalize its launch initialization.
+//
+// After IODriver_Launch() has returned a driver user is free to call
+// IODriver_Open() on the driver. Calling IODriver_Open() is required before any
+// of the driver operations that require that the driver is open can be invoked.
+// For example operations like read/write require that a driver is open.
+//
+// Driver operations like read and write that require that the driver is open
+// when they are called must return ENODEV if the driver is not open.
 //
 // A driver that was never launched or whose launch failed may simply be
 // released. It returns to its initial state if its launch fails and it may be
 // launched again. A driver that was launched successfully must be terminated
 // before its last reference is released.
+//
+// Once the driver user no longer needs the services of a driver, it should call
+// IODriver_Close().
+//
+// A driver may be opened for exclusive or shared access. Each IODriver subclass
+// defines whether it implements an exclusive or shared model by overriding the
+// isExclusive() method and returning true (exclusive) or false (shared). The
+// IODriver class itself defines an exclusive model by default.
+//
+// Exclusive in this context means that a driver can be opened at most once and
+// at most one client can use the driver. Shared means that the driver can be
+// opened more than once and thus multiple clients can share the same driver
+// instance and use it at the same time.
+//
+//
+// Opened -> Closed -> Terminate -> Terminated -> Released
+//
+// [XXX currently not defined whether calling IODriver_Terminate() on an open
+//  driver is legal or not, and if it's legal what exactly should happen XXX]
+// 
+// You terminate a driver by calling IODriver_Terminate(). Note that a driver
+// may either implement a synchronous or asynchronous termination model. A driver
+// that implements a synchronous termination model will block the call of the
+// IODriver_Terminate() function until termination has finished. A driver which
+// implements an asynchronous termination model will immediately return from
+// IODriver_Terminate() and the caller has to call IODriver_AwaitTermination()
+// to await the termination of the driver if it needs to know when driver
+// termination is done. If a driver client doesn't care when teh driver has
+// finished its termination and all it wants to do is terminate the driver and
+// release its strong reference to teh driver, then this pattern is the pattern
+// to use:
+//
+// IODriver_Terminate(d);
+// Object_Release(d)
+//
+// Where 'd' is the strong reference to the driver, owned by the driver user. This
+// will either synchronously terminate the driver and then immediately release
+// the strong driver reference (synchronous termination model) or it will start
+// the termination of the driver and immediately release the driver user's strong
+// reference to the driver. Once the driver is done with the termination and calls
+// IODriver_TerminationCompleted() the driver will release its own strong reference
+// to itself and finally trigger the deallocation of the driver resources.
+//
+// This is the pattern that a driver user should use if it needs to known when
+// driver termination is done:
+//
+// IODriver_Terminate(d);
+// IODriver_AwaitTermination(d);
+// ...
+// Object_Release(d);
+//
+// IODriver_Terminate() first invokes the onTerminating() override to give the
+// driver a chance to prepare for termination. Then it propagates the termination
+// request to all drivers that are using the terminating driver so that they get
+// a chance to properly detach from the terminating driver before it is terminated.
+// This e.g. is important if the driver that is told to terminate controls a bus:
+// that way bus clients can do cleanup work while still being able to used the
+// bus driver. A SCSI disk driver can tell its SCSI bus driver that it should
+// execute a SCSI command to park the head of teh disk before the bus driver is
+// finally terminated.
+// Next IODriver_Terminate() unpublishes the driver by removing its dfs entry
+// and by deregistering it from the IORegistry.
+// Finally IODriver_Terminate() calls IODriver_Stop() which a driver can override
+// to do final cleanup and hardware programming before it is no longer allowed
+// to access its hardware. The IODriver_Stop() override returns true if the
+// driver implements a synchronous termination model and false if it implements
+// an asynchronous termination model.
+//
+// If a driver implements an asynchronous termination model then the driver is
+// free to spawn (or use an already existing) vcpu in its stop() override to
+// execute the actual termination steps. Once it has completed all its termination
+// steps it has to call IODriver_TerminationCompleted() to signal to the driver
+// framework that termination is done. This will then cause a pending
+// IODriver_AwaitTermination() to return to its caller.
 //
 open_class(IODriver, Object,
     deque_node_t                ioreg_qe;   // dequeue is owned and managed by IORegistry
