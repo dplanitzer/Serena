@@ -29,7 +29,10 @@ final_class_ivars(SerenaFS, Filesystem,
     size_t                  blockSize;
     uint32_t                blockShift;
     uint32_t                blockMask;
-    size_t                  indirectBlockEntryCount;    // Number of block pointers in an indirect block
+    size_t                  indirectBlockEntryCount;    // Number of block pointers in an indirect block (E)
+    uint32_t                indirectShift;              // log2(E)
+    uint64_t                indirectCapacity[kSFSIndirectBlockPointersCount];   // Number of file blocks mapped by bmap.indirect[i]: E^(i+1)
+    off_t                   maxFileSize;                // Max size of a file in bytes. Determined by the block map tree and the size of sfs_bno_t
 
     mtx_t                   moveLock;                   // To make the move operation atomic
 

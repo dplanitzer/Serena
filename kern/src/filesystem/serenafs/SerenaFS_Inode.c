@@ -76,6 +76,7 @@ errno_t SerenaFS_createNode(SerenaFSRef _Nonnull self, InodeRef _Nonnull _Locked
     ip->gid = htobe32(gid);
     ip->type = htobe16(itype);
     ip->permissions = htobe16(iperms);
+    ip->bmapType = kSFSBlockMap_Tree;
     ip->bmap.direct[0] = htobe32(dirContLba);
     FSContainer_UnmapBlock(fsContainer, blk.token, kWriteBlock_Deferred);
     blk.token = 0;
@@ -148,7 +149,7 @@ errno_t SerenaFS_onAcquireNode(SerenaFSRef _Nonnull self, ino_t id, InodeRef _Nu
     try(FSContainer_MapBlock(fsContainer, lba, kMapBlock_ReadOnly, &blk));
 
     const sfs_inode_t* ip = (const sfs_inode_t*)blk.data;
-    if (be32toh(ip->signature) != kSFSSignature_Inode || be32toh(ip->id) != id) {
+    if (be32toh(ip->signature) != kSFSSignature_Inode || be32toh(ip->id) != id || ip->bmapType != kSFSBlockMap_Tree) {
         throw(EIO);
     }
 

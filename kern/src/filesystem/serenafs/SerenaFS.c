@@ -71,7 +71,7 @@ errno_t SerenaFS_onStart(SerenaFSRef _Nonnull self, const char* _Nonnull params,
     const uint32_t version = be32toh(vhp->version);
     const uint32_t blockSize = be32toh(vhp->volBlockSize);
 
-    if (signature != kSFSSignature_SerenaFS || version != kSFSVersion_v0_1) {
+    if (signature != kSFSSignature_SerenaFS || version != kSFSVersion_v0_2) {
         throw(EIO);
     }
     if (blockSize != fscBlockSize || blockSize < kSFSVolume_MinBlockSize) {
@@ -102,6 +102,28 @@ errno_t SerenaFS_onStart(SerenaFSRef _Nonnull self, const char* _Nonnull params,
     self->blockShift = log2_ceil_sz(blockSize);
     self->blockMask = blockSize - 1;
     self->indirectBlockEntryCount = blockSize / sizeof(sfs_bno_t);
+
+
+    // Calculate the number of file blocks that each level of the block map tree
+    // can map and the resulting max file size. The fba of a file block must fit
+    // in a sfs_bno_t
+    uint64_t maxBlockCount = kSFSDirectBlockPointersCount;
+
+    self->indirectShift = self->blockShift - 2;     // log2(blockSize / sizeof(sfs_bno_t))
+    for (size_t i = 0; i < kSFSIndirectBlockPointersCount; i++) {
+        const uint64_t cap = ((uint64_t)1) << ((i + 1) * self->indirectShift);
+
+        self->indirectCapacity[i] = cap;
+        maxBlockCount += cap;
+    }
+    // 2^32 fbas. Computed this way because vbcc mis-folds 64bit constant
+    // expressions like (uint64_t)UINT32_MAX + 1
+    uint64_t fbaCount = 65536;
+    fbaCount *= fbaCount;
+    if (maxBlockCount > fbaCount) {
+        maxBlockCount = fbaCount;
+    }
+    self->maxFileSize = (off_t)(maxBlockCount * (uint64_t)blockSize);
 
 
     // XXX should be drive->is_readonly || mount-params->is_readonly

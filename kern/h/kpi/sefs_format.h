@@ -45,7 +45,8 @@ enum {
 enum {
     kSFSMaxFilenameLength = 27,
     kSFSMaxVolumeLabelLength = 48,
-    kSFSDirectBlockPointersCount = 110,
+    kSFSDirectBlockPointersCount = 108,
+    kSFSIndirectBlockPointersCount = 4,     // single, double, triple and quadruple indirect
 };
 
 enum {
@@ -60,8 +61,9 @@ enum {
 // as a unsigned binary encoded number.
 enum {
     kSFSVersion_v0_1 = 0x00000100,              // v0.1.0
+    kSFSVersion_v0_2 = 0x00000200,              // v0.2.0: block map type + 4 level indirect block map
     kSFSVersion_v1_0 = 0x00010000,              // v1.0.0
-    kSFSVersion_Current = kSFSVersion_v0_1,     // Version to use for formatting a new disk
+    kSFSVersion_Current = kSFSVersion_v0_2,     // Version to use for formatting a new disk
 };
 
 enum {
@@ -134,19 +136,41 @@ typedef struct sfs_vol_header {
 //
 // Block Map
 //
+// The block map of a file maps a file block address (fba) to the LBA of the
+// disk block that stores the content of that file block. The 'bmapType' field
+// in the inode defines how the block map is stored. The only type that exists
+// right now is kSFSBlockMap_Tree.
+//
+// kSFSBlockMap_Tree:
+// The block map is a Unix style tree of block pointers. The first
+// kSFSDirectBlockPointersCount file blocks are mapped by the direct block
+// pointers in the inode. The following file blocks are mapped by indirect
+// blocks. An indirect block is a disk block that stores an array of
+// blockSize / sizeof(sfs_bno_t) block pointers (E). 'indirect[0]' points to a
+// single indirect block which maps the next E file blocks. 'indirect[1]' points
+// to a double indirect block whose entries point to single indirect blocks.
+// It maps the next E^2 file blocks. 'indirect[2]' (triple indirect) maps the
+// next E^3 file blocks and 'indirect[3]' (quadruple indirect) the next E^4 file
+// blocks. A block pointer of 0 means that the block doesn't exist. A file block
+// that doesn't exist reads as all zeros. The max file size is limited by the
+// size of the tree and the fact that an fba must fit in a sfs_bno_t.
+//
+// 512 byte blocks: E = 128; max file size ~129 GiB (108 + 128 + 128^2 + 128^3 + 128^4 blocks)
+
+enum {
+    kSFSBlockMap_Tree = 0,
+};
 
 typedef struct sfs_bmap {
-    sfs_bno_t   indirect;
     sfs_bno_t   direct[kSFSDirectBlockPointersCount];
+    sfs_bno_t   indirect[kSFSIndirectBlockPointersCount];   // [0] single, [1] double, [2] triple, [3] quadruple indirect
 } sfs_bmap_t;
 
 
 //
 // Inodes
 //
-// XXX currently limited to file sizes of 122k. That's fine for now since we'll
-// XXX move to B-Trees for block mapping, directory content and extended
-// XXX attributes anyway.
+// An inode occupies exactly 512 bytes. It is stored in its own disk block.
 typedef struct sfs_inode {
     int64_t         size;
     sfs_datetime_t  accessTime;
@@ -160,6 +184,8 @@ typedef struct sfs_inode {
     sfs_perm_t      permissions;
     uint32_t        uid;
     uint32_t        gid;
+    uint8_t         bmapType;               // kSFSBlockMap_XXX
+    uint8_t         reserved[3];
     sfs_bmap_t      bmap;
 } sfs_inode_t;
 

@@ -137,6 +137,7 @@ errno_t sefs_init(intptr_t fd, sefs_block_write_t _Nonnull block_write, blkcnt_t
     ip->gid = htobe32(gid);
     ip->type = htobe16(kSFSInode_Directory);
     ip->permissions = htobe16(permissions);
+    ip->bmapType = kSFSBlockMap_Tree;
     ip->bmap.direct[0] = htobe32(rootDirContLba);
     try(block_write(fd, bp, rootDirLba, blockSize));
 

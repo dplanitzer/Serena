@@ -41,10 +41,7 @@ errno_t SfsFile_Create(Class* _Nonnull pClass, SerenaFSRef _Nonnull fs, ino_t in
         (InodeRef*)&self);
 
     if (err == EOK) {
-        self->bmap.indirect = ip->bmap.indirect;
-        for (size_t i = 0; i < kSFSDirectBlockPointersCount; i++) {
-            self->bmap.direct[i] = ip->bmap.direct[i];
-        }
+        self->bmap = ip->bmap;
     }
     *pOutNode = (InodeRef)self;
 
@@ -80,10 +77,11 @@ void SfsFile_Serialize(InodeRef _Nonnull _Locked pNode, sfs_inode_t* _Nonnull ip
     ip->type = htobe16(itype);
     ip->permissions = htobe16(iperms);
 
-    ip->bmap.indirect = self->bmap.indirect;
-    for (size_t i = 0; i < kSFSDirectBlockPointersCount; i++) {
-        ip->bmap.direct[i] = self->bmap.direct[i];
-    }
+    ip->bmapType = kSFSBlockMap_Tree;
+    ip->reserved[0] = 0;
+    ip->reserved[1] = 0;
+    ip->reserved[2] = 0;
+    ip->bmap = self->bmap;
 }
 
 void SfsFile_ConvertOffset(SfsFileRef _Nonnull _Locked self, off_t offset, sfs_bno_t* _Nonnull pOutFba, ssize_t* _Nonnull pOutFbaOffset)
@@ -148,9 +146,14 @@ static errno_t map_disk_block(SerenaFSRef _Nonnull fs, blkno_t lba, MapBlock mod
 
 // Maps the file block 'fba' in the file 'self'. Note that this function
 // allocates a new file block if 'mode' implies a write operation and the required
-// file block doesn't exist yet. However this function does not commit the updated
-// allocation bitmap back to disk. The caller has to trigger this.
-// This function expects that 'fba' is in the range 0..<numBlocksInFile.
+// file block doesn't exist yet. Missing indirect blocks on the way to the file
+// block are allocated too. However this function does not commit the updated
+// allocation bitmap back to disk. The caller has to trigger this. Marks the
+// inode as modified if it allocated a block that is referenced by the inode
+// itself.
+// A read ('mode' == kMapBlock_ReadOnly) never allocates anything. A file block
+// that doesn't exist or whose indirect blocks don't exist is returned as the
+// zero-fill block.
 errno_t SfsFile_MapBlock(SfsFileRef _Nonnull _Locked self, sfs_bno_t fba, MapBlock mode, SfsFileBlock* _Nonnull blk)
 {
     decl_try_err();
@@ -161,48 +164,76 @@ errno_t SfsFile_MapBlock(SfsFileRef _Nonnull _Locked self, sfs_bno_t fba, MapBlo
     if (fba < kSFSDirectBlockPointersCount) {
         blkno_t dat_lba = be32toh(bmap->direct[fba]);
 
-        return map_disk_block(fs, dat_lba, mode, &bmap->direct[fba], blk);
-    }
-    fba -= kSFSDirectBlockPointersCount;
-
-
-    if (fba < fs->indirectBlockEntryCount) {
-        SfsFileBlock i0_block;
-        blkno_t i0_lba = be32toh(bmap->indirect);
-
-        // Get the indirect block. A read maps it read-only and never allocates
-        // it: a missing indirect block reads as the zero-fill block, so that
-        // the data block comes out as a zero-fill block too. A write maps it
-        // for update and allocates it if it doesn't exist yet.
-        const MapBlock i0_mode = (mode == kMapBlock_ReadOnly) ? kMapBlock_ReadOnly : kMapBlock_Update;
-        try(map_disk_block(fs, i0_lba, i0_mode, &bmap->indirect, &i0_block));
-
-
-        // Get the data block
-        sfs_bno_t* i0_bmap = (sfs_bno_t*)i0_block.b.data;
-        blkno_t dat_lba = be32toh(i0_bmap[fba]);
-
-        err = map_disk_block(fs, dat_lba, mode, &i0_bmap[fba], blk);
-        
-
-        // Undo the allocation of the indirect block if we couldn't get the data
-        // block. The indirect block would be empty
-        if (err != EOK && i0_block.wasAlloced) {
-            FSContainer_UnmapBlock(fsContainer, i0_block.b.token, kWriteBlock_None);
-            SfsAllocator_Deallocate(&fs->blockAllocator, i0_block.lba);
-            bmap->indirect = 0;
-        }
-        // Write the indirect block back if we allocated it or if we stored a
-        // newly allocated data block pointer in it
-        else if (!i0_block.isZeroFill) {
-            FSContainer_UnmapBlock(fsContainer, i0_block.b.token, (i0_block.wasAlloced || blk->wasAlloced) ? kWriteBlock_Deferred : kWriteBlock_None);
+        err = map_disk_block(fs, dat_lba, mode, &bmap->direct[fba], blk);
+        if (err == EOK && blk->wasAlloced) {
+            Inode_SetModified(self, kInodeFlag_StatusChanged);
         }
         return err;
     }
 
-    err = EFBIG;
 
-catch:
+    // Find the indirect level that maps 'fba'. 'rfba' is the fba relative to
+    // the first fba mapped by this level
+    uint64_t rfba = (uint64_t)fba - kSFSDirectBlockPointersCount;
+    int level = 0;
+
+    while (level < kSFSIndirectBlockPointersCount && rfba >= fs->indirectCapacity[level]) {
+        rfba -= fs->indirectCapacity[level];
+        level++;
+    }
+    if (level >= kSFSIndirectBlockPointersCount) {
+        return EFBIG;
+    }
+
+
+    // Walk down the tree. 'pp' points to the block pointer of the next block
+    // in its (mapped) parent. Intermediate blocks are mapped read-only for a
+    // read and for update otherwise. Allocating a block stores the new block
+    // pointer in the parent and the parent is written back in this case. At
+    // most two blocks are mapped at any time.
+    const MapBlock ind_mode = (mode == kMapBlock_ReadOnly) ? kMapBlock_ReadOnly : kMapBlock_Update;
+    sfs_bno_t* pp = &bmap->indirect[level];
+    SfsFileBlock parent = {0};
+    bool hasParent = false;
+
+    for (int i = level; i >= 0; i--) {
+        // Each entry of the current block maps 2^spanShift file blocks
+        const uint32_t spanShift = (uint32_t)i * fs->indirectShift;
+        const blkno_t lba = be32toh(*pp);
+        SfsFileBlock ind;
+
+        err = map_disk_block(fs, lba, ind_mode, pp, &ind);
+        if (hasParent) {
+            if (!parent.isZeroFill) {
+                // Write the parent back if it is new or if it got a new block
+                // pointer. A new parent must be written even if mapping the
+                // child failed since it is already referenced
+                FSContainer_UnmapBlock(fsContainer, parent.b.token, (parent.wasAlloced || (err == EOK && ind.wasAlloced)) ? kWriteBlock_Deferred : kWriteBlock_None);
+            }
+            hasParent = false;
+        }
+        else if (err == EOK && ind.wasAlloced) {
+            // New root indirect block. It's referenced by the inode
+            Inode_SetModified(self, kInodeFlag_StatusChanged);
+        }
+        if (err != EOK) {
+            return err;
+        }
+
+        const size_t idx = (size_t)(rfba >> spanShift);
+        rfba -= ((uint64_t)idx) << spanShift;
+        pp = &((sfs_bno_t*)ind.b.data)[idx];
+        parent = ind;
+        hasParent = true;
+    }
+
+
+    // 'parent' is the single indirect block now. Get the data block
+    err = map_disk_block(fs, be32toh(*pp), mode, pp, blk);
+    if (!parent.isZeroFill) {
+        FSContainer_UnmapBlock(fsContainer, parent.b.token, (parent.wasAlloced || (err == EOK && blk->wasAlloced)) ? kWriteBlock_Deferred : kWriteBlock_None);
+    }
+
     return err;
 }
 
@@ -222,6 +253,70 @@ errno_t SfsFile_UnmapBlock(SfsFileRef _Nonnull _Locked self, SfsFileBlock* _Nonn
     return FSContainer_UnmapBlock(fsContainer, blk->b.token, mode);
 }
 
+// Frees the blocks of the subtree that is rooted in the indirect block 'lba'
+// at tree level 'level' (0: the entries point to data blocks; 1: the entries
+// point to level 0 blocks; ...) that map a file block with a relative fba >=
+// 'first'. The indirect block itself is freed too if 'first' is 0. Returns
+// true if the indirect block was freed. The caller should then clear its
+// pointer to the indirect block.
+static bool trim_indirect(SerenaFSRef _Nonnull fs, blkno_t lba, int level, uint64_t first, bool* _Nonnull pDidTrim)
+{
+    FSContainerRef fsContainer = Filesystem_GetContainer(fs);
+    const bool freeAll = (first == 0) ? true : false;
+    FSBlock blk = {0};
+
+    if (!SfsAllocator_IsDataLba(&fs->blockAllocator, lba)) {
+        // Damaged block pointer. There's nothing we can free. Drop the pointer
+        // if the whole subtree goes away
+        if (freeAll) {
+            *pDidTrim = true;
+        }
+        return freeAll;
+    }
+
+    // A block that we free completely is only read
+    if (FSContainer_MapBlock(fsContainer, lba, (freeAll) ? kMapBlock_ReadOnly : kMapBlock_Update, &blk) != EOK) {
+        return false;
+    }
+
+    sfs_bno_t* bp = (sfs_bno_t*)blk.data;
+    const uint32_t spanShift = (uint32_t)level * fs->indirectShift;  // Each entry maps 2^spanShift file blocks
+    const size_t firstIdx = (size_t)(first >> spanShift);
+    bool isModified = false;
+
+    for (size_t i = firstIdx; i < fs->indirectBlockEntryCount; i++) {
+        const blkno_t child_lba = be32toh(bp[i]);
+
+        if (child_lba == 0) {
+            continue;
+        }
+
+        bool isChildFreed;
+        if (level == 0) {
+            SfsAllocator_Deallocate(&fs->blockAllocator, child_lba);
+            *pDidTrim = true;
+            isChildFreed = true;
+        }
+        else {
+            const uint64_t childFirst = (i == firstIdx) ? first - (((uint64_t)firstIdx) << spanShift) : 0;
+            isChildFreed = trim_indirect(fs, child_lba, level - 1, childFirst, pDidTrim);
+        }
+
+        if (isChildFreed && !freeAll) {
+            bp[i] = 0;
+            isModified = true;
+        }
+    }
+
+    FSContainer_UnmapBlock(fsContainer, blk.token, (isModified) ? kWriteBlock_Deferred : kWriteBlock_None);
+
+    if (freeAll) {
+        SfsAllocator_Deallocate(&fs->blockAllocator, lba);
+        *pDidTrim = true;
+    }
+    return freeAll;
+}
+
 // Trims (shortens) the size of the file to the new (and smaller) size 'newLength'.
 // Note that this function may free blocks but it does not commit the changes to
 // the allocation bitmap to the disk and doesn't set the inode modification flags.
@@ -231,24 +326,18 @@ errno_t SfsFile_UnmapBlock(SfsFileRef _Nonnull _Locked self, SfsFileBlock* _Nonn
 // Returns true if at least one block was actually trimmed; false otherwise
 bool SfsFile_Trim(SfsFileRef _Nonnull _Locked self, off_t newLength)
 {
-    decl_try_err();
     SerenaFSRef fs = Inode_GetFilesystemAs(self, SerenaFS);
-    FSContainerRef fsContainer = Filesystem_GetContainer(fs);
-    const off_t oldLength = Inode_GetFileSize(self);
     sfs_bmap_t* bmap = &self->bmap;
-    sfs_bno_t bn_nlen;
-    ssize_t boff_nlen;
     bool didTrim = false;
 
-    SfsFile_ConvertOffset(self, newLength, &bn_nlen, &boff_nlen);
 
-
-    // Calculate the first FBA to discard
-    sfs_bno_t bn_first_to_discard = (boff_nlen > 0) ? bn_nlen + 1 : bn_nlen;
+    // Calculate the first fba to discard. Done in 64bit because the fba
+    // following the last block of a max sized file doesn't fit in a sfs_bno_t
+    const uint64_t first = ((uint64_t)newLength + fs->blockMask) >> fs->blockShift;
 
 
     // Trim the direct blocks
-    for (size_t bn = bn_first_to_discard; bn < kSFSDirectBlockPointersCount; bn++) {
+    for (uint64_t bn = first; bn < kSFSDirectBlockPointersCount; bn++) {
         if (bmap->direct[bn] > 0) {
             SfsAllocator_Deallocate(&fs->blockAllocator, be32toh(bmap->direct[bn]));
             bmap->direct[bn] = 0;
@@ -257,46 +346,21 @@ bool SfsFile_Trim(SfsFileRef _Nonnull _Locked self, off_t newLength)
     }
 
 
-    // Figure out whether indirect blocks need to be trimmed
-    const size_t bn_first_i0_to_discard = (bn_first_to_discard < kSFSDirectBlockPointersCount) ? 0 : bn_first_to_discard - kSFSDirectBlockPointersCount;
-    const bool is_i0_update = (bn_first_i0_to_discard > 0) ? true : false;
-    const blkno_t i0_lba = be32toh(bmap->indirect);
-    FSBlock blk = {0};
+    // Trim the indirect levels. 'base' is the first fba mapped by a level
+    uint64_t base = kSFSDirectBlockPointersCount;
 
-    if (i0_lba > 0 && !SfsAllocator_IsDataLba(&fs->blockAllocator, i0_lba)) {
-        // Damaged indirect block pointer. There's nothing we can free. Drop the
-        // pointer if the whole i0 level goes away
-        if (!is_i0_update) {
-            bmap->indirect = 0;
-            didTrim = true;
-        }
-    }
-    else if (i0_lba > 0) {
-        err = FSContainer_MapBlock(fsContainer, i0_lba, (is_i0_update) ? kMapBlock_Update : kMapBlock_ReadOnly, &blk);
-        
-        if (err == EOK) {
-            sfs_bno_t* i0_bmap = (sfs_bno_t*)blk.data;
+    for (int i = 0; i < kSFSIndirectBlockPointersCount; i++) {
+        const uint64_t cap = fs->indirectCapacity[i];
+        const blkno_t lba = be32toh(bmap->indirect[i]);
 
-            for (size_t bn = bn_first_i0_to_discard; bn < fs->indirectBlockEntryCount; bn++) {
-                if (i0_bmap[bn] > 0) {
-                    SfsAllocator_Deallocate(&fs->blockAllocator, be32toh(i0_bmap[bn]));
-                    if (is_i0_update) i0_bmap[bn] = 0;
-                    didTrim = true;
-                }
-            }
+        if (lba > 0 && first < base + cap) {
+            const uint64_t levelFirst = (first > base) ? first - base : 0;
 
-            if (is_i0_update) {
-                // We removed some of the i0 blocks
-                FSContainer_UnmapBlock(fsContainer, blk.token, kWriteBlock_Deferred);
-            }
-            else {
-                // We abandoned all of the i0 level. Free the indirect block too
-                FSContainer_UnmapBlock(fsContainer, blk.token, kWriteBlock_None);
-                SfsAllocator_Deallocate(&fs->blockAllocator, i0_lba);
-                bmap->indirect = 0;
-                didTrim = true;
+            if (trim_indirect(fs, lba, i, levelFirst, &didTrim)) {
+                bmap->indirect[i] = 0;
             }
         }
+        base += cap;
     }
 
     Inode_SetFileSize(self, newLength);

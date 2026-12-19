@@ -89,12 +89,6 @@ catch:
     return err;
 }
 
-#ifdef _WIN32
-#define MAX_FILE_SIZE   LONG_MAX
-#else
-#define MAX_FILE_SIZE   kSFSLimit_FileSizeMax
-#endif
-
 errno_t SfsRegularFile_write(SfsRegularFileRef _Nonnull _Locked self, off_t* _Nonnull pOffset, const void* _Nonnull buf, ssize_t nBytesToWrite, ssize_t* _Nonnull pOutBytesWritten)
 {
     decl_try_err();
@@ -114,11 +108,11 @@ errno_t SfsRegularFile_write(SfsRegularFileRef _Nonnull _Locked self, off_t* _No
 
     // Limit 'nBytesToWrite' to the maximum possible file size relative to 'offset'.
     if (nBytesToWrite > 0) {
-        if (offset >= MAX_FILE_SIZE) {
+        if (offset >= fs->maxFileSize) {
             throw(EFBIG);
         }
 
-        const off_t nAvailBytes = MAX_FILE_SIZE - offset;
+        const off_t nAvailBytes = fs->maxFileSize - offset;
         if (nAvailBytes <= (off_t)SSIZE_MAX && (ssize_t)nAvailBytes < nBytesToWrite) {
             nBytesToWrite = (ssize_t)nAvailBytes;
         }
@@ -187,6 +181,10 @@ errno_t SfsRegularFile_truncate(SfsRegularFileRef _Nonnull _Locked self, off_t l
 {
     decl_try_err();
     SerenaFSRef fs = Inode_GetFilesystemAs(self, SerenaFS);
+
+    if (length > fs->maxFileSize) {
+        return EFBIG;
+    }
 
     const off_t oldLength = Inode_GetFileSize(self);
     if (oldLength < length) {
