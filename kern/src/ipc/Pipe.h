@@ -12,11 +12,9 @@
 #include <stdbool.h>
 #include <ext/try.h>
 #include <kobj/Object.h>
+#include <kpi/pipe.h>
 #include <kpi/types.h>
 
-
-// Recommended pipe buffer size
-#define kPipe_DefaultBufferSize 256
 
 enum {
     kPipeEnd_Read,
@@ -53,9 +51,11 @@ extern errno_t Pipe_Read(PipeRef _Nonnull self, void* _Nonnull pBuffer, ssize_t 
 // Writes 'nBytesToWrite' bytes to the pipe. Blocks the caller until all bytes
 // have been written. Returns EPIPE if all read ends are closed before any byte
 // could be written. Returns the partial count if all read ends are closed after
-// some bytes have been written. If 'allowBlocking' is false then only as many
-// bytes are written as fit into the pipe; EAGAIN is returned if the pipe is
-// full and no byte could be written.
+// some bytes have been written. A write of at most PIPE_BUF bytes is atomic:
+// it is not interleaved with data from other writers. If 'allowBlocking' is
+// false then only as many bytes are written as fit into the pipe; EAGAIN is
+// returned if no byte could be written. An atomic write is either done
+// completely or not at all (EAGAIN) in this case.
 extern errno_t Pipe_Write(PipeRef _Nonnull self, const void* _Nonnull pBytes, ssize_t nBytesToWrite, bool allowBlocking, ssize_t* _Nonnull nOutBytesWritten);
 
 #endif /* Pipe_h */

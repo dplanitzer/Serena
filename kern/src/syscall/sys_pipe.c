@@ -21,7 +21,7 @@ SYSCALL_1(pipe_create, int* _Nonnull fds)
     bool needsUnlock = false;
     bool rdAdopted = false;
 
-    try(Pipe_Create(kPipe_DefaultBufferSize, &pPipe));
+    try(Pipe_Create(PIPE_BUF, &pPipe));
     try(PipeHandler_Create(pPipe, O_RDONLY, &rdHnd));
     try(PipeHandler_Create(pPipe, O_WRONLY, &wrHnd));
 

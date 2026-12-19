@@ -14,6 +14,10 @@
 // POSIX: PATH_MAX, NAME_MAX, etc
 #include <kpi/syslimits.h>
 #endif
+#if defined(_POSIX_SOURCE) || defined(__SERENA__)
+// POSIX: PIPE_BUF
+#include <kpi/pipe.h>
+#endif
 
 #define BOOL_WIDTH  1
 

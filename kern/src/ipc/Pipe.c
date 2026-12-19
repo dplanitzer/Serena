@@ -27,20 +27,22 @@ final_class_ivars(Pipe, Object,
 
 
 
-// Creates a pipe with the given buffer size.
+// Creates a pipe with the given buffer size. The buffer is at least PIPE_BUF
+// bytes big because an atomic write of up to PIPE_BUF bytes must fit into the
+// pipe as a whole.
 errno_t Pipe_Create(size_t bufferSize, PipeRef _Nullable * _Nonnull pOutPipe)
 {
     decl_try_err();
     PipeRef self;
 
     try(Object_Create(class(Pipe), 0, (void**)&self));
-    
+
     mtx_init(&self->mtx);
     cnd_init(&self->reader);
     cnd_init(&self->writer);
     self->readerCount = 0;
     self->writerCount = 0;
-    try(cbuf_init(&self->buffer, __max(bufferSize, 1)));
+    try(cbuf_init(&self->buffer, __max(bufferSize, PIPE_BUF)));
 
     *pOutPipe = self;
     return EOK;
@@ -185,10 +187,15 @@ errno_t Pipe_Write(PipeRef _Nonnull self, const void* _Nonnull pBytes, ssize_t n
 {
     decl_try_err();
     ssize_t nBytesWritten = 0;
+    // A write of at most PIPE_BUF bytes is atomic: its data is not interleaved
+    // with data from other writers. Such a write is done in one go once the
+    // pipe has enough space for all of it. The pipe buffer is at least PIPE_BUF
+    // bytes big (see Pipe_Create()).
+    const bool isAtomic = (nBytesToWrite <= PIPE_BUF) ? true : false;
 
     if (nBytesToWrite > 0) {
         mtx_lock(&self->mtx);
-        
+
         for (;;) {
             // Nobody can ever read the data if all read ends are closed. Check
             // this before every write and after every wait, not just when the
@@ -198,22 +205,27 @@ errno_t Pipe_Write(PipeRef _Nonnull self, const void* _Nonnull pBytes, ssize_t n
                 break;
             }
 
-            const size_t nChunkSize = cbuf_puts(&self->buffer, &((const char*)pBytes)[nBytesWritten], nBytesToWrite - nBytesWritten);
-            if (nChunkSize > 0) {
-                nBytesWritten += nChunkSize;
+            if (!isAtomic || cbuf_writable(&self->buffer) >= (size_t)nBytesToWrite) {
+                const size_t nChunkSize = cbuf_puts(&self->buffer, &((const char*)pBytes)[nBytesWritten], nBytesToWrite - nBytesWritten);
 
-                // Wake readers which are waiting for data. Do this right away
-                // and not just at the end so that they can consume the data
-                // while we may have to wait for more space in the pipe.
-                cnd_broadcast(&self->reader);
+                if (nChunkSize > 0) {
+                    nBytesWritten += nChunkSize;
 
-                if (nBytesWritten == nBytesToWrite) {
-                    break;
+                    // Wake readers which are waiting for data. Do this right away
+                    // and not just at the end so that they can consume the data
+                    // while we may have to wait for more space in the pipe.
+                    cnd_broadcast(&self->reader);
+
+                    if (nBytesWritten == nBytesToWrite) {
+                        break;
+                    }
                 }
             }
 
-            // The pipe is full. cbuf_puts() copies as much as fits, so a
-            // partial chunk means that there is no space left.
+            // The pipe doesn't have enough space. cbuf_puts() copies as much
+            // as fits, so a partial chunk means that there is no space left.
+            // An atomic write gets here without writing anything if the pipe
+            // can not take all of its data right now.
             if (allowBlocking) {
                 // Wait for a reader to make space available
                 if ((err = cnd_wait_abortable(&self->writer, &self->mtx)) != EOK) {
