@@ -302,7 +302,7 @@ errno_t SerenaFS_move(SerenaFSRef _Nonnull self, InodeRef _Nonnull _Locked pNode
     // stays meaningful while we are busy executing the move.
     mtx_lock(&self->moveLock);
 
-    if (isMovingDir && SfsDirectory_IsAncestorOf(pNode, pSrcDir, pDstDir)) {
+    if (isMovingDir && SfsDirectory_IsAncestorOf(pNode, pDstDir)) {
         // oldpath is an ancestor of newpath (Don't allow moving a directory inside of itself)
         throw(EINVAL);
     }

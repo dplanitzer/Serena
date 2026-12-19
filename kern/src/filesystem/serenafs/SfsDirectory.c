@@ -167,7 +167,14 @@ bool SfsDirectory_IsNotEmpty(InodeRef _Nonnull _Locked self)
 
 // Returns true if the function can establish that 'pDir' is a subdirectory of
 // 'pAncestorDir' or that it is in fact 'pAncestorDir' itself.
-bool SfsDirectory_IsAncestorOf(InodeRef _Nonnull _Locked pAncestorDir, InodeRef _Nonnull _Locked pGrandAncestorDir, InodeRef _Nonnull _Locked pDir)
+// Must be called with the filesystem's 'moveLock' held. We walk up the parent
+// chain of 'pDir' without locking the directories along the way: locking them
+// would lock a child before its parent, which is the opposite of the order
+// everyone else uses and could deadlock (eg with an unlink of an ancestor
+// directory). Reading the parent id without holding the inode lock is safe
+// because the parent id of an existing node only changes in SerenaFS_move()
+// and that function runs with the 'moveLock' held.
+bool SfsDirectory_IsAncestorOf(InodeRef _Nonnull _Locked pAncestorDir, InodeRef _Nonnull _Locked pDir)
 {
     SerenaFSRef fs = Inode_GetFilesystemAs(pAncestorDir, SerenaFS);
     InodeRef pCurDir = Inode_Reacquire(pDir);
@@ -175,25 +182,19 @@ bool SfsDirectory_IsAncestorOf(InodeRef _Nonnull _Locked pAncestorDir, InodeRef 
 
     while (true) {
         InodeRef pParentDir = NULL;
-        bool didLock = false;
 
         if (Inode_Equals(pCurDir, pAncestorDir)) {
             r = true;
             break;
         }
 
-        if (pCurDir != pDir && pCurDir != pAncestorDir && pCurDir != pGrandAncestorDir) {
-            Inode_Lock(pCurDir);
-            didLock = true;
-        }
-        const errno_t err = Filesystem_AcquireParentNode(fs, pCurDir, &pParentDir);
-        if (didLock) {
-            Inode_Unlock(pCurDir);
+        const ino_t pnid = Inode_GetParentId(pCurDir);
+        if (pnid == 0 || pnid == Inode_GetId(pCurDir)) {
+            // Hit the root directory
+            break;
         }
 
-        if (err != EOK || Inode_Equals(pCurDir, pParentDir)) {
-            // Hit the root directory or encountered an error
-            Inode_Relinquish(pParentDir);
+        if (Filesystem_AcquireNodeWithId((FilesystemRef)fs, pnid, &pParentDir) != EOK) {
             break;
         }
 
@@ -201,7 +202,6 @@ bool SfsDirectory_IsAncestorOf(InodeRef _Nonnull _Locked pAncestorDir, InodeRef 
         pCurDir = pParentDir;
     }
 
-catch:
     Inode_Relinquish(pCurDir);
     return r;
 }
