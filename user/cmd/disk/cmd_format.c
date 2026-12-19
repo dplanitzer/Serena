@@ -15,6 +15,7 @@
 #include <time.h>
 #include <serena/disk.h>
 #include <serena/fd.h>
+#include <kpi/sefs_format.h>
 
 
 static errno_t block_write(intptr_t fd, const void* _Nonnull buf, blkno_t blockAddr, size_t blockSize)
@@ -95,6 +96,13 @@ int cmd_format(bool bQuick, fs_perms_t rootDirPerms, uid_t rootDirUid, gid_t roo
         }
     }
 
+    // The kernel can only mount a disk whose sector size divides the block
+    // size. A block then covers 'kSFSBlockSize / sectorSize' sectors.
+    if (r == 0 && (info.sectorSize == 0 || info.sectorSize > kSFSBlockSize || (kSFSBlockSize % info.sectorSize) != 0)) {
+        errno = ENOTSUP;
+        r = -1;
+    }
+
     if (r == 0) {
         nanotime_t now;
 
@@ -103,7 +111,7 @@ int cmd_format(bool bQuick, fs_perms_t rootDirPerms, uid_t rootDirUid, gid_t roo
         now.tv_nsec = 0;
 
         puts("Initializing filesystem...");
-        const errno_t err = sefs_init((intptr_t)fp, block_write, info.sectorsPerTrack * info.heads * info.cylinders, info.sectorSize, &now, rootDirUid, rootDirGid, rootDirPerms, label);
+        const errno_t err = sefs_init((intptr_t)fp, block_write, info.sectorsPerDisk / (kSFSBlockSize / info.sectorSize), kSFSBlockSize, &now, rootDirUid, rootDirGid, rootDirPerms, label);
         if (err != EOK) {
             errno = err;
             r = -1;

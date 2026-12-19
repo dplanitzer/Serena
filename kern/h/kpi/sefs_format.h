@@ -69,6 +69,7 @@ enum {
 enum {
     kSFSVolume_HeaderBno = 0,
     kSFSVolume_MinBlockSize = 512,
+    kSFSBlockSize = 512,            // Block size of a SerenaFS volume. The kernel accesses volumes through its disk cache which uses this block size. Volumes must be formatted with it
     kSFSVolume_MinBlockCount = 4,   // Need space for at least 1 volume header block + 1 allocation bitmap block + 1 root dir inode + 1 root dir content block
 };
 

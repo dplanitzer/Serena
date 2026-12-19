@@ -22,6 +22,7 @@
 #include <kern/kernlib.h>
 #include <kern/log.h>
 #include <kpi/filesystem.h>
+#include <kpi/sefs_format.h>
 #include <process/kerneld.h>
 #include <process/ProcessManager.h>
 #include <sched/mtx.h>
@@ -34,7 +35,7 @@
 
 
 // Size of a disk cache block in bytes
-#define DISK_CACHE_BLOCK_SIZE       512
+#define DISK_CACHE_BLOCK_SIZE       kSFSBlockSize   // SerenaFS volumes are formatted with this block size
 
 // Percentage of the motherboard RAM that the disk cache may use for block data
 #define DISK_CACHE_RAM_PERCENTAGE   10

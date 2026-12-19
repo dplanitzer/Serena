@@ -12,6 +12,7 @@
 #include "sefs_init.h"
 #include <filesystem/FSBlock.h>
 #include <filesystem/FSUtilities.h>
+#include <kpi/sefs_format.h>
 #include <errno.h>
 #include <stdbool.h>
 #include <stdlib.h>
@@ -105,6 +106,13 @@ int dd_format_disk(dd_disk_t disk, const char* fsType, const char* label, fs_per
     nanotime_t now;
 
     if (strcmp(fsType, "sefs")) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    // The Serena kernel can only mount a SerenaFS volume whose block size is
+    // the same as the block size of its disk cache
+    if (FSContainer_GetBlockSize(disk->fsContainer) != kSFSBlockSize) {
         errno = EINVAL;
         return -1;
     }

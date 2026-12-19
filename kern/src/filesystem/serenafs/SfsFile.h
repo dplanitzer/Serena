@@ -22,7 +22,7 @@ extern fs_ftype_t SfsFileTypeFromIType(sfs_itype_t itype);
 ((__fsperms) & 0777)
 
 #define SfsFsPermsFromPermissions(__perm) \
-(__perm)
+((__perm) & 0777)
 
 
 typedef struct SfsFileBlock {
