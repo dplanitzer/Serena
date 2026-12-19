@@ -56,10 +56,10 @@ open_class_funcs(Handler, Object,
     // than request. The actual number of bytes read is returned in 'nOutBytesRead'.
     // If 0 is returned then the channel contains no more data. This is also known
     // as the end-of-file condition. If an error is encountered then a suitable
-    // error code is returned and 'nOutBytesRead' is set to 0. An error condition
-    // is only returned if a channel can not read at least one byte. If it can read
-    // at least one byte then the number of bytes successfully read is returned
-    // and no error code.
+    // error code is returned and the value of 'nOutBytesRead' is undefined. The
+    // caller must not use it. An error condition is only returned if a channel
+    // can not read at least one byte. If it can read at least one byte then the
+    // number of bytes successfully read is returned and no error code.
     errno_t (*read)(void* _Nonnull self, void* _Nonnull pBuffer, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead);
 
     // Writes up to 'nBytesToWrite' bytes to the handler. Works similar to

@@ -36,7 +36,6 @@ errno_t InodeHandler_read(InodeHandlerRef _Nonnull _Locked self, void* _Nonnull 
     const fd_flags_t flags = Handler_GetFlags(self);
 
     if ((flags & O_RDONLY) == 0) {
-        *nOutBytesRead = 0;
         return EBADF;
     }
 
@@ -55,7 +54,6 @@ errno_t InodeHandler_write(InodeHandlerRef _Nonnull _Locked self, const void* _N
     off_t offset;
 
     if ((flags & O_WRONLY) == 0) {
-        *nOutBytesWritten = 0;
         return EBADF;
     }
 

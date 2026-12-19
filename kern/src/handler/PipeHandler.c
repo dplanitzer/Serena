@@ -48,7 +48,6 @@ errno_t PipeHandler_read(PipeHandlerRef _Nonnull _Locked self, void* _Nonnull pB
     const fd_flags_t flags = Handler_GetFlags(self);
 
     if ((flags & O_RDONLY) == 0) {
-        *nOutBytesRead = 0;
         return EBADF;
     }
 
@@ -61,7 +60,6 @@ errno_t PipeHandler_write(PipeHandlerRef _Nonnull _Locked self, const void* _Non
     const fd_flags_t flags = Handler_GetFlags(self);
     
     if ((flags & O_WRONLY) == 0) {
-        *nOutBytesWritten = 0;
         return EBADF;
     }
 
