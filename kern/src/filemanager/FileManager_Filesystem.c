@@ -161,12 +161,15 @@ errno_t FileManager_Unmount(FileManagerRef _Nonnull self, const char* _Nonnull a
     try(FileHierarchy_AcquireNodeForPath(self->fileHierarchy, kPathResolution_Target, atDirPath, self->rootDirectory, self->workingDirectory, self->ruid, self->rgid, &rp_atDir));
 
 
-    // Detach the filesystem. Note that this call consumes rp_atDir.inode
-    try(FileHierarchy_DetachFilesystemAt(self->fileHierarchy, rp_atDir.inode, forced));
+    // Detach the filesystem. Note that this call consumes rp_atDir.inode, no
+    // matter whether it succeeds or fails
+    InodeRef atDir = rp_atDir.inode;
+    rp_atDir.inode = NULL;
+    err = FileHierarchy_DetachFilesystemAt(self->fileHierarchy, atDir, forced);
 
 catch:
-
-return err;
+    ResolvedPath_Deinit(&rp_atDir);
+    return err;
 }
 
 errno_t FileManager_GetPathForDriver(FileManagerRef _Nonnull self, IODriverRef _Nonnull driver, char* _Nonnull buf, size_t bufSize)

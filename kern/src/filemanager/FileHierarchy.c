@@ -385,7 +385,8 @@ static void destroy_key_collection(deque_t* _Nonnull keys)
 
 // Detaches the filesystem who's directory 'dir' is attached to another filesystem.
 // The detachment will fail if the filesystem which is attached to 'dir' hosts
-// other attached filesystems or if it still has inodes in use.
+// other attached filesystems or if it still has inodes in use (EBUSY). 'dir'
+// is consumed in any case.
 // XXX 'forced' is ignored for now. A forced detach would have to recursively
 // XXX stop and deregister all nested filesystems and it would have to revoke
 // XXX all inodes that are still in use. Neither is supported yet.
@@ -423,39 +424,42 @@ errno_t FileHierarchy_DetachFilesystemAt(FileHierarchyRef _Nonnull self, InodeRe
 
 
     // Drop what should be the last inode reference on the filesystem and then
-    // try to stop it. This may fail with an EBUSY if someone else still has
-    // inodes acquired. Note that the FS manager never stops catalog filesystems.
+    // try to stop it. This fails with an EBUSY if someone else still has
+    // inodes acquired. The filesystem stays attached and usable in this case.
+    // Note that the FS manager never stops catalog filesystems.
     Inode_Relinquish(dir);
+    dir = NULL;
 #ifndef __DISKIMAGE__
     if (!instanceof(fs, KernFS)) {
-        err = Filesystem_Stop(fs, false);
+        if (Filesystem_Stop(fs, false) == EBUSY) {
+            throw(EBUSY);
+        }
     }
 #endif
 
-    if (err != EBUSY) {
-        atFsNode = atNode->attachingFsNode;
-        deque_remove(&atFsNode->attachmentPoints, &atNode->sibling);
-        _FileHierarchy_CollectKeysForAtNode(self, atNode, &keys);
-    }
+    atFsNode = atNode->attachingFsNode;
+    deque_remove(&atFsNode->attachmentPoints, &atNode->sibling);
+    _FileHierarchy_CollectKeysForAtNode(self, atNode, &keys);
 
     try_bang(rwmtx_unlock(&self->lock));
 
     // Now that we've dropped the lock, do the time consuming stuff (disbanding
     // an FS may push data to the disk and block for a while).
-    if (err != EBUSY) {
 #ifndef __DISKIMAGE__
     if (!instanceof(fs, KernFS)) {
         FilesystemManager_DeregisterFilesystem(gFilesystemManager, fs);
     }
 #endif
-        destroy_key_collection(&keys);
-        destroy_atnode(atNode);
-    }
+    destroy_key_collection(&keys);
+    destroy_atnode(atNode);
 
     return EOK;
 
 catch:
     try_bang(rwmtx_unlock(&self->lock));
+
+    // 'dir' is consumed no matter whether we succeed or fail
+    Inode_Relinquish(dir);
     return err;
 }
 
