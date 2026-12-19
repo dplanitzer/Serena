@@ -13,6 +13,7 @@
 #include <filesystem/FSUtilities.h>
 #include <filesystem/kernfs/KernFS.h>
 #include <kpi/uid.h>
+#include <sched/mtx.h>
 #include <sched/rwmtx.h>
 #include <security/perm_check.h>
 
@@ -71,6 +72,7 @@ typedef struct FHKey {
 
 final_class_ivars(FileHierarchy, Object,
     rwmtx_t             lock;
+    mtx_t               renameLock;     // Serializes all rename/move operations
     FsNode* _Nonnull    root;
     InodeRef _Nonnull   rootDirectory;
     deque_t             hashChain[HASH_CHAINS_COUNT];   // Chains of FHKey
@@ -196,6 +198,7 @@ errno_t FileHierarchy_Create(FilesystemRef _Nonnull rootFS, FileHierarchyRef _Nu
 
     try(Object_Create(class(FileHierarchy), 0, (void**)&self));
     rwmtx_init(&self->lock);
+    mtx_init(&self->renameLock);
 
     try(Filesystem_AcquireRootDirectory(rootFS, &self->rootDirectory));
     try(create_fsnode(rootFS, &self->root));
@@ -221,6 +224,7 @@ void FileHierarchy_deinit(FileHierarchyRef _Nullable self)
         self->root = NULL;
     }
 
+    mtx_deinit(&self->renameLock);
     rwmtx_deinit(&self->lock);
 }
 
@@ -478,6 +482,19 @@ catch:
     // 'dir' is consumed no matter whether we succeed or fail
     Inode_Relinquish(dir);
     return err;
+}
+
+// Locks/unlocks the rename lock. All operations that may change the parent of a
+// node (rename and move) must hold this lock. This guarantees that the ancestor
+// relationship between two directories can not change while the lock is held.
+void FileHierarchy_LockRename(FileHierarchyRef _Nonnull self)
+{
+    mtx_lock(&self->renameLock);
+}
+
+void FileHierarchy_UnlockRename(FileHierarchyRef _Nonnull self)
+{
+    mtx_unlock(&self->renameLock);
 }
 
 // Returns true if the given (directory) inode is an attachment point for another

@@ -61,6 +61,12 @@ extern errno_t FileHierarchy_AttachFilesystem(FileHierarchyRef _Nonnull self, Fi
 // supported yet).
 extern errno_t FileHierarchy_DetachFilesystemAt(FileHierarchyRef _Nonnull self, InodeRef _Consuming _Nonnull dir, bool forced);
 
+// Locks/unlocks the rename lock. All operations that may change the parent of a
+// node (rename and move) must hold this lock. This guarantees that the ancestor
+// relationship between two directories can not change while the lock is held.
+extern void FileHierarchy_LockRename(FileHierarchyRef _Nonnull self);
+extern void FileHierarchy_UnlockRename(FileHierarchyRef _Nonnull self);
+
 // Returns true if the given (directory) inode is an attachment point for another
 // filesystem.
 extern bool FileHierarchy_IsAttachmentPoint(FileHierarchyRef _Nonnull self, InodeRef _Nonnull inode);

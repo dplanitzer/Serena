@@ -407,11 +407,55 @@ static void iunlock_ordered_all(InodeRef _Nonnull ipp[4], int* _Nonnull pCount)
     *pCount = 0;
 }
 
+// Returns true if 'dir' is the directory 'node' or an ancestor of 'node'. Both
+// must belong to the same filesystem. The caller must hold the rename lock: the
+// parent of a node can only change while the rename lock is held. So it is safe
+// to follow the parent links without holding the inode locks.
+static bool is_same_or_ancestor_of(InodeRef _Nonnull dir, InodeRef _Nonnull node)
+{
+    InodeRef pCurDir = Inode_Reacquire(node);
+    bool r = false;
+
+    for (;;) {
+        InodeRef pParentDir = NULL;
+
+        if (Inode_Equals(pCurDir, dir)) {
+            r = true;
+            break;
+        }
+
+        if (Filesystem_AcquireParentNode(Inode_GetFilesystem(pCurDir), pCurDir, &pParentDir) != EOK) {
+            break;
+        }
+        if (Inode_Equals(pParentDir, pCurDir)) {
+            // Reached the root directory of the filesystem
+            Inode_Relinquish(pParentDir);
+            break;
+        }
+
+        Inode_Relinquish(pCurDir);
+        pCurDir = pParentDir;
+    }
+
+    Inode_Relinquish(pCurDir);
+    return r;
+}
+
 // Renames the file or directory at 'oldPath' to the new location 'newPath'.
+// The rename lock serializes all renames. Inodes are locked in this order to
+// stay compatible with path resolution, create and unlink (directory before
+// its descendants): the parent directory that is an ancestor of the other one
+// first (if any), then the other parent directory, then the source node, then
+// the destination node. Everything is validated before the first change.
+// XXX Replacing an existing destination isn't atomic: the destination is
+// XXX unlinked before the source is moved. A failure of the move (e.g. the
+// XXX disk is full) loses the destination. Fixing this requires a filesystem
+// XXX move operation that replaces the destination entry in place.
 errno_t FileManager_Rename(FileManagerRef _Nonnull self, const char* oldPath, const char* newPath)
 {
     decl_try_err();
-    ResolvedPath or, nr;
+    ResolvedPath or = {NULL};
+    ResolvedPath nr = {NULL};
     DirectoryEntryInsertionHint dih;
     InodeRef oldDir = NULL;
     InodeRef oldNode = NULL;
@@ -419,7 +463,7 @@ errno_t FileManager_Rename(FileManagerRef _Nonnull self, const char* oldPath, co
     InodeRef newNode = NULL;
     InodeRef lockedNodes[4];
     int lockedNodeCount = 0;
-    bool isMove = false;
+    bool hasRenameLock = false;
 
     try(FileHierarchy_AcquireNodeForPath(self->fileHierarchy, kPathResolution_PredecessorOfTarget, oldPath, self->rootDirectory, self->workingDirectory, self->ruid, self->rgid, &or));
     try(FileHierarchy_AcquireNodeForPath(self->fileHierarchy, kPathResolution_PredecessorOfTarget, newPath, self->rootDirectory, self->workingDirectory, self->ruid, self->rgid, &nr));
@@ -439,43 +483,83 @@ errno_t FileManager_Rename(FileManagerRef _Nonnull self, const char* oldPath, co
     }
 
 
-    // Lock the source and destination parents and figure out whether they are
-    // the same
     oldDir = or.inode;
     or.inode = NULL;
-    ilock_ordered(oldDir, lockedNodes, &lockedNodeCount);
-
     newDir = nr.inode;
     nr.inode = NULL;
-    if (!Inode_Equals(oldDir, newDir)) {
-        ilock_ordered(newDir, lockedNodes, &lockedNodeCount);
-        isMove = true;
-    }
+    const bool isMove = !Inode_Equals(oldDir, newDir);
 
 
-    // newpath and oldpath have to be in the same filesystem
+    // newpath and oldpath have to be in the same filesystem. Check this before
+    // we lock anything. The filesystem of an inode never changes.
     if (Inode_GetFilesystem(oldDir) != Inode_GetFilesystem(newDir)) {
         throw(EXDEV);
+    }
+    FilesystemRef fs = Inode_GetFilesystem(oldDir);
+
+
+    FileHierarchy_LockRename(self->fileHierarchy);
+    hasRenameLock = true;
+
+
+    // Lock the source and destination parents. An ancestor is locked before its
+    // descendants.
+    if (isMove && is_same_or_ancestor_of(newDir, oldDir)) {
+        ilock_ordered(newDir, lockedNodes, &lockedNodeCount);
+        ilock_ordered(oldDir, lockedNodes, &lockedNodeCount);
+    }
+    else {
+        ilock_ordered(oldDir, lockedNodes, &lockedNodeCount);
+        if (isMove) {
+            ilock_ordered(newDir, lockedNodes, &lockedNodeCount);
+        }
     }
 
 
     // Get the source node. It must exist
-    try(Filesystem_AcquireNodeForName(Inode_GetFilesystem(oldDir), oldDir, oldName, NULL, &oldNode));
-    ilock_ordered(oldNode, lockedNodes, &lockedNodeCount);
+    try(Filesystem_AcquireNodeForName(fs, oldDir, oldName, NULL, &oldNode));
+
+
+    // A directory can not be moved into itself or one of its descendants
+    if (isMove && Inode_IsDirectory(oldNode) && is_same_or_ancestor_of(oldNode, newDir)) {
+        throw(EINVAL);
+    }
 
 
     // The destination may exist
-    err = Filesystem_AcquireNodeForName(Inode_GetFilesystem(newDir), newDir, newName, &dih, &newNode);
+    err = Filesystem_AcquireNodeForName(fs, newDir, newName, &dih, &newNode);
     if (err != EOK && err != ENOENT) {
         throw(err);
     }
-    if (err == EOK) {
+    err = EOK;
+
+    if (newNode) {
         if (Inode_Equals(oldNode, newNode)) {
             // Source and destination nodes are the same nodes -> do nothing
-            err = EOK;
             goto catch;
         }
 
+        // A directory can only replace a directory and a non-directory can
+        // only replace a non-directory
+        if (Inode_IsDirectory(oldNode) && !Inode_IsDirectory(newNode)) {
+            throw(ENOTDIR);
+        }
+        if (!Inode_IsDirectory(oldNode) && Inode_IsDirectory(newNode)) {
+            throw(EISDIR);
+        }
+
+        // The destination can not be an ancestor of the source. It wouldn't be
+        // empty.
+        if (Inode_IsDirectory(newNode) && is_same_or_ancestor_of(newNode, oldDir)) {
+            throw(EBUSY);
+        }
+    }
+
+
+    // Lock the source and destination nodes. Neither of them is an ancestor of
+    // the other one or of the parent directories at this point.
+    ilock_ordered(oldNode, lockedNodes, &lockedNodeCount);
+    if (newNode) {
         ilock_ordered(newNode, lockedNodes, &lockedNodeCount);
     }
 
@@ -484,34 +568,38 @@ errno_t FileManager_Rename(FileManagerRef _Nonnull self, const char* oldPath, co
     if (FileHierarchy_IsAttachmentPoint(self->fileHierarchy, oldNode)) {
         throw(EBUSY);
     }
-    if (newNode != NULL && FileHierarchy_IsAttachmentPoint(self->fileHierarchy, newNode)) {
+    if (newNode && FileHierarchy_IsAttachmentPoint(self->fileHierarchy, newNode)) {
         throw(EBUSY);
     }
 
 
     // Make sure that the parent directories are writeable
     try(perm_check_node_access(oldDir, self->ruid, self->rgid, W_OK));
-    if (oldDir != newDir) {
+    if (isMove) {
         try(perm_check_node_access(newDir, self->ruid, self->rgid, W_OK));
     }
 
 
-    // Remove the destination node if it exists
+    // Remove the destination node if it exists. This fails without changing
+    // anything if the destination is a non-empty directory.
     if (newNode) {
-        try(Filesystem_Unlink(Inode_GetFilesystem(newNode), newNode, newDir));
+        try(Filesystem_Unlink(fs, newNode, newDir));
     }
 
 
     // Do the move or rename
     if (isMove) {
-        err = Filesystem_Move(Inode_GetFilesystem(oldNode), oldNode, oldDir, newDir, newName, self->ruid, self->rgid, &dih);
+        err = Filesystem_Move(fs, oldNode, oldDir, newDir, newName, self->ruid, self->rgid, &dih);
     }
     else {
-        err = Filesystem_Rename(Inode_GetFilesystem(oldNode), oldNode, oldDir, newName, self->ruid, self->rgid);
+        err = Filesystem_Rename(fs, oldNode, oldDir, newName, self->ruid, self->rgid);
     }
 
 catch:
     iunlock_ordered_all(lockedNodes, &lockedNodeCount);
+    if (hasRenameLock) {
+        FileHierarchy_UnlockRename(self->fileHierarchy);
+    }
 
     Inode_Relinquish(newNode);
     Inode_Relinquish(newDir);
