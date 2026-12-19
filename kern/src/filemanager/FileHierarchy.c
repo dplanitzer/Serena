@@ -337,6 +337,23 @@ errno_t FileHierarchy_AttachFilesystem(FileHierarchyRef _Nonnull self, Filesyste
         throw(EBUSY);
     }
 
+
+    // Make sure that 'atDir' isn't the root directory of the file hierarchy or
+    // the root directory of an attached filesystem. A path walk never checks
+    // whether its start directory or the root directory of an attached
+    // filesystem is a mount point. A filesystem attached there would neither be
+    // reachable nor could it be detached again.
+    if (Inode_Equals(atDir, self->rootDirectory)
+        || _FileHierarchy_GetAtNode(self, atDir, kKeyType_Uplink) != NULL) {
+        throw(EBUSY);
+    }
+
+
+    // Make sure that 'fs' isn't already attached somewhere in our file hierarchy
+    if (_FileHierarchy_GetFsNode(self, Filesystem_GetId(fs)) != NULL) {
+        throw(EBUSY);
+    }
+
     try(create_atnode(atFsNode, atDir, fs, &atNode));
     try(create_key(Filesystem_GetId(fs), atNode->attachedDirectoryId, kKeyType_Uplink, atNode, &upKey));
     try(create_key(Inode_GetFilesystemId(atDir), Inode_GetId(atDir), kKeyType_Downlink, atNode, &downKey));
