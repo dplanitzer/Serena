@@ -86,6 +86,11 @@ errno_t FileManager_CreateFile(FileManagerRef _Nonnull self, const char* _Nonnul
     }
 
 
+    // We must have search permission for the parent directory in order to
+    // look up the last path component
+    try(perm_check_node_access(dir, self->ruid, self->rgid, X_OK));
+
+
     // The last path component must not exist
     err = Filesystem_AcquireNodeForName(pFS, dir, name, &dih, &ip);
 
@@ -338,7 +343,9 @@ errno_t FileManager_Unlink(FileManagerRef _Nonnull self, const char* _Nonnull pa
     }
 
 
-    // Figure out what the target node is
+    // Figure out what the target node is. We must have search permission for
+    // the parent directory in order to look it up
+    try(perm_check_node_access(dir, self->ruid, self->rgid, X_OK));
     try(Filesystem_AcquireNodeForName(Inode_GetFilesystem(dir), dir, name, NULL, &target));
     Inode_Lock(target);
 
@@ -532,6 +539,14 @@ errno_t FileManager_Rename(FileManagerRef _Nonnull self, const char* oldPath, co
         if (isMove) {
             ilock_ordered(newDir, lockedNodes, &lockedNodeCount);
         }
+    }
+
+
+    // We must have search permission for both parent directories in order to
+    // look up the source and the destination
+    try(perm_check_node_access(oldDir, self->ruid, self->rgid, X_OK));
+    if (isMove) {
+        try(perm_check_node_access(newDir, self->ruid, self->rgid, X_OK));
     }
 
 

@@ -94,7 +94,12 @@ errno_t FileManager_CreateDirectory(FileManagerRef _Nonnull self, const char* _N
     // Create the new directory and add it to the parent directory if it doesn't
     // exist; otherwise error out
     Inode_Lock(r.inode);
-    err = Filesystem_AcquireNodeForName(Inode_GetFilesystem(r.inode), r.inode, dirName, &dih, NULL);
+    // We must have search permission for the parent directory in order to look
+    // up the new directory name
+    err = perm_check_node_access(r.inode, self->ruid, self->rgid, X_OK);
+    if (err == EOK) {
+        err = Filesystem_AcquireNodeForName(Inode_GetFilesystem(r.inode), r.inode, dirName, &dih, NULL);
+    }
     if (err == ENOENT) {
         // We must have write permissions for the parent directory
         err = perm_check_node_access(r.inode, self->ruid, self->rgid, W_OK);

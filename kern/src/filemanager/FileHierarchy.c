@@ -913,7 +913,9 @@ errno_t FileHierarchy_AcquireNodeForPath(FileHierarchyRef _Nonnull self, PathRes
         }
 
         if (pc.count == 1 && pc.name[0] == '.') {
-            // pCurNode does not change
+            // pCurNode does not change. Looking up '.' requires search
+            // permission like any other lookup in the directory
+            try(perm_check_node_access(pCurNode, uid, gid, X_OK));
             continue;
         }
         else if (pc.count == 2 && pc.name[0] == '.' && pc.name[1] == '.') {
