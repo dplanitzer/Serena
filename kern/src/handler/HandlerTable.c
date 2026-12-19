@@ -73,10 +73,13 @@ static errno_t _ensure_fd_slot_exists(HandlerTable* _Nonnull _Locked self, int f
 static errno_t _alloc_fd_slot(HandlerTable* _Nonnull _Locked self, int min_fd, int* _Nonnull out_fd)
 {
     decl_try_err();
-    int new_fd = -1;
 
     do {
-        for (int i = min_fd; i < self->table_size; i++) {
+        // The table may be bigger than _FDNO_MAX + 1 slots because it grows in
+        // whole pages. Never hand out a descriptor above _FDNO_MAX.
+        const int last_fd = __min(self->table_size - 1, _FDNO_MAX);
+
+        for (int i = min_fd; i <= last_fd; i++) {
             if (self->table[i] == NULL) {
                 *out_fd = i;
                 self->max_fd_num = __max(self->max_fd_num, i);
@@ -84,7 +87,10 @@ static errno_t _alloc_fd_slot(HandlerTable* _Nonnull _Locked self, int min_fd, i
             }
         }
 
-        err = _ensure_fd_slot_exists(self, self->table_size);
+        if (self->table_size > _FDNO_MAX) {
+            return EMFILE;
+        }
+        err = _ensure_fd_slot_exists(self, __max(min_fd, self->table_size));
     } while (err == EOK);
 
     return err;
@@ -175,7 +181,7 @@ errno_t HandlerTable_DupHandlerTo(HandlerTable* _Nonnull self, int fd, HandlerTa
     if (fd < 0 || fd > self->max_fd_num || self->table[fd] == NULL) {
         throw(EBADF);
     }
-    if (target_fd < 0) {
+    if (target_fd < 0 || target_fd > _FDNO_MAX) {
         throw(EBADF);
     }
 
