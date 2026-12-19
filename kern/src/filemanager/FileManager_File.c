@@ -287,8 +287,11 @@ errno_t FileManager_TruncateFile(FileManagerRef _Nonnull self, const char* _Nonn
                 err = Inode_Truncate(r.inode, length);
             }
         }
-        else {
+        else if (Inode_IsDirectory(r.inode)) {
             err = EISDIR;
+        }
+        else {
+            err = EINVAL;
         }
         Inode_Unlock(r.inode);
     }

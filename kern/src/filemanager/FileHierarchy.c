@@ -797,11 +797,15 @@ static errno_t get_next_path_component(const char* _Nonnull pPath, size_t* _Nonn
 
     *pOutHasTrailingSlash = false;
 
+    // Note that a path may be at most kMaxPathLength characters long. So the
+    // terminating NUL may be stored at index kMaxPathLength. We never read past
+    // a NUL character.
+
     // Skip over '/' character(s)
-    while (i < kMaxPathLength && pPath[i] == '/') {
+    while (i <= kMaxPathLength && pPath[i] == '/') {
         i++;
     }
-    if (i >= kMaxPathLength) {
+    if (i > kMaxPathLength) {
         throw(ENAMETOOLONG);
     }
 
@@ -822,11 +826,11 @@ static errno_t get_next_path_component(const char* _Nonnull pPath, size_t* _Nonn
 
     // Pick up the next path component name
     const size_t is = i;
-    while (i < kMaxPathLength && pPath[i] != '\0' && pPath[i] != '/') {
+    while (i <= kMaxPathLength && pPath[i] != '\0' && pPath[i] != '/') {
         i++;
     }
     const size_t nc = i - is;
-    if (i >= kMaxPathLength || nc >= kMaxPathComponentLength) {
+    if (i > kMaxPathLength || nc > kMaxPathComponentLength) {
         throw(ENAMETOOLONG);
     }
 
@@ -834,10 +838,10 @@ static errno_t get_next_path_component(const char* _Nonnull pPath, size_t* _Nonn
     // Check whether this is the last path component. It is if it is followed by
     // the end of the path or by slashes and the end of the path
     size_t ie = i;
-    while (ie < kMaxPathLength && pPath[ie] == '/') {
+    while (ie <= kMaxPathLength && pPath[ie] == '/') {
         ie++;
     }
-    if (ie >= kMaxPathLength) {
+    if (ie > kMaxPathLength) {
         throw(ENAMETOOLONG);
     }
 

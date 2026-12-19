@@ -169,11 +169,12 @@ errno_t FilesystemManager_GetFilesystemIds(FilesystemManagerRef _Nonnull self, f
     }
 
     mtx_lock(&self->mtx);
+    // Leave room for the terminating 0
     deque_for_each(&self->filesystems, fsentry_t, it,
-        buf[idx++] = Filesystem_GetId(it->fs);
         if (idx >= bufSize-1) {
             break;
         }
+        buf[idx++] = Filesystem_GetId(it->fs);
     )
 
     buf[idx] = 0;

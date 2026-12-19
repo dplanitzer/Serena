@@ -23,6 +23,12 @@ errno_t perm_check_node_access(InodeRef _Nonnull _Locked pNode, uid_t uid, gid_t
     const fs_perms_t fsperms = Inode_GetPermissions(pNode);
     fs_perms_t reqPerms = 0;
 
+    // Return EROFS if write permissions are requested but the disk is read-only.
+    // This applies to everyone, including root.
+    if ((mode & W_OK) == W_OK && Filesystem_IsReadOnly(Inode_GetFilesystem(pNode))) {
+        return EROFS;
+    }
+
     // XXX probably temporary until we're getting around to designing a full permission model
     if (uid == UID_ROOT) {
         return EOK;
@@ -34,11 +40,6 @@ errno_t perm_check_node_access(InodeRef _Nonnull _Locked pNode, uid_t uid, gid_t
     }
     if ((mode & W_OK) == W_OK) {
         reqPerms |= FS_PRM_W;
-
-        // Return EROFS if write permissions are requested but the disk is read-only.
-        if (Filesystem_IsReadOnly(Inode_GetFilesystem(pNode))) {
-            return EROFS;
-        }
     }
     if ((mode & X_OK) == X_OK) {
         reqPerms |= FS_PRM_X;
@@ -68,16 +69,17 @@ errno_t perm_check_node_access(InodeRef _Nonnull _Locked pNode, uid_t uid, gid_t
 
 errno_t perm_check_node_attr_update(InodeRef _Nonnull _Locked pNode, uid_t uid)
 {
+    // Return EROFS if disk is read-only. This applies to everyone, including
+    // root.
+    if (Filesystem_IsReadOnly(Inode_GetFilesystem(pNode))) {
+        return EROFS;
+    }
+
     // XXX probably temporary until we're getting around to designing a full permission model
     if (uid == UID_ROOT) {
         return EOK;
     }
     // XXX
-    
-    // Return EROFS if disk is read-only.
-    if (Filesystem_IsReadOnly(Inode_GetFilesystem(pNode))) {
-        return EROFS;
-    }
 
     return (Inode_GetUserId(pNode) == uid) ? EOK : EPERM;
 }

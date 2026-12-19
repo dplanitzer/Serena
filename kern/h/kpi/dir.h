@@ -14,7 +14,7 @@
 
 typedef struct dir_entry {
     ino_t   inid;
-    char    name[NAME_MAX];
+    char    name[NAME_MAX + 1];  // NUL terminated
 } dir_entry_t;
 
 
