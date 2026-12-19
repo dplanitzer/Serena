@@ -446,11 +446,9 @@ static bool is_same_or_ancestor_of(InodeRef _Nonnull dir, InodeRef _Nonnull node
 // stay compatible with path resolution, create and unlink (directory before
 // its descendants): the parent directory that is an ancestor of the other one
 // first (if any), then the other parent directory, then the source node, then
-// the destination node. Everything is validated before the first change.
-// XXX Replacing an existing destination isn't atomic: the destination is
-// XXX unlinked before the source is moved. A failure of the move (e.g. the
-// XXX disk is full) loses the destination. Fixing this requires a filesystem
-// XXX move operation that replaces the destination entry in place.
+// the destination node. Everything is validated before the first change. An
+// existing destination node is replaced by the filesystem's move/rename
+// operation (atomically if the filesystem supports it).
 errno_t FileManager_Rename(FileManagerRef _Nonnull self, const char* oldPath, const char* newPath)
 {
     decl_try_err();
@@ -580,19 +578,14 @@ errno_t FileManager_Rename(FileManagerRef _Nonnull self, const char* oldPath, co
     }
 
 
-    // Remove the destination node if it exists. This fails with ENOTEMPTY
-    // without changing anything if the destination is a non-empty directory.
-    if (newNode) {
-        try(Filesystem_Unlink(fs, newNode, newDir));
-    }
-
-
-    // Do the move or rename
+    // Do the move or rename. The filesystem replaces 'newNode' if it exists.
+    // This fails with ENOTEMPTY without changing anything if 'newNode' is a
+    // non-empty directory.
     if (isMove) {
-        err = Filesystem_Move(fs, oldNode, oldDir, newDir, newName, self->ruid, self->rgid, &dih);
+        err = Filesystem_Move(fs, oldNode, oldDir, newDir, newName, newNode, self->ruid, self->rgid, &dih);
     }
     else {
-        err = Filesystem_Rename(fs, oldNode, oldDir, newName, self->ruid, self->rgid);
+        err = Filesystem_Rename(fs, oldNode, oldDir, newName, newNode, self->ruid, self->rgid);
     }
 
 catch:

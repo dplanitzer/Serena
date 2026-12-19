@@ -302,7 +302,102 @@ catch:
     return err;
 }
 
-errno_t SerenaFS_move(SerenaFSRef _Nonnull self, InodeRef _Nonnull _Locked pNode, InodeRef _Nonnull _Locked pSrcDir, InodeRef _Nonnull _Locked pDstDir, const PathComponent* _Nonnull pNewName, uid_t uid, gid_t gid, const DirectoryEntryInsertionHint* _Nonnull pDirInstHint)
+// Moves (or renames if 'pSrcDir' == 'pDstDir') the node 'pSrcNode' to the
+// existing entry 'pNewName' of 'pDstDir'. This entry currently refers to
+// 'pReplacedNode'. The existing entry is reused: we just replace its inode id.
+// So no directory space has to be allocated and the steps that may fail are
+// ordered so that a failure in any step can be undone:
+// 1) re-point the '..' entry of a moved directory to the new parent
+// 2) point the destination entry to 'pSrcNode'
+// 3) remove the entry of 'pSrcNode' from 'pSrcDir'
+// The link count of the destination directory stays the same if a directory is
+// moved: the '..' entry of the moved directory replaces the one of the replaced
+// directory. SfsDirectory_RemoveEntryAt() decrements the link count of the
+// source directory to account for the '..' entry of a moved directory.
+static errno_t SerenaFS_replace(SerenaFSRef _Nonnull self, InodeRef _Nonnull _Locked pSrcNode, InodeRef _Nonnull _Locked pSrcDir, InodeRef _Nonnull _Locked pDstDir, const PathComponent* _Nonnull pNewName, InodeRef _Nonnull _Locked pReplacedNode)
+{
+    decl_try_err();
+    const bool isDir = Inode_IsDirectory(pSrcNode);
+    const bool isMove = !Inode_Equals(pSrcDir, pDstDir);
+    bool didUpdateParent = false;
+    bool didSetEntry = false;
+    sfs_query_t q;
+    sfs_query_result_t qrSrc, qrDst;
+
+    // The FileManager guarantees this, but let's be careful since a violation
+    // would corrupt the directory hierarchy
+    if (isDir != Inode_IsDirectory(pReplacedNode)) {
+        throw((isDir) ? ENOTDIR : EISDIR);
+    }
+
+    // A replaced directory must be empty
+    if (Inode_IsDirectory(pReplacedNode) && SfsDirectory_IsNotEmpty(pReplacedNode)) {
+        throw(ENOTEMPTY);
+    }
+
+
+    // Locate the source and the destination entries. We have to locate the
+    // source entry before we change the destination entry because both refer
+    // to 'pSrcNode' after step 2) if this is a rename inside a directory.
+    q.kind = kSFSQuery_InodeId;
+    q.u.id = Inode_GetId(pSrcNode);
+    q.mpc = NULL;
+    q.ih = NULL;
+    try(SfsDirectory_Query(pSrcDir, &q, &qrSrc));
+
+    q.kind = kSFSQuery_PathComponent;
+    q.u.pc = pNewName;
+    q.mpc = NULL;
+    q.ih = NULL;
+    try(SfsDirectory_Query(pDstDir, &q, &qrDst));
+    if (qrDst.id != Inode_GetId(pReplacedNode)) {
+        throw(EIO);
+    }
+
+
+    // Step 1)
+    if (isDir && isMove) {
+        try(SfsDirectory_UpdateParentEntry(pSrcNode, Inode_GetId(pDstDir)));
+        didUpdateParent = true;
+    }
+
+    // Step 2)
+    try(SfsDirectory_SetEntryId(pDstDir, &qrDst, Inode_GetId(pSrcNode)));
+    didSetEntry = true;
+
+    // Step 3)
+    try(SfsDirectory_RemoveEntryAt(pSrcDir, &qrSrc, isDir));
+
+
+    // The replaced node has lost its directory entry
+    Inode_Unlink(pReplacedNode);
+    Inode_SetModified(pReplacedNode, kInodeFlag_StatusChanged);
+
+    Inode_SetModified(pSrcNode, kInodeFlag_StatusChanged);
+    if (isMove) {
+        Inode_SetParentId(pSrcNode, Inode_GetId(pDstDir));
+    }
+
+    Inode_Writeback(pDstDir);
+    if (isMove) {
+        Inode_Writeback(pSrcDir);
+    }
+
+    // Removing the source entry may have trimmed the source directory
+    SfsAllocator_CommitToDisk(&self->blockAllocator, Filesystem_GetContainer(self));
+    return EOK;
+
+catch:
+    if (didSetEntry) {
+        SfsDirectory_SetEntryId(pDstDir, &qrDst, Inode_GetId(pReplacedNode));
+    }
+    if (didUpdateParent) {
+        SfsDirectory_UpdateParentEntry(pSrcNode, Inode_GetId(pSrcDir));
+    }
+    return err;
+}
+
+errno_t SerenaFS_move(SerenaFSRef _Nonnull self, InodeRef _Nonnull _Locked pNode, InodeRef _Nonnull _Locked pSrcDir, InodeRef _Nonnull _Locked pDstDir, const PathComponent* _Nonnull pNewName, InodeRef _Nullable _Locked pReplacedNode, uid_t uid, gid_t gid, const DirectoryEntryInsertionHint* _Nonnull pDirInstHint)
 {
     decl_try_err();
     FSContainerRef fsContainer = Filesystem_GetContainer(self);
@@ -317,6 +412,13 @@ errno_t SerenaFS_move(SerenaFSRef _Nonnull self, InodeRef _Nonnull _Locked pNode
     if (isMovingDir && SfsDirectory_IsAncestorOf(pNode, pDstDir)) {
         // oldpath is an ancestor of newpath (Don't allow moving a directory inside of itself)
         throw(EINVAL);
+    }
+
+
+    // Replace an existing destination node
+    if (pReplacedNode) {
+        err = SerenaFS_replace(self, pNode, pSrcDir, pDstDir, pNewName, pReplacedNode);
+        goto catch;
     }
 
 
@@ -362,7 +464,7 @@ catch:
     return err;
 }
 
-errno_t SerenaFS_rename(SerenaFSRef _Nonnull self, InodeRef _Nonnull _Locked pSrcNode, InodeRef _Nonnull _Locked pSrcDir, const PathComponent* _Nonnull pNewName, uid_t uid, gid_t gid)
+errno_t SerenaFS_rename(SerenaFSRef _Nonnull self, InodeRef _Nonnull _Locked pSrcNode, InodeRef _Nonnull _Locked pSrcDir, const PathComponent* _Nonnull pNewName, InodeRef _Nullable _Locked pReplacedNode, uid_t uid, gid_t gid)
 {
     decl_try_err();
     FSContainerRef fsContainer = Filesystem_GetContainer(self);
@@ -373,7 +475,12 @@ errno_t SerenaFS_rename(SerenaFSRef _Nonnull self, InodeRef _Nonnull _Locked pSr
     if (pNewName->count > kSFSMaxFilenameLength) {
         return ENAMETOOLONG;
     }
-    
+
+    // Replace an existing node with the name 'pNewName'
+    if (pReplacedNode) {
+        return SerenaFS_replace(self, pSrcNode, pSrcDir, pSrcDir, pNewName, pReplacedNode);
+    }
+
     q.kind = kSFSQuery_InodeId;
     q.u.id = Inode_GetId(pSrcNode);
     q.mpc = NULL;

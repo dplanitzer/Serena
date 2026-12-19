@@ -319,11 +319,21 @@ open_class_funcs(Filesystem, Object,
     // Moves the node 'pSrcNode' from its current parent directory 'pSrcDir' to
     // the new parent directory 'pDstDir' and assigns it the name 'pName' in this
     // new directory.
-    errno_t (*move)(void* _Nonnull self, InodeRef _Nonnull _Locked pSrcNode, InodeRef _Nonnull _Locked pSrcDir, InodeRef _Nonnull _Locked pDstDir, const PathComponent* _Nonnull pNewName, uid_t uid, gid_t gid, const DirectoryEntryInsertionHint* _Nonnull pDirInstHint);
+    // 'pReplacedNode' is NULL if 'pDstDir' has no entry named 'pNewName'.
+    // Otherwise it is the (locked) node that this entry refers to and the move
+    // replaces it: the entry refers to 'pSrcNode' afterwards and the replaced
+    // node loses a link. The caller guarantees that 'pReplacedNode' and
+    // 'pSrcNode' are of the same kind (both directories or both not) and that
+    // neither is an ancestor of the other. The filesystem must check that a
+    // replaced directory is empty (ENOTEMPTY otherwise). A filesystem should
+    // implement the replacement atomically: if it fails then nothing has
+    // changed (apart from unrecoverable I/O errors).
+    errno_t (*move)(void* _Nonnull self, InodeRef _Nonnull _Locked pSrcNode, InodeRef _Nonnull _Locked pSrcDir, InodeRef _Nonnull _Locked pDstDir, const PathComponent* _Nonnull pNewName, InodeRef _Nullable _Locked pReplacedNode, uid_t uid, gid_t gid, const DirectoryEntryInsertionHint* _Nonnull pDirInstHint);
 
     // Changes the existing name of the node 'pSrcNode' which is an immediate
     // child of the directory 'pSrcDir' such that it will be 'pNewName'.
-    errno_t (*rename)(void* _Nonnull self, InodeRef _Nonnull _Locked pSrcNode, InodeRef _Nonnull _Locked pSrcDir, const PathComponent* _Nonnull pNewName, uid_t uid, gid_t gid);
+    // 'pReplacedNode' works the same way as it does for move().
+    errno_t (*rename)(void* _Nonnull self, InodeRef _Nonnull _Locked pSrcNode, InodeRef _Nonnull _Locked pSrcDir, const PathComponent* _Nonnull pNewName, InodeRef _Nullable _Locked pReplacedNode, uid_t uid, gid_t gid);
 
 
     //
@@ -453,11 +463,11 @@ invoke_n(createNode, Filesystem, __self, __pDir, __pName, __pDirInsertionHint, _
 #define Filesystem_Unlink(__self, __target, __dir) \
 invoke_n(unlink, Filesystem, __self, __target, __dir)
 
-#define Filesystem_Move(__self, __pSrcNode, __pSrcDir, __pDstDir, __pNewName, __uid, __gid, __pDirInstHint) \
-invoke_n(move, Filesystem, __self, __pSrcNode, __pSrcDir, __pDstDir, __pNewName, __uid, __gid, __pDirInstHint)
+#define Filesystem_Move(__self, __pSrcNode, __pSrcDir, __pDstDir, __pNewName, __pReplacedNode, __uid, __gid, __pDirInstHint) \
+invoke_n(move, Filesystem, __self, __pSrcNode, __pSrcDir, __pDstDir, __pNewName, __pReplacedNode, __uid, __gid, __pDirInstHint)
 
-#define Filesystem_Rename(__self, __pSrcNode, __pSrcDir, __pNewName, __uid, __gid) \
-invoke_n(rename, Filesystem, __self, __pSrcNode, __pSrcDir, __pNewName, __uid, __gid)
+#define Filesystem_Rename(__self, __pSrcNode, __pSrcDir, __pNewName, __pReplacedNode, __uid, __gid) \
+invoke_n(rename, Filesystem, __self, __pSrcNode, __pSrcDir, __pNewName, __pReplacedNode, __uid, __gid)
 
 
 #define Filesystem_Sync(__self) \

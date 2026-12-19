@@ -402,28 +402,27 @@ catch:
     return err;
 }
 
-// Removes the directory entry that matches the query 'q'. 'isDir' tells
-// whether the entry refers to a subdirectory.
-static errno_t remove_entry(InodeRef _Nonnull _Locked self, sfs_query_t* _Nonnull q, bool isDir)
+// Removes the directory entry that is described by the query result 'qr'.
+// 'qr' must be the result of a successful query on 'self' and the directory
+// must have stayed locked since then. 'isDir' tells whether the entry refers to
+// a subdirectory.
+errno_t SfsDirectory_RemoveEntryAt(InodeRef _Nonnull _Locked self, const sfs_query_result_t* _Nonnull qr, bool isDir)
 {
     decl_try_err();
     SerenaFSRef fs = Inode_GetFilesystemAs(self, SerenaFS);
     FSContainerRef fsContainer = Filesystem_GetContainer(fs);
     FSBlock blk = {0};
-    sfs_query_result_t qr;
 
-    try(SfsDirectory_Query(self, q, &qr));
-
-    try(FSContainer_MapBlock(fsContainer, qr.lba, kMapBlock_Update, &blk));
-    sfs_dirent_t* dep = (sfs_dirent_t*)(blk.data + qr.blockOffset);
+    try(FSContainer_MapBlock(fsContainer, qr->lba, kMapBlock_Update, &blk));
+    sfs_dirent_t* dep = (sfs_dirent_t*)(blk.data + qr->blockOffset);
     memset(dep, 0, sizeof(sfs_dirent_t));
     FSContainer_UnmapBlock(fsContainer, blk.token, kWriteBlock_Deferred);
 
 
     // Shrink the directory file by one entry if we removed the last entry in
     // the directory
-    if (Inode_GetFileSize(self) - (off_t)sizeof(sfs_dirent_t) == qr.fileOffset) {
-        SfsFile_Trim((SfsFileRef)self, qr.fileOffset);
+    if (Inode_GetFileSize(self) - (off_t)sizeof(sfs_dirent_t) == qr->fileOffset) {
+        SfsFile_Trim((SfsFileRef)self, qr->fileOffset);
     }
 
 
@@ -434,6 +433,42 @@ static errno_t remove_entry(InodeRef _Nonnull _Locked self, sfs_query_t* _Nonnul
 
 
     // Mark the directory as modified
+    Inode_SetModified(self, kInodeFlag_Updated | kInodeFlag_StatusChanged);
+
+catch:
+    return err;
+}
+
+// Removes the directory entry that matches the query 'q'. 'isDir' tells
+// whether the entry refers to a subdirectory.
+static errno_t remove_entry(InodeRef _Nonnull _Locked self, sfs_query_t* _Nonnull q, bool isDir)
+{
+    decl_try_err();
+    sfs_query_result_t qr;
+
+    try(SfsDirectory_Query(self, q, &qr));
+    try(SfsDirectory_RemoveEntryAt(self, &qr, isDir));
+
+catch:
+    return err;
+}
+
+// Replaces the inode id of the directory entry that is described by the query
+// result 'qr' with 'id'. The name of the entry stays the same. 'qr' must be the
+// result of a successful query on 'self' and the directory must have stayed
+// locked since then. Note that this function does not change any link counts.
+errno_t SfsDirectory_SetEntryId(InodeRef _Nonnull _Locked self, const sfs_query_result_t* _Nonnull qr, ino_t id)
+{
+    decl_try_err();
+    SerenaFSRef fs = Inode_GetFilesystemAs(self, SerenaFS);
+    FSContainerRef fsContainer = Filesystem_GetContainer(fs);
+    FSBlock blk = {0};
+
+    try(FSContainer_MapBlock(fsContainer, qr->lba, kMapBlock_Update, &blk));
+    sfs_dirent_t* dep = (sfs_dirent_t*)(blk.data + qr->blockOffset);
+    dep->id = htobe32(id);
+    FSContainer_UnmapBlock(fsContainer, blk.token, kWriteBlock_Deferred);
+
     Inode_SetModified(self, kInodeFlag_Updated | kInodeFlag_StatusChanged);
 
 catch:
