@@ -551,7 +551,7 @@ errno_t FileManager_Rename(FileManagerRef _Nonnull self, const char* oldPath, co
         // The destination can not be an ancestor of the source. It wouldn't be
         // empty.
         if (Inode_IsDirectory(newNode) && is_same_or_ancestor_of(newNode, oldDir)) {
-            throw(EBUSY);
+            throw(ENOTEMPTY);
         }
     }
 
@@ -580,8 +580,8 @@ errno_t FileManager_Rename(FileManagerRef _Nonnull self, const char* oldPath, co
     }
 
 
-    // Remove the destination node if it exists. This fails without changing
-    // anything if the destination is a non-empty directory.
+    // Remove the destination node if it exists. This fails with ENOTEMPTY
+    // without changing anything if the destination is a non-empty directory.
     if (newNode) {
         try(Filesystem_Unlink(fs, newNode, newDir));
     }

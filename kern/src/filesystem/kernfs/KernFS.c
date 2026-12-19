@@ -170,7 +170,7 @@ errno_t KernFS_unlink(KernFSRef _Nonnull self, InodeRef _Nonnull _Locked target,
 
     // A directory must be empty in order to be allowed to unlink it
     if (Inode_IsDirectory(target) && !KfsDirectory_IsEmpty((KfsDirectoryRef)target)) {
-        throw(EBUSY);
+        throw(ENOTEMPTY);
     }
 
 

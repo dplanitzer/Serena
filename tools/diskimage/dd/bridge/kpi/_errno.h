@@ -16,6 +16,9 @@
 #ifndef EACCESS
 #define EACCESS EACCES
 #endif
+#ifndef ENOTEMPTY
+#define ENOTEMPTY EEXIST
+#endif
 #ifndef ENOTIOCTLCMD
 #define ENOTIOCTLCMD EINVAL
 #endif

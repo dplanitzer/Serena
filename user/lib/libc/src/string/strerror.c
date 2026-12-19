@@ -56,7 +56,8 @@ char * _Nonnull strerror(int err_no)
         /*ENOTSUP*/         "Operation not supported",
         /*ENXIO*/           "No such device or address",
         /*ENOFS*/           "No such filesystem",
-        /*ENOVCPU*/         "No such vcpu"
+        /*ENOVCPU*/         "No such vcpu",
+        /*ENOTEMPTY*/       "Directory not empty"
     };
 
     if (err_no == EOK) {

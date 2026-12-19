@@ -277,7 +277,7 @@ errno_t SerenaFS_unlink(SerenaFSRef _Nonnull self, InodeRef _Nonnull _Locked tar
 
     // A directory must be empty in order to be allowed to unlink it
     if (Inode_IsDirectory(target) && SfsDirectory_IsNotEmpty(target)) {
-        throw(EBUSY);
+        throw(ENOTEMPTY);
     }
 
 
