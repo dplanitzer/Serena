@@ -17,6 +17,7 @@
 typedef struct ResolvedPath {
     InodeRef _Nullable  inode;              // The target or the directory of the target node
     PathComponent       lastPathComponent;  // Last path component if the resolution mode is ParentOnly. Note that this stores a reference into the path that was passed to the resolution function
+    bool                mustBeDirectory;    // The path ends in one or more slashes after a name (e.g. "x/y/"). The target has to be a directory
 } ResolvedPath;
 
 

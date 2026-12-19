@@ -780,10 +780,18 @@ catch:
     return err;
 }
 
-static errno_t get_next_path_component(const char* _Nonnull pPath, size_t* _Nonnull pi, PathComponent* _Nonnull pc, bool* _Nonnull pOutIsLastPathComponent)
+// Returns the next path component in 'pc'. 'pOutIsLastPathComponent' is set to
+// true if 'pc' is the last component of the path. 'pOutHasTrailingSlash' is set
+// to true if the last component is followed by one or more slashes (e.g.
+// "x/y//"). Such a path names the directory 'y'. A path that consists of
+// nothing but slashes (e.g. "/") is treated as if it would be a path of the
+// form "/.". 'pc' is empty if the end of the path has been reached.
+static errno_t get_next_path_component(const char* _Nonnull pPath, size_t* _Nonnull pi, PathComponent* _Nonnull pc, bool* _Nonnull pOutIsLastPathComponent, bool* _Nonnull pOutHasTrailingSlash)
 {
     decl_try_err();
     size_t i = *pi;
+
+    *pOutHasTrailingSlash = false;
 
     // Skip over '/' character(s)
     while (i < kMaxPathLength && pPath[i] == '/') {
@@ -794,10 +802,11 @@ static errno_t get_next_path_component(const char* _Nonnull pPath, size_t* _Nonn
     }
 
 
-    // A path with trailing slashes like this:
-    // x/y////
-    // is treated as if it would be a path of the form:
-    // x/y/.
+    // A path that consists of nothing but slashes is treated as if it would be
+    // a path of the form "/.". Note that slashes that follow a path component
+    // are consumed together with the path component below. So we only get here
+    // with slashes and the end of the path if the path consists of nothing but
+    // slashes.
     if (i > *pi && pPath[i] == '\0') {
         pc->name = ".";
         pc->count = 1;
@@ -805,7 +814,7 @@ static errno_t get_next_path_component(const char* _Nonnull pPath, size_t* _Nonn
         *pOutIsLastPathComponent = true;
         return EOK;
     }
-        
+
 
     // Pick up the next path component name
     const size_t is = i;
@@ -817,10 +826,28 @@ static errno_t get_next_path_component(const char* _Nonnull pPath, size_t* _Nonn
         throw(ENAMETOOLONG);
     }
 
+
+    // Check whether this is the last path component. It is if it is followed by
+    // the end of the path or by slashes and the end of the path
+    size_t ie = i;
+    while (ie < kMaxPathLength && pPath[ie] == '/') {
+        ie++;
+    }
+    if (ie >= kMaxPathLength) {
+        throw(ENAMETOOLONG);
+    }
+
     pc->name = &pPath[is];
     pc->count = nc;
-    *pi = i;
-    *pOutIsLastPathComponent = (pPath[i] == '\0') ? true : false;
+    if (pPath[ie] == '\0') {
+        *pi = ie;
+        *pOutIsLastPathComponent = true;
+        *pOutHasTrailingSlash = (ie > i) ? true : false;
+    }
+    else {
+        *pi = i;
+        *pOutIsLastPathComponent = false;
+    }
     return EOK;
 
 catch:
@@ -840,6 +867,8 @@ errno_t FileHierarchy_AcquireNodeForPath(FileHierarchyRef _Nonnull self, PathRes
     PathComponent pc;
     size_t pi = 0;
     bool isLastPathComponent = false;
+    bool hasTrailingSlash = false;
+    bool mustBeDirectory = false;
 
     ResolvedPath_Init(pResult);
 
@@ -863,10 +892,13 @@ errno_t FileHierarchy_AcquireNodeForPath(FileHierarchyRef _Nonnull self, PathRes
     // * lookup of a named entry can fail with ENOENT
     Inode_Lock(pCurNode);
     for (;;) {
-        try(get_next_path_component(pPath, &pi, &pc, &isLastPathComponent));
+        try(get_next_path_component(pPath, &pi, &pc, &isLastPathComponent, &hasTrailingSlash));
 
         if (pc.count == 0) {
             break;
+        }
+        if (hasTrailingSlash) {
+            mustBeDirectory = true;
         }
 
 
@@ -897,6 +929,14 @@ errno_t FileHierarchy_AcquireNodeForPath(FileHierarchyRef _Nonnull self, PathRes
 
         Inode_Lock(pCurNode);
     }
+
+    // A path with a trailing slash must name a directory. We can only check
+    // this here if we've resolved the target. The caller has to check it in
+    // the predecessor mode.
+    if (mode == kPathResolution_Target && mustBeDirectory && !Inode_IsDirectory(pCurNode)) {
+        throw(ENOTDIR);
+    }
+
     Inode_Unlock(pCurNode);
     try_bang(rwmtx_unlock(&self->lock));
 
@@ -904,6 +944,7 @@ errno_t FileHierarchy_AcquireNodeForPath(FileHierarchyRef _Nonnull self, PathRes
     // Note that we move ownership of the target node to the result structure
     pResult->inode = pCurNode;
     pResult->lastPathComponent = pc;
+    pResult->mustBeDirectory = mustBeDirectory;
     return EOK;
 
 catch:

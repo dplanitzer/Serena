@@ -88,6 +88,21 @@ errno_t FileManager_CreateFile(FileManagerRef _Nonnull self, const char* _Nonnul
 
     // The last path component must not exist
     err = Filesystem_AcquireNodeForName(pFS, dir, name, &dih, &ip);
+
+
+    // A path with a trailing slash names a directory. We can neither open nor
+    // create a directory here
+    if (r.mustBeDirectory) {
+        if (err == EOK && !Inode_IsDirectory(ip)) {
+            throw(ENOTDIR);
+        }
+        if (err == EOK || err == ENOENT) {
+            throw(EISDIR);
+        }
+        throw(err);
+    }
+
+
     if (err == EOK) {
         // File exists - reject the operation in exclusive mode and open the
         // file otherwise
@@ -328,6 +343,12 @@ errno_t FileManager_Unlink(FileManagerRef _Nonnull self, const char* _Nonnull pa
     Inode_Lock(target);
 
 
+    // A path with a trailing slash must name a directory
+    if (r.mustBeDirectory && !Inode_IsDirectory(target)) {
+        throw(ENOTDIR);
+    }
+
+
     switch (mode) {
         case __FS_ULNK_ANY:
             break;
@@ -516,6 +537,13 @@ errno_t FileManager_Rename(FileManagerRef _Nonnull self, const char* oldPath, co
 
     // Get the source node. It must exist
     try(Filesystem_AcquireNodeForName(fs, oldDir, oldName, NULL, &oldNode));
+
+
+    // A trailing slash on either path is only allowed if we're renaming a
+    // directory
+    if ((or.mustBeDirectory || nr.mustBeDirectory) && !Inode_IsDirectory(oldNode)) {
+        throw(ENOTDIR);
+    }
 
 
     // A directory can not be moved into itself or one of its descendants
