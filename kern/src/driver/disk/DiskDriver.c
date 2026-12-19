@@ -38,6 +38,11 @@ catch:
 static void DiskDriver_deinit(DiskDriverRef _Nonnull self)
 {
     if (self->dq) {
+        // The queue is still running if the driver was never launched or its
+        // launch failed. kdispatch_destroy() fails unless the queue has
+        // terminated
+        kdispatch_terminate(self->dq, KDISPATCH_TERMINATE_AWAIT_ALL);
+        (void)kdispatch_await_termination(self->dq);
         kdispatch_destroy(self->dq);
         self->dq = NULL;
     }
@@ -60,12 +65,21 @@ static void _req_trampoline(IODiskCommand* _Nonnull req)
     DiskDriver_DoCommand(req->driver, req);
 }
 
+// Submits the command 'req' for asynchronous execution. 'req' must have been
+// allocated with IODiskCommand_Get(). Takes ownership of 'req': the dispatch
+// queue retires it once it has executed and this function puts it back if it
+// can not be submitted.
 static errno_t DiskDriver_BeginIO(DiskDriverRef _Nonnull self, IODiskCommand* _Nonnull req)
 {
     req->u.item.func = (kdispatch_item_func_t)_req_trampoline;
     req->driver = self;
 
-    return kdispatch_item_async(self->dq, 0, (kdispatch_item_t)req);
+    const errno_t err = kdispatch_item_async(self->dq, 0, (kdispatch_item_t)req);
+    if (err != EOK) {
+        IODiskCommand_Put(req);
+    }
+
+    return err;
 }
 
 static errno_t DiskDriver_DoIO(DiskDriverRef _Nonnull self, IODiskCommand* _Nonnull req)
@@ -185,32 +199,47 @@ errno_t DiskDriver_putSector(DiskDriverRef _Nonnull self, const chs_t* _Nonnull 
     return EIO;
 }
 
+// Reads/writes whole sectors. The byte offset must be a multiple of the sector
+// size. A transfer stops early (short read/write) at the first iovec whose
+// length is not a multiple of the sector size. The result is:
+// - synchronous: EOK and the number of bytes transferred if at least one sector
+//   was transferred; the error and 0 otherwise
+// - asynchronous: the number of bytes transferred and the error that stopped
+//   the transfer (EOK if no error happened). Note that 'rlen' bytes were
+//   transferred successfully even if the error is not EOK
 static void _do_rw(DiskDriverRef _Nonnull self, IORWCommand* _Nonnull iop, bool isAsync)
 {
     decl_try_err();
     chs_t chs;
     ssize_t rlen = 0;
-    sno_t lsa = iop->offset / (off_t)self->sectorSize;
+    sno_t lsa = 0;
+    bool isShort = false;
 
-    for (size_t i = 0; (i < iop->iovcnt) && (err == EOK); i++) {
+    // Check the disk state first because the sector size is 0 if there is no disk
+    if (self->flags.isDiskChangeActive) {
+        err = EDISKCHANGE;
+    }
+    else if (!self->flags.hasDisk) {
+        err = ENOMEDIUM;
+    }
+    else if (self->sectorSize == 0) {
+        err = EIO;
+    }
+    else if (iop->offset < 0ll || (iop->offset % (off_t)self->sectorSize) != 0ll) {
+        err = EINVAL;
+    }
+    else {
+        lsa = iop->offset / (off_t)self->sectorSize;
+    }
+
+
+    for (size_t i = 0; (i < iop->iovcnt) && (err == EOK) && !isShort; i++) {
         const iovec_t* iov = &iop->iov[i];
         ssize_t size = iov->iov_len;
         uint8_t* data = iov->iov_base;
 
         if (size < 0) {
             err = EINVAL;
-            break;
-        }
-        else if (size > 0 && iop->offset < 0ll) {
-            err = EOVERFLOW;
-            break;
-        }
-        else if (self->flags.isDiskChangeActive) {
-            err = EDISKCHANGE;
-            break;
-        }
-        else if (!self->flags.hasDisk) {
-            err = ENOMEDIUM;
             break;
         }
         
@@ -240,11 +269,21 @@ static void _do_rw(DiskDriverRef _Nonnull self, IORWCommand* _Nonnull iop, bool 
             rlen += self->sectorSize;
             lsa++;
         }
+
+        if (size > 0) {
+            // Not a multiple of the sector size -> short read/write
+            isShort = true;
+        }
     }
 
 
+    // A request which is too short to transfer a single sector is invalid
+    if (err == EOK && rlen == 0 && isShort) {
+        err = EINVAL;
+    }
+
     if (isAsync) {
-        iop->u.completion->f(iop->u.completion->ctx, iop->u.completion->arg, (rlen > 0) ? EOK : err, rlen);
+        iop->u.completion->f(iop->u.completion->ctx, iop->u.completion->arg, err, rlen);
     } else {
         iop->u.res.err = (rlen > 0) ? EOK : err;
         iop->u.res.rlen = rlen;
@@ -265,21 +304,33 @@ errno_t DiskDriver_doFormatTrack(DiskDriverRef _Nonnull self, const chs_t* chs, 
 static void _format_track_async(DiskDriverRef _Nonnull self, IOFormatTrackCommand* _Nonnull req)
 {
     decl_try_err();
-    const sno_t lsa = req->offset / (off_t)self->sectorSize;
+    sno_t lsa;
     chs_t chs;
 
-    if (lsa + self->sectorsPerTrack > self->sectorCount) {
-        err = ENXIO;
-    }
-    else if (self->flags.isDiskChangeActive) {
+    // Check the disk state first because the sector size is 0 if there is no disk
+    if (self->flags.isDiskChangeActive) {
         err = EDISKCHANGE;
     }
-        else if (!self->flags.hasDisk) {
+    else if (!self->flags.hasDisk) {
         err = ENOMEDIUM;
     }
+    else if (self->sectorSize == 0 || self->sectorsPerTrack == 0) {
+        err = EIO;
+    }
+    else if (req->offset < 0ll || (req->offset % ((off_t)self->sectorsPerTrack * (off_t)self->sectorSize)) != 0ll) {
+        // The offset must point to the first sector of a track
+        err = EINVAL;
+    }
     else {
-        DiskDriver_LsaToChs(self, lsa, &chs);
-        err = DiskDriver_DoFormatTrack(self, &chs, req->fillByte, self->sectorSize);
+        lsa = req->offset / (off_t)self->sectorSize;
+
+        if (lsa + self->sectorsPerTrack > self->sectorCount) {
+            err = ENXIO;
+        }
+        else {
+            DiskDriver_LsaToChs(self, lsa, &chs);
+            err = DiskDriver_DoFormatTrack(self, &chs, req->fillByte, self->sectorSize);
+        }
     }
 
     if (err == EOK) {
@@ -292,9 +343,7 @@ static void _format_track_async(DiskDriverRef _Nonnull self, IOFormatTrackComman
 // Returns information about the disk drive.
 static void _get_drive_info_async(DiskDriverRef _Nonnull self, IOGetDriveInfoCommand* _Nonnull req)
 {
-    drive_info_t* p = req->ip;
-    
-    p->flags = self->diskFlags;
+    *req->ip = self->driveInfo;
     req->s.status = EOK;
 }
 
@@ -384,7 +433,7 @@ errno_t DiskDriver_FormatTrack(DiskDriverRef _Nonnull self, off_t* _Nonnull pOff
 
     err = DiskDriver_DoIO(self, (IODiskCommand*)&cmd);
     if (err == EOK) {
-        *pOffset = cmd.rlen;
+        *pOffset += cmd.rlen;
     }
 
     return err;

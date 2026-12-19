@@ -371,23 +371,26 @@ static void _DiskCache_OnBlockRequestDone(DiskCacheRef _Locked _Nonnull self, Di
 
 static void _on_disk_op_done(DiskCacheRef _Nullable self, DiskOp* _Nullable dop, errno_t err, ssize_t rlen)
 {
+    // The driver transferred the first 'rlen' bytes successfully. 'err' is the
+    // error that stopped the transfer. Blocks inside 'rlen' succeeded; all
+    // other blocks failed with 'err' or with EIO if the transfer was short
+    // without an error.
     mtx_lock(&self->interlock);
     for (int i = 0; i < dop->cnt; i++) {
         DiskBlockRef pBlock = dop->blk[i];
         const ssize_t blen = (ssize_t)dop->iov[i].iov_len;
+        errno_t blkErr;
 
         if (rlen >= blen) {
             rlen -= blen;
+            blkErr = EOK;
         }
-        else if (err == EOK) {
-            // We got a short read/write (bytes processed < iovec size) -> treat
-            // this as an I/O error for now. XXX should probably retry the blocks
-            // that got read/written short to get the real error from the disk
-            // driver.
-            err = EIO;
+        else {
+            rlen = 0;
+            blkErr = (err != EOK) ? err : EIO;
         }
 
-        _DiskCache_OnBlockRequestDone(self, pBlock, dop->type, err);
+        _DiskCache_OnBlockRequestDone(self, pBlock, dop->type, blkErr);
     }
 
     _DiskCache_RelinquishDiskOp(self, dop);

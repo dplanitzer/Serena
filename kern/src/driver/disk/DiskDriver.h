@@ -52,7 +52,9 @@ typedef struct SensedDisk {
 // expressed in bytes but doesn't have to be a multiple of the sector size. If
 // it isn't then a read/write is treated as a short read/write that returns the
 // number of bytes actually read/written. This number is always a multiple of the
-// sector size.
+// sector size. A read/write fails with EINVAL if the offset is negative or not
+// a multiple of the sector size or if the length is too short to transfer a
+// single sector.
 //
 // Disk Sensing
 //

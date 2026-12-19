@@ -16,6 +16,9 @@
 #include <kpi/disk.h>
 
 
+// Invoked when an asynchronous read/write has completed. The first 'rlen' bytes
+// were transferred successfully. 'err' is the error that stopped the transfer
+// early or EOK. Note that 'rlen' may be > 0 even if 'err' is not EOK.
 typedef void (*IOCompletionFunc)(void* _Nullable ctx, void* _Nullable arg, errno_t err, ssize_t rlen);
 
 typedef struct IOCompletion {
