@@ -132,10 +132,10 @@ void Pipe_Close(PipeRef _Nonnull self, int end)
     mtx_unlock(&self->mtx);
 }
 
-// Reads up to 'nBytes' from the pipe or until all readable data has been returned.
-// Which ever comes first. Blocks the caller if it is asking for more data than
-// is available in the pipe. Otherwise all available data is read from the pipe
-// and the amount of data read is returned.
+// Reads up to 'nBytesToRead' bytes from the pipe. Blocks the caller while the
+// pipe is empty and at least one write end is open. Returns as soon as some
+// data is available, which may be less than 'nBytesToRead'. Returns 0 bytes
+// (EOF) if the pipe is empty and all write ends are closed.
 errno_t Pipe_Read(PipeRef _Nonnull self, void* _Nonnull pBuffer, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead)
 {
     decl_try_err();
@@ -144,31 +144,33 @@ errno_t Pipe_Read(PipeRef _Nonnull self, void* _Nonnull pBuffer, ssize_t nBytesT
     if (nBytesToRead > 0) {
         mtx_lock(&self->mtx);
 
-        while (nBytesRead < nBytesToRead && self->readerCount > 0) {
-            const int nChunkSize = cbuf_gets(&self->buffer, &((char*)pBuffer)[nBytesRead], nBytesToRead - nBytesRead);
-
-            nBytesRead += nChunkSize;
-            if (nChunkSize == 0) {
-                if (self->writerCount == 0) {
-                    err = EOK;
-                    break;
-                }
-                
-                if (true /*allowBlocking*/) {
-                    // Be sure to wake the writer before we go to sleep and drop the lock
-                    // so that it can produce and add data for us.
-                    cnd_broadcast(&self->writer);
-                    
-                    // Wait for the writer to make data available
-                    if ((err = cnd_wait_abortable(&self->reader, &self->mtx)) != EOK) {
-                        err = (nBytesRead == 0) ? err : EOK;
-                        break;
-                    }
-                } else {
-                    err = (nBytesRead == 0) ? EAGAIN : EOK;
-                    break;
-                }
+        for (;;) {
+            // Return as soon as some data is available. cbuf_gets() copies
+            // everything that is available up to 'nBytesToRead' in one go.
+            nBytesRead = (ssize_t)cbuf_gets(&self->buffer, pBuffer, nBytesToRead);
+            if (nBytesRead > 0) {
+                break;
             }
+
+            // EOF: the pipe is empty and all write ends are closed
+            if (self->writerCount == 0) {
+                break;
+            }
+
+            if (true /*allowBlocking*/) {
+                // Wait for a writer to make data available
+                if ((err = cnd_wait_abortable(&self->reader, &self->mtx)) != EOK) {
+                    break;
+                }
+            } else {
+                err = EAGAIN;
+                break;
+            }
+        }
+
+        // Wake writers which are waiting for space in the pipe
+        if (nBytesRead > 0) {
+            cnd_broadcast(&self->writer);
         }
 
         mtx_unlock(&self->mtx);
@@ -187,20 +189,24 @@ errno_t Pipe_Write(PipeRef _Nonnull self, const void* _Nonnull pBytes, ssize_t n
         mtx_lock(&self->mtx);
         
         while (nBytesWritten < nBytesToWrite && self->writerCount > 0) {
-            const int nChunkSize = cbuf_puts(&self->buffer, &((char*)pBytes)[nBytesWritten], nBytesToWrite - nBytesWritten);
-            
-            nBytesWritten += nChunkSize;
-            if (nChunkSize == 0) {
-                if (self->readerCount == 0) {
-                    err = (nBytesWritten == 0) ? EPIPE : EOK;
-                    break;
-                }
+            // Nobody can ever read the data if all read ends are closed. Check
+            // this before every write and after every wait, not just when the
+            // pipe is full.
+            if (self->readerCount == 0) {
+                err = (nBytesWritten == 0) ? EPIPE : EOK;
+                break;
+            }
 
+            const int nChunkSize = cbuf_puts(&self->buffer, &((char*)pBytes)[nBytesWritten], nBytesToWrite - nBytesWritten);
+
+            nBytesWritten += nChunkSize;
+            if (nChunkSize > 0) {
+                // Wake readers which are waiting for data. Do this right away
+                // and not just at the end so that they can consume the data
+                // while we may have to wait for more space in the pipe.
+                cnd_broadcast(&self->reader);
+            } else {
                 if (true /*allowBlocking*/) {
-                    // Be sure to wake the reader before we go to sleep and drop the lock
-                    // so that it can consume data and make space available to us.
-                    cnd_broadcast(&self->reader);
-                    
                     // Wait for the reader to make space available
                     if ((err = cnd_wait_abortable(&self->writer, &self->mtx)) != EOK) {
                         err = (nBytesWritten == 0) ? err : EOK;

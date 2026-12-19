@@ -41,12 +41,16 @@ extern size_t Pipe_GetNonBlockingWritableCount(PipeRef _Nonnull pPipe);
 // Returns the maximum number of bytes that the pipe is capable at storing.
 extern size_t Pipe_GetCapacity(PipeRef _Nonnull pPipe);
 
-// Reads up to 'nBytes' from the pipe or until all readable data has been returned.
-// Which ever comes first. Blocks the caller if it is asking for more data than
-// is available in the pipe. Otherwise all available data is read from the pipe
-// and the amount of data read is returned.
+// Reads up to 'nBytesToRead' bytes from the pipe. Blocks the caller while the
+// pipe is empty and at least one write end is open. Returns as soon as some
+// data is available, which may be less than 'nBytesToRead'. Returns 0 bytes
+// (EOF) if the pipe is empty and all write ends are closed.
 extern errno_t Pipe_Read(PipeRef _Nonnull self, void* _Nonnull pBuffer, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead);
 
+// Writes 'nBytesToWrite' bytes to the pipe. Blocks the caller until all bytes
+// have been written. Returns EPIPE if all read ends are closed before any byte
+// could be written. Returns the partial count if all read ends are closed after
+// some bytes have been written.
 extern errno_t Pipe_Write(PipeRef _Nonnull self, const void* _Nonnull pBytes, ssize_t nBytesToWrite, ssize_t* _Nonnull nOutBytesWritten);
 
 #endif /* Pipe_h */
