@@ -98,11 +98,36 @@ void Inode_Destroy(InodeRef _Nullable self)
     }
 }
 
+// Writes the inode back to disk. Pending timestamp updates are resolved to the
+// current time first so that the in-memory timestamps match what is written to
+// disk. The node stays marked as modified if the write back fails, so that a
+// later write back tries again. We only mark the status as changed in this case
+// because the access and modification times have already been resolved.
 errno_t Inode_Writeback(InodeRef _Nonnull _Locked self)
 {
-    const errno_t err = Filesystem_OnWritebackNode(self->filesystem, self);
+    const uint32_t mflags = self->flags & (kInodeFlag_Accessed | kInodeFlag_Updated | kInodeFlag_StatusChanged);
 
-    self->flags &= ~(kInodeFlag_Accessed | kInodeFlag_Updated | kInodeFlag_StatusChanged);
+    if (mflags != 0) {
+        nanotime_t now;
+
+        FSGetCurrentTime(&now);
+        if ((mflags & kInodeFlag_Accessed) != 0) {
+            self->accessTime = now;
+        }
+        if ((mflags & kInodeFlag_Updated) != 0) {
+            self->modificationTime = now;
+        }
+        if ((mflags & kInodeFlag_StatusChanged) != 0) {
+            self->statusChangeTime = now;
+        }
+        self->flags &= ~mflags;
+    }
+
+    const errno_t err = Filesystem_OnWritebackNode(self->filesystem, self);
+    if (err != EOK && mflags != 0) {
+        self->flags |= kInodeFlag_StatusChanged;
+    }
+
     return err;
 }
 
@@ -219,6 +244,8 @@ void Inode_setTimes(InodeRef _Nonnull _Locked self, const nanotime_t times[_Null
     const long acc_ns = (times) ? times[FS_TIMFLD_ACC].tv_nsec : FS_TIME_NOW;
     const long mod_ns = (times) ? times[FS_TIMFLD_MOD].tv_nsec : FS_TIME_NOW;
 
+    // Clear a pending access/update flag of a time that we set here. Otherwise
+    // the next write back would replace the time with the current time
     if (acc_ns != FS_TIME_OMIT) {
         if (acc_ns != FS_TIME_NOW) {
             self->accessTime = times[FS_TIMFLD_ACC];
@@ -226,6 +253,7 @@ void Inode_setTimes(InodeRef _Nonnull _Locked self, const nanotime_t times[_Null
         else {
             FSGetCurrentTime(&self->accessTime);
         }
+        self->flags &= ~kInodeFlag_Accessed;
     }
     if (mod_ns != FS_TIME_OMIT) {
         if (mod_ns != FS_TIME_NOW) {
@@ -234,6 +262,7 @@ void Inode_setTimes(InodeRef _Nonnull _Locked self, const nanotime_t times[_Null
         else {
             FSGetCurrentTime(&self->modificationTime);
         }
+        self->flags &= ~kInodeFlag_Updated;
     }
     Inode_SetModified(self, kInodeFlag_StatusChanged);
 }

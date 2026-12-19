@@ -172,7 +172,7 @@ errno_t SerenaFS_getInfo(SerenaFSRef _Nonnull self, int flavor, fs_info_ref _Non
             ip->blockSize = FSContainer_GetBlockSize(fsContainer);
             ip->fsid = Filesystem_GetId(self);
             ip->flags = 0;
-            if (FSContainer_IsReadOnly(fsContainer)) {
+            if (Filesystem_IsReadOnly(self)) {
                 ip->flags |= FS_FLAG_READ_ONLY;
             }
             memcpy(ip->type, "sefs", 5);
@@ -388,6 +388,10 @@ errno_t SerenaFS_rename(SerenaFSRef _Nonnull self, InodeRef _Nonnull _Locked pSr
     dep->len = pNewName->count;
 
     FSContainer_UnmapBlock(fsContainer, blk.token, kWriteBlock_Deferred);
+
+    // Renaming changes the content of the directory and the status of the node
+    Inode_SetModified(pSrcDir, kInodeFlag_Updated | kInodeFlag_StatusChanged);
+    Inode_SetModified(pSrcNode, kInodeFlag_StatusChanged);
 
 catch:
     return err;
