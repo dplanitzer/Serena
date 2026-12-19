@@ -293,39 +293,69 @@ uint32_t IOHIDManager_GetMouseDeviceButtonsDown(IOHIDManagerRef _Nonnull self)
 }
 
 #if __IOGPBUS__ > 0
-size_t IOHIDManager_GetPortCount(IOHIDManagerRef _Nonnull self)
+// Returns a strong reference to the game port bus or NULL if there is none.
+// The game port bus functions must be called without holding the HID manager
+// lock: IOGPBus_SetPortDevice() terminates and launches drivers while it holds
+// the bus lock and this triggers the HID manager's driver matching callback,
+// which takes the HID manager lock (lock order: bus -> registry -> HID manager).
+static IOGPBusRef _Nullable _copy_game_port_bus(IOHIDManagerRef _Nonnull self)
 {
     mtx_lock(&self->mtx);
-    const size_t count = (self->gamePortBus) ? IOGPBus_GetPortCount(self->gamePortBus) : 0;
+    IOGPBusRef bus = (self->gamePortBus) ? Object_Retain(self->gamePortBus) : NULL;
     mtx_unlock(&self->mtx);
+
+    return bus;
+}
+
+size_t IOHIDManager_GetPortCount(IOHIDManagerRef _Nonnull self)
+{
+    IOGPBusRef bus = _copy_game_port_bus(self);
+    size_t count = 0;
+
+    if (bus) {
+        count = IOGPBus_GetPortCount(bus);
+        Object_Release(bus);
+    }
 
     return count;
 }
 
 errno_t IOHIDManager_GetPortDevice(IOHIDManagerRef _Nonnull self, int port, int* _Nullable pOutType, did_t* _Nullable pOutId)
 {
-    mtx_lock(&self->mtx);
-    const errno_t err = (self->gamePortBus) ? IOGPBus_GetPortDevice(self->gamePortBus, port, pOutType, pOutId) : ENODEV;
-    mtx_unlock(&self->mtx);
+    IOGPBusRef bus = _copy_game_port_bus(self);
+    errno_t err = ENODEV;
+
+    if (bus) {
+        err = IOGPBus_GetPortDevice(bus, port, pOutType, pOutId);
+        Object_Release(bus);
+    }
 
     return err;
 }
 
 errno_t IOHIDManager_SetPortDevice(IOHIDManagerRef _Nonnull self, int port, int type)
 {
-    mtx_lock(&self->mtx);
-    const errno_t err = (self->gamePortBus) ? IOGPBus_SetPortDevice(self->gamePortBus, port, type) : ENODEV;
-    mtx_unlock(&self->mtx);
-    
+    IOGPBusRef bus = _copy_game_port_bus(self);
+    errno_t err = ENODEV;
+
+    if (bus) {
+        err = IOGPBus_SetPortDevice(bus, port, type);
+        Object_Release(bus);
+    }
+
     return err;
 }
 
 errno_t IOHIDManager_GetPortForDeviceId(IOHIDManagerRef _Nonnull self, did_t id, int* _Nonnull pOutPort)
 {
-    mtx_lock(&self->mtx);
-    const errno_t err = (self->gamePortBus) ? IOGPBus_GetPortForDeviceId(self->gamePortBus, id, pOutPort) : ENODEV;
-    mtx_unlock(&self->mtx);
-    
+    IOGPBusRef bus = _copy_game_port_bus(self);
+    errno_t err = ENODEV;
+
+    if (bus) {
+        err = IOGPBus_GetPortForDeviceId(bus, id, pOutPort);
+        Object_Release(bus);
+    }
+
     return err;
 }
 #endif
@@ -669,9 +699,10 @@ static void _disconnect_driver(IOHIDManagerRef _Nonnull _Locked self, IODriverRe
 {
 #if __IOGPBUS__ > 0
     if ((IODriverRef)self->gamePortBus == driver) {
-        IODriver_Close(driver);
+        // Not closing the bus because _connect_driver() does not open it
         Object_Release(driver);
         self->gamePortBus = NULL;
+        return;
     }
 #endif
 
@@ -775,7 +806,8 @@ static bool _collect_pointing_device_reports(IOHIDManagerRef _Nonnull self)
 
     // Collect reports from all devices that control the logical mouse and compute
     // the new logical mouse state
-    for (int i = 0; i < self->mouse.drvCount; i++) {
+    // Visit all slots because a disconnect may leave a hole in the array
+    for (int i = 0; i < MAX_POINTING_DEVICES; i++) {
         IOHIDDeviceRef d = self->mouse.drv[i];
 
         if (d) {
@@ -844,7 +876,8 @@ static bool _collect_gamepad_reports(IOHIDManagerRef _Nonnull self)
 {
     bool r = false;
 
-    for (int i = 0; i < self->gamepadCount; i++) {
+    // Visit all slots because a disconnect may leave a hole in the array
+    for (int i = 0; i < MAX_GAME_PADS; i++) {
         gamepad_state_t* gp = &self->gamepad[i];
 
         if (gp->drv) {

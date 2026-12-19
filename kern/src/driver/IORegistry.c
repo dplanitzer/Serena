@@ -122,7 +122,7 @@ void IORegistry_DeregisterDriver(IORegistryRef _Nonnull self, IODriverRef _Nonnu
 void IORegistry_Notify(IORegistryRef _Nonnull self, IODriverRef _Nonnull drv, int op)
 {
     mtx_lock(&self->mtx);
-    _do_match_callouts(self, drv, IOMATCH_STARTED);
+    _do_match_callouts(self, drv, op);
     mtx_unlock(&self->mtx);
 }
 
