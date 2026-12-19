@@ -92,18 +92,30 @@ errno_t IODiskHandler_control(struct IODiskHandler* _Nonnull self, int cmd, va_l
 
     switch (cmd) {
         case IOCMD_DISK_DRIVE: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             drive_info_t* info = va_arg(ap, drive_info_t*);
             
             return DiskDriver_GetDriveInfo(drv, info);
         }
 
         case IOCMD_DISK_MEDIA: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             disk_info_t* info = va_arg(ap, disk_info_t*);
         
             return DiskDriver_GetDiskInfo(drv, info);
         }
 
         case IOCMD_DISK_FORMAT: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             const char fillByte = va_arg(ap, int);
 
             const errno_t err = DiskDriver_FormatDisk(drv, fillByte);
@@ -111,6 +123,10 @@ errno_t IODiskHandler_control(struct IODiskHandler* _Nonnull self, int cmd, va_l
         }
 
         case IOCMD_DISK_FORMAT_TRACK: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             decl_try_err();
             const char fillByte = va_arg(ap, int);
 
@@ -121,6 +137,10 @@ errno_t IODiskHandler_control(struct IODiskHandler* _Nonnull self, int cmd, va_l
         }
 
         case IOCMD_DISK_SENSE:
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             return DiskDriver_SenseDisk(drv);
 
         default:

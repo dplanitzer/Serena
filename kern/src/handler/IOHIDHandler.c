@@ -30,6 +30,10 @@ errno_t IOHIDHandler_read(struct IOHIDHandler* _Nonnull self, void* _Nonnull buf
     if ((flags & O_RDONLY) == 0) {
         return EBADF;
     }
+    if (nBytesToRead < (ssize_t)sizeof(hid_event_t)) {
+        // Can't return a partial event. Returning 0 would look like EOF.
+        return EINVAL;
+    }
 
 
     while ((nBytesRead + sizeof(hid_event_t)) <= nBytesToRead) {
@@ -56,6 +60,10 @@ errno_t IOHIDHandler_control(struct IOHIDHandler* _Nonnull self, int cmd, va_lis
 {
     switch (cmd) {
         case HID_CMD_GET_EVENT: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             const nanotime_t* timeoutp = va_arg(ap, nanotime_t*);
             hid_event_t* evt = va_arg(ap, hid_event_t*);
 
@@ -63,10 +71,18 @@ errno_t IOHIDHandler_control(struct IOHIDHandler* _Nonnull self, int cmd, va_lis
         }
 
         case HID_CMD_FLUSH_EVENTS:
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             IOHIDManager_FlushEvents(gIOHIDManager);
             return EOK;
             
         case HID_CMD_KEY_REPEAT_DELAYS: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             nanotime_t* initialp = va_arg(ap, nanotime_t*);
             nanotime_t* repeatp = va_arg(ap, nanotime_t*);
 
@@ -75,6 +91,10 @@ errno_t IOHIDHandler_control(struct IOHIDHandler* _Nonnull self, int cmd, va_lis
         }
 
         case HID_CMD_SET_KEY_REPEAT_DELAYS: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             const nanotime_t* initialp = va_arg(ap, nanotime_t*);
             const nanotime_t* repeatp = va_arg(ap, nanotime_t*);
 
@@ -83,24 +103,44 @@ errno_t IOHIDHandler_control(struct IOHIDHandler* _Nonnull self, int cmd, va_lis
         }
 
         case HID_CMD_SET_CURSOR: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             const hid_cursor_t* cursor = va_arg(ap, const hid_cursor_t*);
 
             return IOHIDManager_SetCursor(gIOHIDManager, cursor);
         }
 
         case HID_CMD_SHOW_CURSOR:
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             IOHIDManager_ShowCursor(gIOHIDManager);
             return EOK;
 
         case HID_CMD_HIDE_CURSOR:
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             IOHIDManager_HideCursor(gIOHIDManager);
             return EOK;
 
         case HID_CMD_OBSCURE_CURSOR:
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             IOHIDManager_ObscureCursor(gIOHIDManager);
             return EOK;
 
         case HID_CMD_SHIELD_CURSOR: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             const int displayId = va_arg(ap, int);
             const int x = va_arg(ap, int);
             const int y = va_arg(ap, int);
@@ -112,6 +152,10 @@ errno_t IOHIDHandler_control(struct IOHIDHandler* _Nonnull self, int cmd, va_lis
 
 #if __IOGPBUS__ > 0
         case HID_CMD_PORT_COUNT: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             size_t* pcount = va_arg(ap, size_t*);
 
             *pcount = IOHIDManager_GetPortCount(gIOHIDManager);
@@ -119,6 +163,10 @@ errno_t IOHIDHandler_control(struct IOHIDHandler* _Nonnull self, int cmd, va_lis
         }
 
         case HID_CMD_PORT_DEVICE: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             const int port = va_arg(ap, int);
             int* ptype = va_arg(ap, int*);
             did_t* pdid = va_arg(ap, did_t*);
@@ -127,6 +175,10 @@ errno_t IOHIDHandler_control(struct IOHIDHandler* _Nonnull self, int cmd, va_lis
         }
 
         case HID_CMD_SET_PORT_DEVICE: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             const int port = va_arg(ap, int);
             const int itype = va_arg(ap, int);
 
@@ -134,6 +186,10 @@ errno_t IOHIDHandler_control(struct IOHIDHandler* _Nonnull self, int cmd, va_lis
         }
 
         case HID_CMD_PORT_FOR_DEVICE: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             const did_t did = va_arg(ap, did_t);
             int* pport = va_arg(ap, int*);
 

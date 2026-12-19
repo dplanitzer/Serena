@@ -60,6 +60,10 @@ errno_t IODriverHandler_control(struct IODriverHandler* _Nonnull self, int cmd, 
 {
     switch (cmd) {
         case IOCMD_DRV_ID: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             did_t* pdid = va_arg(ap, did_t*);
 
             *pdid = IODriver_GetId(self->driver);
@@ -67,6 +71,10 @@ errno_t IODriverHandler_control(struct IODriverHandler* _Nonnull self, int cmd, 
         }
 
         case IOCMD_DRV_CATEGORIES: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             iocat_t* buf = va_arg(ap, iocat_t*);
             const size_t bufsiz = va_arg(ap, size_t);
             const iocat_t* pcats = IODriver_GetCategories(self->driver);

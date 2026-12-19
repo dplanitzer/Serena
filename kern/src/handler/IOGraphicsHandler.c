@@ -25,6 +25,10 @@ errno_t IOGraphicsHandler_control(struct IOGraphicsHandler* _Nonnull self, int c
         //
 
         case GDC_CREATE_IMAGE: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             const int width = va_arg(ap, int);
             const int height = va_arg(ap, int);
             const gd_pixfmt_t fmt = va_arg(ap, gd_pixfmt_t);
@@ -34,12 +38,20 @@ errno_t IOGraphicsHandler_control(struct IOGraphicsHandler* _Nonnull self, int c
         }
 
         case GDC_DESTROY_IMAGE: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             int img_id = va_arg(ap, int);
 
             return IOGraphicsDriver_DestroyImage(drv, img_id);
         }
 
         case GDC_GET_IMAGE_INFO: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             int img_id = va_arg(ap, int);
             gd_image_info_t* si = va_arg(ap, gd_image_info_t*);
 
@@ -47,6 +59,10 @@ errno_t IOGraphicsHandler_control(struct IOGraphicsHandler* _Nonnull self, int c
         }
 
         case GDC_MAP_IMAGE: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             int img_id = va_arg(ap, int);
             int mode = va_arg(ap, int);
             gd_image_data_t* sm = va_arg(ap, gd_image_data_t*);
@@ -55,6 +71,10 @@ errno_t IOGraphicsHandler_control(struct IOGraphicsHandler* _Nonnull self, int c
         }
 
         case GDC_UNMAP_IMAGE: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             const int img_id = va_arg(ap, int);
 
             return IOGraphicsDriver_UnmapImage(drv, img_id);
@@ -66,6 +86,10 @@ errno_t IOGraphicsHandler_control(struct IOGraphicsHandler* _Nonnull self, int c
         //
         
         case GDC_CREATE_CMDBUF: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             size_t size = va_arg(ap, size_t);
             gd_cmdbuf_desc_t* desc = va_arg(ap, gd_cmdbuf_desc_t*);
 
@@ -73,12 +97,20 @@ errno_t IOGraphicsHandler_control(struct IOGraphicsHandler* _Nonnull self, int c
         }
 
         case GDC_DESTROY_CMDBUF: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             int cmdimg_id = va_arg(ap, int);
 
             return IOGraphicsDriver_DestroyCommandBuffer(drv, cmdimg_id);
         }
 
         case GDC_SUBMIT_CMDBUF: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             int queue_id = va_arg(ap, int);
             int cmdimg_id = va_arg(ap, int);
 
@@ -91,6 +123,10 @@ errno_t IOGraphicsHandler_control(struct IOGraphicsHandler* _Nonnull self, int c
         //
 
         case GDC_ACQUIRE_SPRITES: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             int basePri = va_arg(ap, int);
             size_t count = va_arg(ap, size_t);
             int* pOutSpriteIds = va_arg(ap, int*);
@@ -99,6 +135,10 @@ errno_t IOGraphicsHandler_control(struct IOGraphicsHandler* _Nonnull self, int c
         }
 
         case GDC_RELEASE_SPRITES: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             const int* spriteIds = va_arg(ap, const int*);
             size_t count = va_arg(ap, size_t);
 
@@ -106,6 +146,10 @@ errno_t IOGraphicsHandler_control(struct IOGraphicsHandler* _Nonnull self, int c
         }
 
         case GDC_SPRITE_CONSTRAINTS: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             gd_sprite_constraints_t* cp = va_arg(ap, gd_sprite_constraints_t*);
 
             IOGraphicsDriver_GetSpriteConstraints(drv, cp);
@@ -118,6 +162,10 @@ errno_t IOGraphicsHandler_control(struct IOGraphicsHandler* _Nonnull self, int c
         //
 
         case GDC_CLUT: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             const size_t idx = va_arg(ap, size_t);
             const size_t count = va_arg(ap, size_t);
             const gd_rgb32_t* entries = va_arg(ap, const gd_rgb32_t*);
@@ -126,6 +174,10 @@ errno_t IOGraphicsHandler_control(struct IOGraphicsHandler* _Nonnull self, int c
         }
 
         case GDC_GET_CLUT: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             const size_t idx = va_arg(ap, size_t);
             const size_t count = va_arg(ap, size_t);
             gd_rgb32_t* entries = va_arg(ap, gd_rgb32_t*);
@@ -134,6 +186,10 @@ errno_t IOGraphicsHandler_control(struct IOGraphicsHandler* _Nonnull self, int c
         }
 
         case GDC_GET_CLUT_INFO: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             gd_clut_info_t* info = va_arg(ap, gd_clut_info_t*);
 
             return IOGraphicsDriver_GetClutInfo(drv, info);
@@ -145,6 +201,10 @@ errno_t IOGraphicsHandler_control(struct IOGraphicsHandler* _Nonnull self, int c
         //
 
         case GDC_DISPLAY_MODE: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             const gd_display_mode_t* mode = va_arg(ap, const gd_display_mode_t*);
             const gd_display_params_t* params = va_arg(ap, const gd_display_params_t*);
             const int op = va_arg(ap, int);
@@ -153,6 +213,10 @@ errno_t IOGraphicsHandler_control(struct IOGraphicsHandler* _Nonnull self, int c
         }
 
         case GDC_GET_DISPLAY_INFO: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             const int flavor = va_arg(ap, int);
             gd_display_info_ref info = va_arg(ap, gd_display_info_ref);
 
@@ -160,6 +224,10 @@ errno_t IOGraphicsHandler_control(struct IOGraphicsHandler* _Nonnull self, int c
         }
 
         case GDC_ENUM_DISPLAY_MODES: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             const int index = va_arg(ap, int);
             gd_display_mode_t* mode = va_arg(ap, gd_display_mode_t*);
 

@@ -99,7 +99,8 @@ void hid_test(int argc, char *argv[])
     bool done = false;
     size_t gp_count = 0;
 
-    const int fd = fs_open(NULL, "/dev/hid", O_RDONLY);
+    // Read access for the events, write access for the cursor commands
+    const int fd = fs_open(NULL, "/dev/hid", O_RDWR);
     assert_int_ge(0, fd);
 
 

@@ -15,6 +15,7 @@
 #include <kobj/Object.h>
 #include <kpi/attr.h>
 #include <kpi/fd.h>
+#include <kpi/ioctl.h>
 #include <kpi/types.h>
 #include <kpi/_seek.h>
 
@@ -95,6 +96,15 @@ open_class_funcs(Handler, Object,
 // Returns the handler flags that were passed to it at open() time.
 #define Handler_GetFlags(/*_Nonnull*/ __self) \
 ((fd_flags_t)atomic_int_load(&((HandlerRef)(__self))->flags))
+
+// Returns true if the handler was opened with an access mode that allows the
+// execution of the I/O command 'cmd' (see IOCMD_ACCESSMODE()). A control()
+// override should check this in every case of its command switch, i.e. after
+// it has recognized the command. Unknown commands must still return
+// ENOTIOCTLCMD and not EBADF, so that user space can detect whether a handler
+// supports a command.
+#define Handler_HasCommandAccess(/*_Nonnull*/ __self, __cmd) \
+((Handler_GetFlags(__self) & IOCMD_ACCESSMODE(__cmd)) != 0)
 
 // Updates the handler flags. Note that only a subset of the flags are modifiable.
 extern errno_t Handler_SetFlags(HandlerRef _Nonnull self, int op, fd_flags_t flags, fd_flags_t* _Nullable pOldFlags);

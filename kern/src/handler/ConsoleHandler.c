@@ -43,6 +43,10 @@ errno_t ConsoleHandler_control(struct ConsoleHandler* _Nonnull self, int cmd, va
 {
     switch (cmd) {
         case IOCMD_TTY_SCREEN: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             con_screen_t* scr = va_arg(ap, con_screen_t*);
             
             Console_GetScreenSize(gConsole, scr);
@@ -50,6 +54,10 @@ errno_t ConsoleHandler_control(struct ConsoleHandler* _Nonnull self, int cmd, va
         }
 
         case IOCMD_TTY_CURSOR: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
             con_cursor_t* crsr = va_arg(ap, con_cursor_t*);
             
             Console_GetCursorPosition(gConsole, crsr);
