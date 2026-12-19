@@ -52,7 +52,7 @@ errno_t PipeHandler_read(PipeHandlerRef _Nonnull self, void* _Nonnull pBuffer, s
     }
 
 
-    return Pipe_Read(self->pipe, pBuffer, nBytesToRead, nOutBytesRead);
+    return Pipe_Read(self->pipe, pBuffer, nBytesToRead, (flags & O_NONBLOCK) == 0, nOutBytesRead);
 }
 
 errno_t PipeHandler_write(PipeHandlerRef _Nonnull self, const void* _Nonnull pBuffer, ssize_t nBytesToWrite, ssize_t* _Nonnull nOutBytesWritten)
@@ -64,7 +64,7 @@ errno_t PipeHandler_write(PipeHandlerRef _Nonnull self, const void* _Nonnull pBu
     }
 
 
-    return Pipe_Write(self->pipe, pBuffer, nBytesToWrite, nOutBytesWritten);
+    return Pipe_Write(self->pipe, pBuffer, nBytesToWrite, (flags & O_NONBLOCK) == 0, nOutBytesWritten);
 }
 
 

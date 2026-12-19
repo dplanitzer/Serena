@@ -135,8 +135,9 @@ void Pipe_Close(PipeRef _Nonnull self, int end)
 // Reads up to 'nBytesToRead' bytes from the pipe. Blocks the caller while the
 // pipe is empty and at least one write end is open. Returns as soon as some
 // data is available, which may be less than 'nBytesToRead'. Returns 0 bytes
-// (EOF) if the pipe is empty and all write ends are closed.
-errno_t Pipe_Read(PipeRef _Nonnull self, void* _Nonnull pBuffer, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead)
+// (EOF) if the pipe is empty and all write ends are closed. Returns EAGAIN
+// instead of blocking if 'allowBlocking' is false.
+errno_t Pipe_Read(PipeRef _Nonnull self, void* _Nonnull pBuffer, ssize_t nBytesToRead, bool allowBlocking, ssize_t* _Nonnull nOutBytesRead)
 {
     decl_try_err();
     ssize_t nBytesRead = 0;
@@ -157,7 +158,7 @@ errno_t Pipe_Read(PipeRef _Nonnull self, void* _Nonnull pBuffer, ssize_t nBytesT
                 break;
             }
 
-            if (true /*allowBlocking*/) {
+            if (allowBlocking) {
                 // Wait for a writer to make data available
                 if ((err = cnd_wait_abortable(&self->reader, &self->mtx)) != EOK) {
                     break;
@@ -180,7 +181,7 @@ errno_t Pipe_Read(PipeRef _Nonnull self, void* _Nonnull pBuffer, ssize_t nBytesT
     return err;
 }
 
-errno_t Pipe_Write(PipeRef _Nonnull self, const void* _Nonnull pBytes, ssize_t nBytesToWrite, ssize_t* _Nonnull nOutBytesWritten)
+errno_t Pipe_Write(PipeRef _Nonnull self, const void* _Nonnull pBytes, ssize_t nBytesToWrite, bool allowBlocking, ssize_t* _Nonnull nOutBytesWritten)
 {
     decl_try_err();
     ssize_t nBytesWritten = 0;
@@ -213,7 +214,7 @@ errno_t Pipe_Write(PipeRef _Nonnull self, const void* _Nonnull pBytes, ssize_t n
 
             // The pipe is full. cbuf_puts() copies as much as fits, so a
             // partial chunk means that there is no space left.
-            if (true /*allowBlocking*/) {
+            if (allowBlocking) {
                 // Wait for a reader to make space available
                 if ((err = cnd_wait_abortable(&self->writer, &self->mtx)) != EOK) {
                     err = (nBytesWritten == 0) ? err : EOK;
