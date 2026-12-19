@@ -23,6 +23,7 @@ void SfsAllocator_Init(SfsAllocator* _Nonnull self)
 
 void SfsAllocator_Deinit(SfsAllocator* _Nonnull self)
 {
+    SfsAllocator_Stop(self);
     mtx_deinit(&self->mtx);
 }
 
@@ -75,6 +76,9 @@ errno_t SfsAllocator_Start(SfsAllocator* _Nonnull self, FSContainerRef _Nonnull 
     }
 
 catch:
+    if (err != EOK) {
+        SfsAllocator_Stop(self);
+    }
     return err;
 }
 

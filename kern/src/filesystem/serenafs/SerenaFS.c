@@ -92,7 +92,6 @@ errno_t SerenaFS_onStart(SerenaFSRef _Nonnull self, const char* _Nonnull params,
     try(SfsAllocator_Start(&self->blockAllocator, fsContainer, vhp, blockSize));
 
     if (!SfsAllocator_IsDataLba(&self->blockAllocator, (blkno_t)pOutProps->rootDirectoryId)) {
-        SfsAllocator_Stop(&self->blockAllocator);
         throw(EIO);
     }
 
@@ -139,6 +138,14 @@ errno_t SerenaFS_onStart(SerenaFSRef _Nonnull self, const char* _Nonnull params,
 
 catch:
     FSContainer_UnmapBlock(fsContainer, blk.token, kWriteBlock_None);
+
+    // Undo everything on failure. The filesystem stays in idle state and
+    // someone may try to start it again
+    if (err != EOK) {
+        SfsAllocator_Stop(&self->blockAllocator);
+        FSDeallocate(self->emptyReadOnlyBlock);
+        self->emptyReadOnlyBlock = NULL;
+    }
 
     return err;
 }
