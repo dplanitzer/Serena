@@ -28,6 +28,13 @@ typedef struct hid_evs_res {
 } hid_evs_res_t;
 
 
+// Valid key repeat delay ranges (milliseconds)
+#define KEY_REPEAT_INITIAL_DELAY_MIN_MS 200
+#define KEY_REPEAT_INITIAL_DELAY_MAX_MS 3000
+#define KEY_REPEAT_DELAY_MIN_MS         20
+#define KEY_REPEAT_DELAY_MAX_MS         2000
+
+
 typedef struct hid_evs {
     nanotime_t  initialKeyRepeatDelay;        // [200ms...3s]
     nanotime_t  keyRepeatDelay;               // [20ms...2s]

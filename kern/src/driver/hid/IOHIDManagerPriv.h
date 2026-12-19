@@ -160,17 +160,23 @@ const int16_t __y1 = __min((__a)->b, (__b)->b); \
 #define hid_rect_contains(__r, __x, __y) \
 (((__x) >= (__r)->l && (__x) < (__r)->r && (__y) >= (__r)->t && (__y) < (__r)->b) ? true : false)
 
+#define hid_rect_is_empty(__r) \
+(((__r)->r <= (__r)->l || (__r)->b <= (__r)->t) ? true : false)
+
 #define hid_rect_set_empty(__r) \
 (__r)->l = 0; (__r)->t = 0; (__r)->b = 0; (__r)->r = 0
 
 
 // Returns the number of events stored in the ring queue - aka the number of
 // events that can be read from the queue.
+// The indexes are free running 16 bit counters. The cast is needed because
+// the subtraction is done in int and it would turn negative once the write
+// index has wrapped around and the read index has not.
 #define EVQ_READABLE_COUNT() \
-(self->evqWriteIdx - self->evqReadIdx)
+((uint16_t)(self->evqWriteIdx - self->evqReadIdx))
 
 // Returns the number of events that can be written to the queue.
 #define EVQ_WRITABLE_COUNT() \
-(self->evqCapacity - (self->evqWriteIdx - self->evqReadIdx))
+(self->evqCapacity - EVQ_READABLE_COUNT())
 
 #endif /* IOHIDManagerPriv_h */

@@ -43,7 +43,9 @@ IOCMD_MAKE(IOPROTO_HID, 2, _IOCMD_ACC_WR, 0)
 IOCMD_MAKE(IOPROTO_HID, 3, _IOCMD_ACC_RD, 0)
 
 // Sets the initial delay for automatic key repeats and the delay between
-// successive synthesized key presses.
+// successive synthesized key presses. The initial delay must be in the range
+// [200ms, 3s] and the repeat delay in the range [20ms, 2s]. Returns EINVAL
+// otherwise.
 // set_key_repeat_delays(const nanotime_t* _Nonnull initialDelay, const nanotime_t* _Nonnull repeatDelay)
 #define HID_CMD_SET_KEY_REPEAT_DELAYS \
 IOCMD_MAKE(IOPROTO_HID, 4, _IOCMD_ACC_WR, 0)

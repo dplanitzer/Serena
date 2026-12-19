@@ -28,7 +28,8 @@ extern errno_t IOHIDManager_Start(IOHIDManagerRef _Nonnull self);
 
 // Configuring the keyboard
 extern void IOHIDManager_GetKeyRepeatDelays(IOHIDManagerRef _Nonnull self, nanotime_t* _Nullable pInitialDelay, nanotime_t* _Nullable pRepeatDelay);
-extern void IOHIDManager_SetKeyRepeatDelays(IOHIDManagerRef _Nonnull self, const nanotime_t* _Nonnull initialDelay, const nanotime_t* _Nonnull repeatDelay);
+// Returns EINVAL if a delay is outside of the range documented in evs.h.
+extern errno_t IOHIDManager_SetKeyRepeatDelays(IOHIDManagerRef _Nonnull self, const nanotime_t* _Nonnull initialDelay, const nanotime_t* _Nonnull repeatDelay);
 
 
 // Returns the keyboard hardware state

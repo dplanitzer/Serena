@@ -42,7 +42,7 @@ catch:
 
 void IOGPBus_onLaunched(IOGPBusRef _Nonnull self)
 {
-    IOGPBus_SetPortDevice_Locked(self, 0, HID_PORT_MOUSE);
+    IOGPBus_SetPortDevice(self, 0, HID_PORT_MOUSE);
 }
 
 bool IOGPBus_isExclusive(IOGPBusRef _Nonnull self)
@@ -91,6 +91,12 @@ errno_t IOGPBus_SetPortDevice(IOGPBusRef _Nonnull self, int port, int type)
 errno_t IOGPBus_GetPortForDeviceId(IOGPBusRef _Nonnull self, did_t id, int* _Nonnull pOutPort)
 {
     int port = -1;
+
+    // An empty port has a driver id of 0. So 0 never names a port
+    if (id == 0) {
+        *pOutPort = -1;
+        return EOK;
+    }
 
     mtx_lock(&self->mtx);
     for (int i = 0; i < __IOGPBUS__; i++) {

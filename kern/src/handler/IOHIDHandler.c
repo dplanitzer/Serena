@@ -98,8 +98,10 @@ errno_t IOHIDHandler_control(struct IOHIDHandler* _Nonnull self, int cmd, va_lis
             const nanotime_t* initialp = va_arg(ap, nanotime_t*);
             const nanotime_t* repeatp = va_arg(ap, nanotime_t*);
 
-            IOHIDManager_SetKeyRepeatDelays(gIOHIDManager, initialp, repeatp);
-            return EOK;
+            if (initialp == NULL || repeatp == NULL) {
+                return EINVAL;
+            }
+            return IOHIDManager_SetKeyRepeatDelays(gIOHIDManager, initialp, repeatp);
         }
 
         case HID_CMD_SET_CURSOR: {

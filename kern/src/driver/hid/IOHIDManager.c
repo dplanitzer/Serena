@@ -117,66 +117,75 @@ void IOHIDManager_GetKeyRepeatDelays(IOHIDManagerRef _Nonnull self, nanotime_t* 
     mtx_unlock(&self->mtx);
 }
 
-void IOHIDManager_SetKeyRepeatDelays(IOHIDManagerRef _Nonnull self, const nanotime_t* _Nonnull initialDelay, const nanotime_t* _Nonnull repeatDelay)
+// Returns true if 'delay' is a valid time value in the range [minMs, maxMs].
+static bool _is_delay_in_range(const nanotime_t* _Nonnull delay, mseconds_t minMs, mseconds_t maxMs)
 {
+    nanotime_t lo, hi;
+
+    if (delay->tv_nsec < 0 || delay->tv_nsec >= NSEC_PER_SEC) {
+        return false;
+    }
+
+    nanotime_from_ms(&lo, minMs);
+    nanotime_from_ms(&hi, maxMs);
+    return (nanotime_ge(delay, &lo) && nanotime_le(delay, &hi)) ? true : false;
+}
+
+errno_t IOHIDManager_SetKeyRepeatDelays(IOHIDManagerRef _Nonnull self, const nanotime_t* _Nonnull initialDelay, const nanotime_t* _Nonnull repeatDelay)
+{
+    // The key repeat synthesizer requires a repeat delay > 0
+    if (!_is_delay_in_range(initialDelay, KEY_REPEAT_INITIAL_DELAY_MIN_MS, KEY_REPEAT_INITIAL_DELAY_MAX_MS)
+        || !_is_delay_in_range(repeatDelay, KEY_REPEAT_DELAY_MIN_MS, KEY_REPEAT_DELAY_MAX_MS)) {
+        return EINVAL;
+    }
+
     mtx_lock(&self->mtx);
     self->evqSynth.initialKeyRepeatDelay = *initialDelay;
     self->evqSynth.keyRepeatDelay = *repeatDelay;
     mtx_unlock(&self->mtx);
+
+    return EOK;
 }
 
-static inline bool KeyMap_IsKeyDown(const uint32_t* _Nonnull pKeyMap, uint16_t keycode)
+// Returns true if the key 'keycode' is down. Key codes outside the key map are
+// never down.
+static inline bool KeyMap_IsKeyDown(const uint32_t* _Nonnull pKeyMap, hid_key_t keycode)
 {
-    assert(keycode <= 255);
+    if (keycode > 255) {
+        return false;
+    }
+
     const uint32_t wordIdx = keycode >> 5;
-    const uint32_t bitIdx = keycode - (wordIdx << 5);
+    const uint32_t bitIdx = keycode & 31;
     
-    return (pKeyMap[wordIdx] & (1 << bitIdx)) != 0 ? true : false;
+    return (pKeyMap[wordIdx] & ((uint32_t)1 << bitIdx)) != 0 ? true : false;
 }
 
 // Returns the keycodes of the keys that are currently pressed. All pressed keys
 // are returned if 'nKeysToCheck' is 0. Only the keys which are pressed and in the
-// set 'pKeysToCheck' are returned if 'nKeysToCheck' is > 0.
+// set 'pKeysToCheck' are returned if 'nKeysToCheck' is > 0. At most '*nKeysDown'
+// keys are stored in 'pKeysDown'. Only the number of pressed keys is returned
+// if 'pKeysDown' is NULL.
 // This function returns the state of the keyboard hardware. This state is
 // potentially (slightly) different from the state you get from inspecting the
 // events in the event stream because the event stream lags the hardware state
 // slightly.
 void IOHIDManager_GetDeviceKeysDown(IOHIDManagerRef _Nonnull self, const hid_key_t* _Nullable pKeysToCheck, int nKeysToCheck, hid_key_t* _Nullable pKeysDown, int* _Nonnull nKeysDown)
 {
+    const bool checkAll = (nKeysToCheck <= 0 || pKeysToCheck == NULL) ? true : false;
+    const int nKeys = (checkAll) ? 256 : nKeysToCheck;
+    const int maxKeysDown = (pKeysDown) ? __max(*nKeysDown, 0) : INT_MAX;
     int oi = 0;
 
     mtx_lock(&self->mtx);
-    if (nKeysToCheck > 0 && pKeysToCheck) {
-        if (pKeysDown) {
-            // Returns at most 'nKeysDown' keys which are in the set 'pKeysToCheck'
-            for (int i = 0; i < __min(nKeysToCheck, *nKeysDown); i++) {
-                if (KeyMap_IsKeyDown(self->keyMap, pKeysToCheck[i])) {
-                    pKeysDown[oi++] = pKeysToCheck[i];
-                }
+    for (int i = 0; i < nKeys && oi < maxKeysDown; i++) {
+        const hid_key_t key = (checkAll) ? (hid_key_t)i : pKeysToCheck[i];
+
+        if (KeyMap_IsKeyDown(self->keyMap, key)) {
+            if (pKeysDown) {
+                pKeysDown[oi] = key;
             }
-        } else {
-            // Return the number of keys that are down and which are in the set 'pKeysToCheck'
-            for (int i = 0; i < nKeysToCheck; i++) {
-                if (KeyMap_IsKeyDown(self->keyMap, pKeysToCheck[i])) {
-                    oi++;
-                }
-            }
-        }
-    } else {
-        if (pKeysDown) {
-            // Return all keys that are down
-            for (int i = 0; i < *nKeysDown; i++) {
-                if (KeyMap_IsKeyDown(self->keyMap, (hid_key_t)i)) {
-                    pKeysDown[oi++] = (hid_key_t)i;
-                }
-            }
-        } else {
-            // Return the number of keys that are down
-            for (int i = 0; i < nKeysToCheck; i++) {
-                if (KeyMap_IsKeyDown(self->keyMap, (hid_key_t)i)) {
-                    oi++;
-                }
-            }
+            oi++;
         }
     }
     mtx_unlock(&self->mtx);
@@ -214,10 +223,12 @@ static bool _show_cursor(IOHIDManagerRef _Nonnull _Locked self)
     }
 
     if (self->hiddenCount == 0) {
-        IOHIDDisplay_UpdateCursor(
-            self->hidDisplay, self->mouse.x, self->mouse.y,
-            IOHID_CURSOR_CHANGE_POSITION | IOHID_CURSOR_CHANGE_VISIBILITY | IOHID_CURSOR_VISIBLE
-        );
+        if (self->hidDisplay) {
+            IOHIDDisplay_UpdateCursor(
+                self->hidDisplay, self->mouse.x, self->mouse.y,
+                IOHID_CURSOR_CHANGE_POSITION | IOHID_CURSOR_CHANGE_VISIBILITY | IOHID_CURSOR_VISIBLE
+            );
+        }
         return true;
     }
     else {
@@ -237,7 +248,7 @@ void IOHIDManager_ShowCursor(IOHIDManagerRef _Nonnull self)
 void IOHIDManager_HideCursor(IOHIDManagerRef _Nonnull self)
 {
     mtx_lock(&self->mtx);
-    if (self->hiddenCount == 0) {
+    if (self->hiddenCount == 0 && self->hidDisplay) {
         IOHIDDisplay_UpdateCursor(self->hidDisplay, self->mouse.x, self->mouse.y, IOHID_CURSOR_CHANGE_VISIBILITY);
     }
     if (self->hiddenCount < INT_MAX) {
@@ -251,7 +262,9 @@ void IOHIDManager_ObscureCursor(IOHIDManagerRef _Nonnull self)
     mtx_lock(&self->mtx);
     if (self->hiddenCount == 0) {
         self->isMouseObscured = true;
-        IOHIDDisplay_UpdateCursor(self->hidDisplay, self->mouse.x, self->mouse.y, IOHID_CURSOR_CHANGE_VISIBILITY);
+        if (self->hidDisplay) {
+            IOHIDDisplay_UpdateCursor(self->hidDisplay, self->mouse.x, self->mouse.y, IOHID_CURSOR_CHANGE_VISIBILITY);
+        }
     }
     mtx_unlock(&self->mtx);
 }
@@ -429,10 +442,22 @@ errno_t IOHIDManager_GetNextEvent(IOHIDManagerRef _Nonnull self, const nanotime_
         }
         if (t == HIDSynth_MakeRepeat) {
             evt->type = HID_EVENT_KEY_DOWN;
+            evt->driverId = 0;
             evt->eventTime = self->evqSynthResult.deadline;
             evt->data.key.flags = self->evqSynthResult.flags;
             evt->data.key.keyCode = self->evqSynthResult.keyCode;
             evt->data.key.isRepeat = true;
+            break;
+        }
+
+        // Give up if the caller's timeout has expired. We check this ourselves
+        // after every wakeup instead of relying on cnd_timedwait() returning
+        // ETIMEDOUT.
+        nanotime_t now;
+
+        clock_gettime(g_mono_clock, &now);
+        if (nanotime_ge(&now, timeout)) {
+            err = (nanotime_isset(timeout)) ? ETIMEDOUT : EAGAIN;
             break;
         }
 
@@ -442,20 +467,10 @@ errno_t IOHIDManager_GetNextEvent(IOHIDManagerRef _Nonnull self, const nanotime_
         else {
             deadline = (nanotime_lt(&self->evqSynthResult.deadline, timeout)) ? self->evqSynthResult.deadline : *timeout;
         }
-        if (deadline.tv_sec == 0 && deadline.tv_nsec == 0) {
-            err = EAGAIN;
-            break;
-        }
 
 
         err = cnd_timedwait(&self->evqCnd, &self->mtx, &deadline);
         if (err == ETIMEDOUT) {
-            nanotime_t now;
-
-            clock_gettime(g_mono_clock, &now);
-            if (nanotime_ge(&now, timeout)) {
-                break;
-            }
             err = EOK;
         }
         else if (err != EOK) {
@@ -479,14 +494,18 @@ errno_t IOHIDManager_GetNextEvent(IOHIDManagerRef _Nonnull self, const nanotime_
 static void _post_key_event(IOHIDManagerRef _Nonnull _Locked self, const IOHIDReport* _Nonnull report)
 {
     // Update the key map
+    // Key codes outside the key map are posted but not tracked in the key map
     const uint16_t keyCode = report->data.key.keyCode;
-    const uint32_t wordIdx = keyCode >> 5;
-    const uint32_t bitIdx = keyCode - (wordIdx << 5);
 
-    if (report->type == kIOHIDReportType_KeyUp) {
-        self->keyMap[wordIdx] &= ~(1 << bitIdx);
-    } else {
-        self->keyMap[wordIdx] |= (1 << bitIdx);
+    if (keyCode <= 255) {
+        const uint32_t wordIdx = keyCode >> 5;
+        const uint32_t bit = (uint32_t)1 << (keyCode & 31);
+
+        if (report->type == kIOHIDReportType_KeyUp) {
+            self->keyMap[wordIdx] &= ~bit;
+        } else {
+            self->keyMap[wordIdx] |= bit;
+        }
     }
 
 
@@ -779,6 +798,10 @@ static bool _collect_keyboard_reports(IOHIDManagerRef _Nonnull self)
 {
     bool r = false;
 
+    if (self->kb == NULL) {
+        return false;
+    }
+
     for (;;) {
         IOHIDDevice_GetReport(self->kb, &self->report);
                 
@@ -836,9 +859,10 @@ static bool _collect_pointing_device_reports(IOHIDManagerRef _Nonnull self)
                     break;
             }
 
-            if (dx != 0 || dy != 0) {
-                const int16_t mx = self->mouse.x + dx;
-                const int16_t my = self->mouse.y + dy;
+            // The mouse position stays unchanged while there is no screen
+            if ((dx != 0 || dy != 0) && !hid_rect_is_empty(&self->screenBounds)) {
+                const int mx = self->mouse.x + dx;
+                const int my = self->mouse.y + dy;
 
                 self->mouse.x = __min(__max(mx, self->screenBounds.l), self->screenBounds.r - 1);
                 self->mouse.y = __min(__max(my, self->screenBounds.t), self->screenBounds.b - 1);
@@ -895,7 +919,16 @@ static void _collect_framebuffer_size(IOHIDManagerRef _Nonnull self)
     bool hasChanged = false;
     int16_t w, h;
 
+    if (self->hidDisplay == NULL) {
+        return;
+    }
+
     IOHIDDisplay_GetScreenResolution(self->hidDisplay, &w, &h);
+    if (w <= 0 || h <= 0) {
+        hid_rect_set_empty(&self->screenBounds);
+        return;
+    }
+
     self->screenBounds.l = 0;
     self->screenBounds.t = 0;
     self->screenBounds.r = w;

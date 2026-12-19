@@ -117,25 +117,29 @@ static bool shouldAutoRepeatKeyCode(hid_key_t keyCode)
             return true;
     }
 }
-static bool _key_repeat_tick(hid_evs_t* _Nonnull self, hid_evs_res_t* _Nonnull result)
+// Returns true and fills in 'result' if a key repeat is due. Does not consume
+// the key repeat. Call _key_repeat_consume() to do this.
+static bool _key_repeat_due(hid_evs_t* _Nonnull self, const nanotime_t* _Nonnull now, hid_evs_res_t* _Nonnull result)
 {
-    nanotime_t now;
-
-    clock_gettime(g_mono_clock, &now);
-
-    if (nanotime_ge(&now, &self->nextEventTime)) {
+    if (nanotime_ge(now, &self->nextEventTime)) {
         result->deadline = self->nextEventTime;
         result->flags = self->keyFlags;
         result->keyCode = self->keyCode;
-
-        while (nanotime_lt(&self->nextEventTime, &now)) {
-            nanotime_add(&self->nextEventTime, &self->nextEventTime, &self->keyRepeatDelay);
-        }
-
         return true;
     }
     else {
         return false;
+    }
+}
+
+// Consumes the due key repeat by moving the time of the next key repeat past
+// 'now'. Repeats which were missed because nobody was asking for events are
+// skipped.
+static void _key_repeat_consume(hid_evs_t* _Nonnull self, const nanotime_t* _Nonnull now)
+{
+    nanotime_add(&self->nextEventTime, &self->nextEventTime, &self->keyRepeatDelay);
+    if (nanotime_le(&self->nextEventTime, now)) {
+        nanotime_add(&self->nextEventTime, now, &self->keyRepeatDelay);
     }
 }
 
@@ -176,8 +180,18 @@ hid_action_t hid_evs_tickle(hid_evs_t* _Nonnull self, const hid_event_t* _Nullab
 
         default:    // All other event types or null event type
             if (self->state == kState_Repeating) {
-                if (_key_repeat_tick(self, result)) {
-                    r = (evtType == -1 || nanotime_lt(&result->deadline, &evt->eventTime)) ? HIDSynth_MakeRepeat : HIDSynth_UseEvent;
+                clock_gettime(g_mono_clock, &now);
+
+                if (_key_repeat_due(self, &now, result)) {
+                    // Deliver the older of the two. Consume the repeat only if
+                    // we deliver it. Otherwise it will be delivered next time
+                    if (evtType == -1 || nanotime_lt(&result->deadline, &evt->eventTime)) {
+                        _key_repeat_consume(self, &now);
+                        r = HIDSynth_MakeRepeat;
+                    }
+                    else {
+                        r = HIDSynth_UseEvent;
+                    }
                 }
                 else {
                     if (evtType >= 0) {
