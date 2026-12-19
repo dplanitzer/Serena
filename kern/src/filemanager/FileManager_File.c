@@ -11,6 +11,7 @@
 #include <security/perm_check.h>
 #include <kpi/fd.h>
 #include <kpi/file.h>
+#include <kpi/uid.h>
 
 
 errno_t _FileManager_OpenFile(FileManagerRef _Nonnull self, InodeRef _Nonnull _Locked pFile, fd_flags_t oflags)
@@ -229,10 +230,21 @@ errno_t FileManager_SetFileOwner(FileManagerRef _Nonnull self, const char* _Nonn
     ResolvedPath r;
 
     if ((err = FileHierarchy_AcquireNodeForPath(self->fileHierarchy, kPathResolution_Target, path, self->rootDirectory, self->workingDirectory, self->ruid, self->rgid, &r)) == EOK) {
-        // Only the owner of a file may change its metadata.
-        
+        // Only the owner of a file may change its metadata. Additionally (POSIX
+        // restricted chown):
+        // - only root may change the owner of a file
+        // - the owner may change the group of a file only to its own group
+        // A uid or gid of -1 leaves the respective id unchanged.
         Inode_Lock(r.inode);
         err = perm_check_node_attr_update(r.inode, self->ruid);
+        if (err == EOK && self->ruid != UID_ROOT) {
+            if (uid != (uid_t)-1 && uid != Inode_GetUserId(r.inode)) {
+                err = EPERM;
+            }
+            else if (gid != (gid_t)-1 && gid != Inode_GetGroupId(r.inode) && gid != self->rgid) {
+                err = EPERM;
+            }
+        }
         if (err == EOK) {
             Inode_SetOwner(r.inode, uid, gid);
         }
@@ -250,12 +262,19 @@ errno_t FileManager_SetFileTimestamps(FileManagerRef _Nonnull self, const char* 
     ResolvedPath r;
 
     if ((err = FileHierarchy_AcquireNodeForPath(self->fileHierarchy, kPathResolution_Target, path, self->rootDirectory, self->workingDirectory, self->ruid, self->rgid, &r)) == EOK) {
-        // Only the owner of a file may change its metadata.
+        // Only the owner of a file may set its timestamps to arbitrary values.
+        // Anyone with write permission may set them to the current time.
         const int isTotalOmit = (times && times[0].tv_nsec == FS_TIME_OMIT && times[1].tv_nsec == FS_TIME_OMIT);
+        const int isNowOnly = (times == NULL)
+            || ((times[0].tv_nsec == FS_TIME_NOW || times[0].tv_nsec == FS_TIME_OMIT)
+                && (times[1].tv_nsec == FS_TIME_NOW || times[1].tv_nsec == FS_TIME_OMIT));
         
         if (!isTotalOmit) {
-           Inode_Lock(r.inode);
+            Inode_Lock(r.inode);
             err = perm_check_node_attr_update(r.inode, self->ruid);
+            if (err == EPERM && isNowOnly) {
+                err = perm_check_node_access(r.inode, self->ruid, self->rgid, W_OK);
+            }
             if (err == EOK) {
                 Inode_SetTimes(r.inode, times);
             }
