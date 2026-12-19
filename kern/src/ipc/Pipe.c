@@ -188,7 +188,7 @@ errno_t Pipe_Write(PipeRef _Nonnull self, const void* _Nonnull pBytes, ssize_t n
     if (nBytesToWrite > 0) {
         mtx_lock(&self->mtx);
         
-        while (nBytesWritten < nBytesToWrite && self->writerCount > 0) {
+        for (;;) {
             // Nobody can ever read the data if all read ends are closed. Check
             // this before every write and after every wait, not just when the
             // pipe is full.
@@ -197,25 +197,31 @@ errno_t Pipe_Write(PipeRef _Nonnull self, const void* _Nonnull pBytes, ssize_t n
                 break;
             }
 
-            const int nChunkSize = cbuf_puts(&self->buffer, &((char*)pBytes)[nBytesWritten], nBytesToWrite - nBytesWritten);
-
-            nBytesWritten += nChunkSize;
+            const size_t nChunkSize = cbuf_puts(&self->buffer, &((const char*)pBytes)[nBytesWritten], nBytesToWrite - nBytesWritten);
             if (nChunkSize > 0) {
+                nBytesWritten += nChunkSize;
+
                 // Wake readers which are waiting for data. Do this right away
                 // and not just at the end so that they can consume the data
                 // while we may have to wait for more space in the pipe.
                 cnd_broadcast(&self->reader);
-            } else {
-                if (true /*allowBlocking*/) {
-                    // Wait for the reader to make space available
-                    if ((err = cnd_wait_abortable(&self->writer, &self->mtx)) != EOK) {
-                        err = (nBytesWritten == 0) ? err : EOK;
-                        break;
-                    }
-                } else {
-                    err = (nBytesWritten == 0) ? EAGAIN : EOK;
+
+                if (nBytesWritten == nBytesToWrite) {
                     break;
                 }
+            }
+
+            // The pipe is full. cbuf_puts() copies as much as fits, so a
+            // partial chunk means that there is no space left.
+            if (true /*allowBlocking*/) {
+                // Wait for a reader to make space available
+                if ((err = cnd_wait_abortable(&self->writer, &self->mtx)) != EOK) {
+                    err = (nBytesWritten == 0) ? err : EOK;
+                    break;
+                }
+            } else {
+                err = (nBytesWritten == 0) ? EAGAIN : EOK;
+                break;
             }
         }
 
