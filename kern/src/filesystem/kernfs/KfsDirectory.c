@@ -51,9 +51,19 @@ void KfsDirectory_deinit(KfsDirectoryRef _Nonnull self)
     )
 }
 
+// Returns true if the directory contains nothing except "." and ".."
 bool KfsDirectory_IsEmpty(KfsDirectoryRef _Nonnull _Locked self)
 {
-    return deque_empty(&self->entries);
+    size_t count = 0;
+
+    deque_for_each(&self->entries, KfsDirectoryEntry, it,
+        count++;
+        if (count > 2) {
+            break;
+        }
+    )
+
+    return (count <= 2) ? true : false;
 }
 
 errno_t _Nullable KfsDirectory_GetEntryForName(KfsDirectoryRef _Nonnull _Locked self, const PathComponent* _Nonnull pc, KfsDirectoryEntry* _Nullable * _Nonnull pOutEntry)
