@@ -199,6 +199,25 @@ errno_t SfsRegularFile_truncate(SfsRegularFileRef _Nonnull _Locked self, off_t l
         SfsFile_Trim((SfsFileRef)self, length);
         SfsAllocator_CommitToDisk(&fs->blockAllocator, Filesystem_GetContainer(fs));
 
+
+        // Zero the bytes behind the new end of the file in the last (partial)
+        // block. Growing the file later on must expose zeros there and not the
+        // old file content. Nothing to do if the block doesn't exist (hole)
+        sfs_bno_t blockIdx;
+        ssize_t blockOffset;
+        SfsFileBlock blk;
+
+        SfsFile_ConvertOffset((SfsFileRef)self, length, &blockIdx, &blockOffset);
+        if (blockOffset > 0 && SfsFile_MapBlock((SfsFileRef)self, blockIdx, kMapBlock_ReadOnly, &blk) == EOK) {
+            const bool isHole = blk.isZeroFill;
+
+            SfsFile_UnmapBlock((SfsFileRef)self, &blk, kWriteBlock_None);
+            if (!isHole && SfsFile_MapBlock((SfsFileRef)self, blockIdx, kMapBlock_Update, &blk) == EOK) {
+                memset(blk.b.data + blockOffset, 0, fs->blockSize - blockOffset);
+                SfsFile_UnmapBlock((SfsFileRef)self, &blk, kWriteBlock_Deferred);
+            }
+        }
+
         Inode_SetModified(self, kInodeFlag_Updated | kInodeFlag_StatusChanged);    
     }
 
