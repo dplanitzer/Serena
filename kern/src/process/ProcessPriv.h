@@ -60,7 +60,7 @@ typedef struct proc_rel {
 
 // Process flags
 #define PROC_FLAG_TERMINATING   0x01    /* Process_Terminate() has been called */
-#define PROC_FLAG_USER          0x02    /* This process is owned by the kernel (e.g. special privileges apply; vcpus do not acquire a user stack) */
+#define PROC_FLAG_USER          0x02    /* This is a user process. A process without this flag is owned by the kernel (e.g. special privileges apply; vcpus do not acquire a user stack) */
 #define PROC_FLAG_EXECING       0x04    /* A vcpu is replacing the process image (Process_Exec()). Other execs and vcpu acquisitions fail meanwhile */
 
 

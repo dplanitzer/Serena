@@ -148,7 +148,7 @@ errno_t ldr_gemdos_load(proc_img_t* _Nonnull self)
 
 
     // Read the executable header, text and data segments into memory
-    Handler_Seek(fp, 0ll, NULL, SEEK_SET);
+    try(Handler_Seek(fp, 0ll, NULL, SEEK_SET));
     try(Handler_Read(fp, img_base, nbytes_to_read, &nBytesRead));
     if (nBytesRead != nbytes_to_read) {
         throw(EIO);
@@ -157,7 +157,7 @@ errno_t ldr_gemdos_load(proc_img_t* _Nonnull self)
 
     // Read the relocation information into memory
     uint8_t* reloc_base = img_base + nbytes_to_read;
-    Handler_Seek(fp, reloc_offset, NULL, SEEK_SET);
+    try(Handler_Seek(fp, reloc_offset, NULL, SEEK_SET));
     try(Handler_Read(fp, reloc_base, reloc_size, &nBytesRead));
     if (nBytesRead != reloc_size) {
         throw(EIO);

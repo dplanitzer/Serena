@@ -149,7 +149,7 @@ errno_t Process_SetSchedParam(ProcessRef _Nonnull self, int type, const int* _No
     }
 
     if (err == EOK && hasChanged) {
-        deque_for_each(&self->vcpu_queue, vcpu_t, it,
+        deque_for_each(&self->vcpu_queue, deque_node_t, it,
             vcpu_t cvp = vcpu_from_owner_qe(it);
             const int sps = preempt_disable();
 
@@ -243,6 +243,25 @@ static errno_t _proc_zombie_property(ProcessRef _Nonnull _Locked self, int flavo
     }
 }
 
+// Copies a list of consecutive NUL-terminated strings that ends with an empty
+// string to 'buf'. A process without arguments or environment (e.g. kerneld)
+// has a size of 0 and we return just the empty string that ends the list.
+// 'bufSize' is at least 1.
+static errno_t _proc_copy_string_list(const char* _Nullable strs, size_t size, char* _Nonnull buf, size_t bufSize)
+{
+    if (size == 0) {
+        *buf = '\0';
+        return EOK;
+    }
+    if (bufSize < size) {
+        *buf = '\0';
+        return ERANGE;
+    }
+
+    memcpy(buf, strs, size);
+    return EOK;
+}
+
 errno_t Process_GetNameUnlocked(ProcessRef _Nonnull self, char* _Nonnull buf, size_t bufSize)
 {
     return _proc_name(self, buf, bufSize);
@@ -278,23 +297,11 @@ errno_t Process_GetProperty(ProcessRef _Nonnull self, int flavor, char* _Nonnull
             break;
 
         case PROC_PROP_CMDLINE:
-            if (bufSize >= self->arg_size) {
-                memcpy(buf, self->arg_strings, self->arg_size);
-            }
-            else {
-                *buf = '\0';
-                err = ERANGE;
-            }
+            err = _proc_copy_string_list(self->arg_strings, self->arg_size, buf, bufSize);
             break;
 
         case PROC_PROP_ENVIRON:
-            if (bufSize >= self->env_size) {
-                memcpy(buf, self->env_strings, self->env_size);
-            }
-            else {
-                *buf = '\0';
-                err = ERANGE;
-            }
+            err = _proc_copy_string_list(self->env_strings, self->env_size, buf, bufSize);
             break;
 
         default:
@@ -348,19 +355,13 @@ errno_t Process_GetInfo(ProcessRef _Nonnull self, int flavor, proc_info_ref _Non
 
         case PROC_INFO_TIMES: {
             proc_times_info_t* ip = info;
-            ticks_t tt;
 
+            // usr/sys/wait_ticks are the totals across all former and current
+            // vcpus. They stay valid after the process has terminated
             ip->creation_time = self->creation_time;
             clock_ticks2time(g_mono_clock, self->usr_ticks, &ip->user_time);
             clock_ticks2time(g_mono_clock, self->sys_ticks, &ip->system_time);
             clock_ticks2time(g_mono_clock, self->wait_ticks, &ip->wait_time);
-
-            tt = self->usr_ticks - self->rq_usr_ticks;
-            clock_ticks2time(g_mono_clock, tt, &ip->user_time);
-            tt = self->sys_ticks - self->rq_sys_ticks;
-            clock_ticks2time(g_mono_clock, tt, &ip->system_time);
-            tt = self->wait_ticks - self->rq_wait_ticks;
-            clock_ticks2time(g_mono_clock, tt, &ip->wait_time);
             break;
         }
 

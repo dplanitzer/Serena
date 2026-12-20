@@ -1,5 +1,5 @@
 //
-//  Process_Spawn.c
+//  Process_Create.c
 //  kernel
 //
 //  Created by Dietmar Planitzer on 7/12/23.
@@ -185,14 +185,17 @@ errno_t Process_ApplyActions(ProcessRef _Nonnull self, const proc_spawn_actions_
     if (actions->version < _SPAWN_ACTIONS_VERSION) {
         return EINVAL;
     }
-    if (actions->count > _SPAWN_ACTIONS_MAX) {
+    // The actions live in user space memory. Read the count once so that another
+    // vcpu of the parent can't change it after we've checked it
+    const size_t count = actions->count;
+    if (count > _SPAWN_ACTIONS_MAX) {
         return ERANGE;
     }
 
 
     mtx_lock(&self->mtx);
 
-    for (size_t i = 0; i < actions->count; i++) {
+    for (size_t i = 0; i < count; i++) {
         const _proc_spawn_action_t* act = &actions->action[i];
 
         switch (act->type) {

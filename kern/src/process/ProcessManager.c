@@ -9,6 +9,7 @@
 #include "ProcessManager.h"
 #include "ProcessPriv.h"
 #include <assert.h>
+#include <limits.h>
 #include <ext/hash.h>
 #include <kern/kalloc.h>
 #include <kern/kernlib.h>
@@ -29,6 +30,7 @@
 typedef struct ProcessManager {
     mtx_t                   mtx;
     pid_t                   next_pid;
+    bool                    pids_wrapped;   // true once next_pid has wrapped around. Pids have to be checked for reuse from then on
     size_t                  proc_count;
     queue_t/*<Process>*/    pid_table[HASH_CHAIN_COUNT];     // pid_t -> Process
 } ProcessManager;
@@ -49,7 +51,7 @@ errno_t ProcessManager_Create(ProcessManagerRef _Nullable * _Nonnull pOutSelf)
 
 catch:
     *pOutSelf = self;
-    return EOK;
+    return err;
 }
 
 // Returns a weak reference to the process named by 'pid'. NULL if such a process
@@ -105,6 +107,46 @@ static bool _has_session_member(ProcessManagerRef _Nonnull _Locked self, pid_t s
     return false;
 }
 
+// Returns true if 'id' is in use as the pid, group id or session id of a
+// registered process. A group or session id must not be reused as a pid while
+// the group or session exists.
+static bool _is_id_in_use(ProcessManagerRef _Nonnull _Locked self, pid_t id)
+{
+    for (size_t i = 0; i < HASH_CHAIN_COUNT; i++) {
+        queue_for_each(&self->pid_table[i], queue_node_t, it,
+            ProcessRef cp = proc_from_pid_qe(it);
+
+            if (cp->pid == id || cp->pgrp == id || cp->sid == id) {
+                return true;
+            }
+        )
+    }
+
+    return false;
+}
+
+// Returns the next unused pid. Pids are handed out in increasing order. Once we
+// reach the maximum pid we wrap around and reuse the pids of processes that no
+// longer exist. Pids of kerneld and systemd are never reused.
+static pid_t _get_next_pid(ProcessManagerRef _Nonnull _Locked self)
+{
+    for (;;) {
+        const pid_t pid = self->next_pid;
+
+        if (self->next_pid == INT_MAX) {
+            self->next_pid = PID_SYSTEMD + 1;
+            self->pids_wrapped = true;
+        }
+        else {
+            self->next_pid++;
+        }
+
+        if (!self->pids_wrapped || !_is_id_in_use(self, pid)) {
+            return pid;
+        }
+    }
+}
+
 static errno_t _register_process(ProcessManagerRef _Nonnull _Locked self, ProcessRef _Nonnull pp)
 {
     decl_try_err();
@@ -130,7 +172,7 @@ static errno_t _register_process(ProcessManagerRef _Nonnull _Locked self, Proces
 
 
     // Assign pid; pgrp and sid if needed
-    pp->pid = self->next_pid++;
+    pp->pid = _get_next_pid(self);
     if (pp->pgrp == 0) {
         pp->pgrp = pp->pid;
     }
@@ -167,7 +209,7 @@ static void _deregister_process(ProcessManagerRef _Nonnull _Locked self, Process
         ProcessRef cp = proc_from_child_qe(it);
 
         if (cp->pid == pp->pid) {
-            queue_remove(&the_parent->rel.children, &prev_child->rel.child_qe, &pp->rel.child_qe);
+            queue_remove(&the_parent->rel.children, (prev_child) ? &prev_child->rel.child_qe : NULL, &pp->rel.child_qe);
             break;
         }
         prev_child = cp;
@@ -180,7 +222,7 @@ static void _deregister_process(ProcessManagerRef _Nonnull _Locked self, Process
         ProcessRef cp = proc_from_pid_qe(it);
 
         if (cp->pid == pp->pid) {
-            queue_remove(pid_chain, &prev_p->rel.pid_qe, &pp->rel.pid_qe);
+            queue_remove(pid_chain, (prev_p) ? &prev_p->rel.pid_qe : NULL, &pp->rel.pid_qe);
             break;
         }
         prev_p = cp;

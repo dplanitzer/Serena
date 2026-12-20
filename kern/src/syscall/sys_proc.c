@@ -122,7 +122,7 @@ SYSCALL_3(proc_info, pid_t pid, int flavor, proc_info_ref _Nonnull info)
         ProcessRef the_pp = ProcessManager_CopyProcessForPid(gProcessManager, pa->pid);
 
         if (the_pp) {
-            Process_GetInfo(the_pp, pa->flavor, pa->info);
+            err = Process_GetInfo(the_pp, pa->flavor, pa->info);
             Process_Release(the_pp);
         }
         else {
@@ -145,7 +145,7 @@ SYSCALL_4(proc_property, pid_t pid, int flavor, char* _Nonnull buf, size_t bufSi
         ProcessRef the_pp = ProcessManager_CopyProcessForPid(gProcessManager, pa->pid);
 
         if (the_pp) {
-            Process_GetProperty(the_pp, pa->flavor, pa->buf, pa->bufSize);
+            err = Process_GetProperty(the_pp, pa->flavor, pa->buf, pa->bufSize);
             Process_Release(the_pp);
         }
         else {
@@ -189,7 +189,7 @@ SYSCALL_3(proc_schedparam, pid_t pid, int type, int* _Nonnull param)
         ProcessRef the_pp = ProcessManager_CopyProcessForPid(gProcessManager, pa->pid);
 
         if (the_pp) {
-            Process_GetSchedParam(the_pp, pa->type, pa->param);
+            err = Process_GetSchedParam(the_pp, pa->type, pa->param);
             Process_Release(the_pp);
         }
         else {
