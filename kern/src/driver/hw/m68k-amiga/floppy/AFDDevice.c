@@ -251,8 +251,8 @@ static void AFDDevice_MotorOn(AFDDeviceRef _Nonnull self)
 
 // Waits until the drive is ready (motor is spinning at full speed). This function
 // waits for at most 500ms for the disk to become ready.
-// Returns EOK if the drive is ready; ETIMEDOUT if the drive failed to become
-// ready in time.
+// Returns EOK if the drive is ready or the wait timed out; EDISKCHANGE if the
+// disk was changed and EIO if the motor is off.
 static errno_t AFDDevice_WaitForDiskReady(AFDDeviceRef _Nonnull self)
 {
     if (self->flags.motorState == kMotor_AtTargetSpeed) {
@@ -275,12 +275,14 @@ static errno_t AFDDevice_WaitForDiskReady(AFDDeviceRef _Nonnull self)
             IOSleep(10);
         }
 
-        // Timed out. Turn the motor off for now so that another I/O request can
-        // try spinning the motor up to its target speed again.
-        AFDDevice_MotorOff(self);
-        return ETIMEDOUT;
+        // Timed out. Some drives (e.g. the ESCOM A1200 drive) never assert RDY.
+        // 500ms is enough for any drive to reach its target speed, so assume
+        // that the motor is at speed now. A missing disk is detected through
+        // the disk change line and a failed read through the sector checksums.
+        self->flags.motorState = kMotor_AtTargetSpeed;
+        return EOK;
     }
-    else if (self->flags.motorState == kMotor_Off) {
+    else {
         return EIO;
     }
 }
