@@ -15,6 +15,31 @@ static bool has_private_use_char(ConsoleRef _Nonnull self, char ch)
     return self->vtparser.vt500.num_intermediate_chars > 0 && self->vtparser.vt500.intermediate_chars[0] == ch;
 }
 
+// Returns the private parameter marker ('<', '=', '>' or '?') of the current
+// CSI sequence; 0 if there is none. The parser collects the marker as the first
+// intermediate character.
+static int get_csi_private_marker(ConsoleRef _Nonnull self)
+{
+    const vt500parse_t* p = &self->vtparser.vt500;
+    const unsigned char ch = (p->num_intermediate_chars > 0) ? p->intermediate_chars[0] : 0;
+
+    return (ch >= 0x3c && ch <= 0x3f) ? ch : 0;
+}
+
+// Returns true if the current sequence has intermediate characters (0x20 -
+// 0x2F). The private marker of a CSI sequence doesn't count.
+static bool has_intermediate_chars(ConsoleRef _Nonnull self)
+{
+    const vt500parse_t* p = &self->vtparser.vt500;
+
+    for (int i = 0; i < p->num_intermediate_chars; i++) {
+        if (p->intermediate_chars[i] >= 0x20 && p->intermediate_chars[i] <= 0x2f) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static int get_csi_parameter(ConsoleRef _Nonnull self, int defValue)
 {
     const int val = (self->vtparser.vt500.num_params > 0) ? self->vtparser.vt500.params[0] : 0;
@@ -386,6 +411,18 @@ static void Console_VT100_CSI_y_Locked(ConsoleRef _Nonnull self)
 
 static void Console_VT100_CSI_Locked(ConsoleRef _Nonnull self, unsigned char ch)
 {
+    const int marker = get_csi_private_marker(self);
+
+    // None of the supported control functions has intermediate characters and
+    // only SM, RM and DSR have a private ('?') variant. Ignore everything else,
+    // e.g. CSI > c (secondary DA) or CSI ? 6 J
+    if (has_intermediate_chars(self)) {
+        return;
+    }
+    if (marker != 0 && !(marker == '?' && (ch == 'h' || ch == 'l' || ch == 'n'))) {
+        return;
+    }
+
     switch (ch) {
         case 'c':   // DA
             Console_VT100_CSI_c_Locked(self);
@@ -465,42 +502,51 @@ static void Console_VT100_CSI_Locked(ConsoleRef _Nonnull self, unsigned char ch)
     }
 }
 
-static void Console_VT100_DECSCS_Locked(ConsoleRef _Nonnull _Locked self, char ch)
+// Designates a character set (SCS): ESC ( F selects G0 and ESC ) F selects G1
+static void Console_VT100_DECSCS_Locked(ConsoleRef _Nonnull _Locked self, int cset, unsigned char ch)
 {
-    if (self->vtparser.vt500.num_intermediate_chars > 0) {
-        const int cset = self->vtparser.vt500.intermediate_chars[0] == '(' ? kCharacterSet_G0 : kCharacterSet_G1;
-
-        switch (ch) {
-            case 'A':   self->g[cset] = &kFont_VT100_UK; break;
-            case 'B':   self->g[cset] = &kFont_VT100_US; break;
-            case '0':   self->g[cset] = &kFont_VT100_LDCS; break;
-            case '1':   self->g[cset] = &kFont_VT100_UK; break;
-            case '2':   self->g[cset] = &kFont_VT100_US; break;
-            default:    break;
-        }
+    switch (ch) {
+        case 'A':   self->g[cset] = &kFont_VT100_UK; break;
+        case 'B':   self->g[cset] = &kFont_VT100_US; break;
+        case '0':   self->g[cset] = &kFont_VT100_LDCS; break;
+        case '1':   self->g[cset] = &kFont_VT100_UK; break;
+        case '2':   self->g[cset] = &kFont_VT100_US; break;
+        default:    break;
     }
 }
 
 static void Console_VT100_ESC_Locked(ConsoleRef _Nonnull self, unsigned char ch)
 {
-    switch (ch) {
-        case '0':   // DEC: SCS 0
-        case '1':   // DEC: SCS 1
-        case '2':   // DEC: SCS 2
-            Console_VT100_DECSCS_Locked(self, ch);
-            break;
+    const vt500parse_t* p = &self->vtparser.vt500;
 
+    // Sequences with intermediate characters. Only SCS is supported. Ignore
+    // everything else, e.g. ESC # 8 (DECALN)
+    if (p->num_intermediate_chars > 0) {
+        if (p->num_intermediate_chars == 1) {
+            switch (p->intermediate_chars[0]) {
+                case '(':   // SCS: G0
+                    Console_VT100_DECSCS_Locked(self, kCharacterSet_G0, ch);
+                    break;
+
+                case ')':   // SCS: G1
+                    Console_VT100_DECSCS_Locked(self, kCharacterSet_G1, ch);
+                    break;
+
+                default:
+                    // Ignore
+                    break;
+            }
+        }
+        return;
+    }
+
+    switch (ch) {
         case '7':   // ANSI: DECSC
             Console_SaveCursorState_Locked(self);
             break;
 
         case '8':   // ANSI: DECRC
             Console_RestoreCursorState_Locked(self);
-            break;
-
-        case 'A':   // DEC: SCS A
-        case 'B':   // DEC: SCS B
-            Console_VT100_DECSCS_Locked(self, ch);
             break;
 
         case 'D':   // ANSI: IND
@@ -533,14 +579,6 @@ static void Console_VT100_ESC_Locked(ConsoleRef _Nonnull self, unsigned char ch)
 
         case 'c':   // ANSI: RIS
             Console_ResetState_Locked(self);
-            break;
-
-        case '(':   // DECSCS: G0
-            Console_VT100_DECSCS_Locked(self, kCharacterSet_G0);
-            break;
-
-        case ')':   // DECSCS: G1
-            Console_VT100_DECSCS_Locked(self, kCharacterSet_G1);
             break;
 
         default:
