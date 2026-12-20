@@ -7,6 +7,7 @@
 //
 
 #include "ProcessPriv.h"
+#include "kerneld.h"
 #include <assert.h>
 #include <string.h>
 #include <ext/math.h>
@@ -125,13 +126,10 @@ errno_t Process_AcquireVirtualProcessor(ProcessRef _Nonnull self, vcpu_func_t _N
     return err;
 }
 
-_Noreturn void Process_RelinquishCurrentVirtualProcessor(ProcessRef _Nonnull self)
+void _proc_detach_vcpu(ProcessRef _Nonnull _Locked self, vcpu_t _Nonnull vp)
 {
-    vcpu_t vp = vcpu_current();
-
     assert(vp->proc == self);
 
-    mtx_lock(&self->mtx);
     deque_remove(&self->vcpu_queue, &vp->owner_qe);
 
     self->rq_usr_ticks += vp->usr_ticks;
@@ -139,9 +137,17 @@ _Noreturn void Process_RelinquishCurrentVirtualProcessor(ProcessRef _Nonnull sel
     self->rq_wait_ticks += vp->wait_ticks;
     self->vcpu_count--;
 
-    mtx_unlock(&self->mtx);
 
+    // The process may be reaped and freed as soon as we drop the process lock.
+    // The vcpu keeps running kernel code until it is suspended in the vcpu pool
+    // and the scheduler and wait queues charge time to vp->proc in the meantime.
+    // Associate the vcpu with kerneld which is never freed. vcpu_reset_np()
+    // clears 'proc' when the vcpu is checked out again.
+    vp->proc = gKernelProcess;
+}
 
+_Noreturn void _proc_relinquish_detached_vcpu(vcpu_t _Nonnull vp)
+{
     // Free the user stack if we got one
     if (vp->user_stack.size > 0) {
         stk_setmaxsize(&vp->user_stack, 0);
@@ -149,6 +155,19 @@ _Noreturn void Process_RelinquishCurrentVirtualProcessor(ProcessRef _Nonnull sel
 
 
     vcpu_pool_checkin(g_vcpu_pool, vp);
+    /* NOT REACHED */
+}
+
+_Noreturn void Process_RelinquishCurrentVirtualProcessor(ProcessRef _Nonnull self)
+{
+    vcpu_t vp = vcpu_current();
+
+    mtx_lock(&self->mtx);
+    _proc_detach_vcpu(self, vp);
+    mtx_unlock(&self->mtx);
+    // Do not touch 'self' anymore from here on
+
+    _proc_relinquish_detached_vcpu(vp);
     /* NOT REACHED */
 }
 

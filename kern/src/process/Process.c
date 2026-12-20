@@ -443,7 +443,7 @@ void _proc_stop(ProcessRef _Nonnull _Locked self, int reason, int arg, bool noti
         // _proc_continue() waits for our suspension in this case.
         mtx_unlock(&self->mtx);
         if (notify_parent) {
-            _proc_notify_parent(self);
+            _proc_notify_parent(self->ppid);
         }
         if (this_vp) {
             vcpu_suspend(this_vp);
@@ -488,7 +488,7 @@ void _proc_continue(ProcessRef _Nonnull _Locked self, int reason, int arg, bool 
         // Drop the lock because the notification goes through the process
         // manager and it locks the parent
         mtx_unlock(&self->mtx);
-        _proc_notify_parent(self);
+        _proc_notify_parent(self->ppid);
         mtx_lock(&self->mtx);
     }
 }

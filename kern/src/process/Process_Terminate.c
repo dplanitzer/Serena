@@ -148,13 +148,26 @@ _Noreturn void Process_Terminate(ProcessRef _Nonnull self, int reason, int arg)
     _proc_terminate_and_reap_children(self);
     _proc_zombify(self);
 
+    // Detach myself from the process and enter the terminated state in one go.
+    // The parent may reap us and free the process as soon as we drop the lock
+    // because it may learn about our termination by polling. So we do all our
+    // process bookkeeping before dropping the lock and we don't touch the
+    // process anymore after that.
+    vcpu_t me_vp = vcpu_current();
+
     mtx_lock(&self->mtx);
+    _proc_detach_vcpu(self, me_vp);
+    self->terminator_vcpu = NULL;
+
+    const pid_t ppid = self->ppid;
     _proc_set_state(self, PROC_STATE_TERMINATED, reason, arg);
     mtx_unlock(&self->mtx);
-    _proc_notify_parent(self);
+    // Do not touch 'self' anymore from here on
 
-    
+    _proc_notify_parent(ppid);
+
+
     // Finally relinquish myself
-    Process_RelinquishCurrentVirtualProcessor(self);
+    _proc_relinquish_detached_vcpu(me_vp);
     /* NOT REACHED */
 }

@@ -156,15 +156,25 @@ extern bool _proc_is_terminating(ProcessRef _Nonnull _Locked self);
 #define _proc_is_user(__self) \
 (((__self)->flags & PROC_FLAG_USER) == PROC_FLAG_USER)
 
+// Removes the vcpu 'vp' from the process and associates it with kerneld. The
+// caller must not touch the process after it has dropped the process lock if
+// 'vp' is the calling vcpu because the process may be reaped at any time after
+// that.
+extern void _proc_detach_vcpu(ProcessRef _Nonnull _Locked self, vcpu_t _Nonnull vp);
+
+// Returns the calling vcpu to the vcpu pool. It must have been detached from
+// its process before.
+_Noreturn extern void _proc_relinquish_detached_vcpu(vcpu_t _Nonnull vp);
+
 extern errno_t _proc_acquire_vcpu(ProcessRef _Nonnull _Locked self, vcpu_func_t _Nonnull func, void* _Nullable arg, const vcpu_attr_t* _Nonnull attr, intptr_t udata, vcpu_t _Nullable * _Nonnull pOutVp);
 
 // Records the new run state and the reason for the state change.
 extern void _proc_set_state(ProcessRef _Nonnull _Locked self, int state, int reason, intptr_t arg);
 
-// Sends SIG_CHILD to the parent process. The caller must hold neither 'mtx'
-// nor the process manager lock because the signal is delivered through the
-// process manager and it locks the parent.
-extern void _proc_notify_parent(ProcessRef _Nonnull self);
+// Sends SIG_CHILD to the parent process 'ppid'. The caller must hold neither
+// the process lock nor the process manager lock because the signal is delivered
+// through the process manager and it locks the parent.
+extern void _proc_notify_parent(pid_t ppid);
 
 // Stop/continue the process. Both functions temporarily drop 'mtx' if they
 // notify the parent and _proc_stop() also drops it to suspend the calling vcpu
