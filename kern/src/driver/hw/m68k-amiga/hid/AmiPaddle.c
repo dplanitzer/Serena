@@ -7,6 +7,7 @@
 //
 
 #include "AmiPaddle.h"
+#include "AmiPotgo.h"
 #include <hal/hw/m68k-amiga/chipset.h>
 
 
@@ -49,13 +50,21 @@ errno_t AmiPaddle_start(AmiPaddleRef _Nonnull self)
     self->smoothedX = 0;
     self->smoothedY = 0;
 
+    // Connect the proportional pins of our port to the pot counters and start
+    // the first measurement
+    AmiPotgo_SetPortMode(self->port, kAmiPotgo_Analog);
+    AmiPotgo_StartCounters();
+
     return EOK;
 }
 
 void AmiPaddle_getReport(AmiPaddleRef _Nonnull self, IOHIDReport* _Nonnull report)
 {
-    register const uint16_t potdat = (self->port == 0) ? hw_chips->joy0dat : hw_chips->joy1dat;
-    register const uint16_t joydat = (self->port == 0) ? hw_chips->pot0dat : hw_chips->pot1dat;
+    // The paddle positions are in the POTxDAT counters. The paddle fire buttons
+    // are connected to the left and right joystick direction lines (JOYxDAT).
+    // See Amiga Hardware Reference Manual, "Reading Proportional Controllers".
+    register const uint16_t potdat = (self->port == 0) ? hw_chips->pot0dat : hw_chips->pot1dat;
+    register const uint16_t joydat = (self->port == 0) ? hw_chips->joy0dat : hw_chips->joy1dat;
 
     // Return the smoothed value
     const int16_t x = self->smoothedX;
@@ -97,8 +106,9 @@ void AmiPaddle_getReport(AmiPaddleRef _Nonnull self, IOHIDReport* _Nonnull repor
     }
     
     
-    // Restart the counter for the next frame
-    hw_chips->potgo = 0x0001;
+    // Restart the counter for the next frame. This keeps the pin configuration
+    // of the other port intact
+    AmiPotgo_StartCounters();
     
     
     report->type = kIOHIDReportType_GamePad;

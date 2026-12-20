@@ -7,6 +7,7 @@
 //
 
 #include "AmiJoystick.h"
+#include "AmiPotgo.h"
 #include <hal/hw/m68k-amiga/chipset.h>
 #include <hal/hw/m68k-amiga/cia8520.h>
 
@@ -42,8 +43,9 @@ errno_t AmiJoystick_start(AmiJoystickRef _Nonnull self)
     // Switch bit 7 and 6 to input
     hw_cia_a->ddra &= 0x3f;
     
-    // Switch POTGO bits 8 to 11 to output / high data for the middle and right mouse buttons
-    hw_chips->potgo &= 0x0f00;
+    // Configure the proportional pins of our port as pulled-up inputs for the
+    // second fire button
+    AmiPotgo_SetPortMode(self->port, kAmiPotgo_Buttons);
 
 
     if (self->port == 0) {
@@ -61,7 +63,7 @@ errno_t AmiJoystick_start(AmiJoystickRef _Nonnull self)
 void AmiJoystick_getReport(AmiJoystickRef _Nonnull self, IOHIDReport* _Nonnull report)
 {
     register const uint16_t joydat = (self->port == 0) ? hw_chips->joy0dat : hw_chips->joy1dat;
-    int16_t x, y;
+    int16_t x = 0, y = 0;
     uint8_t buttons = 0;
 
     
@@ -78,18 +80,22 @@ void AmiJoystick_getReport(AmiJoystickRef _Nonnull self, IOHIDReport* _Nonnull r
 
     
     // X axis
+    // See Amiga Hardware Reference Manual, Table 8-3: bit 1 is the right switch,
+    // bit 9 the left switch.
     if ((joydat & (1 << 1)) != 0) {
         x = INT16_MAX;  // right
     } else if ((joydat & (1 << 9)) != 0) {
         x = INT16_MIN;  // left
     }
-    
-    
+
+
     // Y axis
-    register uint16_t joydat_xor = joydat ^ (joydat >> 1);
-    if ((joydat & (1 << 0)) != 0) {
+    // Bit 1 XOR bit 0 is the back (down) switch, bit 9 XOR bit 8 the forward
+    // (up) switch.
+    register const uint16_t joydat_xor = joydat ^ (joydat >> 1);
+    if ((joydat_xor & (1 << 0)) != 0) {
         y = INT16_MAX;  // down
-    } else if ((joydat & (1 << 8)) != 0) {
+    } else if ((joydat_xor & (1 << 8)) != 0) {
         y = INT16_MIN;  // up
     }
 

@@ -7,6 +7,7 @@
 //
 
 #include "AmiMouse.h"
+#include "AmiPotgo.h"
 #include <hal/hw/m68k-amiga/chipset.h>
 #include <hal/hw/m68k-amiga/cia8520.h>
 
@@ -45,8 +46,9 @@ errno_t AmiMouse_start(AmiMouseRef _Nonnull self)
     // Switch CIA PRA bit 7 and 6 to input for the left mouse button
     hw_cia_a->ddra &= 0x3f;
     
-    // Switch POTGO bits 8 to 11 to output / high data for the middle and right mouse buttons
-    hw_chips->potgo &= 0x0f00;
+    // Configure the proportional pins of our port as pulled-up inputs for the
+    // middle and right mouse buttons
+    AmiPotgo_SetPortMode(self->port, kAmiPotgo_Buttons);
 
 
     if (self->port == 0) {

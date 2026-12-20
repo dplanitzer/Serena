@@ -7,6 +7,7 @@
 //
 
 #include "AmiLightPen.h"
+#include "AmiPotgo.h"
 #include <driver/IORegistry.h>
 #include <driver/hid/IOHIDBeamDevice.h>
 #include <hal/hw/m68k-amiga/chipset.h>
@@ -67,8 +68,9 @@ errno_t AmiLightPen_start(AmiLightPenRef _Nonnull self)
     }
 
 
-    // Switch POTGO bits 8 to 11 to output / high data for the middle and right mouse buttons
-    hw_chips->potgo &= 0x0f00;
+    // Configure the proportional pins of our port as pulled-up inputs for the
+    // pen-pressed switch and the second button
+    AmiPotgo_SetPortMode(self->port, kAmiPotgo_Buttons);
 
 
     if (self->port == 0) {
