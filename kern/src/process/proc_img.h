@@ -39,6 +39,7 @@ typedef struct proc_img {
     int                                 nesting_level;  // How often we've done a ldr_script indirection (currently limited to 1)
     
     char                                prefix_buf[PROC_IMG_PREFIX_SIZE + 1];   // proc_img_load() reads PROC_IMG_PREFIX_SIZE bytes and provides space for an extra byte that can be set to '\0' when needed
+    char                                interp_buf[PROC_IMG_PREFIX_SIZE + 1];   // Script interpreter path and optional argument (both NUL-terminated). The prefix buffer is overwritten when the interpreter is opened
     const char* _Nullable               argv_buf[];     // 2 extra slots for arg0 override + a copy of the original argv (at least 1 slot) + NULL terminator
 } proc_img_t;
 
@@ -48,8 +49,10 @@ extern void proc_img_destroy(proc_img_t* _Nullable pimg);
 
 // Replaces the current argv[0] entry with the given interpreter path, optional
 // interpreter argument and the original executable file path.
-// NOTE: the passed in string points have to point to either the prefix buffer
-// contents or the original path that was passed to proc_img_create(). 
+// NOTE: the passed in string pointers have to point to either the interpreter
+// buffer contents or the original path that was passed to proc_img_create().
+// They must not point into the prefix buffer because it is overwritten when the
+// next file is opened.
 extern errno_t proc_img_replace_arg0(proc_img_t* _Nonnull pimg, const char* _Nonnull interp, const char* _Nullable interp_arg, const char* _Nonnull script_path);
 
 // Opens the executable file at 'path' and makes it the current file.

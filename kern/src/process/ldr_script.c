@@ -56,7 +56,8 @@ errno_t ldr_script_load(proc_img_t* _Nonnull self)
     self->nesting_level++;
 
     
-    p[self->prefix_length - 1] = '\0'; 
+    // prefix_buf has room for one byte past the bytes that were read
+    p[self->prefix_length] = '\0';
     p += 2;
     p = _skip_ws(p);
     if (*p == '\0' || *p == '\n') {
@@ -86,8 +87,24 @@ errno_t ldr_script_load(proc_img_t* _Nonnull self)
         }
 
         if (ep != pp) {
+            *ep = '\0';
             interp_arg = pp;
         }
+    }
+
+
+    // Copy the interpreter path and argument out of the prefix buffer because
+    // opening the interpreter reads its prefix into the prefix buffer. Both
+    // strings are disjoint parts of the prefix and each one is followed by at
+    // least one byte that we replaced with a NUL. So they fit.
+    const size_t interp_size = strlen(interp) + 1;
+    char* ib = self->interp_buf;
+
+    memcpy(ib, interp, interp_size);
+    interp = ib;
+    if (interp_arg) {
+        memcpy(ib + interp_size, interp_arg, strlen(interp_arg) + 1);
+        interp_arg = ib + interp_size;
     }
 
     proc_img_replace_arg0(self, interp, interp_arg, self->orig_path);
