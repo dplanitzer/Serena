@@ -35,7 +35,13 @@ SYSCALL_3(clock_sleep, int clockid, int flags, const nanotime_t* _Nonnull wtp)
     const int sps = preempt_disable();
     err = vcpu_sigwait(&pp->clk_wait_queue, &sigs, 0, deadline, &signo);
     preempt_restore(sps);
-    
+
+    // Reaching the deadline is the normal way for a sleep to end. Only an
+    // abort is an error
+    if (err == ETIMEDOUT) {
+        err = EOK;
+    }
+
     return err;
 }
 
