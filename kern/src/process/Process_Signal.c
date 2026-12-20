@@ -280,6 +280,12 @@ static void _proc_trigger_termination(ProcessRef _Nonnull _Locked self, int sign
         // termination is already in progress
         return;
     }
+    if (deque_empty(&self->vcpu_queue)) {
+        // No vcpu that could coordinate the termination. A registered process
+        // always has at least one vcpu until it is terminating, so this should
+        // not happen
+        return;
+    }
 
     self->signo_causing_termination = signo;
     self->terminator_vcpu = vcpu_from_owner_qe(self->vcpu_queue.first);

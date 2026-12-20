@@ -39,13 +39,8 @@ SYSCALL_5(vcpu_acquire, vcpu_func_t _Nonnull func, void* _Nullable arg, const vc
 
 SYSCALL_0(vcpu_relinquish_self)
 {
-    if (!proc_is_last_vcpu(vp->proc)) {
-        Process_RelinquishCurrentVirtualProcessor(vcpu_current()->proc);
-    }
-    else {
-        Process_Terminate(vp->proc, WAIT_REASON_EXITED, 0);
-    }
-    
+    // Terminates the process if this is the last vcpu
+    Process_RelinquishCurrentVirtualProcessor(vp->proc);
     /* NOT REACHED */
     return 0;
 }

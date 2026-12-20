@@ -184,21 +184,23 @@ _Noreturn void Process_RelinquishCurrentVirtualProcessor(ProcessRef _Nonnull sel
     vcpu_t vp = vcpu_current();
 
     mtx_lock(&self->mtx);
+    if (self->vcpu_count == 1 && !_proc_is_terminating(self) && _proc_is_user(self)) {
+        // The last vcpu of a user process is relinquishing itself. This ends
+        // the process. Note that this decision and the detach below are made
+        // under the same lock. Otherwise two vcpus that relinquish at the same
+        // time could both see that they are not the last one and leave a process
+        // behind that has no vcpus.
+        mtx_unlock(&self->mtx);
+        Process_Terminate(self, WAIT_REASON_EXITED, 0);
+        /* NOT REACHED */
+    }
+
     _proc_detach_vcpu(self, vp);
     mtx_unlock(&self->mtx);
     // Do not touch 'self' anymore from here on
 
     _proc_relinquish_detached_vcpu(vp);
     /* NOT REACHED */
-}
-
-bool proc_is_last_vcpu(ProcessRef _Nonnull self)
-{
-    mtx_lock(&self->mtx);
-    const bool r = (self->vcpu_count == 1) ? true : false;
-    mtx_unlock(&self->mtx);
-
-    return r;
 }
 
 vcpu_t _Nullable _proc_vcpu_for_id(ProcessRef _Nonnull self, vcpuid_t id)

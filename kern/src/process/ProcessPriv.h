@@ -154,7 +154,6 @@ extern errno_t Process_ApplyActions(ProcessRef _Nonnull self, const proc_spawn_a
 
 _Noreturn extern void uproc_relinquish_vcpu_self(void);
 
-extern bool proc_is_last_vcpu(ProcessRef _Nonnull self);
 
 extern bool _proc_is_terminating(ProcessRef _Nonnull _Locked self);
 
