@@ -108,19 +108,32 @@ catch:
     return err;
 }
 
-errno_t Process_AcquireVirtualProcessor(ProcessRef _Nonnull self, vcpu_func_t _Nonnull func, void* _Nullable arg, const vcpu_attr_t* _Nonnull attr, intptr_t udata, vcpu_t _Nullable * _Nonnull pOutVp)
+errno_t Process_AcquireVirtualProcessor(ProcessRef _Nonnull self, vcpu_func_t _Nonnull func, void* _Nullable arg, const vcpu_attr_t* _Nonnull pAttr, intptr_t udata, vcpu_t _Nullable * _Nonnull pOutVp, vcpuid_t* _Nullable pOutId)
 {
     decl_try_err();
     vcpu_t vp = NULL;
+    vcpuid_t id = 0;
+
+    // Copy the attributes once. They may live in user space memory and another
+    // vcpu of the calling process could change them while we're working
+    const vcpu_attr_t attr = *pAttr;
 
     mtx_lock(&self->mtx);
-    err = _proc_acquire_vcpu(self, func, arg, attr, udata, &vp);
+    err = _proc_acquire_vcpu(self, func, arg, &attr, udata, &vp);
+    if (err == EOK) {
+        // Pick up the id while the new vcpu can't run yet. Once resumed it may
+        // relinquish itself and go back to the vcpu pool at any time
+        id = vp->id;
+    }
     mtx_unlock(&self->mtx);
 
     if (err == EOK) {
         *pOutVp = vp;
+        if (pOutId) {
+            *pOutId = id;
+        }
 
-        if ((attr->flags & _VCPU_RESUMED) == _VCPU_RESUMED) {
+        if ((attr.flags & _VCPU_RESUMED) == _VCPU_RESUMED) {
             vcpu_resume(vp, false);
         }
     }

@@ -112,17 +112,22 @@ errno_t Process_SetSchedParam(ProcessRef _Nonnull self, int type, const int* _No
     decl_try_err();
     bool hasChanged = false;
 
+    // 'param' may point to user space memory. Read it exactly once. The clamp
+    // macros evaluate their argument more than once and another vcpu could
+    // change the value between those reads
+    const int value = *param;
+
     mtx_lock(&self->mtx);
     switch (type) {
         case SCHED_QUANTUM_BOOST: {
-            const int new_boost = VCPU_CLAMPED_QUANTUM_BOOST(*param);
+            const int new_boost = VCPU_CLAMPED_QUANTUM_BOOST(value);
             hasChanged = new_boost != self->quantum_boost;
             self->quantum_boost = new_boost;
             break;
         }
 
         case SCHED_NICE: {
-            const int new_nice = VCPU_CLAMPED_NICE_PRIORITY(*param);
+            const int new_nice = VCPU_CLAMPED_NICE_PRIORITY(value);
             hasChanged = new_nice != self->sched_nice;
             self->sched_nice = new_nice;
             break;

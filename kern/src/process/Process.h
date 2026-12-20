@@ -101,7 +101,11 @@ extern errno_t Process_WaitForState(ProcessRef _Nonnull self, int wstate, int ma
 // on a new process then this function acquires a new main vcpu.
 extern errno_t Process_Exec(ProcessRef _Nonnull self, const char* _Nonnull execPath, const char* _Nullable argv[], const char* _Nullable env[]);
 
-extern errno_t Process_AcquireVirtualProcessor(ProcessRef _Nonnull self, vcpu_func_t _Nonnull func, void* _Nullable arg, const vcpu_attr_t* _Nonnull attr, intptr_t udata, vcpu_t _Nullable * _Nonnull pOutVp);
+// Acquires a new vcpu for the process. Returns the vcpu in 'pOutVp' and its id
+// in 'pOutId' (optional). The vcpu is resumed if 'attr' has _VCPU_RESUMED set.
+// Note that a resumed vcpu may run and relinquish itself before this function
+// returns. So 'pOutVp' must not be used to look at the vcpu in this case.
+extern errno_t Process_AcquireVirtualProcessor(ProcessRef _Nonnull self, vcpu_func_t _Nonnull func, void* _Nullable arg, const vcpu_attr_t* _Nonnull attr, intptr_t udata, vcpu_t _Nullable * _Nonnull pOutVp, vcpuid_t* _Nullable pOutId);
 _Noreturn extern void Process_RelinquishCurrentVirtualProcessor(ProcessRef _Nonnull self);
 
 

@@ -26,7 +26,7 @@ static errno_t _kdispatch_worker_acquire_vcpu(kdispatch_worker_t _Nonnull self)
     attr.policy.qos.priority = owner->attr.priority;
     attr.flags = 0;
 
-    err = Process_AcquireVirtualProcessor(gKernelProcess, (vcpu_func_t)_kdispatch_worker_run, self, &attr, 0, &self->vcpu);
+    err = Process_AcquireVirtualProcessor(gKernelProcess, (vcpu_func_t)_kdispatch_worker_run, self, &attr, 0, &self->vcpu, NULL);
     if (err == EOK) {
 
         vcpu_resume(self->vcpu, false);

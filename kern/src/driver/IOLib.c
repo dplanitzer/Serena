@@ -92,7 +92,7 @@ errno_t IOAcquireVirtualProcessor(vcpu_func_t _Nonnull func, void* _Nullable arg
     attr.policy.qos.priority = priority;
     attr.flags = 0;
 
-    err = Process_AcquireVirtualProcessor(gKernelProcess, func, arg, &attr, 0, &vp);
+    err = Process_AcquireVirtualProcessor(gKernelProcess, func, arg, &attr, 0, &vp, NULL);
     if (err == EOK && pOutVp) {
         *pOutVp = vp;
     }
