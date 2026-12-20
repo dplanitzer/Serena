@@ -192,12 +192,12 @@ uint32_t AFDBus_GetDriveType(AFDBusRef _Nonnull self, DriveState* _Nonnull cb)
     _AFDBus_SetMotor(self, cb, false);
 
     // Read the bits from MSB to LSB
-    uint8_t r = *cb;
+    const uint8_t r = *cb;
     for (int bit = 31; bit >= 0; bit--) {
         hw_cia_b->prb = r;
         IODelay(1);
-        const uint8_t r = hw_cia_a->pra;
-        const uint32_t rdy = (~(r >> CIAA_PRAB_DSKRDY)) & 1u;
+        const uint8_t pra = hw_cia_a->pra;
+        const uint32_t rdy = (~(pra >> CIAA_PRAB_DSKRDY)) & 1u;
         dt |= (rdy << (uint32_t)bit);
         IODelay(1);
         hw_cia_b->prb = r | CIAB_PRBF_DSKSELALL;
