@@ -137,8 +137,10 @@ errno_t Process_WaitForState(ProcessRef _Nonnull self, int wstate, int match, pi
             return EAGAIN;
         }
 
+        // vcpu_sigwait() returns EABORTED if the vcpu is being aborted. Return
+        // so that the vcpu can relinquish or terminate the process
         err = vcpu_sigwait(&self->siwa_queue, &hot_sigs, sigwait_flags, TICKS_MAX, &signo);
-        if (err == ECANCELED) {
+        if (err != EOK) {
             break;
         }
     }
