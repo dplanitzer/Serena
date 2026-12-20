@@ -51,10 +51,10 @@ ticks_t wq_calc_deadline(clock_ref_t _Nonnull clock, int flags, const nanotime_t
         else {
             // relative
             const ticks_t now = clock_getticks(clock);
-            const ticks_t abs_deadline = now + deadline_ticks;
 
-            // overflow check
-            return (abs_deadline > now && abs_deadline > deadline_ticks) ? abs_deadline : TICKS_MAX;
+            // overflow check. Note that a relative timeout of 0 ticks yields
+            // a deadline of 'now' which means that the wait times out right away
+            return (deadline_ticks < TICKS_MAX - now) ? now + deadline_ticks : TICKS_MAX;
         }
     }
     else {
