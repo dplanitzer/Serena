@@ -203,7 +203,8 @@ errno_t DiskDriver_putSector(DiskDriverRef _Nonnull self, const chs_t* _Nonnull 
 // size. A transfer stops early (short read/write) at the first iovec whose
 // length is not a multiple of the sector size. The result is:
 // - synchronous: EOK and the number of bytes transferred if at least one sector
-//   was transferred; the error and 0 otherwise
+//   was transferred; the error and 0 otherwise. A read at or past the end of
+//   the disk returns EOK and 0 (end of file)
 // - asynchronous: the number of bytes transferred and the error that stopped
 //   the transfer (EOK if no error happened). Note that 'rlen' bytes were
 //   transferred successfully even if the error is not EOK
@@ -230,6 +231,14 @@ static void _do_rw(DiskDriverRef _Nonnull self, IORWCommand* _Nonnull iop, bool 
     }
     else {
         lsa = iop->offset / (off_t)self->sectorSize;
+
+        // A synchronous read that starts at or past the end of the disk returns
+        // end of file (0 bytes and EOK) like a read from a regular file does
+        if (iop->s.type == kIODiskCommand_Read && lsa >= self->sectorCount) {
+            iop->u.res.err = EOK;
+            iop->u.res.rlen = 0;
+            return;
+        }
     }
 
 
