@@ -480,8 +480,21 @@ static errno_t AFDDevice_DoSyncIO(AFDDeviceRef _Nonnull self, bool bWrite)
 // control and initiates a delayed motor-off operation.
 static errno_t AFDDevice_FinalizeIO(AFDDeviceRef _Nonnull self, errno_t err)
 {
+    // Drop the track buffer on any error. A failed write leaves data in the
+    // track buffer that never made it to the disk, a failed read leaves it
+    // partially decoded, and a disk change makes it stale. The next access
+    // re-reads the track from the disk.
+    if (err != EOK) {
+        self->tbTrackNo = -1;
+    }
+
     switch (err) {
         case EOK:
+            break;
+
+        case EROFS:
+            // Write to a write-protected disk. The write protection may have
+            // been turned on after the disk was sensed
             break;
 
         case ETIMEDOUT:
