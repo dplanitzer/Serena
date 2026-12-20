@@ -67,36 +67,65 @@ static ProcessRef _Nullable _get_proc_by_pid(ProcessManagerRef _Nonnull _Locked 
     return NULL;
 }
 
-static bool _has_group_leader(ProcessManagerRef _Nonnull _Locked self, pid_t pgrp)
+// Checks whether the process group 'pgrp' exists and whether it belongs to the
+// session 'sid'. A group exists as long as at least one of its members is
+// registered. This is not necessarily the group leader because the leader may
+// exit and be reaped before the other members (e.g. the first process of a
+// pipeline). Returns ESRCH if the group doesn't exist and EPERM if it belongs
+// to a different session.
+static errno_t _validate_group(ProcessManagerRef _Nonnull _Locked self, pid_t pgrp, pid_t sid)
 {
-    ProcessRef p = _get_proc_by_pid(self, pgrp);
+    for (size_t i = 0; i < HASH_CHAIN_COUNT; i++) {
+        queue_for_each(&self->pid_table[i], queue_node_t, it,
+            ProcessRef cp = proc_from_pid_qe(it);
 
-    return (p->pgrp == pgrp) ? true : false;
+            if (cp->pgrp == pgrp) {
+                // All members of a group belong to the same session
+                return (cp->sid == sid) ? EOK : EPERM;
+            }
+        )
+    }
+
+    return ESRCH;
 }
 
-static bool _has_session_leader(ProcessManagerRef _Nonnull _Locked self, pid_t sid)
+// Returns true if at least one member of the session 'sid' is registered.
+static bool _has_session_member(ProcessManagerRef _Nonnull _Locked self, pid_t sid)
 {
-    ProcessRef p = _get_proc_by_pid(self, sid);
+    for (size_t i = 0; i < HASH_CHAIN_COUNT; i++) {
+        queue_for_each(&self->pid_table[i], queue_node_t, it,
+            ProcessRef cp = proc_from_pid_qe(it);
 
-    return (p->sid == sid) ? true : false;
+            if (cp->sid == sid) {
+                return true;
+            }
+        )
+    }
+
+    return false;
 }
 
 static errno_t _register_process(ProcessManagerRef _Nonnull _Locked self, ProcessRef _Nonnull pp)
 {
+    decl_try_err();
+
     // Validate parameters:
     // pp->pid == 0
     // pp->ppid >= 1
-    // pp->pgrp == 0 || group leader exists
-    // pp->sid == 0 || session leader exists
+    // pp->sid == 0 || session exists
+    // pp->pgrp == 0 || group exists and belongs to session pp->sid
     assert(pp->pid == 0);
 
-    if (pp->pgrp != 0) {
-        if (!_has_group_leader(self, pp->pgrp)) {
+    if (pp->sid != 0) {
+        if (!_has_session_member(self, pp->sid)) {
             return ESRCH;
         }
     }
-    if (pp->sid != 0) {
-        assert(_has_session_leader(self, pp->sid));
+    if (pp->pgrp != 0) {
+        err = _validate_group(self, pp->pgrp, pp->sid);
+        if (err != EOK) {
+            return err;
+        }
     }
 
 

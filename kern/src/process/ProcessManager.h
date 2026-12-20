@@ -25,8 +25,9 @@ extern errno_t ProcessManager_Create(ProcessManagerRef _Nullable * _Nonnull pOut
 
 // Registers the given process and assigns it a unique pid.
 // A process will only become visible to other processes after it has been
-// registered. Returns ESRCH if 'pp' is a group member and no group leader or
-// session leader exists for the provided group/session id. 
+// registered. Returns ESRCH if 'pp' is a group member and the group or the
+// session with the provided group/session id doesn't exist (has no registered
+// member). Returns EPERM if the group belongs to a different session.
 extern errno_t ProcessManager_Register(ProcessManagerRef _Nonnull self, ProcessRef _Nonnull pp);
 
 

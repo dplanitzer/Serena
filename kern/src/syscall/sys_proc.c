@@ -20,14 +20,21 @@ SYSCALL_6(proc_spawn, const char* _Nonnull path, const char* _Nullable * _Nullab
 {
     decl_try_err();
     ProcessRef cp = NULL;
-    size_t failedActionIndex;
+    proc_spawnattr_t attr;
+    size_t failedActionIndex = 0;
     int err_phase = SPAWN_PHASE_CREATE;
+    pid_t cpid = 0;
 
-    if (*(pa->path) == '\0') {
+    if (*(pa->path) == '\0' || pa->attr == NULL) {
         throw(EINVAL);
     }
 
-    err = Process_CreateUserChild(vp->proc, pa->attr, NULL, &cp);
+    // Copy the spawn attributes once. They live in user space memory and another
+    // vcpu of the calling process could change them while we're working
+    attr = *(pa->attr);
+
+
+    err = Process_CreateUserChild(vp->proc, &attr, NULL, &cp);
     if (err == EOK) {
         if (pa->actions) {
             err_phase = SPAWN_PHASE_ACTIONS;
@@ -37,18 +44,31 @@ SYSCALL_6(proc_spawn, const char* _Nonnull path, const char* _Nullable * _Nullab
         if (err == EOK) {
             err_phase = SPAWN_PHASE_EXEC;
             err = Process_Exec(cp, pa->path, pa->argv, pa->envp);
-            
+
             if (err == EOK) {
                 // Register the new process with the process manager. This assigns a
                 // unique PID to our new process
                 err = ProcessManager_Register(gProcessManager, cp);
 
-                if (err == EOK && (pa->attr->flags & _SPAWN_SUSPENDED) == 0) {
-                    // Note that this resume is silent because the fact that we
-                    // start out suspended and then resume is more of an
-                    // implementation detail than something that the parent
-                    // cares about when they didn't ask for a suspended spawn.
-                    Process_Continue(cp, _WAIT_REASON_NONE, 0, false);
+                if (err == EOK) {
+                    // Pick up the pid now. The process may be reaped by another
+                    // vcpu of ours once we've dropped our reference.
+                    cpid = Process_GetId(cp);
+
+                    if ((attr.flags & _SPAWN_SUSPENDED) == 0) {
+                        // Note that this resume is silent because the fact that we
+                        // start out suspended and then resume is more of an
+                        // implementation detail than something that the parent
+                        // cares about when they didn't ask for a suspended spawn.
+                        Process_Continue(cp, _WAIT_REASON_NONE, 0, false);
+                    }
+                }
+                else {
+                    // The registration validates the process group and session
+                    // which come from the spawn attributes. The exec has already
+                    // acquired the (suspended) main vcpu. Give it back.
+                    err_phase = SPAWN_PHASE_CREATE;
+                    Process_DiscardUnstartedVirtualProcessors(cp);
                 }
             }
         }
@@ -58,7 +78,7 @@ SYSCALL_6(proc_spawn, const char* _Nonnull path, const char* _Nullable * _Nullab
 catch:
     if (pa->sres) {
         if (err == EOK) {
-            pa->sres->pid = cp->pid;
+            pa->sres->pid = cpid;
         }
         pa->sres->err_phase = err_phase;
         pa->sres->err_info = (int)failedActionIndex;

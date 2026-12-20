@@ -143,6 +143,11 @@ extern void Process_Init(ProcessRef _Nonnull self, ProcessRef _Locked _Nullable 
 // keeps them alive.
 extern errno_t Process_CreateUserChild(ProcessRef _Nonnull self, const proc_spawnattr_t* _Nonnull attr, FileHierarchyRef _Nullable ovrFh, ProcessRef _Nullable * _Nonnull pOutChild);
 
+// Returns the vcpus of a process that has never been started (not registered
+// and still in the initial stopped state) to the vcpu pool. Used to clean up if
+// the registration of a new process fails after its first exec.
+extern void Process_DiscardUnstartedVirtualProcessors(ProcessRef _Nonnull self);
+
 // Applies the given list of spawn actions to the process.
 extern errno_t Process_ApplyActions(ProcessRef _Nonnull self, const proc_spawn_actions_t* _Nonnull actions, ProcessRef _Nonnull parent, size_t* _Nonnull pOutFailedActionIndex);
 

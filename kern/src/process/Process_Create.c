@@ -135,8 +135,8 @@ errno_t Process_CreateUserChild(ProcessRef _Nonnull self, const proc_spawnattr_t
     switch (attr->type) {
         case SPAWN_GROUP_MEMBER:
             if (attr->pgrp > 0) {
-                // ProcessManager_Register() will atomically validate that the
-                // group leader for this group exists
+                // ProcessManager_Register() will atomically validate that this
+                // group exists and that it belongs to our session
                 cp->pgrp = attr->pgrp;
             }
             break;

@@ -158,6 +158,27 @@ _Noreturn void _proc_relinquish_detached_vcpu(vcpu_t _Nonnull vp)
     /* NOT REACHED */
 }
 
+void Process_DiscardUnstartedVirtualProcessors(ProcessRef _Nonnull self)
+{
+    mtx_lock(&self->mtx);
+    assert(self->pid == 0 && self->run_state == PROC_STATE_STOPPED);
+
+    while (!deque_empty(&self->vcpu_queue)) {
+        vcpu_t vp = vcpu_from_owner_qe(self->vcpu_queue.first);
+
+        _proc_detach_vcpu(self, vp);
+
+        // The vcpu has never run since we got it from the pool. It is still
+        // suspended and thus it is safe to free its user stack here
+        if (vp->user_stack.size > 0) {
+            stk_setmaxsize(&vp->user_stack, 0);
+        }
+        vcpu_pool_checkin(g_vcpu_pool, vp);
+    }
+
+    mtx_unlock(&self->mtx);
+}
+
 _Noreturn void Process_RelinquishCurrentVirtualProcessor(ProcessRef _Nonnull self)
 {
     vcpu_t vp = vcpu_current();
