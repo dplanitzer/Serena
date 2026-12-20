@@ -63,8 +63,13 @@ vcpu_t _Nullable vcpu_pool_checkout(vcpu_pool_t _Nonnull self)
     // Note that a vcpu freshly checked out from the pool may not have entered
     // the suspend state yet. Wait until it is actually suspended and before we
     // proceed with reconfiguring it. We only become the owner of the vcpu once
-    // it has entered suspended state.
-    while (vcpu_await_suspension(vp) != EOK);
+    // it has entered suspended state. Note that vcpu_await_suspension() returns
+    // EBUSY right away while the vcpu hasn't called vcpu_suspend() on itself
+    // yet. Yield to give it a chance to run, even if it has a lower priority
+    // than us.
+    while (vcpu_await_suspension(vp) != EOK) {
+        vcpu_yield();
+    }
 
 
     return vp;
