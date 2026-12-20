@@ -77,7 +77,7 @@ errno_t Process_GetPathForDriver(ProcessRef _Nonnull self, IODriverRef _Nonnull 
 
 errno_t Process_SetExceptionHandler(ProcessRef _Nonnull self, const excpt_handler_t* _Nullable handler, excpt_handler_t* _Nullable old_handler)
 {
-    if (handler->func == NULL) {
+    if (handler == NULL || handler->func == NULL) {
         return EINVAL;
     }
 
