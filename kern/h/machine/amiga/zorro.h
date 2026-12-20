@@ -32,6 +32,10 @@ __CPP_BEGIN
 // physical board (slot)
 #define ZORRO_FLAG_NEXT_IS_RELATED  0x02
 
+// Zorro II: the board wants to be placed in the 8MB memory space.
+// Zorro III: the board is basically a memory device (er_Flags bit 7)
+#define ZORRO_FLAG_MEMSPACE         0x04
+
 
 typedef struct zorro_conf {
     uint8_t* _Nonnull   start;          // base address
