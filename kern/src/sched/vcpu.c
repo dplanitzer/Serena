@@ -376,11 +376,12 @@ errno_t vcpu_state(vcpu_t _Nonnull self, int flavor, vcpu_state_ref _Nonnull sta
 {
     decl_try_err();
     const bool is_running = (self == vcpu_current()) ? true : false;
-    const cpu_basic_state_t* bp;
-    const cpu_float_state_t* fp;
+    const bool is_excpt = _VCPU_IS_EXCPT_FLAVOR(flavor);
+    cpu_basic_state_t* bp = NULL;
+    cpu_float_state_t* fp = NULL;
     int sps;
 
-    if (_VCPU_IS_EXCPT_FLAVOR(flavor)) {
+    if (is_excpt) {
         if (!vcpu_is_handling_exception(self)) {
             return EINVAL;
         }
@@ -389,9 +390,9 @@ errno_t vcpu_state(vcpu_t _Nonnull self, int flavor, vcpu_state_ref _Nonnull sta
         bp = &self->excpt_sa->b;
         fp = &self->excpt_sa->f;
     }
-    else {
-        bp = (is_running) ? self->syscall_sa : &self->csw_sa->b;
-        fp = (is_running) ? NULL : &self->csw_sa->f;
+    else if (is_running) {
+        bp = self->syscall_sa;
+        fp = NULL;
     }
 
 
@@ -399,6 +400,9 @@ errno_t vcpu_state(vcpu_t _Nonnull self, int flavor, vcpu_state_ref _Nonnull sta
     if (!is_running) {
         sps = preempt_disable();
         err = vcpu_await_suspension_np(self);
+        if (err == EOK && !is_excpt) {
+            err = vcpu_get_user_save_areas_np(self, &bp, &fp);
+        }
     }
 
     if (err == EOK) {
@@ -453,11 +457,12 @@ errno_t vcpu_set_state(vcpu_t _Nonnull self, int flavor, const vcpu_state_ref _N
 {
     decl_try_err();
     const bool is_running = (self == vcpu_current()) ? true : false;
-    cpu_basic_state_t* bp;
-    cpu_float_state_t* fp;
+    const bool is_excpt = _VCPU_IS_EXCPT_FLAVOR(flavor);
+    cpu_basic_state_t* bp = NULL;
+    cpu_float_state_t* fp = NULL;
     int sps;
 
-    if (_VCPU_IS_EXCPT_FLAVOR(flavor)) {
+    if (is_excpt) {
         if (!vcpu_is_handling_exception(self)) {
             return EINVAL;
         }
@@ -466,16 +471,21 @@ errno_t vcpu_set_state(vcpu_t _Nonnull self, int flavor, const vcpu_state_ref _N
         bp = &self->excpt_sa->b;
         fp = &self->excpt_sa->f;
     }
-    else {
-        bp = (is_running) ? self->syscall_sa : &self->csw_sa->b;
-        fp = (is_running) ? NULL : &self->csw_sa->f;
+    else if (is_running) {
+        bp = self->syscall_sa;
+        fp = NULL;
     }
 
 
-    // Must be suspended if we are not the running vcpu
+    // Must be suspended if we are not the running vcpu. Note that if 'self' is
+    // suspended or waiting inside a system call, then the system call will
+    // overwrite d0 with its result when it returns.
     if (!is_running) {
         sps = preempt_disable();
         err = vcpu_await_suspension_np(self);
+        if (err == EOK && !is_excpt) {
+            err = vcpu_get_user_save_areas_np(self, &bp, &fp);
+        }
     }
 
     if (err == EOK) {

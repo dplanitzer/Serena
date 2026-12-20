@@ -309,6 +309,13 @@ extern void vcpu_hard_reset_stacks(vcpu_t _Nonnull self, vcpu_func_t _Nonnull fs
 // call returns.
 extern void vcpu_reset_user_stack(vcpu_t _Nonnull self, vcpu_func_t _Nonnull func, void* _Nullable _Weak arg, VoidFunc_0 _Nonnull ret_func);
 
+// Returns the save areas that hold the user space integer and floating point
+// state of 'self'. 'self' must not be the running vcpu and it must be suspended
+// or waiting with a suspension pending. Returns EINVAL if 'self' has no user
+// space state.
+// @Entry Condition: preemption disabled
+extern errno_t vcpu_get_user_save_areas_np(vcpu_t _Nonnull self, cpu_basic_state_t* _Nullable * _Nonnull pOutBp, cpu_float_state_t* _Nullable * _Nonnull pOutFp);
+
 extern void _cpu_set_basic_state(cpu_basic_state_t* _Nonnull dp, const vcpu_state_m68k_t* _Nonnull sp);
 extern void _cpu_set_float_state(cpu_float_state_t* _Nonnull dp, const vcpu_state_m68k_float_t* _Nonnull sp);
 extern void _cpu_set_float_regs(const vcpu_state_m68k_float_t* _Nonnull dp);

@@ -158,6 +158,29 @@ void vcpu_reset_user_stack(vcpu_t _Nonnull self, vcpu_func_t _Nonnull func, void
     sa->ef.pc = (uintptr_t)func;
 }
 
+// The context switch save area holds the user space integer state if 'self' was
+// switched out while it was executing in user space or if it hasn't run yet.
+// It holds kernel state if 'self' was switched out inside the kernel (eg it
+// was suspended at the end of a system call or it is waiting inside a system
+// call). The user space integer state is in the system call save area in this
+// case. The floating point state is always in the context switch save area
+// because the kernel doesn't use the FPU.
+errno_t vcpu_get_user_save_areas_np(vcpu_t _Nonnull self, cpu_basic_state_t* _Nullable * _Nonnull pOutBp, cpu_float_state_t* _Nullable * _Nonnull pOutFp)
+{
+    cpu_basic_state_t* bp = &self->csw_sa->b;
+
+    if ((bp->ef.sr & CPU_SR_S) == CPU_SR_S) {
+        if (!vcpu_is_user(self) || self->syscall_sa == NULL) {
+            return EINVAL;
+        }
+        bp = self->syscall_sa;
+    }
+
+    *pOutBp = bp;
+    *pOutFp = &self->csw_sa->f;
+    return EOK;
+}
+
 
 void _cpu_set_basic_state(cpu_basic_state_t* _Nonnull dp, const vcpu_state_m68k_t* _Nonnull sp)
 {
