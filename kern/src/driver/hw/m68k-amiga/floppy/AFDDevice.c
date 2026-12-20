@@ -564,10 +564,13 @@ static void AFDDevice_DecodeSector(AFDDeviceRef _Nonnull self, int16_t offset, u
 
 
     // Save the decoded header
+    // The read DMA covers a bit more than one revolution of the disk. So we may
+    // see the first sector(s) after the sync point a second time if the drive
+    // spins a little bit fast. We keep the first good copy of a sector and
+    // ignore any further copies. A bad copy is replaced by a later copy.
     ADF_Sector* ps = &self->trackBuffer[info.sector];
     int8_t* pst = &self->tbSectorState[info.sector];
-    if (*pst != kSectorState_Missing) {
-        *pst = kSectorState_NotUnique;
+    if (*pst == kSectorState_Ok) {
         return;
     }
 
