@@ -59,7 +59,7 @@ SYSCALL_3(host_processes, pid_t* _Nonnull buf, size_t bufSize, int* _Nonnull out
 
 SYSCALL_3(host_filesystems, fsid_t* _Nonnull buf, size_t bufSize, int* _Nonnull out_hasMore)
 {
-    return ProcessManager_GetProcessIds(gProcessManager, pa->buf, pa->bufSize, pa->out_hasMore);
+    return FilesystemManager_GetFilesystemIds(gFilesystemManager, pa->buf, pa->bufSize, pa->out_hasMore);
 }
 
 //XXX hardcoded to a single CPU for now
