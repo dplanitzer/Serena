@@ -112,8 +112,10 @@ extern void IODiskCommand_Put(IODiskCommand* _Nullable iop);
 
 // Initializes an IODiskCommand
 #define IODiskCommand_Init(__iop, __type) \
+do { \
 ((IODiskCommand*)(__iop))->u.item = KDISPATCH_ITEM_INIT(NULL, NULL); \
 ((IODiskCommand*)(__iop))->type = (__type); \
-((IODiskCommand*)(__iop))->status = EOK;
+((IODiskCommand*)(__iop))->status = EOK; \
+} while (0)
 
 #endif /* IODiskCommand_h */

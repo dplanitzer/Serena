@@ -149,10 +149,12 @@ static errno_t _create_dfs_entry(IODriverRef _Nonnull self)
     try(IODriver_GetDFSInfo(self, &g_dfs_info));
 
 
-    const size_t len = strlen(g_dfs_info.name);
-    if (len >= kIODFSMaxName - 1) {
+    // The name must be NUL terminated inside of the name array
+    const char* nul_p = memchr(g_dfs_info.name, '\0', kIODFSMaxName);
+    if (nul_p == NULL) {
         throw(EINVAL);
     }
+    const size_t len = nul_p - g_dfs_info.name;
 
 
     // Figure out where we should insert a number to make the entry unique if needed
@@ -194,7 +196,7 @@ catch:
     return err;
 }
 
-void _delete_dfs_entry(IODriverRef _Nonnull self)
+static void _delete_dfs_entry(IODriverRef _Nonnull self)
 {
     if (self->devfs_hnd > 0) {
         devfs_remove(self->devfs_hnd);

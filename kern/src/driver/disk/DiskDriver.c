@@ -167,8 +167,8 @@ void DiskDriver_NoteDiskChanged(DiskDriverRef _Nonnull self)
 void DiskDriver_LsaToChs(DiskDriverRef _Locked _Nonnull self, sno_t lsa, chs_t* _Nonnull chs)
 {
     if (self->flags.isChsLinear) {
-        chs->c = 1;
-        chs->h = 1;
+        chs->c = 0;
+        chs->h = 0;
         chs->s = lsa;
     }
     else {

@@ -143,19 +143,21 @@ final_class_ivars(IOHIDManager, Object,
 
 
 #define hid_rect_intersection(__a, __b, __r) \
+do { \
 (__r)->l = __max((__a)->l, (__b)->l); \
 (__r)->t = __max((__a)->t, (__b)->t); \
 (__r)->r = __min((__a)->r, (__b)->r); \
-(__r)->b = __min((__a)->b, (__b)->b)
+(__r)->b = __min((__a)->b, (__b)->b); \
+} while (0)
 
 #define hid_rect_intersects(__a, __b, __r) \
-{ \
+do { \
 const int16_t __x0 = __max((__a)->l, (__b)->l); \
 const int16_t __y0 = __max((__a)->t, (__b)->t); \
 const int16_t __x1 = __min((__a)->r, (__b)->r); \
 const int16_t __y1 = __min((__a)->b, (__b)->b); \
 (__r) = (__x1 - __x0) > 0 && (__y1 - __y0) > 0; \
-}
+} while (0)
 
 #define hid_rect_contains(__r, __x, __y) \
 (((__x) >= (__r)->l && (__x) < (__r)->r && (__y) >= (__r)->t && (__y) < (__r)->b) ? true : false)
@@ -164,7 +166,7 @@ const int16_t __y1 = __min((__a)->b, (__b)->b); \
 (((__r)->r <= (__r)->l || (__r)->b <= (__r)->t) ? true : false)
 
 #define hid_rect_set_empty(__r) \
-(__r)->l = 0; (__r)->t = 0; (__r)->b = 0; (__r)->r = 0
+do { (__r)->l = 0; (__r)->t = 0; (__r)->b = 0; (__r)->r = 0; } while (0)
 
 
 // Returns the number of events stored in the ring queue - aka the number of

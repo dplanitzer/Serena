@@ -207,11 +207,16 @@ errno_t IORegistry_StartMatching(IORegistryRef _Nonnull self, const iocat_t* _No
         i++;
     }
     pm->cats[i] = IOCAT_END;
+
+
+    // Create the iterator before we register the matcher so that we don't
+    // leave a matcher behind if this fails
+    try(_create_matching_drivers_iterator(self, cats, &iter));
     queue_add_last(&self->matchers, &pm->qe);
+    pm = NULL;
 
 
     // Tell the matcher about all existing drivers
-    try(_create_matching_drivers_iterator(self, cats, &iter));
     while (IOIterator_HasNext(&iter)) {
         f(arg, IOIterator_GetNext(&iter), IOMATCH_STARTED);
     }
@@ -219,23 +224,28 @@ errno_t IORegistry_StartMatching(IORegistryRef _Nonnull self, const iocat_t* _No
 
 catch:
     mtx_unlock(&self->mtx);
+    kfree(pm);
 
     return err;
 }
 
 void IORegistry_StopMatching(IORegistryRef _Nonnull self, IOMatchCallback _Nonnull f, void* _Nullable arg)
 {
-    matcher_t pprev = NULL;
+    queue_node_t* pprev = NULL;
+    matcher_t pm = NULL;
 
     mtx_lock(&self->mtx);
     queue_for_each(&self->matchers, struct matcher, it,
         if (it->func == f && it->arg == arg) {
-            queue_remove(&self->matchers, &pprev->qe, &it->qe);
+            queue_remove(&self->matchers, pprev, &it->qe);
+            pm = it;
             break;
         }
-        pprev = it;
+        pprev = &it->qe;
     )
     mtx_unlock(&self->mtx);
+
+    kfree(pm);
 }
 
 errno_t IORegistry_OpenBestMatch(IORegistryRef _Nonnull self, const iocat_t* _Nonnull cats, fd_flags_t oflags, IODriverRef _Nullable * _Nonnull pOutDriver)

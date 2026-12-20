@@ -381,7 +381,7 @@ invoke_0(isOpen, IODriver, __self)
 // Returns a reference to a read-only array of all the I/O categories the
 // driver supports. This array is terminated by a IOCAT_END declaration.
 #define IODriver_GetCategories(__self) \
-((const iocat_t*)((IODriverRef)(__self)->cats)) 
+((const iocat_t*)(((IODriverRef)(__self))->cats))
 
 // Returns true if the driver supports the given I/O category and false otherwise.
 extern bool IODriver_HasCategory(IODriverRef _Nonnull self, iocat_t cat);

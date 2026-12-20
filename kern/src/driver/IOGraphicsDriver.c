@@ -7,6 +7,7 @@
 //
 
 #include "IOGraphicsDriver.h"
+#include <string.h>
 
 
 bool IOGraphicsDriver_isExclusive(IOGraphicsDriverRef _Nonnull self)
@@ -62,6 +63,7 @@ errno_t IOGraphicsDriver_releaseSprites(IOGraphicsDriverRef _Nonnull self, const
 
 void IOGraphicsDriver_getSpriteConstraints(IOGraphicsDriverRef _Nonnull self, gd_sprite_constraints_t* _Nonnull cp)
 {
+    memset(cp, 0, sizeof(gd_sprite_constraints_t));
 }
 
 

@@ -41,11 +41,10 @@ typedef struct SensedDisk {
 // it may implement a logical mass storage device which delegates the actual data
 // storage to another disk driver.
 //
-// By default a disk driver operates asynchronously and executes all its I/O
-// operations on a (serial) dispatch queue. However a subclass may override the
-// createDispatchQueue() method and return NULL to force a synchronous model.
-// Note that you should override all methods that are marked as dispatching in
-// the interface if you do this.
+// A disk driver operates asynchronously and executes all its I/O operations on
+// a (serial) dispatch queue. A subclass may override the createDispatchQueue()
+// method to create a queue with different attributes. A synchronous model
+// without a dispatch queue is not supported.
 //
 // Note that beginIO() expects that a sector is identified by a byte offset value.
 // This byte offset has to be a multiple of the sector size. The length is also
@@ -68,10 +67,10 @@ typedef struct SensedDisk {
 // the disk driver should call DiskDriver_NoteDiskChanged() as soon as it detects
 // this situation. This will put the disk driver into "disk changed mode". This
 // means that all still queued and future disk read/write/format requests will
-// fail with a EDISKCHANGED error. The driver remains in disk-changed-mode until
+// fail with a EDISKCHANGE error. The driver remains in disk-changed-mode until
 // user space (or kernel space) calls DiskDriver_SenseDisk(). The disk driver
 // subclass should check the drive for a disk and determine the disk geometry
-// in response to this call and then call DiskDriver_SensedDisk() with the
+// in response to this call and then call DiskDriver_NoteSensedDisk() with the
 // information about the sensed disk. This will clear disk-change-mode and queued
 // and future disk read/write/format calls will execute on the new disk as
 // expected. 
@@ -98,10 +97,8 @@ open_class_funcs(DiskDriver, IODriver,
 
     // Creates a dispatch queue for the driver. The default implementation creates
     // a serial queue suitable for a disk driver. A subclass may override this
-    // method and return NULL to disable queuing. Note that if you do this in a
-    // subclass that you should also override all relevant methods below to
-    // execute the action directly instead of dispatching to a queue that doesn't
-    // exist. 
+    // method to create a serial queue with different attributes. It must return
+    // a queue.
     // Override: Optional
     // Default: create a dispatch queue with priority Normal
     errno_t (*createDispatchQueue)(void* _Nonnull self, kdispatch_t _Nullable * _Nonnull pOutQueue);
@@ -118,19 +115,19 @@ open_class_funcs(DiskDriver, IODriver,
     // function will always either read at least one byte and return EOK or it
     // will read no bytes and return some error.
     // Override: Optional
-    // Default: Returns EBADF
+    // Default: Reads whole sectors on the dispatch queue
     errno_t (*read)(void* _Nonnull self, fd_flags_t flags, off_t* _Nonnull pOffset, void* _Nonnull buf, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead);
 
     // Writes up to 'nBytesToWrite' bytes from 'buf' to the underlying data source.
     // Override: Optional
-    // Default: Returns EBADF
+    // Default: Writes whole sectors on the dispatch queue
     errno_t (*write)(void* _Nonnull self, fd_flags_t flags, off_t* _Nonnull pOffset, const void* _Nonnull buf, ssize_t nBytesToWrite, ssize_t* _Nonnull nOutBytesWritten);
 
     // Invoked by seek() to get the size of the seekable space. The maximum
     // position to which a client is allowed to seek is the value returned by
     // this function, minus one.
     // Override: Optional
-    // Default: Returns 0
+    // Default: Returns the size of the disk in bytes or 0 if there is no disk
     off_t (*getSeekableSize)(void* _Nonnull self);
 
 
@@ -139,7 +136,8 @@ open_class_funcs(DiskDriver, IODriver,
     //
 
     // Executes a disk request.
-    // Default: XXX
+    // Default: executes the standard read, write, format, drive info, disk
+    // info and sense disk commands
     void (*doCommand)(void* _Nonnull self, IODiskCommand* _Nonnull req);
 
 
@@ -215,8 +213,7 @@ extern errno_t DiskDriver_SenseDisk(DiskDriverRef _Nonnull self);
 // Subclassers
 //
 
-// Returns the driver's serial dispatch queue. Only call this if the driver is
-// an asynchronous driver.
+// Returns the driver's serial dispatch queue.
 #define DiskDriver_GetDispatchQueue(__self) \
     ((DiskDriverRef)__self)->dq
 
