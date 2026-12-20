@@ -343,7 +343,9 @@ extern void vcpu_destroy(vcpu_t _Nullable self);
 
 // Indicates that at least one of the receiver's scheduling parameters (QoS,
 // priority, boost, penalty, etc) has changed and that the effective priority
-// should be recomputed.
+// should be recomputed. The vcpu keeps the remainder of its current quantum
+// (clamped to the new quantum length). Call vcpu_reset_quantum_np() to grant
+// it a full new quantum.
 // @Entry Condition: preemption disabled
 extern void vcpu_on_sched_param_changed_np(vcpu_t _Nonnull self);
 

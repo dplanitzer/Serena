@@ -41,6 +41,7 @@ void vcpu_init(vcpu_t _Nonnull self)
 
     self->base_priority = SCHED_PRI_FROM_QOS(VCPU_QOS_BACKGROUND, VCPU_PRI_LOWEST + 1);
     vcpu_on_sched_param_changed_np(self);
+    vcpu_reset_quantum_np(self);
 }
 
 errno_t vcpu_create(vcpu_t _Nullable * _Nonnull pOutSelf)
@@ -95,6 +96,7 @@ void vcpu_reset_np(vcpu_t _Nonnull self, const vcpu_policy_t* _Nonnull policy, i
     vcpu_set_nice_np(self, nice);
     vcpu_set_quantum_boost_np(self, quantum_boost);
     vcpu_on_sched_param_changed_np(self);
+    vcpu_reset_quantum_np(self);
 }
 
 // @Entry Condition: preemption disabled
@@ -177,12 +179,17 @@ void vcpu_on_sched_param_changed_np(vcpu_t _Nonnull self)
 //    assert(eff_pri >= SCHED_PRI_LOWEST && eff_pri <= SCHED_PRI_HIGHEST);
 
     self->cur_priority = (int8_t)eff_pri;
-    self->quantum_countdown = _vcpu_effective_quantum_length_np(self);
 
-    //XXX Note that we should not fully reset the quantum countdown here because
-    // this effectively gives the vcpu a double-long quantum. Instead we should
-    // calculate the fraction of the old quantum that is still unused and only
-    // grant this fraction of the new quantum.
+
+    // The vcpu keeps the remainder of its current quantum. The new quantum
+    // length takes effect with the next quantum (see vcpu_reset_quantum_np()).
+    // We clamp the remainder to the new quantum length though to ensure that a
+    // switch to a QoS class with a shorter quantum doesn't overrun it.
+    const int8_t new_len = _vcpu_effective_quantum_length_np(self);
+
+    if (self->quantum_countdown > new_len) {
+        self->quantum_countdown = new_len;
+    }
 }
 
 errno_t vcpu_policy(vcpu_t _Nonnull self, int version, vcpu_policy_t* _Nonnull policy)
