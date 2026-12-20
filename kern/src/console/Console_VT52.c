@@ -184,7 +184,7 @@ void Console_VT52_ParseByte_Locked(ConsoleRef _Nonnull self, vt52parse_action_t 
             break;
 
         case VT52PARSE_ACTION_PRINT:
-            Console_PrintByte_Locked(self, b);
+            Console_PrintChar_Locked(self, b);
             break;
 
         default:    // Ignore

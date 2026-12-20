@@ -30,5 +30,9 @@ typedef struct vtparser {
 void vtparser_init(vtparser_t *parser, vt52parse_callback_t vt52_cb, vt500parse_callback_t vt500_cb, void* user_data);
 void vtparser_set_mode(vtparser_t *parser, vtparser_mode_t mode);
 
+// Returns true if the active parser is in its ground state (not inside of an
+// escape sequence)
+int vtparser_isground(const vtparser_t *parser);
+
 #define vtparser_byte(parser, ch) \
         (parser)->do_change_cb((parser)->do_change_parser, ch)

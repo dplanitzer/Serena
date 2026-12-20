@@ -198,6 +198,7 @@ void Console_SetCompatibilityMode_Locked(ConsoleRef _Nonnull self, Compatibility
     self->compatibilityMode = mode;
 
     self->gl = kCharacterSet_G0;
+    self->gl_ss23 = -1;
 }
 
 // Scrolls the content of the console screen. 'clipRect' defines a viewport
@@ -436,10 +437,11 @@ void Console_PostReport_Locked(ConsoleRef _Nonnull self, const char* msg)
 // Processing input bytes
 ////////////////////////////////////////////////////////////////////////////////
 
-// Interprets the given byte as a character, maps it to a glyph and prints it.
+// Maps the given Unicode code point to a glyph and prints it. Code points
+// U+0000 - U+007F go through the active character set (GL).
 // \param self the console
-// \param ch the character
-void Console_PrintByte_Locked(ConsoleRef _Nonnull self, unsigned char ch)
+// \param ch the code point
+void Console_PrintChar_Locked(ConsoleRef _Nonnull self, uint32_t ch)
 {
     // The cursor position is always valid and inside the framebuffer
     if (self->flags.isInsertionMode) {
@@ -448,6 +450,12 @@ void Console_PrintByte_Locked(ConsoleRef _Nonnull self, unsigned char ch)
 
     Console_DrawChar_Locked(self, ch, self->x, self->y);
     Console_MoveCursor_Locked(self, (self->flags.isAutoWrapEnabled) ? kCursorMovement_AutoWrap : kCursorMovement_Clamp, 1, 0);
+
+    // A single shift (SS2, SS3) applies to the next printed character only
+    if (self->gl_ss23 >= 0) {
+        self->gl = self->gl_ss23;
+        self->gl_ss23 = -1;
+    }
 }
 
 void Console_Execute_BEL_Locked(ConsoleRef _Nonnull self)
@@ -663,23 +671,71 @@ errno_t Console_Read(ConsoleRef _Nonnull self, fd_flags_t flags, void* _Nonnull 
     return err;
 }
 
-// Writes the given byte sequence of characters to the console.
-// \param self the console
-// \param pBytes the byte sequence
-// \param nBytes the number of bytes to write
-// \return the number of bytes written; a negative error code if an error was encountered
-errno_t Console_Write(ConsoleRef _Nonnull self, fd_flags_t flags, const void* _Nonnull pBuffer, ssize_t nBytesToWrite, ssize_t* _Nonnull nOutBytesWritten)
+// Processes a decoded code point of the output stream. C0 controls and ASCII
+// characters go through the escape sequence parser. All other code points are
+// printed if the parser is in its ground state and are ignored inside of an
+// escape sequence. The C1 controls U+0080 - U+009F are not supported and
+// ignored.
+static void Console_ProcessChar_Locked(ConsoleRef _Nonnull self, uint32_t ch)
 {
-    const unsigned char* pChars = pBuffer;
-    const unsigned char* pCharsEnd = pChars + nBytesToWrite;
+    if (ch < 0x80) {
+        vtparser_byte(&self->vtparser, (unsigned char)ch);
+    }
+    else if (ch >= 0xa0 && vtparser_isground(&self->vtparser)) {
+        Console_PrintChar_Locked(self, ch);
+    }
+}
 
-    mtx_lock(&self->mtx);
-    
+// Decodes the given UTF-8 byte sequence and processes the resulting code points.
+// A character may span multiple writes. Invalid byte sequences are printed as
+// the replacement character.
+static void Console_WriteBytes_Locked(ConsoleRef _Nonnull self, const unsigned char* _Nonnull pChars, ssize_t nBytes)
+{
+    const unsigned char* pCharsEnd = pChars + nBytes;
+
     while (pChars < pCharsEnd) {
         const unsigned char by = *pChars++;
 
-        vtparser_byte(&self->vtparser, by);
+        // Fast path for ASCII
+        if (by < 0x80 && __utf8_state_isinitial(&self->utf8)) {
+            vtparser_byte(&self->vtparser, by);
+            continue;
+        }
+
+        for (;;) {
+            const bool wasPending = !__utf8_state_isinitial(&self->utf8);
+            uint32_t ch;
+            const int r = __utf8_decode(&self->utf8, (const char*)&by, 1, &ch);
+
+            if (r > 0) {
+                Console_ProcessChar_Locked(self, ch);
+            }
+            else if (r == __UTF8_INVALID) {
+                Console_ProcessChar_Locked(self, UNICODE_REPLACEMENT_CHAR);
+
+                // 'by' broke off an incomplete character. It may start a new
+                // character (e.g. ESC), so decode it again from the initial
+                // state
+                if (wasPending) {
+                    continue;
+                }
+            }
+            break;
+        }
     }
+}
+
+// Writes the given UTF-8 encoded byte sequence of characters to the console.
+// \param self the console
+// \param pBuffer the byte sequence
+// \param nBytesToWrite the number of bytes to write
+// \param nOutBytesWritten receives the number of bytes written
+// \return EOK
+errno_t Console_Write(ConsoleRef _Nonnull self, fd_flags_t flags, const void* _Nonnull pBuffer, ssize_t nBytesToWrite, ssize_t* _Nonnull nOutBytesWritten)
+{
+    mtx_lock(&self->mtx);
+    
+    Console_WriteBytes_Locked(self, pBuffer, nBytesToWrite);
     *nOutBytesWritten = nBytesToWrite;
     Console_UpdateCursorVisuals_Locked(self);
     
@@ -690,12 +746,7 @@ errno_t Console_Write(ConsoleRef _Nonnull self, fd_flags_t flags, const void* _N
 
 void Console_WriteUnlocked(ConsoleRef _Nonnull self, const void* _Nonnull pBuffer, ssize_t nBytesToWrite)
 {
-    const unsigned char* pChars = pBuffer;
-    const unsigned char* pCharsEnd = pChars + nBytesToWrite;
-
-    while (pChars < pCharsEnd) {
-        vtparser_byte(&self->vtparser, *pChars++);
-    }
+    Console_WriteBytes_Locked(self, pBuffer, nBytesToWrite);
 }
 
 void Console_GetScreenSize(ConsoleRef _Nonnull self, con_screen_t* _Nonnull scr)

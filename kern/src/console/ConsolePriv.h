@@ -11,6 +11,7 @@
 
 #include "Console.h"
 #include <kdispatch/kdispatch.h>
+#include <ext/__utf8.h>
 #include <kern/cbuf.h>
 #include <kpi/gd_core.h>
 #include <sched/mtx.h>
@@ -151,6 +152,10 @@ typedef struct CursorTimer {
 } CursorTimer;
 
 
+// Printed in place of an invalid UTF-8 byte sequence
+#define UNICODE_REPLACEMENT_CHAR    0xfffd
+
+
 // Big enough to hold the result of a key mapping and the longest possible
 // terminal report message.
 #define MAX_MESSAGE_LENGTH kKeyMap_MaxByteSequenceLength
@@ -172,6 +177,7 @@ final_class_ivars(Console, Object,
     kdispatch_t _Nonnull        dq;
 
     vtparser_t                  vtparser;
+    __utf8_state_t              utf8;       // UTF-8 decoder state of the output stream
 
     IOHIDManagerRef _Nonnull    hid;
     const KeyMap* _Nonnull      keyMap;
@@ -228,7 +234,7 @@ extern void Console_SetBackgroundColor_Locked(ConsoleRef _Nonnull self, Color co
 
 extern void Console_UpdateCursorVisuals_Locked(ConsoleRef _Nonnull self);
 
-extern void Console_DrawChar_Locked(ConsoleRef _Nonnull self, char ch, int x, int y);
+extern void Console_DrawChar_Locked(ConsoleRef _Nonnull self, uint32_t ch, int x, int y);
 extern void Console_CopyRect_Locked(ConsoleRef _Nonnull self, Rect srcRect, Point dstLoc);
 extern void Console_FillRect_Locked(ConsoleRef _Nonnull self, Rect rect, char ch);
 
@@ -248,7 +254,7 @@ extern void Console_VT100_ParseByte_Locked(ConsoleRef _Nonnull self, vt500parse_
 
 extern void Console_PostReport_Locked(ConsoleRef _Nonnull self, const char* msg);
 
-extern void Console_PrintByte_Locked(ConsoleRef _Nonnull self, unsigned char ch);
+extern void Console_PrintChar_Locked(ConsoleRef _Nonnull self, uint32_t ch);
 extern void Console_Execute_BEL_Locked(ConsoleRef _Nonnull self);
 extern void Console_Execute_HT_Locked(ConsoleRef _Nonnull self);
 extern void Console_Execute_LF_Locked(ConsoleRef _Nonnull self);

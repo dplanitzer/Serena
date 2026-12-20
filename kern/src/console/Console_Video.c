@@ -186,10 +186,8 @@ void Console_UpdateCursorVisuals_Locked(ConsoleRef _Nonnull self)
     }
 }
 
-static void Console_DrawGlyph_Locked(ConsoleRef _Nonnull self, const Font* _Nonnull font, char ch, int xc, int yc, const Color* _Nonnull fgColor, const Color* _Nonnull bgColor)
+static void Console_DrawGlyph_Locked(ConsoleRef _Nonnull self, const char* _Nonnull gp, int xc, int yc, const Color* _Nonnull fgColor, const Color* _Nonnull bgColor)
 {
-    const char* gp = Font_GetGlyph(font, ch);
-
     for (size_t p = 0; p < self->pixels.planeCount; p++) {
         const int_fast8_t fgOne = fgColor->u.index & (1 << p);
         const int_fast8_t bgOne = bgColor->u.index & (1 << p);
@@ -240,7 +238,7 @@ static void Console_DrawGlyph_Locked(ConsoleRef _Nonnull self, const Font* _Nonn
     }
 }
 
-void Console_DrawChar_Locked(ConsoleRef _Nonnull self, char ch, int xc, int yc)
+void Console_DrawChar_Locked(ConsoleRef _Nonnull self, uint32_t ch, int xc, int yc)
 {
     const int maxX = self->pixelsWidth >> 3;
     const int maxY = self->pixelsHeight >> 3;
@@ -252,9 +250,9 @@ void Console_DrawChar_Locked(ConsoleRef _Nonnull self, char ch, int xc, int yc)
 
         const Color* fgColor = (self->characterRendition.isReverse) ? &self->backgroundColor : &self->foregroundColor;
         const Color* bgColor = (self->characterRendition.isReverse) ? &self->foregroundColor : &self->backgroundColor;
-        const Font* font = self->g[self->gl];
+        const char* gp = Font_GetGlyph(self->g[self->gl], ch);
 
-        Console_DrawGlyph_Locked(self, font, ch, xc, yc, fgColor, bgColor);
+        Console_DrawGlyph_Locked(self, gp, xc, yc, fgColor, bgColor);
     }
 }
 
@@ -351,11 +349,11 @@ void Console_FillRect_Locked(ConsoleRef _Nonnull self, Rect rect, char ch)
     }
 
     const Color* fgColor = (self->characterRendition.isReverse) ? &self->backgroundColor : &self->foregroundColor;
-    const Font* font = self->g[self->gl];
+    const char* gp = Font_GetGlyph(self->g[self->gl], (unsigned char)ch);
 
     for (int y = r.top; y < r.bottom; y++) {
         for (int x = r.left; x < r.right; x++) {
-            Console_DrawGlyph_Locked(self, font, ch, x, y, fgColor, bgColor);
+            Console_DrawGlyph_Locked(self, gp, x, y, fgColor, bgColor);
         }
     }
 }

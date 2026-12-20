@@ -559,12 +559,7 @@ void Console_VT100_ParseByte_Locked(ConsoleRef _Nonnull self, vt500parse_action_
             break;
 
         case VT500PARSE_ACTION_PRINT:
-            Console_PrintByte_Locked(self, b);
-            
-            if (self->gl_ss23 >= 0) {
-                self->gl = self->gl_ss23;
-                self->gl_ss23 = -1;
-            }
+            Console_PrintChar_Locked(self, b);
             break;
 
         default:

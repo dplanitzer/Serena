@@ -16,6 +16,16 @@ void vtparser_init(vtparser_t *parser, vt52parse_callback_t vt52_cb, vt500parse_
     parser->do_change_parser = &parser->vt500;
 }
 
+int vtparser_isground(const vtparser_t *parser)
+{
+    if (parser->do_change_parser == &parser->vt500) {
+        return parser->vt500.state == VT500PARSE_STATE_GROUND;
+    }
+    else {
+        return parser->vt52.state == VT52PARSE_STATE_GROUND;
+    }
+}
+
 void vtparser_set_mode(vtparser_t *parser, vtparser_mode_t mode)
 {
     switch (mode) {

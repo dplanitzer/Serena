@@ -11,6 +11,36 @@
 #define _O(x) ((x) << 3)
 extern const char glyphs_8x8_latin_boxes[384][8];
 
+
+// Glyph indexes of the Unicode blocks in glyphs_8x8_latin_boxes
+#define GLYPH_INDEX_LATIN1      96      /* U+00A0 - U+00FF */
+#define GLYPH_INDEX_BOXES       192     /* U+2500 - U+257F */
+#define GLYPH_INDEX_BLOCKS      320     /* U+2580 - U+259F */
+#define GLYPH_INDEX_REPLACEMENT 31      /* U+003F '?' */
+
+const char* _Nonnull Font_GetGlyph(const Font* _Nonnull self, uint32_t ch)
+{
+    int idx;
+
+    if (ch < 0x80) {
+        return self->glyphs + self->encoding[ch];
+    }
+    else if (ch >= 0xa0 && ch <= 0xff) {
+        idx = GLYPH_INDEX_LATIN1 + (ch - 0xa0);
+    }
+    else if (ch >= 0x2500 && ch <= 0x257f) {
+        idx = GLYPH_INDEX_BOXES + (ch - 0x2500);
+    }
+    else if (ch >= 0x2580 && ch <= 0x259f) {
+        idx = GLYPH_INDEX_BLOCKS + (ch - 0x2580);
+    }
+    else {
+        idx = GLYPH_INDEX_REPLACEMENT;
+    }
+
+    return self->glyphs + _O(idx);
+}
+
 //
 // Based on: <https://www.vt100.net/docs/vt102-ug/chapter5.html#S5.5.2.16>
 //
