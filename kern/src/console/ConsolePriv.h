@@ -215,6 +215,11 @@ final_class_ivars(Console, Object,
         unsigned int    isTextCursorVisible:1;          // global text cursor visibility switch
         unsigned int    isTextCursorOn:1;               // true if text cursor blinking mode is/was enabled and the cursor is currently turned on
         unsigned int    isTextCursorBlinkerActive:1;    // true if text cursor blinking mode is/was enabled and the text cursor blinking timer is currently active
+
+        unsigned int    hasCommandBuffer:1;     // graphics driver resources acquired by Console_InitVideo()
+        unsigned int    hasFramebufferMapping:1;
+        unsigned int    hasTextCursorSprite:1;
+        unsigned int    hasTextCursorImage:1;
     }                           flags;
 );
 

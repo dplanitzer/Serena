@@ -13,9 +13,10 @@
 #include <stdint.h>
 
 
-// Stores up to 255 tab stop positions.
+// Stores tab stop positions in ascending order. A position is in the range
+// 0 - INT16_MAX.
 typedef struct TabStops {
-    int8_t* stops;
+    int16_t* stops;
     int     count;
     int     capacity;
 } TabStops;

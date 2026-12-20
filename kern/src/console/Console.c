@@ -23,10 +23,10 @@ ConsoleRef gConsole;
 IOCATS_DEF(g_fb_cats, IOVID_FB);
 
 
-// Creates a new console object. This console will display its output on the
-// provided graphics device.
-// \param pGDevice the graphics device
-// \return the console; NULL on failure
+// Creates a new console object. The console displays its output on the best
+// matching framebuffer driver and reads its input from the HID manager.
+// \param pOutSelf receives the console; NULL on failure
+// \return EOK or an error code
 errno_t Console_Create(ConsoleRef _Nullable * _Nonnull pOutSelf)
 {
     decl_try_err();
@@ -55,7 +55,7 @@ errno_t Console_Create(ConsoleRef _Nullable * _Nonnull pOutSelf)
 
 
     // Initialize the video subsystem
-    Console_InitVideo(self);
+    try(Console_InitVideo(self));
 
 
     // Reset the console to the default configuration
@@ -73,11 +73,13 @@ catch:
 
 // Deallocates the console.
 // \param self the console
+// Note that this may be called on a partially initialized console if
+// Console_Create() fails.
 void Console_deinit(ConsoleRef _Nonnull self)
 {
-    self->flags.isTextCursorBlinkerEnabled = false;
-    self->flags.isTextCursorVisible = false;
-    Console_UpdateCursorVisuals_Locked(self);
+    // Cancels the text cursor timer, hides the text cursor and releases the
+    // graphics resources. Needs the dispatch queue to still exist
+    Console_DeinitVideo(self);
 
     if (self->dq) {
         kdispatch_terminate(self->dq, KDISPATCH_TERMINATE_AWAIT_ALL);
@@ -85,7 +87,6 @@ void Console_deinit(ConsoleRef _Nonnull self)
         self->dq = NULL;
     }
 
-    Console_DeinitVideo(self);
     cbuf_deinit(&self->reportsQueue);
 
     self->keyMap = NULL;
@@ -139,8 +140,11 @@ errno_t Console_ResetState_Locked(ConsoleRef _Nonnull self)
     // may come before any save (DECSC)
     Console_SaveCursorState_Locked(self);
 
+    // Keep the old tab stops if we can't allocate the new ones
+    TabStops newTabStops;
+    try(TabStops_Init(&newTabStops, __max(Rect_GetWidth(self->bounds) / 8, 0), 8));
     TabStops_Deinit(&self->hTabStops);
-    try(TabStops_Init(&self->hTabStops, __max(Rect_GetWidth(self->bounds) / 8, 0), 8));
+    self->hTabStops = newTabStops;
 
     self->flags.isTextCursorBlinkerEnabled = true;
     self->flags.isTextCursorVisible = true;
@@ -267,8 +271,9 @@ void Console_ClearScreen_Locked(ConsoleRef _Nonnull self, ClearScreenMode mode)
             break;
 
         case kClearScreenMode_ToBeginning:
-            Console_FillRect_Locked(self, Rect_Make(0, self->y, self->x, self->y + 1), ' ');
-            Console_FillRect_Locked(self, Rect_Make(0, 0, self->bounds.right, self->y - 1), ' ');
+            // Includes the character at the cursor position
+            Console_FillRect_Locked(self, Rect_Make(0, self->y, self->x + 1, self->y + 1), ' ');
+            Console_FillRect_Locked(self, Rect_Make(0, 0, self->bounds.right, self->y), ' ');
             break;
 
         case kClearScreenMode_Whole:
@@ -295,8 +300,9 @@ void Console_ClearLine_Locked(ConsoleRef _Nonnull self, int y, ClearLineMode mod
                 break;
 
             case kClearLineMode_ToBeginning:
+                // Includes the character at the cursor position
                 left = 0;
-                right = self->x;
+                right = self->x + 1;
                 break;
 
             case kClearLineMode_Whole:
@@ -518,18 +524,32 @@ void Console_Execute_DCH_Locked(ConsoleRef _Nonnull self, int nChars)
     Console_FillRect_Locked(self, Rect_Make(self->bounds.right - nChars, self->y, self->bounds.right, self->y + 1), ' ');
 }
 
+// Inserts 'nLines' blank lines at the cursor line. The cursor line and the
+// lines below it move down and lines that move past the bottom margin are
+// lost. Moves the cursor to the first column.
 void Console_Execute_IL_Locked(ConsoleRef _Nonnull self, int nLines)
 {
-    if (self->y < self->bounds.bottom) {
-        Console_CopyRect_Locked(self, Rect_Make(0, self->y + 1, self->bounds.right, self->bounds.bottom - nLines), Point_Make(self->x, self->y + 2));
-        Console_FillRect_Locked(self, Rect_Make(0, self->y + 1, self->bounds.right, self->y + 1 + nLines), ' ');
+    nLines = __max(__min(nLines, self->bounds.bottom - self->y), 0);
+
+    if (nLines > 0) {
+        Console_CopyRect_Locked(self, Rect_Make(0, self->y, self->bounds.right, self->bounds.bottom - nLines), Point_Make(0, self->y + nLines));
+        Console_FillRect_Locked(self, Rect_Make(0, self->y, self->bounds.right, self->y + nLines), ' ');
     }
+    Console_MoveCursorTo_Locked(self, 0, self->y);
 }
 
+// Deletes 'nLines' lines starting at the cursor line. The lines below them move
+// up and blank lines are added at the bottom margin. Moves the cursor to the
+// first column.
 void Console_Execute_DL_Locked(ConsoleRef _Nonnull self, int nLines)
 {
-    Console_CopyRect_Locked(self, Rect_Make(0, self->y + 1, self->bounds.right, self->bounds.bottom - nLines), Point_Make(self->x, self->y));
-    Console_FillRect_Locked(self, Rect_Make(0, self->bounds.bottom - nLines, self->bounds.right, self->bounds.bottom), ' ');
+    nLines = __max(__min(nLines, self->bounds.bottom - self->y), 0);
+
+    if (nLines > 0) {
+        Console_CopyRect_Locked(self, Rect_Make(0, self->y + nLines, self->bounds.right, self->bounds.bottom), Point_Make(0, self->y));
+        Console_FillRect_Locked(self, Rect_Make(0, self->bounds.bottom - nLines, self->bounds.right, self->bounds.bottom), ' ');
+    }
+    Console_MoveCursorTo_Locked(self, 0, self->y);
 }
 
 static void Console_ReadReports_NonBlocking_Locked(ConsoleRef _Nonnull self, char* _Nonnull pBuffer, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead)

@@ -200,6 +200,12 @@ static void Console_VT100_CSI_l_Locked(ConsoleRef _Nonnull self)
 
 static void Console_VT100_CSI_m_Locked(ConsoleRef _Nonnull self)
 {
+    // No parameter means 0 (reset)
+    if (self->vtparser.vt500.num_params == 0) {
+        Console_ResetCharacterAttributes_Locked(self);
+        return;
+    }
+
     for (int i = 0; i < self->vtparser.vt500.num_params; i++) {
         const int p = get_nth_csi_parameter(self, i, 0);
 
@@ -430,7 +436,7 @@ static void Console_VT100_CSI_Locked(ConsoleRef _Nonnull self, unsigned char ch)
             break;
 
         case 'H':   // CUP
-            Console_MoveCursorTo_Locked(self, 0, 0);
+            Console_MoveCursorTo_Locked(self, get_nth_csi_parameter(self, 1, 1) - 1, get_nth_csi_parameter(self, 0, 1) - 1);
             break;
 
         case 'K':   // EL

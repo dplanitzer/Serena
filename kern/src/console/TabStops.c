@@ -19,9 +19,9 @@ errno_t TabStops_Init(TabStops* _Nonnull self, int nStops, int tabWidth)
 {
     decl_try_err();
 
-    assert(tabWidth >= 0 && tabWidth <= INT8_MAX);
+    assert(nStops >= 0 && tabWidth >= 0 && (nStops == 0 || (nStops - 1) <= INT16_MAX / __max(tabWidth, 1)));
 
-    try(kalloc(sizeof(int8_t) * nStops, (void**) &self->stops));
+    try(kalloc(sizeof(int16_t) * nStops, (void**) &self->stops));
     self->capacity = nStops;
     self->count = nStops;
 
@@ -38,6 +38,8 @@ void TabStops_Deinit(TabStops* _Nonnull self)
 {
     kfree(self->stops);
     self->stops = NULL;
+    self->count = 0;
+    self->capacity = 0;
 }
 
 // Inserts a new tab stop at the absolute X location 'xLoc'. Does nothing if a
@@ -45,10 +47,13 @@ void TabStops_Deinit(TabStops* _Nonnull self)
 errno_t TabStops_InsertStop(TabStops* _Nonnull self, int xLoc)
 {
     decl_try_err();
-    assert(xLoc >= 0 && xLoc <= INT8_MAX);
 
-    // Find the insertion position
-    int idx = 0;
+    if (xLoc < 0 || xLoc > INT16_MAX) {
+        return EINVAL;
+    }
+
+    // Find the insertion position. A stop past the last one is appended
+    int idx = self->count;
     for (int i = 0; i < self->count; i++) {
         if (self->stops[i] >= xLoc) {
             idx = i;
@@ -64,17 +69,17 @@ errno_t TabStops_InsertStop(TabStops* _Nonnull self, int xLoc)
     // Insert the new tab stop
     if (self->count == self->capacity) {
         const int newCapacity = (self->capacity > 0) ? self->capacity * 2 : 8;
-        int8_t* pNewStops;
+        int16_t* pNewStops;
 
-        try(kalloc(sizeof(int8_t) * newCapacity, (void**) &pNewStops));
-        memcpy(pNewStops, self->stops, sizeof(int8_t) * self->count);
+        try(kalloc(sizeof(int16_t) * newCapacity, (void**) &pNewStops));
+        memcpy(pNewStops, self->stops, sizeof(int16_t) * self->count);
         kfree(self->stops);
         self->stops = pNewStops;
         self->capacity = newCapacity;
     }
 
     if (idx < self->count) {
-        memmove(&self->stops[idx + 1], &self->stops[idx], (self->count - idx) * sizeof(int8_t));
+        memmove(&self->stops[idx + 1], &self->stops[idx], (self->count - idx) * sizeof(int16_t));
     }
     self->stops[idx] = xLoc;
     self->count++;
@@ -97,7 +102,7 @@ void TabStops_RemoveStop(TabStops* _Nonnull self, int xLoc)
     }
 
     if (idx >= 0) {
-        memmove(&self->stops[idx], &self->stops[idx + 1], (self->count - 1 - idx) * sizeof(int8_t));
+        memmove(&self->stops[idx], &self->stops[idx + 1], (self->count - 1 - idx) * sizeof(int16_t));
         self->count--;
     }
 }

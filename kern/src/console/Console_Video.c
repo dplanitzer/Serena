@@ -37,7 +37,15 @@ errno_t Console_InitVideo(ConsoleRef _Nonnull self)
     decl_try_err();
     gd_display_mode_t dpy_mode;
 
+    // Initialize the text cursor timer first, so that Console_DeinitVideo()
+    // can always cancel it
+    self->textCursorTimer.item = KDISPATCH_ITEM_INIT((kdispatch_item_func_t)Console_OnTextCursorBlink, NULL);
+    self->textCursorTimer.console = self;
+    nanotime_from_ms(&self->textCursorTimer.blinkInterval, 500);
+
+
     try(IOGraphicsDriver_CreateCommandBuffer(self->drv, 128, &self->cmdbuf));
+    self->flags.hasCommandBuffer = true;
 
 
     // Get the screen buffer information
@@ -56,10 +64,12 @@ errno_t Console_InitVideo(ConsoleRef _Nonnull self)
 
     // Map the console framebuffer
     try(IOGraphicsDriver_MapImage(self->drv, GD_FRONT_BUFFER, GD_MAP_RW, &self->pixels));
+    self->flags.hasFramebufferMapping = true;
 
 
     // Allocate the text cursor (sprite)
     try(IOGraphicsDriver_AcquireSprites(self->drv, 2, 1, &self->textCursorSpriteId));
+    self->flags.hasTextCursorSprite = true;
     self->flags.isTextCursorVisible = false;
     const bool isLace = (self->pixelsHeight > MAX_PAL_HEIGHT) ? true : false;
     const uint16_t* textCursorPlanes[2];
@@ -68,6 +78,7 @@ errno_t Console_InitVideo(ConsoleRef _Nonnull self)
     const int textCursorWidth = (isLace) ? gBlock4x4_Width : gBlock4x8_Width;
     const int textCursorHeight = (isLace) ? gBlock4x4_Height : gBlock4x8_Height;
     try(IOGraphicsDriver_CreateImage(self->drv, textCursorWidth, textCursorHeight, GD_RGB_SPRITE_2, &self->textCursorBufferId));
+    self->flags.hasTextCursorImage = true;
 
     ip = self->cmdbuf.addr;
     ip = gdCmdWritePixels(ip, self->textCursorBufferId, (void**)textCursorPlanes, 2, GD_COLOR_INDEX2);
@@ -82,24 +93,49 @@ errno_t Console_InitVideo(ConsoleRef _Nonnull self)
 
     try(IOGraphicsDriver_SubmitCommandBuffer(self->drv, GD_SPRITE_QUEUE, self->cmdbuf.id));
 
-
-    // Initialize the text cursor timer
-    self->textCursorTimer.item = KDISPATCH_ITEM_INIT((kdispatch_item_func_t)Console_OnTextCursorBlink, NULL);
-    self->textCursorTimer.console = self;
-    nanotime_from_ms(&self->textCursorTimer.blinkInterval, 500);
-
 catch:
+    // The caller releases the resources acquired so far with Console_DeinitVideo()
     return err;
 }
 
-// Deinitializes the video output subsystem
+// Deinitializes the video output subsystem. Releases only the graphics driver
+// resources that Console_InitVideo() was able to acquire. The dispatch queue
+// must still exist if the text cursor timer may be armed.
 void Console_DeinitVideo(ConsoleRef _Nonnull self)
 {
-    kdispatch_cancel_item(self->dq, &self->textCursorTimer.item);
+    if (self->dq) {
+        kdispatch_cancel_item(self->dq, &self->textCursorTimer.item);
+        self->flags.isTextCursorBlinkerActive = false;
+    }
 
-    IOGraphicsDriver_UnmapImage(self->drv, GD_FRONT_BUFFER);
+    if (self->drv == NULL) {
+        return;
+    }
+
     //XXX just close the driver fd once the console is in user space. Will automatically free all driver resources
-    IOGraphicsDriver_DestroyCommandBuffer(self->drv, self->cmdbuf.id);
+    if (self->flags.hasTextCursorSprite) {
+        if (self->flags.hasCommandBuffer) {
+            void* ip = self->cmdbuf.addr;
+            ip = gdCmdShowSprite(ip, self->textCursorSpriteId, false);
+            ip = gdCmdEnd(ip);
+            IOGraphicsDriver_SubmitCommandBuffer(self->drv, GD_SPRITE_QUEUE, self->cmdbuf.id);
+        }
+        IOGraphicsDriver_ReleaseSprites(self->drv, &self->textCursorSpriteId, 1);
+        self->flags.hasTextCursorSprite = false;
+        self->flags.isTextCursorOn = false;
+    }
+    if (self->flags.hasTextCursorImage) {
+        IOGraphicsDriver_DestroyImage(self->drv, self->textCursorBufferId);
+        self->flags.hasTextCursorImage = false;
+    }
+    if (self->flags.hasFramebufferMapping) {
+        IOGraphicsDriver_UnmapImage(self->drv, GD_FRONT_BUFFER);
+        self->flags.hasFramebufferMapping = false;
+    }
+    if (self->flags.hasCommandBuffer) {
+        IOGraphicsDriver_DestroyCommandBuffer(self->drv, self->cmdbuf.id);
+        self->flags.hasCommandBuffer = false;
+    }
 }
 
 
@@ -284,8 +320,14 @@ void Console_CopyRect_Locked(ConsoleRef _Nonnull self, Rect srcRect, Point dstLo
     xOffset <<= 3;
     yOffset <<= 3;
 
+    // Copy the rows bottom up if they move down. Otherwise a row would be
+    // overwritten before it is copied if source and destination overlap
+    const int dst_y0 = (yOffset > 0) ? dst_r.bottom - 1 : dst_r.top;
+    const int dst_y1 = (yOffset > 0) ? dst_r.top - 1 : dst_r.bottom;
+    const int dst_dy = (yOffset > 0) ? -1 : 1;
+
     for(size_t p = 0; p < self->pixels.planeCount; p++) {
-        for (int dst_y = dst_r.top; dst_y < dst_r.bottom; dst_y++) {
+        for (int dst_y = dst_y0; dst_y != dst_y1; dst_y += dst_dy) {
             const int src_y = dst_y - yOffset;
 
             if (src_y < src_r.top || src_y >= src_r.bottom) {
