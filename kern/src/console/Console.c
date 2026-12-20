@@ -131,15 +131,17 @@ errno_t Console_ResetState_Locked(ConsoleRef _Nonnull self)
     self->characterWidth = Font_GetFontWidth(self->g[kCharacterSet_G0]);
 
     self->bounds = Rect_Make(0, 0, self->pixelsWidth / self->characterWidth, self->pixelsHeight / self->lineHeight);
-    self->savedCursorState.x = 0;
-    self->savedCursorState.y = 0;
 
     Console_ResetCharacterAttributes_Locked(self);
+    Console_MoveCursorTo_Locked(self, 0, 0);
+
+    // The saved cursor state must always be valid, since a restore (DECRC)
+    // may come before any save (DECSC)
+    Console_SaveCursorState_Locked(self);
 
     TabStops_Deinit(&self->hTabStops);
     try(TabStops_Init(&self->hTabStops, __max(Rect_GetWidth(self->bounds) / 8, 0), 8));
 
-    Console_MoveCursorTo_Locked(self, 0, 0);
     self->flags.isTextCursorBlinkerEnabled = true;
     self->flags.isTextCursorVisible = true;
     self->flags.isAutoWrapEnabled = true;
@@ -495,9 +497,16 @@ void Console_Execute_DEL_Locked(ConsoleRef _Nonnull self)
     }
 }
 
+// Deletes 'nChars' characters at the cursor position. The characters to the
+// right of the deleted characters move left and blanks fill the end of the line.
 void Console_Execute_DCH_Locked(ConsoleRef _Nonnull self, int nChars)
 {
-    Console_CopyRect_Locked(self, Rect_Make(self->x + nChars, self->y, self->bounds.right - nChars, self->y + 1), Point_Make(self->x, self->y));
+    nChars = __max(__min(nChars, self->bounds.right - self->x), 0);
+    if (nChars == 0) {
+        return;
+    }
+
+    Console_CopyRect_Locked(self, Rect_Make(self->x + nChars, self->y, self->bounds.right, self->y + 1), Point_Make(self->x, self->y));
     Console_FillRect_Locked(self, Rect_Make(self->bounds.right - nChars, self->y, self->bounds.right, self->y + 1), ' ');
 }
 

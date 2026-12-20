@@ -560,9 +560,11 @@ void vt52parse_do_state_change(vt52parse_t *parser, unsigned char ch)
             break;
 
         case VT52PARSE_ACTION_COLLECT_BYTE:
-            parser->params[parser->num_params++] = ch;
+            if (parser->num_params < VT52_MAX_PARAMS) {
+                parser->params[parser->num_params++] = ch;
+            }
 
-            if (parser->num_params == parser->num_params_to_collect) {
+            if (parser->num_params >= parser->num_params_to_collect) {
                 parser->cb(parser->user_data, VT52PARSE_ACTION_ESC_DISPATCH, parser->esc_code_seen);
                 new_state = VT52PARSE_STATE_GROUND;
             }
@@ -573,5 +575,9 @@ void vt52parse_do_state_change(vt52parse_t *parser, unsigned char ch)
             break;
     }
 
-    parser->state = new_state;
+    // The table rows only cover the bytes 0x00 - 0x9F. A zero entry (bytes
+    // 0xA0 - 0xFF) has no new state, so stay in the current one
+    if (new_state) {
+        parser->state = new_state;
+    }
 }

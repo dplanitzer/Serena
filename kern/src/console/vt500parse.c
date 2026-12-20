@@ -37,9 +37,14 @@ static void do_action(vt500parse_t *parser, vt500parse_action_t action, unsigned
         case VT500PARSE_ACTION_OSC_PUT:
         case VT500PARSE_ACTION_OSC_END:
         case VT500PARSE_ACTION_UNHOOK:
+            parser->cb(parser->user_data, action, ch);
+            break;
+
         case VT500PARSE_ACTION_CSI_DISPATCH:
         case VT500PARSE_ACTION_ESC_DISPATCH:
-            parser->cb(parser->user_data, action, ch);
+            /* Drop sequences with too many parameters or intermediate chars */
+            if(!parser->ignore_flagged)
+                parser->cb(parser->user_data, action, ch);
             break;
 
         case VT500PARSE_ACTION_IGNORE:
@@ -62,8 +67,23 @@ static void do_action(vt500parse_t *parser, vt500parse_action_t action, unsigned
             /* process the param character */
             if(ch == ';')
             {
-                parser->num_params += 1;
-                parser->params[parser->num_params-1] = 0;
+                /* A ';' without a preceding digit ends an empty (0) parameter */
+                if(parser->num_params == 0)
+                {
+                    parser->num_params = 1;
+                    parser->params[0]  = 0;
+                }
+
+                if(parser->num_params < VT500_MAX_PARAMS)
+                {
+                    parser->num_params += 1;
+                    parser->params[parser->num_params-1] = 0;
+                }
+                else
+                {
+                    /* Too many parameters: ignore the sequence */
+                    parser->ignore_flagged = 1;
+                }
             }
             else
             {
@@ -76,10 +96,13 @@ static void do_action(vt500parse_t *parser, vt500parse_action_t action, unsigned
                     parser->params[0]  = 0;
                 }
 
+                /* Parameter values saturate at VT500_MAX_PARAM_VALUE */
                 current_param = parser->num_params - 1;
-                if (parser->params[current_param] < 9999) {
-                    parser->params[current_param] *= 10;
-                    parser->params[current_param] += (ch - '0');
+                if (parser->params[current_param] <= (VT500_MAX_PARAM_VALUE - 9) / 10) {
+                    parser->params[current_param] = parser->params[current_param] * 10 + (ch - '0');
+                }
+                else {
+                    parser->params[current_param] = VT500_MAX_PARAM_VALUE;
                 }
             }
 

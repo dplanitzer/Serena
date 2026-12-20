@@ -16,6 +16,8 @@ extern "C" {
 #include "vt500parse_table.h"
 
 #define MAX_INTERMEDIATE_CHARS 2
+#define VT500_MAX_PARAMS 16
+#define VT500_MAX_PARAM_VALUE 9999
 #define ACTION(state_change) (state_change & 0x0F)
 #define STATE(state_change)  (state_change >> 4)
 
@@ -30,7 +32,7 @@ typedef struct vt500parse {
     void*                   user_data;
     unsigned char           intermediate_chars[MAX_INTERMEDIATE_CHARS+1];
     short                   num_intermediate_chars;
-    short                   params[16];
+    short                   params[VT500_MAX_PARAMS];
     short                   num_params;
     char                    ignore_flagged;
 } vt500parse_t;

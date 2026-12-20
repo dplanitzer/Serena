@@ -268,7 +268,8 @@ void Console_CopyRect_Locked(ConsoleRef _Nonnull self, Rect srcRect, Point dstLo
     int yOffset = dst_r.top - src_r.top;
     const size_t rowbytes = self->pixels.bytesPerRow;
 
-    if (Rect_GetWidth(src_r) == 0 || Rect_GetHeight(src_r) == 0 || Rect_GetWidth(dst_r) == 0 || (xOffset == 0 && yOffset == 0)) {
+    // Note that a clipped rectangle may end up with a negative width or height
+    if (Rect_IsEmpty(src_r) || Rect_IsEmpty(dst_r) || (xOffset == 0 && yOffset == 0)) {
         return;
     }
 
@@ -297,7 +298,11 @@ void Console_CopyRect_Locked(ConsoleRef _Nonnull self, Rect srcRect, Point dstLo
             const int src_rx = __min(dst_r.right - xOffset, src_r.right);
             const int src_w = (src_rx - src_lx) >> 3;
             const int dst_w = (dst_r.right - dst_r.left) >> 3;
-            const size_t w = __min(src_w, dst_w);
+            const int w = __min(src_w, dst_w);
+
+            if (w <= 0) {
+                continue;
+            }
             const uint8_t* sp = (const uint8_t*)self->pixels.plane[p] + src_y * rowbytes + (src_lx >> 3);
             uint8_t* dp = (uint8_t*)self->pixels.plane[p] + dst_y * rowbytes + (dst_r.left >> 3);
 
@@ -317,6 +322,11 @@ void Console_FillRect_Locked(ConsoleRef _Nonnull self, Rect rect, char ch)
 
     const Color* bgColor = (self->characterRendition.isReverse) ? &self->foregroundColor : &self->backgroundColor;
     Rect r = Rect_Intersection(rect, self->bounds);
+
+    // Note that a clipped rectangle may end up with a negative width or height
+    if (Rect_IsEmpty(r)) {
+        return;
+    }
 
     if (ch == ' ') {
         const size_t rowbytes = self->pixels.bytesPerRow;
