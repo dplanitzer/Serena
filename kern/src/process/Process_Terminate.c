@@ -73,7 +73,10 @@ void _proc_abort_other_vcpus(ProcessRef _Nonnull _Locked self)
 
 // Block the caller until all vcpus in the process (except the caller) have
 // relinquished themselves and are no longer accessing the process object.
-void _proc_reap_vcpus(ProcessRef _Nonnull self)
+// An abortable reap returns EABORTED if the caller is aborted while waiting.
+// Exec uses this because a terminator may abort it while it waits for the other
+// vcpus and the terminator in turn waits for the exec'ing vcpu to relinquish.
+errno_t _proc_reap_vcpus(ProcessRef _Nonnull self, bool abortable)
 {
     bool done = false;
 
@@ -82,12 +85,24 @@ void _proc_reap_vcpus(ProcessRef _Nonnull self)
     while (!done) {
         vcpu_yield();
 
+        if (abortable) {
+            const int sps = preempt_disable();
+            const errno_t err = vcpu_testabort_np();
+            preempt_restore(sps);
+
+            if (err != EOK) {
+                return err;
+            }
+        }
+
         mtx_lock(&self->mtx);
         if (self->vcpu_count == 1) {
             done = true;
         }
         mtx_unlock(&self->mtx);
     }
+
+    return EOK;
 }
 
 // Zombify the process by freeing resources we no longer need at this point. The
@@ -143,7 +158,7 @@ _Noreturn void Process_Terminate(ProcessRef _Nonnull self, int reason, int arg)
     mtx_unlock(&self->mtx);
 
 
-    _proc_reap_vcpus(self);
+    (void)_proc_reap_vcpus(self, false);
 
     _proc_terminate_and_reap_children(self);
     _proc_zombify(self);

@@ -28,6 +28,7 @@ errno_t Process_Exec(ProcessRef _Nonnull self, const char* _Nonnull execPath, co
     decl_try_err();
     proc_img_t* pimg = NULL;
     vcpu_t vcpu_to_resume = NULL;
+    bool isExecing = false;
 
     if (*execPath == '\0') {
         return EINVAL;
@@ -44,6 +45,17 @@ errno_t Process_Exec(ProcessRef _Nonnull self, const char* _Nonnull execPath, co
 
     if (_proc_is_terminating(self)) {
         throw(ECANCELED);
+    }
+    if ((self->flags & PROC_FLAG_EXECING) == PROC_FLAG_EXECING) {
+        // Another vcpu is already replacing the process image. It aborts us
+        throw(EBUSY);
+    }
+    if (self->ctx_base) {
+        // We're replacing an existing image. Block other execs and vcpu
+        // acquisitions until we're done. Otherwise two vcpus could abort each
+        // other and then wait forever for the other one to go away.
+        self->flags |= PROC_FLAG_EXECING;
+        isExecing = true;
     }
 
     
@@ -82,8 +94,15 @@ errno_t Process_Exec(ProcessRef _Nonnull self, const char* _Nonnull execPath, co
         _proc_abort_other_vcpus(self);
 
         mtx_unlock(&self->mtx);
-        _proc_reap_vcpus(self);
+        err = _proc_reap_vcpus(self, true);
         mtx_lock(&self->mtx);
+        if (err != EOK) {
+            // We were aborted (e.g. a vcpu called exit() or the process was
+            // asked to terminate). The termination wins and we leave the
+            // existing image alone. We'll be relinquished on the way out of
+            // the system call.
+            throw(err);
+        }
 
         _proc_destroy_sigroutes_except_for_vcpuid(self, me_vp->id);
         HandlerTable_CloseHandlersOnExec(&self->HandlerTable);
@@ -129,6 +148,9 @@ errno_t Process_Exec(ProcessRef _Nonnull self, const char* _Nonnull execPath, co
 
 
 catch:
+    if (isExecing) {
+        self->flags &= ~PROC_FLAG_EXECING;
+    }
     proc_img_destroy(pimg);
 
     if (err == EOK && self->run_state == PROC_STATE_RUNNING && vcpu_to_resume) {

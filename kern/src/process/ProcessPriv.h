@@ -61,6 +61,7 @@ typedef struct proc_rel {
 // Process flags
 #define PROC_FLAG_TERMINATING   0x01    /* Process_Terminate() has been called */
 #define PROC_FLAG_USER          0x02    /* This process is owned by the kernel (e.g. special privileges apply; vcpus do not acquire a user stack) */
+#define PROC_FLAG_EXECING       0x04    /* A vcpu is replacing the process image (Process_Exec()). Other execs and vcpu acquisitions fail meanwhile */
 
 
 typedef struct Process {
@@ -187,7 +188,10 @@ extern void _proc_stop(ProcessRef _Nonnull _Locked self, int reason, int arg, bo
 extern void _proc_continue(ProcessRef _Nonnull _Locked self, int reason, int arg, bool notify_parent);
 
 extern void _proc_abort_other_vcpus(ProcessRef _Nonnull _Locked self);
-extern void _proc_reap_vcpus(ProcessRef _Nonnull self);
+// Waits until the calling vcpu is the only vcpu left in the process. If
+// 'abortable' is true then returns EABORTED as soon as the calling vcpu is
+// aborted and EOK otherwise.
+extern errno_t _proc_reap_vcpus(ProcessRef _Nonnull self, bool abortable);
 
 extern void _proc_destroy_sigroutes(ProcessRef _Nonnull _Locked self);
 extern void _proc_destroy_sigroutes_except_for_vcpuid(ProcessRef _Nonnull _Locked self, vcpuid_t vid);

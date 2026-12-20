@@ -48,8 +48,10 @@ errno_t _proc_acquire_vcpu(ProcessRef _Nonnull _Locked self, vcpu_func_t _Nonnul
     }
 
 
-    // Don't acquire a new vcpu if we're in the process of terminating
-    if (_proc_is_terminating(self)) {
+    // Don't acquire a new vcpu if we're in the process of terminating or if a
+    // vcpu is replacing the process image. The exec waits for all other vcpus
+    // to go away and a new vcpu would keep it waiting
+    if (_proc_is_terminating(self) || (self->flags & PROC_FLAG_EXECING) == PROC_FLAG_EXECING) {
         return ECANCELED;
     }
 
