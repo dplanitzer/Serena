@@ -7,6 +7,7 @@
 //
 
 #include "vcpu_pool.h"
+#include <assert.h>
 #include <kern/kalloc.h>
 #include <sched/vcpu.h>
 
@@ -71,6 +72,13 @@ vcpu_t _Nullable vcpu_pool_checkout(vcpu_pool_t _Nonnull self)
 
 void vcpu_pool_checkin(vcpu_pool_t _Nonnull self, vcpu_t _Nonnull vp)
 {
+    const bool isSelf = (vp == vcpu_current()) ? true : false;
+
+    // A vcpu other than the caller must already be suspended (e.g. a vcpu that
+    // was checked out but couldn't be set up). It must not be suspended a
+    // second time because this would leave it with a suspension count of 2.
+    assert(isSelf || vp->run_state == VCPU_STATE_SUSPENDED);
+
     mtx_lock(&self->mtx);
     deque_add_last(&self->q, &vp->owner_qe);
     self->count++;
@@ -84,8 +92,10 @@ void vcpu_pool_checkin(vcpu_pool_t _Nonnull self, vcpu_t _Nonnull vp)
     mtx_unlock(&self->mtx);
 
 
-    try_bang(vcpu_suspend(vp));
-    /* NOT REACHED if 'vp' == vcpu_current() */
+    if (isSelf) {
+        try_bang(vcpu_suspend(vp));
+        /* NOT REACHED */
+    }
 }
 
 _Noreturn void vcpu_pool_reaper_main(vcpu_pool_t _Nonnull self)

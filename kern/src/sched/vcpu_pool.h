@@ -38,8 +38,9 @@ extern errno_t vcpu_pool_create(vcpu_pool_t _Nullable * _Nonnull pOutSelf);
 // and the caller becomes the owner of this vcpu. 
 extern vcpu_t _Nullable vcpu_pool_checkout(vcpu_pool_t _Nonnull self);
 
-// Checks the vcpu 'vp' into the vcpu pool and suspends it. Note that this
-// function does not return if 'vp' is the currently running vcpu.
+// Checks the vcpu 'vp' into the vcpu pool. Suspends 'vp' and does not return
+// if 'vp' is the currently running vcpu. Any other vcpu must already be in
+// suspended state.
 extern void vcpu_pool_checkin(vcpu_pool_t _Nonnull self, vcpu_t _Nonnull vp);
 
 // Returns the number of vcpus in the pool.
