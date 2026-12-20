@@ -15,11 +15,11 @@
 typedef uint8_t   DriveState;       // Per-drive hardware state
 
 
-enum DriveType {
-    kDriveType_None = 0x00000000,       // No drive connected
-    kDriveType_3_5 =  0xffffffff,       // 3.5" drive
-    kDriveType_5_25 = 0xaaaaaaaa,       // 5.25" drive
-};
+// Drive types (drive IDs). These are #defines and not enum constants because
+// they don't fit into an int (C99 6.7.2.2p2)
+#define kDriveType_None 0x00000000u     // No drive connected
+#define kDriveType_3_5  0xffffffffu     // 3.5" drive
+#define kDriveType_5_25 0xaaaaaaaau     // 5.25" drive
 // Note: the Hardware Reference Manual lists 0x55555555 for a 5.25" drive. The
 // ID read sequence that we (and AmigaOS and Linux) use returns this ID
 // starting one bit later as 0xaaaaaaaa.

@@ -53,44 +53,50 @@ void AmiBeamDevice_doClose(IODriverRef _Nonnull _Locked self)
     gdcUnlock();
 }
 
+// Waits until the CIA B TOD counter (counts horizontal syncs) has advanced.
+// Only reads the low byte: reading the high byte would latch the counter until
+// the next read of the low byte.
 static void _wait_for_next_scanline(void)
 {
-    const uint8_t oh = hw_cia_b->todhi;
-    const uint8_t om = hw_cia_b->todmid;
     const uint8_t ol = hw_cia_b->todlo;
 
-    for (;;) {
-        if (hw_cia_b->todlo != ol || hw_cia_b->todmid != om || hw_cia_b->todhi != oh) {
-            break;
-        }
+    while (hw_cia_b->todlo == ol) {
     }
+}
+
+// Reads VPOSR:VHPOSR as one long word
+static uint32_t _read_vposr_long(void)
+{
+    return *((volatile uint32_t*)&hw_chips->vposr);
 }
 
 bool AmiBeamDevice_getBeamPosition(AmiBeamDeviceRef _Nonnull self, int16_t* _Nonnull x, int16_t* _Nonnull y)
 {
     bool r = false;
 
-    // Read VHPOSR first time
-    const uint32_t posr0 = hw_chips->vposr;
+    // Read VPOSR:VHPOSR first time
+    const uint32_t posr0 = _read_vposr_long();
 
 
     // Wait for "scanline" microseconds
     _wait_for_next_scanline();
-    
 
-    // Read VHPOSR a second time
-    const uint32_t posr1 = hw_chips->vposr;
-    
 
-    
-    // Check whether the light pen triggered
-    // See Amiga Reference Hardware Manual p233.
+    // Read VPOSR:VHPOSR a second time
+    const uint32_t posr1 = _read_vposr_long();
+
+
+
+    // Check whether the light pen triggered: the latched value doesn't change
+    // and (V8..V0, H8..H1) is below V=261.
+    // See Amiga Hardware Reference Manual, "Reading the Light Pen Registers".
     if (posr0 == posr1) {
-        if ((posr0 & 0x0000ffff) < 0x10500) {
+        if ((posr0 & 0x0001ffff) < 0x10500) {
             *x = (posr0 & 0x000000ff) << 1;
             *y = (posr0 & 0x1ff00) >> 8;
-            
-            if ((hw_chips->bplcon0 & BPLCON0F_LACE) != 0 && ((posr0 & 0x8000) != 0)) {
+
+            // Bit 31 is the LOF (long frame) bit of VPOSR
+            if (gdcIsInterlaced() && ((posr0 & 0x80000000) != 0)) {
                 // long frame (odd field) is offset in Y by one
                 *y += 1;
             }

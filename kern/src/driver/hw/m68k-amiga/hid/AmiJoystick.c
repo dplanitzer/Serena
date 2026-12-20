@@ -24,7 +24,7 @@ IOCATS_DEF(g_cats, IOHID_DIGITAL_JOYSTICK);
 errno_t AmiJoystick_Create(int port, IODriverRef _Nullable * _Nonnull pOutSelf)
 {
     decl_try_err();
-    AmiJoystickRef self;
+    AmiJoystickRef self = NULL;
 
     if (port < 0 || port > 1) {
         throw(ENODEV);

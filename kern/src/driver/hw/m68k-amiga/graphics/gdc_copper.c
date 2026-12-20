@@ -77,7 +77,7 @@ static void _copper_prog_retire(copper_prog_t _Nonnull prog)
     prog->state = COP_STATE_RETIRED;
 }
 
-void copper_schedule(copper_prog_t _Nullable prog, unsigned flags)
+void copper_schedule(copper_prog_t _Nonnull prog, unsigned flags)
 {
     const unsigned sim = irq_set_mask(IRQ_MASK_VBLANK);
     if (g_copper_ready_prog) {
@@ -330,9 +330,9 @@ copper_prog_t _Nullable copper_get_editable_prog(void)
             prog->prog[i] = run_prog->prog[i];
         }
 
-        if (run_prog->even_entry) {
-            prog->even_entry = &prog->prog[prog->prog_size / 2];
-        }
+        // Note that 'prog' may be a reused program that is bigger than
+        // 'run_prog'. So take the even field offset from 'run_prog'
+        prog->even_entry = (run_prog->even_entry) ? &prog->prog[run_prog->even_entry - run_prog->prog] : NULL;
 
         prog->loc = run_prog->loc;
         prog->res = run_prog->res;

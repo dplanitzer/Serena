@@ -36,7 +36,7 @@ IOCATS_DEF(g_hid_beam_cats, IOHID_BEAM);
 errno_t AmiLightPen_Create(int port, IODriverRef _Nullable * _Nonnull pOutSelf)
 {
     decl_try_err();
-    AmiLightPenRef self;
+    AmiLightPenRef self = NULL;
 
     if (port < 0 || port > 1) {
         throw(ENODEV);
@@ -64,6 +64,8 @@ errno_t AmiLightPen_start(AmiLightPenRef _Nonnull self)
     }
 
     if (err != EOK) {
+        Object_Release(self->beamDevice);
+        self->beamDevice = NULL;
         return err;
     }
 
@@ -117,8 +119,8 @@ void AmiLightPen_getReport(AmiLightPenRef _Nonnull self, IOHIDReport* _Nonnull r
     // Sum up to 'sampleCount' samples and then compute the smoothed out value
     // as the average of 'sampleCount' samples.
     if (self->sampleIndex == self->sampleCount) {
-        self->smoothedX = self->triggerCount ? (self->sumX / self->triggerCount) << 8 : 0;
-        self->smoothedY = self->triggerCount ? (self->sumY / self->triggerCount) << 8 : 0;
+        self->smoothedX = self->triggerCount ? self->sumX / self->triggerCount : 0;
+        self->smoothedY = self->triggerCount ? self->sumY / self->triggerCount : 0;
         self->hasSmoothedPosition = self->triggerCount >= (self->sampleCount / 2);
         self->sampleIndex = 0;
         self->triggerCount = 0;
@@ -161,5 +163,6 @@ void AmiLightPen_getReport(AmiLightPenRef _Nonnull self, IOHIDReport* _Nonnull r
 
 class_func_defs(AmiLightPen, IOHIDDevice,
 override_func_def(start, AmiLightPen, IODriver)
+override_func_def(stop, AmiLightPen, IODriver)
 override_func_def(getReport, AmiLightPen, IOHIDDevice)
 );

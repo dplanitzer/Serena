@@ -226,7 +226,12 @@ void _gdcDestroyImage(image_t* _Nonnull self)
 
         if (spr->image == self) {
             _bind_sprite_image(spr, NULL);
-            copper_prog_sprptr_changed(next_prog, spr->id, (spr->image && spr->isVisible) ? spr->image : NULL);
+            // If we couldn't get an editable Copper program then the running
+            // program keeps pointing to the image. That's safe because the
+            // running program holds a reference to it.
+            if (next_prog) {
+                copper_prog_sprptr_changed(next_prog, spr->id, (spr->image && spr->isVisible) ? spr->image : NULL);
+            }
         }
     }
 
@@ -330,7 +335,8 @@ errno_t gdcUnmapImage(pid_t pid, int id)
         return EOK;
     }
     else {
-        return EPERM;
+        // Not mapped
+        return EINVAL;
     }
 }
 

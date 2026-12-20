@@ -190,6 +190,15 @@ errno_t gdcEnumDisplayModes(int index, gd_display_mode_t* _Nonnull pOutMode)
     return EOK;
 }
 
+// Returns true if the current display mode is interlaced. Note that BPLCON0 is
+// write-only and can't be used for this.
+bool gdcIsInterlaced(void)
+{
+    const video_conf_t* vc = g_cur_video_config;
+
+    return (vc && (vc->flags & VCFLAG_LACE) != 0);
+}
+
 void gdcSetDisplayChangeSignal(vcpu_t _Nullable vp, int signo)
 {
     g_display_change_vp = vp;

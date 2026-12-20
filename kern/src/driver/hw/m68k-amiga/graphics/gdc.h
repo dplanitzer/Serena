@@ -75,6 +75,7 @@ extern errno_t gdcGetDisplayInfo(int flavor, gd_display_info_ref _Nonnull info);
 extern errno_t gdcEnumDisplayModes(int index, gd_display_mode_t* _Nonnull pOutMode);
 extern void gdcSetDisplayChangeSignal(vcpu_t _Nullable vp, int signo);
 extern void gdcSetLightPenEnabled(bool enabled);
+extern bool gdcIsInterlaced(void);
 
 
 // Cursor

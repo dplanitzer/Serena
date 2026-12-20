@@ -54,7 +54,9 @@ catch:
 
 static void AFDDevice_deinit(AFDDeviceRef _Nonnull self)
 {
-    AFDDevice_MotorOff(self);
+    // Note that we're detached from our provider (the floppy bus) at this point.
+    // So we must not touch the drive hardware anymore.
+    kdispatch_cancel(DiskDriver_GetDispatchQueue(self), 0, (kdispatch_item_func_t)AFDDevice_MotorOff, self);
     kdispatch_cancel(DiskDriver_GetDispatchQueue(self), 0, (kdispatch_item_func_t)AFDDevice_CheckDiskChange, self);
 
     kfree(self->dmaBuffer);
@@ -109,6 +111,12 @@ static void _AFDDevice_doSenseDisk(AFDDeviceRef _Nonnull self)
 
 void AFDDevice_doSenseDisk(AFDDeviceRef _Nonnull self, IOSenseDiskCommand* _Nonnull req)
 {
+    // An offline drive doesn't respond and has no disk
+    if (!self->flags.isOnline) {
+        DiskDriver_NoteSensedDisk((DiskDriverRef)self, NULL);
+        return;
+    }
+
     _AFDDevice_doSenseDisk(self);
 }
 
@@ -124,18 +132,22 @@ static void AFDDevice_Reset(AFDDeviceRef _Nonnull self)
 
     self->dmaReadWordCount = DMA_BYTE_SIZE(self->sectorsPerTrack) / 2;
     self->dmaWriteWordCount = self->dmaReadWordCount + ADF_MFM_SYNC_SIZE/2; /* +2 for the 3bit loss on write DMA bug*/
-    assert(kalloc_options(sizeof(uint16_t) * self->dmaWriteWordCount, KALLOC_OPTION_UNIFIED, (void**) &self->dmaBuffer) == EOK);
-
     self->tbTrackNo = -1;
-    assert(kalloc_options(TRACK_BUFFER_BYTE_SIZE(self->sectorsPerTrack), 0, (void**) &self->trackBuffer) == EOK);
-
     self->head = -1;
     self->cylinder = -1;
+
+    // The drive stays offline if we can't allocate its buffers
+    err = kalloc_options(sizeof(uint16_t) * self->dmaWriteWordCount, KALLOC_OPTION_UNIFIED, (void**) &self->dmaBuffer);
+    if (err == EOK) {
+        err = kalloc_options(TRACK_BUFFER_BYTE_SIZE(self->sectorsPerTrack), 0, (void**) &self->trackBuffer);
+    }
 
 
     // Move the head to track 0 so that we know where the head is and figure out
     // whether we're actually able to talk to the hardware successfully.
-    err = AFDDevice_SeekToTrack_0(self);
+    if (err == EOK) {
+        err = AFDDevice_SeekToTrack_0(self);
+    }
     if (err == EOK) {
         self->flags.isOnline = 1;
         _AFDDevice_doSenseDisk(self);
@@ -313,8 +325,10 @@ static errno_t AFDDevice_SeekToTrack_0(AFDDeviceRef _Nonnull self)
 
         AFDBus_StepHead(IODriver_GetProvider(self), self->driveState, -1);
         
+        // A drive may have its head parked a few cylinders beyond the last
+        // regular cylinder (up to 83 on many drives)
         steps++;
-        if (steps > 80) {
+        if (steps > 85) {
             return ETIMEDOUT;
         }
 

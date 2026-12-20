@@ -27,7 +27,7 @@ IOCATS_DEF(g_cats, IOHID_MOUSE);
 errno_t AmiMouse_Create(int port, IODriverRef _Nullable * _Nonnull pOutSelf)
 {
     decl_try_err();
-    AmiMouseRef self;
+    AmiMouseRef self = NULL;
 
     if (port < 0 || port > 1) {
         throw(ENODEV);
@@ -62,6 +62,13 @@ errno_t AmiMouse_start(AmiMouseRef _Nonnull self)
         self->left_button_mask = CIAA_PRAF_FIR1;
     }
 
+
+    // Start counting from the current counter values so that the first report
+    // doesn't jump
+    const uint16_t state = (self->port == 0) ? hw_chips->joy0dat : hw_chips->joy1dat;
+    self->old_hcount = (int16_t)(state & 0x00ff);
+    self->old_vcount = (int16_t)((state & 0xff00) >> 8);
+
     return EOK;
 }
 
@@ -70,48 +77,18 @@ void AmiMouse_getReport(AmiMouseRef _Nonnull self, IOHIDReport* _Nonnull report)
 {
     register const uint16_t new_state = (self->port == 0) ? hw_chips->joy0dat : hw_chips->joy1dat;
     
-    // X delta
-    register const int16_t old_x = self->old_hcount;
+    // X delta. The counters are 8 bit wide and wrap around. The 8 bit two's
+    // complement difference is the signed delta (assuming that the mouse moved
+    // less than 128 counts since the last report)
     register const int16_t new_x = (int16_t)(new_state & 0x00ff);
-    register int16_t dx = new_x - old_x;
+    register const int16_t dx = (int8_t)(uint8_t)(new_x - self->old_hcount);
     self->old_hcount = new_x;
-    
-    if (dx < -128) {
-        dx += 256;
-    }
-    else if (dx > 127) {
-        dx -= 256;
-    }
-    else if (dx < 0) {
-        if (new_x > old_x) {
-            dx = -dx;
-        }
-    }
-    else if (new_x < old_x) {
-        dx = -dx;
-    }
-    
-    
-    // Y delta
-    register const int16_t old_y = self->old_vcount;
-    register const int16_t new_y = (int16_t)((new_state & 0xff00) >> 8);
-    register int16_t dy = new_y - old_y;
-    self->old_vcount = new_y;
 
-    if (dy < -128) {
-        dy += 256;
-    }
-    else if (dy > 127) {
-        dy -= 256;
-    }
-    else if (dy < 0) {
-        if (new_y > old_y) {
-            dy = -dy;
-        }
-    }
-    else if (new_y < old_y) {
-        dy = -dy;
-    }
+
+    // Y delta
+    register const int16_t new_y = (int16_t)((new_state & 0xff00) >> 8);
+    register const int16_t dy = (int8_t)(uint8_t)(new_y - self->old_vcount);
+    self->old_vcount = new_y;
 
     
     // Left mouse button

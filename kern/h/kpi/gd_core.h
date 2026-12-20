@@ -50,6 +50,7 @@ IOCMD_MAKE(IOPROTO_FB, 3, _IOCMD_ACC_RD, 0)
 IOCMD_MAKE(IOPROTO_FB, 4, _IOCMD_ACC_RDWR, 0)
 
 // Unmaps the pixels of the image 'id' and revokes access to the pixels.
+// Returns EINVAL if the image isn't mapped.
 // gdcUnmapImage(int id)
 #define GDC_UNMAP_IMAGE \
 IOCMD_MAKE(IOPROTO_FB, 5, _IOCMD_ACC_RDWR, 0)
