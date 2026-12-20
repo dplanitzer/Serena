@@ -18,8 +18,11 @@ typedef uint8_t   DriveState;       // Per-drive hardware state
 enum DriveType {
     kDriveType_None = 0x00000000,       // No drive connected
     kDriveType_3_5 =  0xffffffff,       // 3.5" drive
-    kDriveType_5_25 = 0x55555555,       // 5.25" drive
+    kDriveType_5_25 = 0xaaaaaaaa,       // 5.25" drive
 };
+// Note: the Hardware Reference Manual lists 0x55555555 for a 5.25" drive. The
+// ID read sequence that we (and AmigaOS and Linux) use returns this ID
+// starting one bit later as 0xaaaaaaaa.
 
 
 enum DriveStatus {
@@ -38,14 +41,14 @@ enum Precompensation {
 };
 
 typedef struct DriveParams {
-    int8_t  driveType;
-    int8_t  heads;
-    int8_t  cylinders;
-    int8_t  precomp_00;     // 0ns
-    int8_t  precomp_01;     // 140ns
-    int8_t  precomp_10;     // 280ns
-    int8_t  precomp_11;     // 560ns
-    int8_t  retryCount;
+    uint32_t    driveType;
+    int8_t      heads;
+    int8_t      cylinders;
+    int8_t      precomp_00;     // 0ns
+    int8_t      precomp_01;     // 140ns
+    int8_t      precomp_10;     // 280ns
+    int8_t      precomp_11;     // 560ns
+    int8_t      retryCount;
 } DriveParams;
 
 

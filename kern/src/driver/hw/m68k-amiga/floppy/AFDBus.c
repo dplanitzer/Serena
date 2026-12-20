@@ -33,7 +33,7 @@ const DriveParams   kDriveParams_3_5 = {
 };
 
 const DriveParams   kDriveParams_5_25 = {
-    kDriveType_3_5,
+    kDriveType_5_25,
     2,
     40,
     20,                     // 0ns
@@ -79,6 +79,32 @@ static void _AFDBus_LockIdle(AFDBusRef _Nonnull self)
     }
 }
 
+// A drive clocks the motor bit into its motor flip-flop on the active (falling)
+// edge of its select line. The motor bit must be stable for at least 1.4us
+// before and after this edge.
+// See Amiga Hardware Reference Manual, Appendix E, pin 8 MTRXD*.
+#define MOTOR_SETUP_HOLD_US 2
+
+// Selects the drive described by 'cb'. All drives are deselected first and the
+// motor, side and direction bits of 'cb' are put on the bus before the drive is
+// selected. This ensures that the drive latches the motor bit of 'cb' and not
+// whatever motor bit was on the bus before.
+static void _AFDBus_SelectDrive(DriveState cb)
+{
+    hw_cia_b->prb = cb | CIAB_PRBF_DSKSELALL;
+    IODelay(MOTOR_SETUP_HOLD_US);
+    hw_cia_b->prb = cb;
+    IODelay(MOTOR_SETUP_HOLD_US);
+}
+
+// Deselects all drives. 'cb' must be the drive state that was used to select
+// the drive so that the motor bit doesn't change while the drive is selected.
+static void _AFDBus_DeselectDrive(DriveState cb)
+{
+    hw_cia_b->prb = cb | CIAB_PRBF_DSKSELALL;
+}
+
+
 // Creates the floppy controller
 errno_t AFDBus_Create(AFDBusRef _Nullable * _Nonnull pOutSelf)
 {
@@ -119,6 +145,17 @@ static void AFDBus_ScanBus(AFDBusRef _Nonnull self)
         switch (dt) {
             case kDriveType_3_5:    dp = &kDriveParams_3_5; break;
             case kDriveType_5_25:   dp = &kDriveParams_5_25; break;
+
+            case kDriveType_None:
+                // Some internal drives (e.g. the ESCOM A1200 drive) don't
+                // support the ID mode and always return 0. Every Amiga has an
+                // internal 3.5" DD drive as df0, so assume that for drive 0
+                // (like Kickstart does).
+                if (slotId == 0) {
+                    dp = &kDriveParams_3_5;
+                }
+                break;
+
             default:                break;
         }
 
@@ -171,9 +208,8 @@ DriveState AFDBus_ResetDrive(AFDBusRef _Nonnull self, int drive)
 
     // Make sure that the motor is off and then deselect the drive
     _AFDBus_LockIdle(self);
-    hw_cia_b->prb = r;
-    IODelay(1);
-    hw_cia_b->prb = r | CIAB_PRBF_DSKSELALL;
+    _AFDBus_SelectDrive(r);
+    _AFDBus_DeselectDrive(r);
     mtx_unlock(&self->mtx);
 
     return r;
@@ -186,21 +222,19 @@ uint32_t AFDBus_GetDriveType(AFDBusRef _Nonnull self, DriveState* _Nonnull cb)
 
     _AFDBus_LockIdle(self);
 
-    // Reset the drive's serial register
+    // Reset the drive's serial register. The motor on -> off transition does
+    // this
     _AFDBus_SetMotor(self, cb, true);
-    IODelay(1);
     _AFDBus_SetMotor(self, cb, false);
 
     // Read the bits from MSB to LSB
     const uint8_t r = *cb;
     for (int bit = 31; bit >= 0; bit--) {
-        hw_cia_b->prb = r;
-        IODelay(1);
+        _AFDBus_SelectDrive(r);
         const uint8_t pra = hw_cia_a->pra;
         const uint32_t rdy = (~(pra >> CIAA_PRAB_DSKRDY)) & 1u;
         dt |= (rdy << (uint32_t)bit);
-        IODelay(1);
-        hw_cia_b->prb = r | CIAB_PRBF_DSKSELALL;
+        _AFDBus_DeselectDrive(r);
     }
 
     mtx_unlock(&self->mtx);
@@ -212,11 +246,9 @@ uint32_t AFDBus_GetDriveType(AFDBusRef _Nonnull self, DriveState* _Nonnull cb)
 uint8_t AFDBus_GetStatus(AFDBusRef _Nonnull self, DriveState cb)
 {
     _AFDBus_LockIdle(self);
-    hw_cia_b->prb = cb;
-    IODelay(1);
+    _AFDBus_SelectDrive(cb);
     const uint8_t r = hw_cia_a->pra;
-    IODelay(1);
-    hw_cia_b->prb = cb | CIAB_PRBF_DSKSELALL;
+    _AFDBus_DeselectDrive(cb);
     mtx_unlock(&self->mtx);
 
     return ~r & (CIAA_PRAF_DSKRDY | CIAA_PRAF_DSKTK0 | CIAA_PRAF_DSKWPRO | CIAA_PRAF_DSKCHNG);
@@ -226,21 +258,15 @@ uint8_t AFDBus_GetStatus(AFDBusRef _Nonnull self, DriveState cb)
 // the motor to reach its final speed.
 static void _AFDBus_SetMotor(AFDBusRef _Nonnull _Locked self, DriveState* _Nonnull cb, bool onoff)
 {
-    // Make sure that none of the drives are selected since a drive latches the
-    // motor state when it is selected
-    hw_cia_b->prb |= CIAB_PRBF_DSKSELALL;
-    IODelay(1);
-
-
-    // Turn the motor on/off
+    // Turn the motor on/off. The drive latches the new motor state when it is
+    // selected
     const uint8_t r = (onoff) ? *cb & ~CIAB_PRBF_DSKMTR : *cb | CIAB_PRBF_DSKMTR;
-    hw_cia_b->prb = r;
+    _AFDBus_SelectDrive(r);
     *cb = r;
 
 
     // Deselect all drives
-    IODelay(1);
-    hw_cia_b->prb = r | CIAB_PRBF_DSKSELALL;
+    _AFDBus_DeselectDrive(r);
 }
 
 // Turns the motor for drive 'drive' on or off. This function does not wait for
@@ -258,13 +284,12 @@ void AFDBus_SelectHead(AFDBusRef _Nonnull self, DriveState* _Nonnull cb, int hea
 
     // Update the disk side bit
     const uint8_t r = (head == 0) ? *cb | CIAB_PRBF_DSKSIDE : *cb & ~CIAB_PRBF_DSKSIDE;
-    hw_cia_b->prb = r;
+    _AFDBus_SelectDrive(r);
     *cb = r;
 
 
     // Deselect all drives
-    IODelay(1);
-    hw_cia_b->prb = r | CIAB_PRBF_DSKSELALL;
+    _AFDBus_DeselectDrive(r);
 
     mtx_unlock(&self->mtx);
 }
@@ -277,8 +302,8 @@ void AFDBus_StepHead(AFDBusRef _Nonnull self, DriveState cb, int delta)
 
     // Update the seek direction bit
     uint8_t r = (delta < 0) ? cb | CIAB_PRBF_DSKDIR : cb & ~CIAB_PRBF_DSKDIR;
-    hw_cia_b->prb = r;
-    
+    _AFDBus_SelectDrive(r);
+
 
     // Execute the step pulse
     r |= CIAB_PRBF_DSKSTEP;
@@ -295,7 +320,7 @@ void AFDBus_StepHead(AFDBusRef _Nonnull self, DriveState cb, int delta)
 
 
     // Deselect all drives
-    hw_cia_b->prb = cb | CIAB_PRBF_DSKSELALL;
+    _AFDBus_DeselectDrive(cb);
 
     mtx_unlock(&self->mtx);
 }
@@ -329,7 +354,7 @@ errno_t AFDBus_Dma(AFDBusRef _Nonnull self, DriveState cb, uint16_t precompensat
 
 
     // Select the drive and turn off the DMA
-    hw_cia_b->prb = cb;
+    _AFDBus_SelectDrive(cb);
     hw_chips->dsklen = 0x4000;
     IODelay(1000);  //1ms
 
@@ -418,7 +443,7 @@ catch:
     // Deselect all drives and make the DMA available to the next request. Note
     // that we must do this on the error paths too, otherwise all following DMA
     // requests would block forever
-    hw_cia_b->prb = cb | CIAB_PRBF_DSKSELALL;
+    _AFDBus_DeselectDrive(cb);
 
     self->flags.inUse = 0;
     cnd_broadcast(&self->cv);
