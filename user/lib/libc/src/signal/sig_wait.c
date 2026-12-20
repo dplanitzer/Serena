@@ -9,7 +9,7 @@
 #include <serena/_syscall.h>
 #include <serena/signal.h>
 
-int sig_wait(const sigset_t* _Nonnull set, int flags, const nanotime_t* _Nonnull wtp, int* _Nonnull signo)
+int sig_wait(const sigset_t* _Nonnull set, int flags, const nanotime_t* _Nullable wtp, int* _Nonnull signo)
 {
     return (int)_syscall(SC_sig_wait, set, flags, wtp, signo);
 }

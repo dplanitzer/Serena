@@ -30,7 +30,9 @@ extern int sig_route(int op, int signo, int target, id_t id);
 // or the specified timeout has occurred.
 // Returns the highest priority pending signal in 'signo' and clears it from the
 // list of pending signals. Returns EOK on success and ETIMEDOUT on a timeout.
-extern int sig_wait(const sigset_t* _Nonnull set, int flags, const nanotime_t* _Nonnull wtp, int* _Nonnull signo);
+// The timeout is a duration by default. Pass TIMER_ABSTIME in 'flags' to make
+// it an absolute time value. A NULL 'wtp' waits without a timeout.
+extern int sig_wait(const sigset_t* _Nonnull set, int flags, const nanotime_t* _Nullable wtp, int* _Nonnull signo);
 
 // Returns the set of signals that are pending. This function does not consume
 // pending signals and it does not trigger signal handlers.

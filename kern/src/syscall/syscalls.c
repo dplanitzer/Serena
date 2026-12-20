@@ -7,8 +7,10 @@
 //
 
 #include "syscalldecls.h"
+#include <assert.h>
 #include <kern/sigset.h>
 #include <kpi/process.h>
+#include <kpi/syscall.h>
 
 
 SYSCALL_REF(coninit);
@@ -103,9 +105,10 @@ SYSCALL_REF(vcpu_info);
 
 ////////////////////////////////////////////////////////////////////////////////
 
-#define SYSCALL_COUNT   80
+#define SYSCALL_COUNT   _SC_COUNT
 
-static const syscall_entry_t g_syscall_table[SYSCALL_COUNT] = {
+// Indexed by the SC_xxx system call numbers in kpi/syscall.h
+static const syscall_entry_t g_syscall_table[] = {
     SYSCALL_ENTRY(fd_read, SC_ERRNO),
     SYSCALL_ENTRY(fd_write, SC_ERRNO),
     SYSCALL_ENTRY(clock_sleep, SC_ERRNO),
@@ -187,6 +190,10 @@ static const syscall_entry_t g_syscall_table[SYSCALL_COUNT] = {
     SYSCALL_ENTRY(fd_dup, SC_ERRNO),
     SYSCALL_ENTRY(proc_self, SC_INT),
 };
+
+// Every system call number must have an entry. A missing entry would leave a
+// NULL function pointer at the end of the table
+__STATIC_ASSERT(sizeof(g_syscall_table) / sizeof(g_syscall_table[0]) == SYSCALL_COUNT, syscall_table_complete);
 
 ////////////////////////////////////////////////////////////////////////////////
 

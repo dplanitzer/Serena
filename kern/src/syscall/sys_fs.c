@@ -14,6 +14,7 @@
 #include <kpi/disk.h>
 #include <kpi/fd.h>
 #include <kpi/filesystem.h>
+#include <kpi/uid.h>
 #include <process/ProcessPriv.h>
 
 
@@ -295,6 +296,13 @@ SYSCALL_4(fs_property, fsid_t fsid, int flavor, char* _Nonnull buf, size_t bufSi
 SYSCALL_2(fs_setlabel, fsid_t fsid, const char* _Nonnull label)
 {
     decl_try_err();
+
+    // Renaming a volume affects every user of it. Only root may do it for now.
+    // XXX revisit with the future permission model
+    if (Process_GetUserId(vp->proc) != UID_ROOT) {
+        return EPERM;
+    }
+
     FilesystemRef fsp = FilesystemManager_CopyFilesystemForId(gFilesystemManager, pa->fsid);
 
     if (fsp) {

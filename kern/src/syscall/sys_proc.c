@@ -137,19 +137,40 @@ SYSCALL_3(proc_info, pid_t pid, int flavor, proc_info_ref _Nonnull info)
     return err;
 }
 
+// The command line, environment, working directory and path of a process may
+// reveal private information. Only the owner of a process and root may look at
+// them. Everybody may look at the name of a process.
+static errno_t _check_property_access(ProcessRef _Nonnull pp, ProcessRef _Nonnull the_pp, int flavor)
+{
+    switch (flavor) {
+        case PROC_PROP_CMDLINE:
+        case PROC_PROP_ENVIRON:
+        case PROC_PROP_CWD:
+        case PROC_PROP_PATH:
+            return perm_check_proc_control(Process_GetUserId(pp), Process_GetId(the_pp), Process_GetUserId(the_pp));
+
+        default:
+            return EOK;
+    }
+}
+
 SYSCALL_4(proc_property, pid_t pid, int flavor, char* _Nonnull buf, size_t bufSize)
 {
     decl_try_err();
     ProcessRef pp = vp->proc;
+    const int flavor = pa->flavor;
 
     if (pa->pid == PROC_SELF || pa->pid == pp->pid) {
-        err = Process_GetProperty(pp, pa->flavor, pa->buf, pa->bufSize);
+        err = Process_GetProperty(pp, flavor, pa->buf, pa->bufSize);
     }
     else {
         ProcessRef the_pp = ProcessManager_CopyProcessForPid(gProcessManager, pa->pid);
 
         if (the_pp) {
-            err = Process_GetProperty(the_pp, pa->flavor, pa->buf, pa->bufSize);
+            err = _check_property_access(pp, the_pp, flavor);
+            if (err == EOK) {
+                err = Process_GetProperty(the_pp, flavor, pa->buf, pa->bufSize);
+            }
             Process_Release(the_pp);
         }
         else {

@@ -65,7 +65,8 @@ SYSCALL_3(host_filesystems, fsid_t* _Nonnull buf, size_t bufSize, int* _Nonnull 
 //XXX hardcoded to a single CPU for now
 SYSCALL_3(host_cpus, cpuid_t* _Nonnull buf, size_t bufSize, int* _Nonnull out_hasMore)
 {
-    // Min is 2 because there must be one process that is executing this code + the trailing 0
+    // Min is 2 because there is at least one CPU (the one executing this code)
+    // + the trailing 0
     if (pa->bufSize < 2) {
         return ERANGE;
     }
@@ -81,6 +82,11 @@ SYSCALL_3(host_cpus, cpuid_t* _Nonnull buf, size_t bufSize, int* _Nonnull out_ha
 SYSCALL_3(cpu_info, cpuid_t cpuid, int flavor, cpu_info_ref _Nonnull info)
 {
     decl_try_err();
+
+    // The only CPU has the id 1 (see host_cpus)
+    if (pa->cpuid != 1) {
+        return EINVAL;
+    }
 
     switch (pa->flavor) {
         case CPU_INFO_BASIC: {

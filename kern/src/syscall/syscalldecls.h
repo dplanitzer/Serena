@@ -74,17 +74,17 @@ struct args##__name { \
 intptr_t _SYSCALL_##__name(vcpu_t _Nonnull vp, const struct args##__name* _Nonnull pa)
 
 #define SYSCALL_4(__name, __p1, __p2, __p3, __p4) \
-struct args_##__name { \
+struct args##__name { \
     syscall_args_t  h; \
     __p1; \
     __p2; \
     __p3; \
     __p4; \
 }; \
-intptr_t _SYSCALL_##__name(vcpu_t _Nonnull vp, const struct args_##__name* _Nonnull pa)
+intptr_t _SYSCALL_##__name(vcpu_t _Nonnull vp, const struct args##__name* _Nonnull pa)
 
 #define SYSCALL_5(__name, __p1, __p2, __p3, __p4, __p5) \
-struct args_##__name { \
+struct args##__name { \
     syscall_args_t  h; \
     __p1; \
     __p2; \
@@ -92,10 +92,10 @@ struct args_##__name { \
     __p4; \
     __p5; \
 }; \
-intptr_t _SYSCALL_##__name(vcpu_t _Nonnull vp, const struct args_##__name* _Nonnull pa)
+intptr_t _SYSCALL_##__name(vcpu_t _Nonnull vp, const struct args##__name* _Nonnull pa)
 
 #define SYSCALL_6(__name, __p1, __p2, __p3, __p4, __p5, __p6) \
-struct args_##__name { \
+struct args##__name { \
     syscall_args_t  h; \
     __p1; \
     __p2; \
@@ -104,7 +104,7 @@ struct args_##__name { \
     __p5; \
     __p6; \
 }; \
-intptr_t _SYSCALL_##__name(vcpu_t _Nonnull vp, const struct args_##__name* _Nonnull pa)
+intptr_t _SYSCALL_##__name(vcpu_t _Nonnull vp, const struct args##__name* _Nonnull pa)
 
 
 #endif /* _SYSCALLDECLS_H_ */
