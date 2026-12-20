@@ -159,30 +159,39 @@ errno_t vcpu_sigwait(waitqueue_t _Nonnull wq, const sigset_t* _Nonnull set, int 
 
 void vcpu_syscall_epilog(vcpu_t _Nonnull self)
 {
-    //XXX should do the pending signal check and consumption of the sticky bits
-    //XXX atomically. For that matter, all pending signal stuff should be done
-    //XXX with an atomic sigset so that we don't have to turn off preemption
-    //XXX just to do simple sigset stuff.
-    const sigset_t sigs = self->pending_sigs;
+    //XXX all pending signal stuff should be done with an atomic sigset so that
+    //XXX we don't have to turn off preemption just to do simple sigset stuff.
+    const int sps = preempt_disable();
 
-    if ((sigs & SIGSET_ABORTS) != 0) {
-        if (self->proc->terminator_vcpu) {
-            Process_Terminate(self->proc, WAIT_REASON_SIGNALED, self->proc->signo_causing_termination);
+    for (;;) {
+        const sigset_t sigs = self->pending_sigs;
+
+        if ((sigs & SIGSET_ABORTS) != 0) {
+            preempt_restore(sps);
+
+            if (self->proc->terminator_vcpu) {
+                Process_Terminate(self->proc, WAIT_REASON_SIGNALED, self->proc->signo_causing_termination);
+            }
+            else {
+                Process_RelinquishCurrentVirtualProcessor(self->proc);
+            }
+
+            /* NOT REACHED */
         }
-        else {
-            Process_RelinquishCurrentVirtualProcessor(self->proc);
+
+        if ((sigs & SIGSET_URGENTS) == 0) {
+            break;
         }
 
-        /* NOT REACHED */
-    }
 
-
-    if ((sigs & SIGSET_URGENTS) != 0) {
-        const int sps = preempt_disable();
+        // Consume the urgent signal and enter the suspended state if a
+        // suspension is pending. Note that an aborting signal may arrive while
+        // we are suspended (it force resumes us) and that we may receive a new
+        // urgent signal before we get to run again. So check again.
+        self->pending_sigs &= ~SIGSET_URGENTS;
         _vcpu_do_deferred_suspend_np(self);
-        preempt_restore(sps);
     }
-
 
     self->pending_sigs &= ~SIGSET_STICKY;
+    preempt_restore(sps);
 }
