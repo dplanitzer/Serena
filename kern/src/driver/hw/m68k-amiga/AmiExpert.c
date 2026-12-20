@@ -146,6 +146,16 @@ uint64_t AmiExpert_getPhysicalMemorySize(struct AmiExpert* _Nonnull self)
     msize += sys_desc_getramsize(g_sys_desc);
 
 
+    // Add the boot services memory region at the bottom of chip RAM (CPU
+    // vectors, system description, reset stack; see hal/hw/m68k/lowmem.i).
+    // The motherboard memory descriptors exclude it. Chip RAM starts at
+    // physical address 0 and its descriptor is always the first one. Thus the
+    // size of the reserved region is the lower bound of the chip RAM descriptor.
+    if (g_sys_desc->motherboard_ram.desc_count > 0) {
+        msize += (uint64_t)(uintptr_t)g_sys_desc->motherboard_ram.desc[0].lower;
+    }
+
+
     // Look for RAM expansion boards on the Zorro bus. Only pick up RAM expansions
     // that were properly detected and where a ZRamDriver instance has been
     // assigned.

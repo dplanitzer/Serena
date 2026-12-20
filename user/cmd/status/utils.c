@@ -21,15 +21,6 @@ char* fmt_mem_size(uint64_t msize, char* _Nonnull buf)
 
     for (;;) {
         if (unit_size < 1024ull || i == N_UNITS - 1) {
-            // Round up if needed. Because i.e. a little bit of RAM may be used 
-            // by the firmware/boot services and we don't want to show 1MB when
-            // there's really 2MB and firmware uses 16KB of it...
-            const uint64_t tmp_size = unit_size << (i * 10);
-
-            if (tmp_size < msize) {
-                unit_size++;
-            }
-            
             ulltoa(unit_size, buf, 10);
             strcat(buf, postfix[i]);
             break;
