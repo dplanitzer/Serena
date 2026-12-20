@@ -498,12 +498,14 @@ static errno_t AFDDevice_FinalizeIO(AFDDeviceRef _Nonnull self, errno_t err)
             break;
 
         case ETIMEDOUT:
-            // A timeout may be caused by:
-            // - no drive connected
-            // - no disk in drive
-            // - electro-mechanical problem
-            AFDDevice_OnHardwareLost(self);
-            err = ENODEV;
+            // The motor failed to reach its target speed in time. This may be
+            // caused by a disk that is hard to turn or some other
+            // electro-mechanical problem. AFDDevice_WaitForDiskReady() has
+            // already turned the motor off. Keep the drive online so that the
+            // next I/O request tries to spin the motor up again. Only a failed
+            // seek to track #0 in AFDDevice_Reset() takes the drive offline.
+            AFDDevice_MotorOff(self);
+            err = EIO;
             break;
 
         case EDISKCHANGE:
