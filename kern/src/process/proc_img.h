@@ -20,7 +20,7 @@
 typedef struct proc_img {
     const char* _Nonnull                orig_path;    // original executable path
     const char* _Nullable * _Nonnull    orig_argv;    // original argv (points initially to argv_buf[2])
-    const char* _Nullable * _Nonnull    orig_env;     // original environment
+    const char* _Nullable * _Nonnull    orig_env;     // original environment (points to the copy in argv_buf)
 
     FileManagerRef _Nonnull             fm;
     HandlerRef _Nonnull               file;
@@ -40,7 +40,7 @@ typedef struct proc_img {
     
     char                                prefix_buf[PROC_IMG_PREFIX_SIZE + 1];   // proc_img_load() reads PROC_IMG_PREFIX_SIZE bytes and provides space for an extra byte that can be set to '\0' when needed
     char                                interp_buf[PROC_IMG_PREFIX_SIZE + 1];   // Script interpreter path and optional argument (both NUL-terminated). The prefix buffer is overwritten when the interpreter is opened
-    const char* _Nullable               argv_buf[];     // 2 extra slots for arg0 override + a copy of the original argv (at least 1 slot) + NULL terminator
+    const char* _Nullable               argv_buf[];     // 2 extra slots for arg0 override + a copy of the original argv (at least 1 slot) + NULL terminator + a copy of the original env + NULL terminator
 } proc_img_t;
 
 

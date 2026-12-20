@@ -40,11 +40,33 @@ static const ldr_func_t ldr_table[LDR_COUNT] = {
 };
 
 
+// Returns the number of entries in the NULL-terminated pointer vector 'vec'.
+// 'vec' may be NULL, which counts as an empty vector.
+static errno_t _get_vector_count(const char* _Nullable const * _Nullable vec, size_t* _Nonnull pOutCount)
+{
+    size_t count = 0;
+
+    if (vec) {
+        while (vec[count]) {
+            // Every entry takes up at least 1 byte (its NUL)
+            if (count >= _ARG_MAX) {
+                return E2BIG;
+            }
+            count++;
+        }
+    }
+
+    *pOutCount = count;
+    return EOK;
+}
+
 // Calculates the size of the string array that will be used to store the 'argv'
 // strings. This includes the NUL marking the end of each string and the final
 // NUL entry that marks the end of the string array. Note this is not the argv[]
-// vector that points to the string. This is a separate thing.
-static errno_t _get_table_size(const char* const _Nullable tb[], ctx_table_t* _Nonnull ctb)
+// vector that points to the string. This is a separate thing. 'max_bytes' is
+// the maximum number of string bytes (incl. NULs) that the table may use.
+// 'tb' must be a kernel copy of the pointer vector because we read it twice.
+static errno_t _get_table_size(const char* const _Nullable tb[], ssize_t max_bytes, ctx_table_t* _Nonnull ctb)
 {
     ssize_t nbytes = 0;
     size_t count = 0;
@@ -54,7 +76,7 @@ static errno_t _get_table_size(const char* const _Nullable tb[], ctx_table_t* _N
         const ssize_t slen = strnlen_s(p, _ARG_STRLEN_MAX);
         const ssize_t entry_size = slen + 1;
 
-        if (p[slen] != '\0' || (nbytes + entry_size) > _ARG_MAX) {
+        if (p[slen] != '\0' || (nbytes + entry_size) > max_bytes) {
             return E2BIG;
         }
 
@@ -67,17 +89,41 @@ static errno_t _get_table_size(const char* const _Nullable tb[], ctx_table_t* _N
     return EOK;
 }
 
-static void _copyin_table(const char* tb[], const ctx_table_t* _Nonnull ctb)
+// Copies the strings of 'tb' into the string array of 'ctb' and builds the
+// vector that points to them. The strings may live in user space memory and
+// another vcpu of the calling process could change them after we've measured
+// them. So we never copy more bytes than _get_table_size() measured and we fail
+// with E2BIG if a string got longer. 'tb_strings_size' is updated to the actual
+// size in case a string got shorter.
+static errno_t _copyin_table(const char* const _Nullable tb[], ctx_table_t* _Nonnull ctb)
 {
     char** dst_tbv = ctb->tbv;
     char* p = ctb->tb_strings;
+    // End of the space for the strings. The last byte is reserved for the empty
+    // string that marks the end of the string array
+    const char* ep = ctb->tb_strings + ctb->tb_strings_size - 1;
 
     for (size_t i = 0; i < ctb->tbc; i++) {
+        const char* src = tb[i];
+
         dst_tbv[i] = p;
-        p = strcpy_x(p, tb[i]) + 1;
+        for (;;) {
+            if (p >= ep) {
+                return E2BIG;
+            }
+
+            const char ch = *src++;
+            *p++ = ch;
+            if (ch == '\0') {
+                break;
+            }
+        }
     }
-    *p = '\0';
+    *p++ = '\0';
     dst_tbv[ctb->tbc] = NULL;
+    ctb->tb_strings_size = p - ctb->tb_strings;
+
+    return EOK;
 }
 
 static void _copyin_aux_array(proc_aux_entry_t* _Nonnull aux, void* _Nonnull exec_hdr)
@@ -115,8 +161,9 @@ static errno_t _build_ctx(proc_img_t* _Nonnull pimg, const char* _Nullable argv[
     ctx_table_t dst_env;
     proc_aux_entry_t* aux_array;
 
-    try(_get_table_size(argv, &dst_argv));
-    try(_get_table_size(env, &dst_env));
+    // _ARG_MAX limits the arguments and the environment together
+    try(_get_table_size(argv, _ARG_MAX, &dst_argv));
+    try(_get_table_size(env, _ARG_MAX - (dst_argv.tb_strings_size - 1), &dst_env));
 
 #define AUX_ENTRY_COUNT 3
     proc_ctx_t* pctx = NULL;
@@ -134,8 +181,8 @@ static errno_t _build_ctx(proc_img_t* _Nonnull pimg, const char* _Nullable argv[
     dst_argv.tb_strings = (char*)aux_array + aux_size;
     dst_env.tb_strings = dst_argv.tb_strings + dst_argv.tb_strings_size;
 
-    _copyin_table(argv, &dst_argv);
-    _copyin_table(env, &dst_env);
+    try(_copyin_table(argv, &dst_argv));
+    try(_copyin_table(env, &dst_env));
     _copyin_aux_array(aux_array, pimg->base);
 
     pctx->argc = dst_argv.tbc;
@@ -161,37 +208,38 @@ errno_t proc_img_create(FileManagerRef _Nonnull fm, const char* _Nonnull path, c
     decl_try_err();
     proc_img_t* pimg = NULL;
     size_t argc = 0;
+    size_t envc = 0;
 
-    if (argv) {
-        while (argv[argc]) {
-            // Every argument takes up at least 1 byte (its NUL)
-            if (argc >= _ARG_MAX) {
-                throw(E2BIG);
-            }
-            argc++;
-        }
-    }
+    try(_get_vector_count(argv, &argc));
+    try(_get_vector_count(env, &envc));
 
     // argv_buf holds 2 slots for proc_img_replace_arg0(), a copy of argv and a
     // NULL terminator. Reserve at least one argv slot because
     // proc_img_replace_arg0() replaces argv[0] even if argv is empty and the
-    // NULL terminator has to survive this.
-    const size_t argv_buf_count = 2 + __max(argc, 1) + 1;
+    // NULL terminator has to survive this. A copy of env and its NULL
+    // terminator follow.
+    // We copy the pointer vectors because they may live in user space memory and
+    // another vcpu of the calling process could change them while we work with
+    // them. Note that all slots that we don't assign below are NULL.
+    const size_t argv_slot_count = 2 + __max(argc, 1) + 1;
+    const size_t argv_buf_count = argv_slot_count + envc + 1;
     const size_t img_size = sizeof(struct proc_img) + sizeof(const char*) * argv_buf_count;
 
     try(kalloc_cleared(img_size, (void**)&pimg));
 
     pimg->orig_path = path;
-    pimg->orig_argv = argv;
-    pimg->orig_env = env;
     pimg->fm = fm;
 
     AddressSpace_Init(&pimg->as);
-    
+
     for (size_t i = 0; i < argc; i++) {
         pimg->argv_buf[2 + i] = argv[i];
     }
+    for (size_t i = 0; i < envc; i++) {
+        pimg->argv_buf[argv_slot_count + i] = env[i];
+    }
     pimg->orig_argv = &pimg->argv_buf[2];
+    pimg->orig_env = &pimg->argv_buf[argv_slot_count];
 
 catch:
     *pOutImg = pimg;
