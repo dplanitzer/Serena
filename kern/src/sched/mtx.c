@@ -69,7 +69,5 @@ void mtx_wake(mtx_t* _Nullable self)
 errno_t mtx_wake_then_wait(mtx_t* _Nullable self, struct waitqueue* _Nonnull wq, ticks_t deadline)
 {
     wq_wakeup_np(&self->wq, WAKEUP_ALL | WAKEUP_NO_IMMED_CSW, 0);
-    wq_wait_np(wq, deadline);
-
-    return EOK;
+    return wq_wait_np(wq, deadline);
 }

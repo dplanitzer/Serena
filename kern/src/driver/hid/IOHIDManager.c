@@ -450,9 +450,10 @@ errno_t IOHIDManager_GetNextEvent(IOHIDManagerRef _Nonnull self, const nanotime_
             break;
         }
 
-        // Give up if the caller's timeout has expired. We check this ourselves
-        // after every wakeup instead of relying on cnd_timedwait() returning
-        // ETIMEDOUT.
+        // Give up if the caller's timeout has expired. Note that we can not
+        // rely on cnd_timedwait() returning ETIMEDOUT for this: the wait below
+        // may end at the key repeat deadline, which comes before the caller's
+        // timeout, and a zero timeout must not wait at all.
         nanotime_t now;
 
         clock_gettime(g_mono_clock, &now);
@@ -469,6 +470,8 @@ errno_t IOHIDManager_GetNextEvent(IOHIDManagerRef _Nonnull self, const nanotime_
         }
 
 
+        // A timeout means that we should re-evaluate the key repeat state and
+        // the caller's timeout
         err = cnd_timedwait(&self->evqCnd, &self->mtx, &deadline);
         if (err == ETIMEDOUT) {
             err = EOK;

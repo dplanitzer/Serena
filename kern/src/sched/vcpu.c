@@ -78,6 +78,7 @@ void vcpu_reset_np(vcpu_t _Nonnull self, const vcpu_policy_t* _Nonnull policy, i
     self->udata = 0;
     self->uerrno = 0;
     self->pending_sigs = 0;
+    self->wait_sigs = 0;
     self->excpt_handler = (excpt_handler_t){0};
     self->excpt_state = (cpu_excpt_state_t){0};
     self->excpt_sa = NULL;

@@ -147,6 +147,7 @@ errno_t vcpu_sigwait(waitqueue_t _Nonnull wq, const sigset_t* _Nonnull set, int 
 
         vp->wait_sigs = awaiting_sigs;
         err = wq_wait_np(wq, deadline);
+        vp->wait_sigs = 0;
         if (err != EOK) {
             break;
         }
