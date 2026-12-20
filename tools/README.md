@@ -2,17 +2,30 @@
 
 This folder contains the sources for tools that are needed to build Serena OS from scratch on a host system like Windows, macOS or Linux. All tools can be built on Windows, macOS and Linux.
 
-Invoke the make file in this directory to build all tools. You will then be able to find the compiled executables in the `build/tools` folder.
+Build the tools with CMake and Ninja from inside this directory. You will then be able to find the compiled executables in the `build/tools` folder.
 
 The following sections explain the purpose of each tool.
 
 ## Building the Tools
 
-Use the Makefile in the Tools folder to build all of the tools in a single step. The makefile automatically selects the right platform-specific makefile for the host system: `Makefile-windows` on Windows and `Makefile-posix` on macOS and Linux.
+The tools are built with CMake (3.21 or newer) and Ninja. Run these two commands in the `tools` folder to configure and build all of the tools in a single step:
 
-On Windows the makefile assumes that you have the Microsoft Visual Studio C/C++ development tools installed and it must be invoked from a Terminal app MSVC Developer Command Prompt. On macOS and Linux the tools are built with the gcc command (which is provided by clang on macOS).
+```
+cmake --preset release
+cmake --build --preset release
+```
 
-You can build individual tools by passing the name of the tool (as it appears in the sections below) to the make utility.
+Use the `debug` preset instead of `release` to build the tools without optimizations and with debug information. The intermediate build files go into `build/tools/release` (or `build/tools/debug`) and the executables go into `build/tools` in both cases.
+
+On Windows CMake uses the Microsoft Visual Studio C/C++ compiler and the commands must be invoked from a MSVC Developer Command Prompt. On macOS and Linux the tools are built with the system C compiler (clang on macOS, usually gcc on Linux).
+
+You can build an individual tool by passing its name (as it appears in the sections below) as the target:
+
+```
+cmake --build --preset release --target diskimage
+```
+
+Use the `clean` target to remove all build products.
 
 ## Libtool
 

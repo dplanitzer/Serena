@@ -34,7 +34,7 @@ Serena is an operating system for vintage hardware like the Commodore Amiga. It 
 
 ## Building
 
-1. Build the host tools first: run GNU make in `tools/` (`tools/Makefile` dispatches to `Makefile-windows` (MSVC, run from a Developer Command Prompt) or `Makefile-posix` (macOS/Linux)). Output goes to `build/tools`. This build step is usually only needed once since the tool binaries are persistently stored in the `build/tools` folder. Rebuilding the build tools is only needed if the whole `build` folder is deleted.
+1. Build the host tools first: in `tools/` run `cmake --preset release` and `cmake --build --preset release` (CMake + Ninja, `tools/CMakeLists.txt` and `tools/CMakePresets.json`; on Windows MSVC from a Developer Command Prompt, on macOS/Linux the system C compiler). Intermediate files go to `build/tools/release` (or `build/tools/debug`), executables go to `build/tools`. This build step is usually only needed once since the tool binaries are persistently stored in the `build/tools` folder. Rebuilding the build tools is only needed if the whole `build` folder is deleted.
 2. Build the OS: run GNU make with the `all` target in the project root. This builds libsc/libc and the other libraries, the kernel (`build/product/kernel.bin`), the ROM (`build/product/Serena.rom`), all commands and demos, and the boot disk image (`build/product/boot_disk.adf`).
 
 All intermediate compilation files for the OS (e.g. object files produced by the C compiler or assembler) go into the `build/objs` directory. The final binaries, SDK and disk image files go into the `build/product` directory.
