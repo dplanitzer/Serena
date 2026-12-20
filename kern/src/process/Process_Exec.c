@@ -29,6 +29,9 @@ errno_t Process_Exec(ProcessRef _Nonnull self, const char* _Nonnull execPath, co
     proc_img_t* pimg = NULL;
     vcpu_t vcpu_to_resume = NULL;
     bool isExecing = false;
+    bool hasFmSnapshot = false;
+    bool doCloseOnExec = false;
+    FileManager fm_snapshot;
 
     if (*execPath == '\0') {
         return EINVAL;
@@ -58,13 +61,27 @@ errno_t Process_Exec(ProcessRef _Nonnull self, const char* _Nonnull execPath, co
         isExecing = true;
     }
 
-    
-    // Create the new exec image
-    try(proc_img_create(&self->fm, execPath, argv, env, &pimg));
 
+    // Load the executable without holding our lock because this does disk I/O
+    // and anyone who wants to send us a signal or look at us would have to wait
+    // for it. Other vcpus may change our file manager state meanwhile (e.g.
+    // the working directory). So we load through a snapshot of it.
+    FileManager_Init(&fm_snapshot, self->fm.fileHierarchy, self->fm.ruid, self->fm.rgid, self->fm.rootDirectory, self->fm.workingDirectory, self->fm.umask);
+    hasFmSnapshot = true;
+    mtx_unlock(&self->mtx);
 
-    // Load the executable
-    try(proc_img_load(pimg));
+    err = proc_img_create(&fm_snapshot, execPath, argv, env, &pimg);
+    if (err == EOK) {
+        err = proc_img_load(pimg);
+    }
+
+    mtx_lock(&self->mtx);
+    throw_iferr(err);
+
+    if (_proc_is_terminating(self)) {
+        // Termination was triggered while we were loading
+        throw(ECANCELED);
+    }
 
 
     if (self->ctx_base == NULL) {
@@ -105,7 +122,11 @@ errno_t Process_Exec(ProcessRef _Nonnull self, const char* _Nonnull execPath, co
         }
 
         _proc_destroy_sigroutes_except_for_vcpuid(self, me_vp->id);
-        HandlerTable_CloseHandlersOnExec(&self->HandlerTable);
+
+        // Closing the handlers may take a while. We do it after we've dropped
+        // our lock. All other vcpus are gone and no new one can be acquired
+        // until we're done. Thus nobody can use the handlers meanwhile.
+        doCloseOnExec = true;
 
 
         // Reset our user stack so that we'll start executing the new process
@@ -148,16 +169,30 @@ errno_t Process_Exec(ProcessRef _Nonnull self, const char* _Nonnull execPath, co
 
 
 catch:
-    if (isExecing) {
-        self->flags &= ~PROC_FLAG_EXECING;
-    }
-    proc_img_destroy(pimg);
-
     if (err == EOK && self->run_state == PROC_STATE_RUNNING && vcpu_to_resume) {
         vcpu_resume(vcpu_to_resume, false);
     }
 
     mtx_unlock(&self->mtx);
+
+
+    // Everything below may do I/O and thus runs without holding our lock
+    if (doCloseOnExec) {
+        HandlerTable_CloseHandlersOnExec(&self->HandlerTable);
+    }
+    proc_img_destroy(pimg);
+    if (hasFmSnapshot) {
+        FileManager_Deinit(&fm_snapshot);
+    }
+
+
+    // Allow other execs and vcpu acquisitions again. This is done last so that
+    // no vcpu can be acquired while we're still closing handlers
+    if (isExecing) {
+        mtx_lock(&self->mtx);
+        self->flags &= ~PROC_FLAG_EXECING;
+        mtx_unlock(&self->mtx);
+    }
 
     return err;
 }
