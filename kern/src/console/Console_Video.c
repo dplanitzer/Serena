@@ -168,34 +168,44 @@ void Console_SetBackgroundColor_Locked(ConsoleRef _Nonnull self, Color color)
 }
 
 
+// Runs on the console dispatch queue every blink interval once the blink timer
+// is armed. Only blinks the cursor if it is visible and blinking is enabled.
+// Visibility changes are handled by Console_UpdateCursorVisuals_Locked().
 static void Console_OnTextCursorBlink(CursorTimer* _Nonnull timer)
 {
     ConsoleRef self = timer->console;
 
     mtx_lock(&self->mtx);
-    self->flags.isTextCursorOn = !self->flags.isTextCursorOn;
+    if (self->flags.isTextCursorVisible && self->flags.isTextCursorBlinkerEnabled) {
+        if (self->flags.isTextCursorBlinkSkip) {
+            // A write happened since the last tick: keep the cursor on
+            self->flags.isTextCursorBlinkSkip = false;
+        }
+        else {
+            self->flags.isTextCursorOn = !self->flags.isTextCursorOn;
 
-    void* ip = self->cmdbuf.addr;
-    ip = gdCmdShowSprite(ip, self->textCursorSpriteId, self->flags.isTextCursorOn);
-    ip = gdCmdEnd(ip);
+            void* ip = self->cmdbuf.addr;
+            ip = gdCmdShowSprite(ip, self->textCursorSpriteId, self->flags.isTextCursorOn);
+            ip = gdCmdEnd(ip);
 
-    IOGraphicsDriver_SubmitCommandBuffer(self->drv, GD_SPRITE_QUEUE, self->cmdbuf.id);
+            IOGraphicsDriver_SubmitCommandBuffer(self->drv, GD_SPRITE_QUEUE, self->cmdbuf.id);
+        }
+    }
     mtx_unlock(&self->mtx);
 }
 
 
 // Invoked at the end of a write():
 // - show/hide text cursor based on current visibility state
-// - cancel/start text cursor blink timer based on whether blinking cursor is enabled or disabled
-// - make sure the text cursor is visible if it is supposed to be visible 
+// - make sure the text cursor is on (and stays on for at least one blink
+//   interval) if it is supposed to be visible
+// - arm the text cursor blink timer if it isn't armed yet
+// Note that the blink timer is never cancelled and re-armed here: a cancel
+// while the blink callback waits for the console lock would make the re-arm
+// fail with EBUSY and the cursor would stop blinking.
 void Console_UpdateCursorVisuals_Locked(ConsoleRef _Nonnull self)
 {
     void* ip = NULL;
-
-    if (self->flags.isTextCursorBlinkerActive) {
-        self->flags.isTextCursorBlinkerActive = false;
-        kdispatch_cancel_item(self->dq, &self->textCursorTimer.item);
-    }
 
     if (self->flags.isTextCursorVisible) {
         ip = gdCmdMoveSprite(self->cmdbuf.addr, self->textCursorSpriteId, self->x * self->characterWidth, self->y * self->lineHeight);
@@ -204,11 +214,14 @@ void Console_UpdateCursorVisuals_Locked(ConsoleRef _Nonnull self)
             self->flags.isTextCursorOn = true;
             ip = gdCmdShowSprite(ip, self->textCursorSpriteId, true);
         }
+        self->flags.isTextCursorBlinkSkip = true;
 
 
-        if (self->flags.isTextCursorBlinkerEnabled) {
-            self->flags.isTextCursorBlinkerActive = true;
-            kdispatch_item_repeating(self->dq, 0, &self->textCursorTimer.blinkInterval, &self->textCursorTimer.blinkInterval, &self->textCursorTimer.item);
+        if (self->flags.isTextCursorBlinkerEnabled && !self->flags.isTextCursorBlinkerActive) {
+            // Tried again on the next write if this fails
+            if (kdispatch_item_repeating(self->dq, 0, &self->textCursorTimer.blinkInterval, &self->textCursorTimer.blinkInterval, &self->textCursorTimer.item) == EOK) {
+                self->flags.isTextCursorBlinkerActive = true;
+            }
         }
     }
     else if (self->flags.isTextCursorOn) {

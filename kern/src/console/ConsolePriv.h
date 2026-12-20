@@ -216,7 +216,8 @@ final_class_ivars(Console, Object,
         unsigned int    isTextCursorBlinkerEnabled:1;   // true if the text cursor should blink. Visibility is a separate state
         unsigned int    isTextCursorVisible:1;          // global text cursor visibility switch
         unsigned int    isTextCursorOn:1;               // true if text cursor blinking mode is/was enabled and the cursor is currently turned on
-        unsigned int    isTextCursorBlinkerActive:1;    // true if text cursor blinking mode is/was enabled and the text cursor blinking timer is currently active
+        unsigned int    isTextCursorBlinkerActive:1;    // true if the text cursor blink timer is armed. It stays armed until Console_DeinitVideo()
+        unsigned int    isTextCursorBlinkSkip:1;        // true if the next blink timer tick should not toggle the cursor because a write happened
 
         unsigned int    isReaderActive:1;       // true while a Console_Read() is in progress. Readers are serialized since a read drops 'mtx' while it waits for input
 
