@@ -44,7 +44,7 @@ typedef uint32_t    pop_word_t;
 
 
 #define SCHED_PRI_FROM_QOS(__qos_grade, __qos_pri) \
-(((__qos_grade) - 1) << VCPU_PRI_SHIFT) + (__qos_pri) - VCPU_PRI_LOWEST
+((((__qos_grade) - 1) << VCPU_PRI_SHIFT) + (__qos_pri) - VCPU_PRI_LOWEST)
 
 #define SCHED_QOS_GRADE(__sched_pri) \
 (((__sched_pri) >> VCPU_PRI_SHIFT) + 1)
@@ -71,10 +71,10 @@ typedef struct ready_queue {
 } ready_queue_t;
 
 #define sched_rq_mark_populated(__rq, __pri) \
-(__rq)->populated[(__pri) >> SCHED_POP_SHIFT] |= (1 << ((__pri) & SCHED_POP_MASK))
+(__rq)->populated[(__pri) >> SCHED_POP_SHIFT] |= ((pop_word_t)1 << ((__pri) & SCHED_POP_MASK))
 
 #define sched_rq_clear_populated(__rq, __pri) \
-(__rq)->populated[(__pri) >> SCHED_POP_SHIFT] &= ~(1 << ((__pri) & SCHED_POP_MASK))
+(__rq)->populated[(__pri) >> SCHED_POP_SHIFT] &= ~((pop_word_t)1 << ((__pri) & SCHED_POP_MASK))
 
 
 

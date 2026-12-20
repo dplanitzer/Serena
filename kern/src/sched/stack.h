@@ -24,7 +24,7 @@ typedef struct stk {
 extern void stk_init(stk_t* _Nonnull self);
 extern void stk_destroy(stk_t* _Nullable self);
 
-extern errno_t stk_setmaxsize(stk_t* _Nullable self, size_t size);
+extern errno_t stk_setmaxsize(stk_t* _Nonnull self, size_t size);
 
 #define stk_getinitialsp(__self) \
 ((uintptr_t)((size_t)((__self)->base + (__self)->size)))

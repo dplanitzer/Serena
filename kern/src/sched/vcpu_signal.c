@@ -17,7 +17,7 @@
 #include <process/ProcessPriv.h>
 
 
-// Signals, canceling, urgents and system calls
+// Signals, aborts, urgents and system calls
 //
 // SIGSET_URGENTS defines the set of signals that require urgent attention from
 // a vcpu. Note that this signal interrupts a vcpu if it is executing in user
@@ -31,14 +31,14 @@
 // and left pending while the system call is doing its work.
 //
 // A vcpu uses the vcpu_sigwait() call to wait for signals. These blocking calls
-// are cancelable by default. This means that they will return with an ECANCELED
-// error if one of the signals in the SIGSET_CANCELING is pending. This behavior
-// can be turned off by passing the SIGWAIT_NOABORT flag. Note however that
-// this flag should not be used lightly and only in circumstances that
-// absolutely require that a wait ignores canceling signals since this also
-// means that sigwait() will ignore a pending SIG_FORCE_QUIT signal.
+// are abortable by default. This means that they will return with an EABORTED
+// error if one of the signals in SIGSET_ABORTS is pending. This behavior can be
+// turned off by passing the SIGWAIT_NOABORT flag. Note however that this flag
+// should not be used lightly and only in circumstances that absolutely require
+// that a wait ignores aborting signals since this also means that sigwait()
+// will ignore a pending SIG_FORCE_QUIT signal.
 //
-// Note that all canceling and urgent signals are sticky signals (see SIGSET_STICKY).
+// Note that all aborting and urgent signals are sticky signals (see SIGSET_STICKY).
 // They are sticky in the sense that they remain pending for the full duration of
 // a system call. They are only consumed once vcpu_syscall_epilog() is invoked at
 // the very end of a system call.
@@ -96,11 +96,9 @@ static int _get_highest_pri_sig(sigset_t set)
 {
     int signo = 0;
 
-    for (int i = SIG_MIN-1; i < SIG_MAX; i++) {
-        const sigset_t sigbit = set & (1 << i);
-            
-        if (sigbit) {
-            signo = i + 1;
+    for (int i = SIG_MIN; i <= SIG_MAX; i++) {
+        if ((set & sig_bit(i)) != 0) {
+            signo = i;
             break;
         }
     }

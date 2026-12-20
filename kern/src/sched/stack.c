@@ -8,6 +8,7 @@
 
 #include "stack.h"
 #include <limits.h>
+#include <stdint.h>
 #include <hal/cpu.h>
 #include <kern/kalloc.h>
 #include <kern/kernlib.h>
@@ -34,12 +35,18 @@ void stk_destroy(stk_t* _Nullable self)
 }
 
 // Sets the size of the execution stack to the given size. Does not attempt to preserve
-// the content of the existing stack.
-errno_t stk_setmaxsize(stk_t* _Nullable self, size_t size)
+// the content of the existing stack. Returns ENOMEM if 'size' is too big.
+errno_t stk_setmaxsize(stk_t* _Nonnull self, size_t size)
 {
     decl_try_err();
+
+    // Rounding 'size' up to the stack alignment must not overflow
+    if (size > SIZE_MAX - (STACK_ALIGNMENT - 1)) {
+        return ENOMEM;
+    }
+
     const size_t newSize = (size > 0) ? __Ceil_PowerOf2(size, STACK_ALIGNMENT) : 0;
-    
+
     if (self->size != newSize) {
         void* nsp = NULL;
 

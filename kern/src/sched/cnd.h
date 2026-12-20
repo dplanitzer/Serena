@@ -13,7 +13,8 @@
 #include <sched/waitqueue.h>
 
 
-// Note: Interruptable
+// A condition variable. See cnd_wait_abortable() and cnd_timedwait_abortable()
+// for waits that are interrupted by aborting signals.
 typedef struct cnd {
     struct waitqueue    wq;
 } cnd_t;

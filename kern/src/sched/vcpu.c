@@ -528,13 +528,7 @@ errno_t vcpu_set_state(vcpu_t _Nonnull self, int flavor, const vcpu_state_ref _N
 errno_t vcpu_info(vcpu_t _Nonnull self, int flavor, vcpu_info_ref _Nonnull info)
 {
     decl_try_err();
-    const bool is_running = (self == vcpu_current()) ? true : false;
-    int sps;
-
-    // Must be suspended if we are not the running vcpu
-    if (!is_running) {
-        sps = preempt_disable();
-    }
+    const int sps = preempt_disable();
 
     switch (flavor) {
         case VCPU_INFO_STACK: {
@@ -553,7 +547,6 @@ errno_t vcpu_info(vcpu_t _Nonnull self, int flavor, vcpu_info_ref _Nonnull info)
         case VCPU_INFO_SCHEDULING: {
             vcpu_scheduling_info_t* ip = info;
 
-            const int sps = preempt_disable();
             // Return VCPU_STATE_SUSPENDED if the suspended count is > 0 because
             // the true vcpu state can be any of suspended, waiting or even running
             // while the suspension count > 0. I.e. You call vcpu_suspend() on a
@@ -574,7 +567,6 @@ errno_t vcpu_info(vcpu_t _Nonnull self, int flavor, vcpu_info_ref _Nonnull info)
             if (self->priority_boost > 0)   ip->flags |= VCPU_HAS_PRIORITY_BOOST;
             if (self->quantum_boost > 0)    ip->flags |= VCPU_HAS_QUANTUM_BOOST;
             if (self->priority_penalty > 0) ip->flags |= VCPU_HAS_PRIORITY_PENALTY;
-            preempt_restore(sps);
             break;
         }
 
@@ -601,16 +593,14 @@ errno_t vcpu_info(vcpu_t _Nonnull self, int flavor, vcpu_info_ref _Nonnull info)
             break;
     }
 
-    if (!is_running) {
-        preempt_restore(sps);
-    }
+    preempt_restore(sps);
 
     return err;
 }
 
 errno_t vcpu_set_excpt_handler(vcpu_t _Nonnull self, const excpt_handler_t* _Nullable handler, excpt_handler_t* _Nullable old_handler)
 {
-    if (handler->func == NULL) {
+    if (handler == NULL || handler->func == NULL) {
         return EINVAL;
     }
 

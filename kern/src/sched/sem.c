@@ -33,7 +33,7 @@ errno_t sem_on_wait(sem_t* _Nonnull self, const nanotime_t* _Nullable wtp)
 
 // Invoked by sem_post().
 // @Entry Condition: preemption disabled
-void sem_wakeup(sem_t* _Nullable self)
+void sem_wakeup(sem_t* _Nonnull self)
 {
     wq_wakeup_np(&self->wq, WAKEUP_ONE, 0);
 }

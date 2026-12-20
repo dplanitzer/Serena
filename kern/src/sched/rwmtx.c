@@ -54,10 +54,7 @@ static errno_t _rwmtx_rdlock_slow(rwmtx_t* _Nonnull self)
     return err;
 }
 
-// Blocks the caller until the lock can be taken successfully in shared mode. If
-// the lock was initialized with the kLockOption_InterruptibleLock option, then
-// this function may be interrupted by another VP and it returns ECANCELED if this
-// happens.
+// Blocks the caller until the lock can be taken successfully in shared mode.
 errno_t rwmtx_rdlock(rwmtx_t* _Nonnull self)
 {
     decl_try_err();
@@ -110,9 +107,6 @@ static errno_t _rwmtx_wrlock_slow(rwmtx_t* _Nonnull self)
 }
 
 // Blocks the caller until the lock can be taken successfully in exclusive mode.
-// If the lock was initialized with the kLockOption_InterruptibleLock option,
-// then this function may be interrupted by another VP and it returns ECANCELED if
-// this happens.
 errno_t rwmtx_wrlock(rwmtx_t* _Nonnull self)
 {
     decl_try_err();

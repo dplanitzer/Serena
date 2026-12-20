@@ -216,8 +216,7 @@ void wq_wakeup_vcpu_np(waitqueue_t _Nonnull self, vcpu_t _Nonnull vp, int flags,
     }
 
 
-    // Make the VP ready and move it to the front of its ready queue if it
-    // didn't use all of its quantum before blocking
+    // Make the VP ready and add it to the end of its ready queue
     sched_set_ready(g_sched, vp, true);
     
 

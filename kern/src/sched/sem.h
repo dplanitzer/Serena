@@ -15,7 +15,7 @@
 
 
 // A (counting) semaphore
-// Note: Interruptable
+// Note: waits are not interrupted by aborting signals
 typedef struct sem {
     volatile int        value;
     struct waitqueue    wq;
