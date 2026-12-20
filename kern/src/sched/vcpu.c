@@ -107,9 +107,9 @@ static void _vcpu_reset_penalties_and_boosts_np(vcpu_t _Nonnull self)
 
 static int8_t _vcpu_effective_quantum_length_np(vcpu_t _Nonnull self)
 {
-    register const int8_t qos_class = SCHED_QOS_GRADE(self->cur_priority);
-    register const int8_t base_len = g_quantum_base_length[qos_class];
-    register const int8_t max_len = g_quantum_max_length[qos_class];
+    register const int8_t qos_idx = SCHED_QOS_GRADE(self->cur_priority) - VCPU_QOS_BACKGROUND;
+    register const int8_t base_len = g_quantum_base_length[qos_idx];
+    register const int8_t max_len = g_quantum_max_length[qos_idx];
 
     return __min(base_len + self->quantum_boost, max_len);
 }
@@ -566,7 +566,7 @@ errno_t vcpu_info(vcpu_t _Nonnull self, int flavor, vcpu_info_ref _Nonnull info)
             ip->base_qos.priority = SCHED_QOS_PRI(self->base_priority);
             ip->cur_qos.grade = SCHED_QOS_GRADE(self->cur_priority);
             ip->cur_qos.priority = SCHED_QOS_PRI(self->cur_priority);
-            ip->base_quantum_length = g_quantum_base_length[ip->base_qos.grade];
+            ip->base_quantum_length = g_quantum_base_length[ip->base_qos.grade - VCPU_QOS_BACKGROUND];
             ip->cur_quantum_length = _vcpu_effective_quantum_length_np(self);
             ip->flags = 0;
                 

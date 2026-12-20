@@ -27,19 +27,20 @@ sched_t                 g_sched;
 static struct waitqueue g_sched_wq;     // The scheduler VP waits on this queue
 
 // Note that a quantum tick is 16.667ms
+// The quantum tables are indexed by (QoS grade - VCPU_QOS_BACKGROUND)
 const int8_t g_quantum_base_length[VCPU_QOS_COUNT] = {
-    SCHED_QUANTUM(1),       /* Realtime */
-    SCHED_QUANTUM(2),       /* Urgent */
-    SCHED_QUANTUM(4),       /* Interactive */
+    SCHED_QUANTUM(12),      /* Background */
     SCHED_QUANTUM(8),       /* Utility */
-    SCHED_QUANTUM(12)       /* Background */
+    SCHED_QUANTUM(4),       /* Interactive */
+    SCHED_QUANTUM(2),       /* Urgent */
+    SCHED_QUANTUM(1)        /* Realtime */
 };
 const int8_t g_quantum_max_length[VCPU_QOS_COUNT] = {
-    SCHED_QUANTUM(2),       /* Realtime */
-    SCHED_QUANTUM(3),       /* Urgent */
-    SCHED_QUANTUM(6),       /* Interactive */
+    SCHED_QUANTUM(14),      /* Background */
     SCHED_QUANTUM(10),      /* Utility */
-    SCHED_QUANTUM(14)       /* Background */
+    SCHED_QUANTUM(6),       /* Interactive */
+    SCHED_QUANTUM(3),       /* Urgent */
+    SCHED_QUANTUM(2)        /* Realtime */
 };
 
 
