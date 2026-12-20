@@ -323,6 +323,7 @@ void Console_ClearLine_Locked(ConsoleRef _Nonnull self, int y, ClearLineMode mod
 
 void Console_SaveCursorState_Locked(ConsoleRef _Nonnull self)
 {
+    self->savedCursorState.gl = self->gl;
     self->savedCursorState.x = self->x;
     self->savedCursorState.y = self->y;
     self->savedCursorState.foregroundColor = self->foregroundColor;
@@ -332,6 +333,8 @@ void Console_SaveCursorState_Locked(ConsoleRef _Nonnull self)
 
 void Console_RestoreCursorState_Locked(ConsoleRef _Nonnull self)
 {
+    self->gl = self->savedCursorState.gl;
+    self->gl_ss23 = -1;
     self->characterRendition = self->savedCursorState.characterRendition;
     Console_SetForegroundColor_Locked(self, self->savedCursorState.foregroundColor);
     Console_SetBackgroundColor_Locked(self, self->savedCursorState.backgroundColor);
@@ -731,10 +734,10 @@ static void Console_ProcessChar_Locked(ConsoleRef _Nonnull self, uint32_t ch)
 // the replacement character.
 static void Console_WriteBytes_Locked(ConsoleRef _Nonnull self, const unsigned char* _Nonnull pChars, ssize_t nBytes)
 {
-    const unsigned char* pCharsEnd = pChars + nBytes;
-
-    while (pChars < pCharsEnd) {
-        const unsigned char by = *pChars++;
+    // Index based so that a buffer at the end of the address space can't make
+    // an end pointer wrap around
+    for (ssize_t i = 0; i < nBytes; i++) {
+        const unsigned char by = pChars[i];
 
         // Fast path for ASCII
         if (by < 0x80 && __utf8_state_isinitial(&self->utf8)) {

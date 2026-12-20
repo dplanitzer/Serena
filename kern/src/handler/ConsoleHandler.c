@@ -48,7 +48,10 @@ errno_t ConsoleHandler_control(struct ConsoleHandler* _Nonnull self, int cmd, va
             }
 
             con_screen_t* scr = va_arg(ap, con_screen_t*);
-            
+
+            if (scr == NULL) {
+                return EINVAL;
+            }
             Console_GetScreenSize(gConsole, scr);
             return EOK;
         }
@@ -59,7 +62,10 @@ errno_t ConsoleHandler_control(struct ConsoleHandler* _Nonnull self, int cmd, va
             }
 
             con_cursor_t* crsr = va_arg(ap, con_cursor_t*);
-            
+
+            if (crsr == NULL) {
+                return EINVAL;
+            }
             Console_GetCursorPosition(gConsole, crsr);
             return EOK;
         }

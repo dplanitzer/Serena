@@ -134,7 +134,7 @@ static void Console_VT52_ESC_Locked(ConsoleRef _Nonnull self, unsigned char ch)
             const int x = self->vtparser.vt52.params[1] - 040;
 
             // Y and X are treated differently. See: <https://vt100.net/dec/ek-vt5x-op-001.pdf>
-            if (y >= self->bounds.top && y <= self->bounds.bottom) {
+            if (y >= self->bounds.top && y < self->bounds.bottom) {
                 Console_MoveCursorTo_Locked(self, x, y);
             }
         }

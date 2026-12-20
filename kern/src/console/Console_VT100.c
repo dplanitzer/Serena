@@ -578,7 +578,10 @@ static void Console_VT100_ESC_Locked(ConsoleRef _Nonnull self, unsigned char ch)
             break;
 
         case 'c':   // ANSI: RIS
+            // Resets the modes, attributes, character sets and tab stops, then
+            // clears the screen and homes the cursor
             Console_ResetState_Locked(self);
+            Console_ClearScreen_Locked(self, kClearScreenMode_WholeAndScrollback);
             break;
 
         default:
