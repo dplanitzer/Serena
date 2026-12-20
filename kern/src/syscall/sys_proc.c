@@ -158,22 +158,12 @@ SYSCALL_4(proc_property, pid_t pid, int flavor, char* _Nonnull buf, size_t bufSi
 
 SYSCALL_1(proc_setcwd, const char* _Nonnull path)
 {
-    ProcessRef pp = vp->proc;
-
-    mtx_lock(&pp->mtx);
-    const errno_t err = FileManager_SetWorkingDirectoryPath(&pp->fm, pa->path);
-    mtx_unlock(&pp->mtx);
-    return err;
+    return Process_SetWorkingDirectoryPath(vp->proc, pa->path);
 }
 
 SYSCALL_1(proc_setumask, fs_perms_t umask)
 {
-    ProcessRef pp = vp->proc;
-
-    mtx_lock(&pp->mtx);
-    FileManager_SetUMask(&pp->fm, pa->umask);
-    mtx_unlock(&pp->mtx);
-    
+    Process_SetUMask(vp->proc, pa->umask);
     return EOK;
 }
 
@@ -212,7 +202,7 @@ SYSCALL_3(proc_setschedparam, pid_t pid, int type, int* _Nonnull param)
         ProcessRef the_pp = ProcessManager_CopyProcessForPid(gProcessManager, pa->pid);
 
         if (the_pp) {
-            err = perm_check_proc_control(FileManager_GetRealUserId(&pp->fm), Process_GetId(the_pp), FileManager_GetRealUserId(&the_pp->fm));
+            err = perm_check_proc_control(Process_GetUserId(pp), Process_GetId(the_pp), Process_GetUserId(the_pp));
             if (err == EOK) {
                 err = Process_SetSchedParam(the_pp, pa->type, pa->param);
             }

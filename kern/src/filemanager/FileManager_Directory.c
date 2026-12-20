@@ -12,10 +12,14 @@
 #include <kpi/fd.h>
 
 
-static errno_t _FileManager_SetDirectoryPath(FileManagerRef _Nonnull self, const char* _Nonnull path, InodeRef _Nonnull * _Nonnull pDirToAssign)
+// Looks up the directory at 'path' and returns it with an acquired reference
+// if the caller has search permission for it.
+errno_t FileManager_AcquireDirectoryForPath(FileManagerRef _Nonnull self, const char* _Nonnull path, InodeRef _Nullable * _Nonnull pOutDir)
 {
     decl_try_err();
     ResolvedPath r;
+
+    *pOutDir = NULL;
 
     // Get the inode that represents the new directory
     try(FileHierarchy_AcquireNodeForPath(self->fileHierarchy, kPathResolution_Target, path, self->rootDirectory, self->workingDirectory, self->ruid, self->rgid, &r));
@@ -34,9 +38,7 @@ static errno_t _FileManager_SetDirectoryPath(FileManagerRef _Nonnull self, const
 
 
     if (err == EOK) {
-        // Remember the new inode as our new directory
-        Inode_Relinquish(*pDirToAssign);
-        *pDirToAssign = r.inode;
+        *pOutDir = r.inode;
         r.inode = NULL;
     }
 
@@ -45,26 +47,11 @@ catch:
     return err;
 }
 
-// Sets the receiver's root directory to the given path. Note that the path must
-// point to a directory that is a child or the current root directory of the
-// process. The current working directory is moved to the new root directory if
-// it is not inside the new root directory.
-errno_t FileManager_SetRootDirectoryPath(FileManagerRef _Nonnull self, const char* _Nonnull path)
+// Returns true if the receiver's working directory is the directory 'dir' or
+// inside of it.
+bool FileManager_IsWorkingDirectoryInside(FileManagerRef _Nonnull self, InodeRef _Nonnull dir)
 {
-    const errno_t err = _FileManager_SetDirectoryPath(self, path, &self->rootDirectory);
-
-    if (err == EOK && !FileHierarchy_IsDescendantOf(self->fileHierarchy, self->workingDirectory, self->rootDirectory)) {
-        Inode_Relinquish(self->workingDirectory);
-        self->workingDirectory = Inode_Reacquire(self->rootDirectory);
-    }
-
-    return err;
-}
-
-// Sets the receiver's current working directory to the given path.
-errno_t FileManager_SetWorkingDirectoryPath(FileManagerRef _Nonnull self, const char* _Nonnull path)
-{
-    return _FileManager_SetDirectoryPath(self, path, &self->workingDirectory);
+    return FileHierarchy_IsDescendantOf(self->fileHierarchy, self->workingDirectory, dir);
 }
 
 // Returns the current working directory in the form of a path. The path is

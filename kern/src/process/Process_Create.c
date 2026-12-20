@@ -14,13 +14,10 @@
 #include <kpi/uid.h>
 
 
-void Process_Init(ProcessRef _Nonnull self, ProcessRef _Locked _Nullable parent, bool isUser, FileHierarchyRef _Nonnull fh, InodeRef _Nonnull pRootDir, InodeRef _Nonnull pWorkingDir)
+void Process_Init(ProcessRef _Nonnull self, ProcessRef _Locked _Nullable parent, bool isUser, FileHierarchyRef _Nonnull fh, InodeRef _Nonnull pRootDir, InodeRef _Nonnull pWorkingDir, uid_t uid, gid_t gid, fs_perms_t umask)
 {
-    uid_t uid;
-    gid_t gid;
-    fs_perms_t umask;
-
     mtx_init(&self->mtx);
+    mtx_init(&self->fs_mtx);
     AddressSpace_Init(&self->addr_space);
 
     self->retainCount = RC_INIT;
@@ -39,20 +36,12 @@ void Process_Init(ProcessRef _Nonnull self, ProcessRef _Locked _Nullable parent,
         self->ppid = parent->pid;
         self->pgrp = parent->pgrp;
         self->sid = parent->sid;
-
-        uid = parent->fm.ruid;
-        gid = parent->fm.rgid;
-        umask = parent->fm.umask;
     }
     else {
         // kerneld
         self->ppid = PID_KERNELD;
         self->pgrp = 0;
         self->sid = 0;
-
-        uid = UID_ROOT;
-        gid = GID_ROOT;
-        umask = fs_perms_from_octal(0022); 
     }
 
 
@@ -66,7 +55,13 @@ void Process_Init(ProcessRef _Nonnull self, ProcessRef _Locked _Nullable parent,
     wq_init(&self->clk_wait_queue);
     wq_init(&self->siwa_queue);
    
-    FileManager_Init(&self->fm, fh, uid, gid, pRootDir, pWorkingDir, umask);
+    // Nobody else knows about us yet. No need to take 'fs_mtx'
+    self->fs_hierarchy = Object_Retain(fh);
+    self->fs_root_dir = Inode_Reacquire(pRootDir);
+    self->fs_cwd = Inode_Reacquire(pWorkingDir);
+    self->fs_umask = umask & 0777;
+    self->ruid = uid;
+    self->rgid = gid;
 }
 
 errno_t Process_CreateUserChild(ProcessRef _Nonnull self, const proc_spawnattr_t* _Nonnull pAttr, FileHierarchyRef _Nullable ovrFh, ProcessRef _Nullable * _Nonnull pOutChild)
@@ -77,6 +72,8 @@ errno_t Process_CreateUserChild(ProcessRef _Nonnull self, const proc_spawnattr_t
     InodeRef workDir = NULL;
     proc_spawnattr_t a;
     const proc_spawnattr_t* attr = &a;
+    FileManager pfm;
+    bool hasPfm = false;
 
     mtx_lock(&self->mtx);
 
@@ -96,7 +93,12 @@ errno_t Process_CreateUserChild(ProcessRef _Nonnull self, const proc_spawnattr_t
     if (attr->type < SPAWN_GROUP_MEMBER || attr->type > SPAWN_SESSION_LEADER) {
         throw(EINVAL);
     }
-    if ((attr->flags & (_SPAWN_UID|_SPAWN_GID)) != 0 && FileManager_GetRealUserId(&self->fm) != UID_ROOT) {
+
+    // The child inherits our filesystem state. Work with a snapshot of it
+    try(Process_CaptureFileManagerState(self, &pfm));
+    hasPfm = true;
+
+    if ((attr->flags & (_SPAWN_UID|_SPAWN_GID)) != 0 && FileManager_GetRealUserId(&pfm) != UID_ROOT) {
         throw(EPERM);
     }
     if (((attr->flags & _SPAWN_UID) == _SPAWN_UID && attr->uid == (uid_t)-1)
@@ -113,24 +115,17 @@ errno_t Process_CreateUserChild(ProcessRef _Nonnull self, const proc_spawnattr_t
 
 
     // Create the new process and let it inherit its basic state from us (the parent)
-    FileHierarchyRef fh = (ovrFh) ? ovrFh : self->fm.fileHierarchy;
-    rootDir = (ovrFh) ? FileHierarchy_AcquireRootDirectory(ovrFh) : Inode_Reacquire(self->fm.rootDirectory);
-    workDir = (ovrFh) ? FileHierarchy_AcquireRootDirectory(ovrFh) : Inode_Reacquire(self->fm.workingDirectory);
+    // and override the inherited state based on the spawn attributes
+    FileHierarchyRef fh = (ovrFh) ? ovrFh : pfm.fileHierarchy;
+    rootDir = (ovrFh) ? FileHierarchy_AcquireRootDirectory(ovrFh) : Inode_Reacquire(pfm.rootDirectory);
+    workDir = (ovrFh) ? FileHierarchy_AcquireRootDirectory(ovrFh) : Inode_Reacquire(pfm.workingDirectory);
+    const uid_t uid = ((attr->flags & _SPAWN_UID) == _SPAWN_UID) ? attr->uid : FileManager_GetRealUserId(&pfm);
+    const gid_t gid = ((attr->flags & _SPAWN_GID) == _SPAWN_GID) ? attr->gid : FileManager_GetRealGroupId(&pfm);
+    const fs_perms_t umask = ((attr->flags & _SPAWN_UMASK) == _SPAWN_UMASK) ? attr->umask : FileManager_GetUMask(&pfm);
 
     try(kalloc_cleared(sizeof(Process), (void**)&cp));
-    Process_Init(cp, self, true, fh, rootDir, workDir);
+    Process_Init(cp, self, true, fh, rootDir, workDir, uid, gid, umask);
 
-
-    // Now override the inherited state based on the spawn attributes
-    if ((attr->flags & _SPAWN_UMASK) == _SPAWN_UMASK) {
-        cp->fm.umask = attr->umask & 0777;
-    }
-    if ((attr->flags & _SPAWN_UID) == _SPAWN_UID) {
-        cp->fm.ruid = attr->uid;
-    }
-    if ((attr->flags & _SPAWN_GID) == _SPAWN_GID) {
-        cp->fm.rgid = attr->gid;
-    }
 
     switch (attr->type) {
         case SPAWN_GROUP_MEMBER:
@@ -160,10 +155,13 @@ errno_t Process_CreateUserChild(ProcessRef _Nonnull self, const proc_spawnattr_t
 
 
 catch:
+    mtx_unlock(&self->mtx);
+
     Inode_Relinquish(workDir);
     Inode_Relinquish(rootDir);
-
-    mtx_unlock(&self->mtx);
+    if (hasPfm) {
+        FileManager_Deinit(&pfm);
+    }
 
     if (err == EOK) {
         *pOutChild = cp;
@@ -200,11 +198,11 @@ errno_t Process_ApplyActions(ProcessRef _Nonnull self, const proc_spawn_actions_
 
         switch (act->type) {
             case _SPAWN_AT_SETCWD:
-                err = FileManager_SetWorkingDirectoryPath(&self->fm, act->u.path);
+                err = Process_SetWorkingDirectoryPath(self, act->u.path);
                 break;
 
             case _SPAWN_AT_SETROOTDIR:
-                err = FileManager_SetRootDirectoryPath(&self->fm, act->u.path);
+                err = Process_SetRootDirectoryPath(self, act->u.path);
                 break;
 
             case _SPAWN_AT_PASSFD:

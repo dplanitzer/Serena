@@ -17,7 +17,7 @@
 static void _proc_deinit(ProcessRef _Nonnull self)
 {
     HandlerTable_Deinit(&self->HandlerTable);
-    FileManager_Deinit(&self->fm);
+    _proc_release_fs_state(self);
     _proc_destroy_sigroutes(self);
     wq_deinit(&self->siwa_queue);
     wq_deinit(&self->clk_wait_queue);
@@ -27,6 +27,7 @@ static void _proc_deinit(ProcessRef _Nonnull self)
     self->pid = 0;
     self->ppid = 0;
 
+    mtx_deinit(&self->fs_mtx);
     mtx_deinit(&self->mtx);
 }
 
@@ -57,22 +58,6 @@ pid_t Process_GetParentId(ProcessRef _Nonnull self)
 pid_t Process_GetSessionId(ProcessRef _Nonnull self)
 {
     return self->sid;
-}
-
-uid_t Process_GetUserId(ProcessRef _Nonnull self)
-{
-    return FileManager_GetRealUserId(&self->fm);
-}
-
-errno_t Process_GetPathForDriver(ProcessRef _Nonnull self, IODriverRef _Nonnull driver, char* _Nonnull buf, size_t bufSize)
-{
-    decl_try_err();
-
-    mtx_lock(&self->mtx);
-    err = FileManager_GetPathForDriver(&self->fm, driver, buf, bufSize);
-    mtx_unlock(&self->mtx);
-
-    return err;
 }
 
 errno_t Process_SetExceptionHandler(ProcessRef _Nonnull self, const excpt_handler_t* _Nullable handler, excpt_handler_t* _Nullable old_handler)
@@ -203,7 +188,7 @@ void _proc_set_short_name(ProcessRef _Nonnull _Locked self)
 }
 
 // Returns true if the process is a zombie (PROC_STATE_TERMINATED) or on its way
-// to becoming one. _proc_zombify() frees the address space, file manager and
+// to becoming one. _proc_zombify() frees the address space, filesystem state and
 // handlers before the process enters PROC_STATE_TERMINATED. PROC_FLAG_TERMINATING
 // is set (with 'mtx' held) before that happens and it covers this window.
 static bool _proc_is_zombie(ProcessRef _Nonnull self)
@@ -222,7 +207,7 @@ static errno_t _proc_name(ProcessRef _Nonnull self, char* _Nonnull buf, size_t b
     return strtobuf(buf, bufSize, _proc_filename(self));
 }
 
-// Returns the properties of a zombie process. Its address space, file manager
+// Returns the properties of a zombie process. Its address space, filesystem state
 // and handlers are gone. The short name is the only property that survives.
 // 'bufSize' has to be >= 1
 static errno_t _proc_zombie_property(ProcessRef _Nonnull _Locked self, int flavor, char* _Nonnull buf, size_t bufSize)
@@ -275,6 +260,22 @@ errno_t Process_GetProperty(ProcessRef _Nonnull self, int flavor, char* _Nonnull
         return ERANGE;
     }
 
+    if (flavor == PROC_PROP_CWD) {
+        // Turning the working directory into a path does disk I/O. Do it on a
+        // snapshot of the filesystem state and without holding our lock
+        FileManager fm;
+
+        if (Process_CaptureFileManagerState(self, &fm) == EOK) {
+            err = FileManager_GetWorkingDirectoryPath(&fm, buf, bufSize);
+            FileManager_Deinit(&fm);
+        }
+        else {
+            // A zombie has no working directory anymore
+            *buf = '\0';
+        }
+        return err;
+    }
+
     mtx_lock(&self->mtx);
 
     if (_proc_is_zombie(self)) {
@@ -284,10 +285,6 @@ errno_t Process_GetProperty(ProcessRef _Nonnull self, int flavor, char* _Nonnull
     }
 
     switch (flavor) {
-        case PROC_PROP_CWD:
-            err = FileManager_GetWorkingDirectoryPath(&self->fm, buf, bufSize);
-            break;
-
         case PROC_PROP_PATH:
             err = _proc_path(self, buf, bufSize);
             break;
@@ -330,9 +327,15 @@ errno_t Process_GetInfo(ProcessRef _Nonnull self, int flavor, proc_info_ref _Non
             ip->pgrp = self->pgrp;
             ip->sid = self->sid;
 
-            ip->uid = FileManager_GetRealUserId(&self->fm);
-            ip->gid = FileManager_GetRealGroupId(&self->fm);
-            ip->umask = FileManager_GetUMask(&self->fm);
+            mtx_lock(&self->fs_mtx);
+            const uid_t uid = self->ruid;
+            const gid_t gid = self->rgid;
+            const fs_perms_t umask = self->fs_umask;
+            mtx_unlock(&self->fs_mtx);
+
+            ip->uid = uid;
+            ip->gid = gid;
+            ip->umask = umask;
             
             ip->run_state = self->run_state;
             ip->flags = 0;
@@ -378,8 +381,8 @@ errno_t Process_GetInfo(ProcessRef _Nonnull self, int flavor, proc_info_ref _Non
         case PROC_INFO_USER: {
             proc_user_info_t* ip = info;
 
-            ip->uid = FileManager_GetRealUserId(&self->fm);
-            ip->gid = FileManager_GetRealGroupId(&self->fm);
+            ip->uid = Process_GetUserId(self);
+            ip->gid = Process_GetGroupId(self);
             break;
         }
 

@@ -109,8 +109,17 @@ typedef struct Process {
     // Handlers
     HandlerTable                  HandlerTable;     // I/O channels (aka sharable resources)
     
-    // File manager
-    FileManager                     fm;
+    // Filesystem state. Protected by 'fs_mtx' which is a leaf lock: nothing but
+    // reference counting is done while holding it. Never do filesystem
+    // operations directly on this state. Capture a snapshot of it with
+    // Process_CaptureFileManagerState() instead and use the snapshot.
+    mtx_t                           fs_mtx;
+    FileHierarchyRef _Nullable      fs_hierarchy;   // NULL once the process has released its filesystem state (zombie)
+    InodeRef _Nullable              fs_root_dir;
+    InodeRef _Nullable              fs_cwd;
+    fs_perms_t                      fs_umask;       // Mask of file permissions that are filtered out from user supplied permissions when creating a filesystem object
+    uid_t                           ruid;           // Real user identity inherited from the parent process / set at spawn time
+    gid_t                           rgid;
 
     // Times stats
     nanotime_t                      creation_time;
@@ -135,7 +144,11 @@ typedef struct Process {
 // Sets the short process name from argv[0] of the current process context.
 extern void _proc_set_short_name(ProcessRef _Nonnull _Locked self);
 
-extern void Process_Init(ProcessRef _Nonnull self, ProcessRef _Locked _Nullable parent, bool isUser, FileHierarchyRef _Nonnull fh, InodeRef _Nonnull pRootDir, InodeRef _Nonnull pWorkingDir);
+extern void Process_Init(ProcessRef _Nonnull self, ProcessRef _Locked _Nullable parent, bool isUser, FileHierarchyRef _Nonnull fh, InodeRef _Nonnull pRootDir, InodeRef _Nonnull pWorkingDir, uid_t uid, gid_t gid, fs_perms_t umask);
+
+// Releases the file hierarchy, root and working directory of the process. Safe
+// to call more than once. Captures fail with ESRCH afterwards.
+extern void _proc_release_fs_state(ProcessRef _Nonnull self);
 
 // Creates a new child user process and publishes it to the process manager.
 // This function returns a strong reference to the new process. The caller should

@@ -12,6 +12,7 @@
 #include <filemanager/FileManager.h>
 #include <filemanager/FilesystemManager.h>
 #include <filesystem/kernfs/KernFS.h>
+#include <kpi/uid.h>
 #include <process/ProcessManager.h>
 
 
@@ -38,7 +39,7 @@ errno_t kerneld_init(void)
 
     InodeRef rootDir = FileHierarchy_AcquireRootDirectory(kfh);
     
-    Process_Init(&g_kernel_proc_storage, NULL, false, kfh, rootDir, rootDir);
+    Process_Init(&g_kernel_proc_storage, NULL, false, kfh, rootDir, rootDir, UID_ROOT, GID_ROOT, fs_perms_from_octal(0022));
     Inode_Relinquish(rootDir);
 
     g_kernel_ctx.argc = 1;

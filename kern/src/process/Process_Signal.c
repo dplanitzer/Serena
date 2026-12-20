@@ -20,7 +20,7 @@ errno_t Process_SendSignal(ProcessRef _Nonnull self, int target, pid_t id, vcpui
     sig_dispatch_t dp;
 
     dp.sndr.pid = self->pid;
-    dp.sndr.uid = FileManager_GetRealUserId(&self->fm);
+    dp.sndr.uid = Process_GetUserId(self);
     dp.rcvr.target = target;
     dp.rcvr.id = id;
     dp.rcvr.vid = vid;
@@ -356,7 +356,7 @@ errno_t Process_ReceiveSignal(ProcessRef _Nonnull self, const sig_sndr_t* _Nonnu
         return EINVAL;
     }
 
-    err = perm_check_send_signal(sndr, target, self->pid, FileManager_GetRealUserId(&self->fm));
+    err = perm_check_send_signal(sndr, target, self->pid, Process_GetUserId(self));
     if (err != EOK) {
         return err;
     }

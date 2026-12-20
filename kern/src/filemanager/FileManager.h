@@ -38,13 +38,14 @@ extern gid_t FileManager_GetRealGroupId(FileManagerRef _Nonnull self);
 // Directories
 //
 
-// Sets the receiver's root directory to the given path. Note that the path must
-// point to a directory that is a child or the current root directory of the
-// process.
-extern errno_t FileManager_SetRootDirectoryPath(FileManagerRef _Nonnull self, const char* _Nonnull path);
+// Looks up the directory at 'path' and returns it with an acquired reference if
+// the caller has search permission for it. The caller must relinquish the
+// returned directory once done with it.
+extern errno_t FileManager_AcquireDirectoryForPath(FileManagerRef _Nonnull self, const char* _Nonnull path, InodeRef _Nullable * _Nonnull pOutDir);
 
-// Sets the receiver's current working directory to the given path.
-extern errno_t FileManager_SetWorkingDirectoryPath(FileManagerRef _Nonnull self, const char* _Nonnull path);
+// Returns true if the receiver's working directory is the directory 'dir' or
+// inside of it.
+extern bool FileManager_IsWorkingDirectoryInside(FileManagerRef _Nonnull self, InodeRef _Nonnull dir);
 
 // Returns the current working directory in the form of a path. The path is
 // written to the provided buffer 'pBuffer'. The buffer size must be at least as
@@ -64,11 +65,8 @@ extern errno_t FileManager_OpenDirectory(FileManagerRef _Nonnull self, const cha
 // Files
 //
 
-// Sets the umask. Bits set in 'mask' are cleared in the mode used to create a
-// file.
-extern void FileManager_SetUMask(FileManagerRef _Nonnull self, fs_perms_t mask);
-
-// Returns the current umask.
+// Returns the current umask. Bits set in the umask are cleared in the mode used
+// to create a file.
 #define FileManager_GetUMask(__self) \
 (__self)->umask
 

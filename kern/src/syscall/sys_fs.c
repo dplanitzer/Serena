@@ -17,23 +17,30 @@
 #include <process/ProcessPriv.h>
 
 
+// The filesystem system calls work on a snapshot of the filesystem state of the
+// process. They do not hold any process lock while they look up paths and do
+// disk I/O. So they run independently of each other and of anyone who wants to
+// look at the process or send it a signal.
+
 SYSCALL_4(fs_open, int wd, const char* _Nonnull path, fd_flags_t oflags, int* _Nonnull pOutIoc)
 {
     decl_try_err();
     ProcessRef pp = vp->proc;
-    HandlerRef hnd;
+    FileManager fm;
+    HandlerRef hnd = NULL;
 
     if (pa->wd != FD_CWD) {
         //XXX not yet
         return EINVAL;
     }
 
-    mtx_lock(&pp->mtx);
-    err = FileManager_OpenFile(&pp->fm, pa->path, (pa->oflags & O_USERMASK) | O_USERSPACE, &hnd);
+    if ((err = Process_CaptureFileManagerState(pp, &fm)) == EOK) {
+        err = FileManager_OpenFile(&fm, pa->path, (pa->oflags & O_USERMASK) | O_USERSPACE, &hnd);
+        FileManager_Deinit(&fm);
+    }
     if (err == EOK) {
         err = HandlerTable_AdoptHandler(&pp->HandlerTable, hnd, pa->oflags, pa->pOutIoc);
     }
-    mtx_unlock(&pp->mtx);
 
     if (err != EOK) {
         Object_Release(hnd);
@@ -46,19 +53,21 @@ SYSCALL_5(fs_create_file, int wd, const char* _Nonnull path, fd_flags_t oflags, 
 {
     decl_try_err();
     ProcessRef pp = vp->proc;
-    HandlerRef hnd;
+    FileManager fm;
+    HandlerRef hnd = NULL;
 
     if (pa->wd != FD_CWD) {
         //XXX not yet
         return EINVAL;
     }
 
-    mtx_lock(&pp->mtx);
-    err = FileManager_CreateFile(&pp->fm, pa->path, (pa->oflags & O_USERMASK) | O_USERSPACE, pa->fsperms, &hnd);
+    if ((err = Process_CaptureFileManagerState(pp, &fm)) == EOK) {
+        err = FileManager_CreateFile(&fm, pa->path, (pa->oflags & O_USERMASK) | O_USERSPACE, pa->fsperms, &hnd);
+        FileManager_Deinit(&fm);
+    }
     if (err == EOK) {
         err = HandlerTable_AdoptHandler(&pp->HandlerTable, hnd, pa->oflags, pa->pOutIoc);
     }
-    mtx_unlock(&pp->mtx);
 
     if (err != EOK) {
         Object_Release(hnd);
@@ -71,20 +80,22 @@ SYSCALL_3(fs_open_directory, int wd, const char* _Nonnull path, int* _Nonnull pO
 {
     decl_try_err();
     ProcessRef pp = vp->proc;
-    HandlerRef hnd;
+    FileManager fm;
+    HandlerRef hnd = NULL;
 
     if (pa->wd != FD_CWD) {
         //XXX not yet
         return EINVAL;
     }
 
-    mtx_lock(&pp->mtx);
-    err = FileManager_OpenDirectory(&pp->fm, pa->path, &hnd);
+    if ((err = Process_CaptureFileManagerState(pp, &fm)) == EOK) {
+        err = FileManager_OpenDirectory(&fm, pa->path, &hnd);
+        FileManager_Deinit(&fm);
+    }
     if (err == EOK) {
         err = HandlerTable_AdoptHandler(&pp->HandlerTable, hnd, 0, pa->pOutIoc);
     }
-    mtx_unlock(&pp->mtx);
-    
+
     if (err != EOK) {
         Object_Release(hnd);
         *(pa->pOutIoc) = -1;
@@ -94,87 +105,93 @@ SYSCALL_3(fs_open_directory, int wd, const char* _Nonnull path, int* _Nonnull pO
 
 SYSCALL_3(fs_create_directory, int wd, const char* _Nonnull path, fs_perms_t fsperms)
 {
-    ProcessRef pp = vp->proc;
+    decl_try_err();
+    FileManager fm;
 
     if (pa->wd != FD_CWD) {
         //XXX not yet
         return EINVAL;
     }
 
-    mtx_lock(&pp->mtx);
-    const errno_t err = FileManager_CreateDirectory(&pp->fm, pa->path, pa->fsperms);
-    mtx_unlock(&pp->mtx);
+    if ((err = Process_CaptureFileManagerState(vp->proc, &fm)) == EOK) {
+        err = FileManager_CreateDirectory(&fm, pa->path, pa->fsperms);
+        FileManager_Deinit(&fm);
+    }
     return err;
 }
 
 SYSCALL_3(fs_attr, int wd, const char* _Nonnull path, fs_attr_t* _Nonnull attr)
 {
     decl_try_err();
-    ProcessRef pp = vp->proc;
+    FileManager fm;
 
     if (pa->wd != FD_CWD) {
         //XXX not yet
         return EINVAL;
     }
 
-    mtx_lock(&pp->mtx);
-    err = FileManager_GetAttributes(&pp->fm, pa->path, pa->attr);
-    mtx_unlock(&pp->mtx);    
+    if ((err = Process_CaptureFileManagerState(vp->proc, &fm)) == EOK) {
+        err = FileManager_GetAttributes(&fm, pa->path, pa->attr);
+        FileManager_Deinit(&fm);
+    }
     return err;
 }
 
 SYSCALL_3(fs_truncate, int wd, const char* _Nonnull path, off_t length)
 {
     decl_try_err();
-    ProcessRef pp = vp->proc;
+    FileManager fm;
 
     if (pa->wd != FD_CWD) {
         //XXX not yet
         return EINVAL;
     }
 
-    mtx_lock(&pp->mtx);
-    err = FileManager_TruncateFile(&pp->fm, pa->path, pa->length);
-    mtx_unlock(&pp->mtx);
+    if ((err = Process_CaptureFileManagerState(vp->proc, &fm)) == EOK) {
+        err = FileManager_TruncateFile(&fm, pa->path, pa->length);
+        FileManager_Deinit(&fm);
+    }
     return err;
 }
 
 SYSCALL_3(fs_access, int wd, const char* _Nonnull path, int mode)
 {
     decl_try_err();
-    ProcessRef pp = vp->proc;
+    FileManager fm;
 
     if (pa->wd != FD_CWD) {
         //XXX not yet
         return EINVAL;
     }
 
-    mtx_lock(&pp->mtx);
-    err = FileManager_CheckAccess(&pp->fm, pa->path, pa->mode);
-    mtx_unlock(&pp->mtx);
+    if ((err = Process_CaptureFileManagerState(vp->proc, &fm)) == EOK) {
+        err = FileManager_CheckAccess(&fm, pa->path, pa->mode);
+        FileManager_Deinit(&fm);
+    }
     return err;
 }
 
 SYSCALL_3(fs_unlink, int wd, const char* _Nonnull path, int mode)
 {
     decl_try_err();
-    ProcessRef pp = vp->proc;
+    FileManager fm;
 
     if (pa->wd != FD_CWD) {
         //XXX not yet
         return EINVAL;
     }
 
-    mtx_lock(&pp->mtx);
-    err = FileManager_Unlink(&pp->fm, pa->path, pa->mode);
-    mtx_unlock(&pp->mtx);
+    if ((err = Process_CaptureFileManagerState(vp->proc, &fm)) == EOK) {
+        err = FileManager_Unlink(&fm, pa->path, pa->mode);
+        FileManager_Deinit(&fm);
+    }
     return err;
 }
 
 SYSCALL_4(fs_rename, int owd, const char* _Nonnull oldPath, int nwd,  const char* _Nonnull newPath)
 {
     decl_try_err();
-    ProcessRef pp = vp->proc;
+    FileManager fm;
 
     if (pa->owd != FD_CWD) {
         //XXX not yet
@@ -185,57 +202,61 @@ SYSCALL_4(fs_rename, int owd, const char* _Nonnull oldPath, int nwd,  const char
         return EINVAL;
     }
 
-    mtx_lock(&pp->mtx);
-    err = FileManager_Rename(&pp->fm, pa->oldPath, pa->newPath);
-    mtx_unlock(&pp->mtx);
+    if ((err = Process_CaptureFileManagerState(vp->proc, &fm)) == EOK) {
+        err = FileManager_Rename(&fm, pa->oldPath, pa->newPath);
+        FileManager_Deinit(&fm);
+    }
     return err;
 }
 
 SYSCALL_4(fs_setowner, int wd, const char* _Nonnull path, uid_t uid, gid_t gid)
 {
     decl_try_err();
-    ProcessRef pp = vp->proc;
+    FileManager fm;
 
     if (pa->wd != FD_CWD) {
         //XXX not yet
         return EINVAL;
     }
 
-    mtx_lock(&pp->mtx);
-    err = FileManager_SetFileOwner(&pp->fm, pa->path, pa->uid, pa->gid);
-    mtx_unlock(&pp->mtx);
+    if ((err = Process_CaptureFileManagerState(vp->proc, &fm)) == EOK) {
+        err = FileManager_SetFileOwner(&fm, pa->path, pa->uid, pa->gid);
+        FileManager_Deinit(&fm);
+    }
     return err;
 }
 
 SYSCALL_3(fs_setperms, int wd, const char* _Nonnull path, fs_perms_t fsperms)
 {
     decl_try_err();
-    ProcessRef pp = vp->proc;
+    FileManager fm;
 
     if (pa->wd != FD_CWD) {
         //XXX not yet
         return EINVAL;
     }
 
-    mtx_lock(&pp->mtx);
-    err = FileManager_SetFilePermissions(&pp->fm, pa->path, pa->fsperms);
-    mtx_unlock(&pp->mtx);
+    if ((err = Process_CaptureFileManagerState(vp->proc, &fm)) == EOK) {
+        err = FileManager_SetFilePermissions(&fm, pa->path, pa->fsperms);
+        FileManager_Deinit(&fm);
+    }
     return err;
 }
 
 SYSCALL_3(fs_settimes, int wd, const char* _Nonnull path, const nanotime_t* _Nullable times)
 {
     decl_try_err();
-    ProcessRef pp = vp->proc;
+    FileManager fm;
 
     if (pa->wd != FD_CWD) {
         //XXX not yet
         return EINVAL;
     }
 
-    mtx_lock(&pp->mtx);
-    err = FileManager_SetFileTimestamps(&pp->fm, pa->path, pa->times);
-    mtx_unlock(&pp->mtx);
+    if ((err = Process_CaptureFileManagerState(vp->proc, &fm)) == EOK) {
+        err = FileManager_SetFileTimestamps(&fm, pa->path, pa->times);
+        FileManager_Deinit(&fm);
+    }
     return err;
 }
 
@@ -274,9 +295,6 @@ SYSCALL_4(fs_property, fsid_t fsid, int flavor, char* _Nonnull buf, size_t bufSi
 SYSCALL_2(fs_setlabel, fsid_t fsid, const char* _Nonnull label)
 {
     decl_try_err();
-    ProcessRef pp = vp->proc;
-
-    mtx_lock(&pp->mtx);
     FilesystemRef fsp = FilesystemManager_CopyFilesystemForId(gFilesystemManager, pa->fsid);
 
     if (fsp) {
@@ -286,29 +304,30 @@ SYSCALL_2(fs_setlabel, fsid_t fsid, const char* _Nonnull label)
     else {
         err = ENOFS;
     }
-    mtx_unlock(&pp->mtx);
     return err;
 }
 
 SYSCALL_4(fs_mount, const char* _Nonnull objectType, const char* _Nonnull objectName, const char* _Nonnull atDirPath, const char* _Nonnull params)
 {
     decl_try_err();
-    ProcessRef pp = vp->proc;
+    FileManager fm;
 
-    mtx_lock(&pp->mtx);
-    err = FileManager_Mount(&pp->fm, pa->objectType, pa->objectName, pa->atDirPath, pa->params);
-    mtx_unlock(&pp->mtx);
+    if ((err = Process_CaptureFileManagerState(vp->proc, &fm)) == EOK) {
+        err = FileManager_Mount(&fm, pa->objectType, pa->objectName, pa->atDirPath, pa->params);
+        FileManager_Deinit(&fm);
+    }
     return err;
 }
 
 SYSCALL_2(fs_unmount, const char* _Nonnull atDirPath, int flags)
 {
     decl_try_err();
-    ProcessRef pp = vp->proc;
+    FileManager fm;
 
-    mtx_lock(&pp->mtx);
-    err = FileManager_Unmount(&pp->fm, pa->atDirPath, pa->flags);
-    mtx_unlock(&pp->mtx);
+    if ((err = Process_CaptureFileManagerState(vp->proc, &fm)) == EOK) {
+        err = FileManager_Unmount(&fm, pa->atDirPath, pa->flags);
+        FileManager_Deinit(&fm);
+    }
     return err;
 }
 

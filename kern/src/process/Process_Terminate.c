@@ -112,7 +112,7 @@ errno_t _proc_reap_vcpus(ProcessRef _Nonnull self, bool abortable)
 static void _proc_zombify(ProcessRef _Nonnull self)
 {
     HandlerTable_CloseAll(&self->HandlerTable);
-    FileManager_Deinit(&self->fm);
+    _proc_release_fs_state(self);
     AddressSpace_UnmapAll(&self->addr_space);
 }
 

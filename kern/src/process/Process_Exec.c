@@ -64,9 +64,9 @@ errno_t Process_Exec(ProcessRef _Nonnull self, const char* _Nonnull execPath, co
 
     // Load the executable without holding our lock because this does disk I/O
     // and anyone who wants to send us a signal or look at us would have to wait
-    // for it. Other vcpus may change our file manager state meanwhile (e.g.
+    // for it. Other vcpus may change our filesystem state meanwhile (e.g.
     // the working directory). So we load through a snapshot of it.
-    FileManager_Init(&fm_snapshot, self->fm.fileHierarchy, self->fm.ruid, self->fm.rgid, self->fm.rootDirectory, self->fm.workingDirectory, self->fm.umask);
+    try(Process_CaptureFileManagerState(self, &fm_snapshot));
     hasFmSnapshot = true;
     mtx_unlock(&self->mtx);
 

@@ -38,6 +38,36 @@ extern pid_t Process_GetId(ProcessRef _Nonnull self);
 extern pid_t Process_GetParentId(ProcessRef _Nonnull self);
 extern pid_t Process_GetSessionId(ProcessRef _Nonnull self);
 extern uid_t Process_GetUserId(ProcessRef _Nonnull self);
+extern gid_t Process_GetGroupId(ProcessRef _Nonnull self);
+
+
+// Filesystem state
+//
+// The process owns its file hierarchy, root directory, current working
+// directory, user and group id and umask. Filesystem operations never work on
+// this state directly. They capture a snapshot of it first: the capture holds
+// the process' filesystem lock only for as long as it takes to take references
+// to the state. The filesystem operation then runs on the snapshot without
+// holding any process lock and thus independently of other system calls and
+// of anyone who wants to look at the process or send it a signal.
+
+// Initializes the uninitialized file manager 'fm' with a snapshot of the
+// filesystem state of the process. The caller must call FileManager_Deinit()
+// on 'fm' once done with it. Returns ESRCH and leaves 'fm' uninitialized if the
+// process has already released its filesystem state because it is a zombie.
+extern errno_t Process_CaptureFileManagerState(ProcessRef _Nonnull self, FileManagerRef _Nonnull fm);
+
+// Sets the current working directory of the process to the directory at 'path'.
+// The caller must have search permission for the directory.
+extern errno_t Process_SetWorkingDirectoryPath(ProcessRef _Nonnull self, const char* _Nonnull path);
+
+// Sets the root directory of the process to the directory at 'path'. The
+// working directory is moved to the new root directory if it is not inside of
+// it. Meant to be used on a process that has not been started yet.
+extern errno_t Process_SetRootDirectoryPath(ProcessRef _Nonnull self, const char* _Nonnull path);
+
+// Sets the file creation mask of the process.
+extern void Process_SetUMask(ProcessRef _Nonnull self, fs_perms_t umask);
 
 
 // Terminates the calling process and stores 'reason' and 'arg' as the exit
