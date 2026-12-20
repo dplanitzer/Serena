@@ -36,6 +36,7 @@ errno_t Console_Create(ConsoleRef _Nullable * _Nonnull pOutSelf)
     try(Object_Create(class(Console), 0, (void**)&self));
     
     mtx_init(&self->mtx);
+    cnd_init(&self->readerCnd);
 
     try(kdispatch_create(&attr, &self->dq));
 
@@ -92,6 +93,7 @@ void Console_deinit(ConsoleRef _Nonnull self)
     self->keyMap = NULL;
     TabStops_Deinit(&self->hTabStops);
         
+    cnd_deinit(&self->readerCnd);
     mtx_deinit(&self->mtx);
 
     if (self->drv) {
@@ -611,8 +613,8 @@ static errno_t Console_ReadEvents_Locked(ConsoleRef _Nonnull self, fd_flags_t fl
         // XXX Or, probably, that's how the event driver read() should work in general
         errno_t e1 = IOHIDManager_GetNextEvent(self->hid, (nBytesRead == 0) ? timp : &NANOTIME_ZERO, &evt);
         mtx_lock(&self->mtx);
-        // XXX we are currently assuming here that no relevant console state has
-        // XXX changed while we didn't hold the lock. Confirm that this is okay
+        // Other readers can not touch 'chb' while we didn't hold the lock since
+        // reads are serialized (see Console_Read()). Writers don't use 'chb'
         if (e1 != EOK) {
             err = (nBytesRead == 0) ? e1 : EOK;
             break;
@@ -646,17 +648,32 @@ static errno_t Console_ReadEvents_Locked(ConsoleRef _Nonnull self, fd_flags_t fl
 // Note that this read implementation will only block if there is no buffered
 // data, no terminal reports and no events are available. It tries to do a
 // non-blocking read as hard as possible even if it can't fully fill the user
-// provided buffer. 
+// provided buffer.
+// Reads are serialized: a read drops the console lock while it waits for input
+// events and a second reader would otherwise overwrite the partial key byte
+// sequence in 'chb' that the first reader left behind.
 errno_t Console_Read(ConsoleRef _Nonnull self, fd_flags_t flags, void* _Nonnull pBuffer, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead)
 {
     decl_try_err();
     char* pChars = pBuffer;
-    hid_event_t evt;
-    int evtCount;
     ssize_t nBytesRead = 0;
     ssize_t nTmpBytesRead;
 
     mtx_lock(&self->mtx);
+
+    // Wait until no other read is in progress
+    while (self->flags.isReaderActive) {
+        if ((flags & O_NONBLOCK) == O_NONBLOCK) {
+            mtx_unlock(&self->mtx);
+            return EAGAIN;
+        }
+
+        if ((err = cnd_wait_abortable(&self->readerCnd, &self->mtx)) != EOK) {
+            mtx_unlock(&self->mtx);
+            return err;
+        }
+    }
+    self->flags.isReaderActive = true;
 
     // First check whether we got a partial key byte sequence sitting in our key
     // mapping buffer and copy that one out.
@@ -685,6 +702,9 @@ errno_t Console_Read(ConsoleRef _Nonnull self, fd_flags_t flags, void* _Nonnull 
         }
     }
 
+    self->flags.isReaderActive = false;
+    // Broadcast: a single woken waiter could be aborted and leave the others waiting
+    cnd_broadcast(&self->readerCnd);
     mtx_unlock(&self->mtx);
 
     *nOutBytesRead = nBytesRead;

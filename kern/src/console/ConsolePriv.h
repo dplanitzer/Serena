@@ -14,6 +14,7 @@
 #include <ext/__utf8.h>
 #include <kern/cbuf.h>
 #include <kpi/gd_core.h>
+#include <sched/cnd.h>
 #include <sched/mtx.h>
 #include "Color.h"
 #include "Font.h"
@@ -174,6 +175,7 @@ typedef struct CharBuffer {
 // The console object.
 final_class_ivars(Console, Object,
     mtx_t                       mtx;
+    cnd_t                       readerCnd;  // Signaled when the active reader is done (see isReaderActive)
     kdispatch_t _Nonnull        dq;
 
     vtparser_t                  vtparser;
@@ -215,6 +217,8 @@ final_class_ivars(Console, Object,
         unsigned int    isTextCursorVisible:1;          // global text cursor visibility switch
         unsigned int    isTextCursorOn:1;               // true if text cursor blinking mode is/was enabled and the cursor is currently turned on
         unsigned int    isTextCursorBlinkerActive:1;    // true if text cursor blinking mode is/was enabled and the text cursor blinking timer is currently active
+
+        unsigned int    isReaderActive:1;       // true while a Console_Read() is in progress. Readers are serialized since a read drops 'mtx' while it waits for input
 
         unsigned int    hasCommandBuffer:1;     // graphics driver resources acquired by Console_InitVideo()
         unsigned int    hasFramebufferMapping:1;
