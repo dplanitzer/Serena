@@ -373,7 +373,10 @@ void Console_FillRect_Locked(ConsoleRef _Nonnull self, Rect rect, char ch)
     }
 
 
-    const Color* bgColor = (self->characterRendition.isReverse) ? &self->foregroundColor : &self->backgroundColor;
+    // Erased cells use the current background color, but never the reverse
+    // video attribute (VT100/xterm behavior). Scrolling, ED, EL, DCH, etc. all
+    // erase with this function
+    const Color* bgColor = &self->backgroundColor;
     Rect r = Rect_Intersection(rect, self->bounds);
 
     // Note that a clipped rectangle may end up with a negative width or height
@@ -403,7 +406,7 @@ void Console_FillRect_Locked(ConsoleRef _Nonnull self, Rect rect, char ch)
         return;
     }
 
-    const Color* fgColor = (self->characterRendition.isReverse) ? &self->backgroundColor : &self->foregroundColor;
+    const Color* fgColor = &self->foregroundColor;
     const char* gp = Font_GetGlyph(self->g[self->gl], (unsigned char)ch);
 
     for (int y = r.top; y < r.bottom; y++) {
