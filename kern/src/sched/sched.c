@@ -105,10 +105,10 @@ void sched_set_unready(sched_t _Nonnull self, vcpu_t _Nonnull vp, bool doReadyTo
     const unsigned int pri = vp->cur_priority;
     
     if (doReadyToRun) {
+        // Note that we only check the kernel stack pointer here. The user stack
+        // pointer is under the control of user space and user code is free to
+        // run on a stack other than the vcpu's user stack.
         if (!stk_isvalidsp(&vp->kernel_stack, vp->csw_sa)) {
-            abort();
-        }
-        if (vcpu_is_user(vp) && !stk_isvalidsp(&vp->user_stack, vp->csw_sa->b.usp)) {
             abort();
         }
 
