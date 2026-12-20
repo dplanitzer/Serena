@@ -15,6 +15,14 @@
 #include <sched/vcpu.h>
 
 
+// Returns the scheduling policy of a main vcpu
+static void _proc_main_vcpu_policy(vcpu_policy_t* _Nonnull policy)
+{
+    policy->version = sizeof(vcpu_policy_t);
+    policy->qos.grade = VCPU_QOS_INTERACTIVE;
+    policy->qos.priority = VCPU_PRI_NORMAL;
+}
+
 errno_t Process_Exec(ProcessRef _Nonnull self, const char* _Nonnull execPath, const char* _Nullable argv[], const char* _Nullable env[])
 {
     decl_try_err();
@@ -57,9 +65,7 @@ errno_t Process_Exec(ProcessRef _Nonnull self, const char* _Nonnull execPath, co
         attr.version = sizeof(vcpu_attr_t);
         attr.stack_size = PROC_DEFAULT_USER_STACK_SIZE;
         attr.group_id = VCPUID_MAIN_GROUP;
-        attr.policy.version = sizeof(vcpu_policy_t);
-        attr.policy.qos.grade = VCPU_QOS_INTERACTIVE;
-        attr.policy.qos.priority = VCPU_PRI_NORMAL;
+        _proc_main_vcpu_policy(&attr.policy);
         attr.flags = 0;
 
         self->next_avail_vcpuid = VCPUID_MAIN;
@@ -93,6 +99,22 @@ errno_t Process_Exec(ProcessRef _Nonnull self, const char* _Nonnull execPath, co
         self->next_avail_vcpuid = VCPUID_MAIN + 1;
         me_vp->id = VCPUID_MAIN;
         me_vp->group_id = VCPUID_MAIN_GROUP;
+
+
+        // The exception handlers point into the old image. Remove them so that
+        // the new image starts out with the default exception handling
+        const excpt_handler_t no_handler = {0};
+        const int sps = preempt_disable();
+        self->excpt_handler = no_handler;
+        me_vp->excpt_handler = no_handler;
+        preempt_restore(sps);
+
+
+        // The new main vcpu starts out with the default main vcpu policy and
+        // not the policy that the old image may have assigned to it
+        vcpu_policy_t policy;
+        _proc_main_vcpu_policy(&policy);
+        vcpu_set_policy(me_vp, &policy);
     }
 
 

@@ -68,13 +68,13 @@ void _proc_destroy_sigroutes(ProcessRef _Nonnull _Locked self)
 
 void _proc_destroy_sigroutes_except_for_vcpuid(ProcessRef _Nonnull _Locked self, vcpuid_t vid)
 {
+    // Note: no 'continue' inside deque_for_each() because it would skip the
+    // advance to the next node
     deque_for_each(&self->sig_routes, struct sigroute, it,
-        if (it->target == SIG_TARGET_VCPU && it->target_id == vid) {
-            continue;
+        if (it->target != SIG_TARGET_VCPU || it->target_id != vid) {
+            deque_remove(&self->sig_routes, &it->qe);
+            sigroute_destroy(it);
         }
-
-        deque_remove(&self->sig_routes, &it->qe);
-        sigroute_destroy(it);
     );
 }
 
