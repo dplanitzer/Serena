@@ -67,6 +67,10 @@ errno_t IOHIDHandler_control(struct IOHIDHandler* _Nonnull self, int cmd, va_lis
             const nanotime_t* timeoutp = va_arg(ap, nanotime_t*);
             hid_event_t* evt = va_arg(ap, hid_event_t*);
 
+            if (timeoutp == NULL || evt == NULL) {
+                return EINVAL;
+            }
+
             return IOHIDManager_GetNextEvent(gIOHIDManager, timeoutp, evt);
         }
 

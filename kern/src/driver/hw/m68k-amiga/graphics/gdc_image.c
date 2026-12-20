@@ -294,7 +294,7 @@ errno_t gdcMapImage(pid_t pid, int id, int mode, gd_image_data_t* _Nonnull pOutM
 {
     image_t* self = _gdcGetImageById(pid, id);
 
-    if (self == NULL) {
+    if (self == NULL || (mode != GD_MAP_RDONLY && mode != GD_MAP_RW)) {
         return EINVAL;
     }
     if (_gdcIsImageMapped(self)) {

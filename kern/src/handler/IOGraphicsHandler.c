@@ -8,6 +8,7 @@
 
 #include "IOGraphicsHandler.h"
 #include <driver/IOGraphicsDriver.h>
+#include <kpi/fd.h>
 
 
 errno_t IOGraphicsHandler_Create(InodeRef _Nonnull ip, fd_flags_t flags, HandlerRef _Nullable * _Nonnull pOutHandler)
@@ -66,6 +67,18 @@ errno_t IOGraphicsHandler_control(struct IOGraphicsHandler* _Nonnull self, int c
             int img_id = va_arg(ap, int);
             int mode = va_arg(ap, int);
             gd_image_data_t* sm = va_arg(ap, gd_image_data_t*);
+
+            // A read-only mapping requires read access and a read-write mapping
+            // requires read and write access
+            fd_flags_t accessNeeded;
+            switch (mode) {
+                case GD_MAP_RDONLY: accessNeeded = O_RDONLY; break;
+                case GD_MAP_RW:     accessNeeded = O_RDWR; break;
+                default:            return EINVAL;
+            }
+            if ((Handler_GetFlags(self) & accessNeeded) != accessNeeded) {
+                return EBADF;
+            }
 
             return IOGraphicsDriver_MapImage(drv, img_id, mode, sm);
         }

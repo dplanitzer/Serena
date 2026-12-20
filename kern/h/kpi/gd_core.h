@@ -42,7 +42,9 @@ IOCMD_MAKE(IOPROTO_FB, 3, _IOCMD_ACC_RD, 0)
 // Maps the pixels of the image 'id' into the address space of the calling
 // process to allow direct access to the pixel data. 'mode' specifies
 // whether the pixel data should be mapped for reading only or reading and
-// writing. Returns with 'pOutMapping' filled in.
+// writing. Returns with 'pOutMapping' filled in. GD_MAP_RDONLY requires read
+// access and GD_MAP_RW requires read and write access to the device (EBADF
+// otherwise). Any other mode returns EINVAL.
 // gdcMapImage(int id, int mode, gd_image_data_t* _Nonnull pOutMapping)
 #define GDC_MAP_IMAGE \
 IOCMD_MAKE(IOPROTO_FB, 4, _IOCMD_ACC_RDWR, 0)
@@ -99,6 +101,7 @@ IOCMD_MAKE(IOPROTO_FB, 10, _IOCMD_ACC_RD, 0)
 // GD_CHECK - the call verifies whether the switch would succeed but it does not
 //            actually execute it. EOK is returned if the switch would be successful
 //            and a suitable error is returned if it would fail.
+// GD_APPLY returns EBUSY if a process has the current framebuffer mapped.
 // gdcDisplayMode(const gd_display_mode_t* _Nonnull mode, const gd_display_params_t* _Nullable params, int op)
 #define GDC_DISPLAY_MODE \
 IOCMD_MAKE(IOPROTO_FB, 11, _IOCMD_ACC_WR, 0)

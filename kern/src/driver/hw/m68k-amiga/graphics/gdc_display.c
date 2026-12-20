@@ -104,6 +104,12 @@ errno_t gdcDisplayMode(const gd_display_mode_t* _Nonnull mode, const gd_display_
     }
 
 
+    // We can't free the current framebuffer while a process has it mapped
+    if (g_cur_front_buffer && _gdcIsImageMapped(g_cur_front_buffer)) {
+        return EBUSY;
+    }
+
+
     // Allocate the framebuffer
     err = _gdcCreateImage(PID_KERNELD, mode->width, mode->height, mode->pixelFormat, &front_buf);
     if (err != EOK) {
@@ -180,6 +186,8 @@ errno_t gdcEnumDisplayModes(int index, gd_display_mode_t* _Nonnull pOutMode)
     pOutMode->height = vc->height;
     pOutMode->refreshRate = vc->refreshRate;
     pOutMode->pixelFormat = vc->pixelFormat;
+
+    return EOK;
 }
 
 void gdcSetDisplayChangeSignal(vcpu_t _Nullable vp, int signo)

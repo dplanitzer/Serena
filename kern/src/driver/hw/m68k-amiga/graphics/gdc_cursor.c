@@ -33,7 +33,13 @@ errno_t gdcSetCursor(const IOHIDCursor* _Nullable cursor)
         if (cursor->type != HID_STRUCTURE_TYPE_CURSOR) {
             return EINVAL;
         }
-        if ((cursor->planes && cursor->bytesPerRow == 0) || cursor->width != HID_CURSOR_WIDTH || cursor->height != HID_CURSOR_HEIGHT || cursor->pixelFormat != HID_CURSOR_PIXELFORMAT) {
+        if (cursor->width != HID_CURSOR_WIDTH || cursor->height != HID_CURSOR_HEIGHT || cursor->pixelFormat != HID_CURSOR_PIXELFORMAT) {
+            return EINVAL;
+        }
+        // The cursor image is 16 pixels wide and has two planes (GD_COLOR_INDEX2):
+        // every row needs at least 2 bytes and both planes must exist
+        if (cursor->planes == NULL || cursor->planes[0] == NULL || cursor->planes[1] == NULL
+            || cursor->bytesPerRow < ((HID_CURSOR_WIDTH + 7) >> 3)) {
             return EINVAL;
         }
         if (cursor->hotSpotX < 0 || cursor->hotSpotX >= cursor->width || cursor->hotSpotY < 0 || cursor->hotSpotY >= cursor->height) {
