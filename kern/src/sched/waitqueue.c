@@ -251,8 +251,8 @@ void wq_wakeup_np(waitqueue_t _Nonnull self, int flags, int pri_boost)
             cp = np;
         }
     }
-    else {
-        // Wake the first waiter
+    else if (cp) {
+        // Wake the first waiter (if there is one)
         wq_wakeup_vcpu_np(self, (vcpu_t)cp, flags & ~WAKEUP_ONE, pri_boost);
     }
 }
