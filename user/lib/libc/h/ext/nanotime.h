@@ -51,7 +51,7 @@ extern int64_t nanotime_ns(const nanotime_t* _Nonnull ts);
 ((__ts)->tv_sec != 0 || (__ts)->tv_nsec != 0)
 
 #define nanotime_isvalid(__ts) \
-((__ts)->tv_sec >=0 && (__ts)->tv_nsec < NSEC_PER_SEC)
+((__ts)->tv_sec >= 0 && (__ts)->tv_nsec >= 0 && (__ts)->tv_nsec < NSEC_PER_SEC)
 
 
 #define nanotime_set(__ts, __oth) \

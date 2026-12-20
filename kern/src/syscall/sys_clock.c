@@ -20,10 +20,15 @@ SYSCALL_3(clock_sleep, int clockid, int flags, const nanotime_t* _Nonnull wtp)
     const sigset_t sigs = SIGSET_EMPTY;
     int signo;
 
-    if (!nanotime_isvalid(pa->wtp)) {
+    // Validate and use copies of the arguments. Another vcpu could change them
+    // in user space memory between our check and our use of them
+    const int flags = pa->flags;
+    const nanotime_t wt = *(pa->wtp);
+
+    if (!nanotime_isvalid(&wt)) {
         return EINVAL;
     }
-    if ((pa->flags & ~TIMER_ABSTIME) != 0) {
+    if ((flags & ~TIMER_ABSTIME) != 0) {
         return EINVAL;
     }
     if (pa->clockid != CLOCK_MONOTONIC) {
@@ -31,7 +36,7 @@ SYSCALL_3(clock_sleep, int clockid, int flags, const nanotime_t* _Nonnull wtp)
     }
 
 
-    const ticks_t deadline = wq_calc_deadline(g_mono_clock, pa->flags, pa->wtp);
+    const ticks_t deadline = wq_calc_deadline(g_mono_clock, flags, &wt);
     const int sps = preempt_disable();
     err = vcpu_sigwait(&pp->clk_wait_queue, &sigs, 0, deadline, &signo);
     preempt_restore(sps);

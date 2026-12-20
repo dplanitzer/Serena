@@ -27,8 +27,25 @@ SYSCALL_4(sig_route, int op, int signo, int target, id_t id)
 
 SYSCALL_4(sig_wait, const sigset_t* _Nonnull set, int flags, const nanotime_t* _Nullable wtp, int* _Nonnull signo)
 {
-    const ticks_t deadline = (pa->wtp) ? wq_calc_deadline(g_mono_clock, pa->flags, pa->wtp) : TICKS_MAX;
     ProcessRef pp = vp->proc;
+    const int flags = pa->flags;
+    const nanotime_t* wtp = pa->wtp;
+    ticks_t deadline = TICKS_MAX;
+
+    if ((flags & ~TIMER_ABSTIME) != 0) {
+        return EINVAL;
+    }
+
+    if (wtp) {
+        // Validate and use a copy of the timeout. Another vcpu could change it
+        // in user space memory between our check and our use of it
+        const nanotime_t wt = *wtp;
+
+        if (!nanotime_isvalid(&wt)) {
+            return EINVAL;
+        }
+        deadline = wq_calc_deadline(g_mono_clock, flags, &wt);
+    }
 
     return vcpu_sigwait(&pp->siwa_queue, pa->set, 0, deadline, pa->signo);
 }

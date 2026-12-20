@@ -20,6 +20,7 @@ SYSCALL_1(pipe_create, int* _Nonnull fds)
     HandlerRef rdHnd = NULL, wrHnd = NULL;
     bool needsUnlock = false;
     bool rdAdopted = false;
+    int fds[2];
 
     try(Pipe_Create(PIPE_BUF, &pPipe));
     try(PipeHandler_Create(pPipe, O_RDONLY, &rdHnd));
@@ -27,23 +28,27 @@ SYSCALL_1(pipe_create, int* _Nonnull fds)
 
     mtx_lock(&pp->mtx);
     needsUnlock = true;
-    try(HandlerTable_AdoptHandler(&pp->HandlerTable, rdHnd, 0, &pa->fds[PIPE_FD_READ]));
+    try(HandlerTable_AdoptHandler(&pp->HandlerTable, rdHnd, 0, &fds[PIPE_FD_READ]));
     rdHnd = NULL;
     rdAdopted = true;
-    try(HandlerTable_AdoptHandler(&pp->HandlerTable, wrHnd, 0, &pa->fds[PIPE_FD_WRITE]));
+    try(HandlerTable_AdoptHandler(&pp->HandlerTable, wrHnd, 0, &fds[PIPE_FD_WRITE]));
     wrHnd = NULL;
     mtx_unlock(&pp->mtx);
 
     // The pipe handlers hold their own references to the pipe
     Object_Release(pPipe);
 
+    // Hand the descriptors to the caller only once we've succeeded. We never
+    // read them back from user space memory
+    pa->fds[PIPE_FD_READ] = fds[PIPE_FD_READ];
+    pa->fds[PIPE_FD_WRITE] = fds[PIPE_FD_WRITE];
+
     return EOK;
 
 catch:
-    // Only close the read descriptor if we actually installed it. Otherwise
-    // pa->fds[PIPE_FD_READ] may name some unrelated descriptor of the caller.
+    // Only close the read descriptor if we actually installed it
     if (rdAdopted) {
-        HandlerTable_CloseHandler(&pp->HandlerTable, pa->fds[PIPE_FD_READ]);
+        HandlerTable_CloseHandler(&pp->HandlerTable, fds[PIPE_FD_READ]);
     }
     if (needsUnlock) {
         mtx_unlock(&pp->mtx);

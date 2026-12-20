@@ -33,7 +33,7 @@ errno_t Process_Exec(ProcessRef _Nonnull self, const char* _Nonnull execPath, co
     bool doCloseOnExec = false;
     FileManager fm_snapshot;
 
-    if (*execPath == '\0') {
+    if (execPath == NULL || *execPath == '\0') {
         return EINVAL;
     }
 

@@ -9,6 +9,7 @@
 #include "syscalldecls.h"
 #include <ext/atomic.h>
 #include <ext/hash.h>
+#include <ext/nanotime.h>
 #include <ext/queue.h>
 #include <hal/sched.h>
 #include <kern/kalloc.h>
@@ -128,16 +129,34 @@ static void _relinquish_woa(woa_hdr_t _Nonnull wp)
 }
 
 
-SYSCALL_4(woa_wait, volatile atomic_int* _Nonnull addr, int expected, int flags, const nanotime_t* _Nonnull wtp)
+SYSCALL_4(woa_wait, volatile atomic_int* _Nonnull addr, int expected, int flags, const nanotime_t* _Nullable wtp)
 {
     decl_try_err();
+    const int flags = pa->flags;
+    const nanotime_t* wtp = pa->wtp;
+    ticks_t deadline = TICKS_MAX;
+
+    if ((flags & ~TIMER_ABSTIME) != 0) {
+        return EINVAL;
+    }
+
+    if (wtp) {
+        // Validate and use a copy of the timeout. Another vcpu could change it
+        // in user space memory between our check and our use of it
+        const nanotime_t wt = *wtp;
+
+        if (!nanotime_isvalid(&wt)) {
+            return EINVAL;
+        }
+        deadline = wq_calc_deadline(g_mono_clock, flags, &wt);
+    }
+
+
     woa_hdr_t wp = _acquire_woa_for_addr(pa->addr, true);
     if (wp == NULL) {
         return ENOMEM;
     }
-    
 
-    const ticks_t deadline = (pa->wtp) ? wq_calc_deadline(g_mono_clock, pa->flags, pa->wtp) : TICKS_MAX;
     err = wq_wait_addr(&wp->wq, pa->addr, pa->expected, 0, deadline);
 
     _relinquish_woa(wp);

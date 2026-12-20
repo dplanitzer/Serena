@@ -25,13 +25,17 @@ SYSCALL_6(proc_spawn, const char* _Nonnull path, const char* _Nullable * _Nullab
     int err_phase = SPAWN_PHASE_CREATE;
     pid_t cpid = 0;
 
-    if (*(pa->path) == '\0' || pa->attr == NULL) {
+    // Read the pointers once. They live in user space memory and another vcpu of
+    // the calling process could change them while we're working
+    const char* path = pa->path;
+    const proc_spawnattr_t* pAttr = pa->attr;
+
+    if (path == NULL || *path == '\0' || pAttr == NULL) {
         throw(EINVAL);
     }
 
-    // Copy the spawn attributes once. They live in user space memory and another
-    // vcpu of the calling process could change them while we're working
-    attr = *(pa->attr);
+    // Copy the spawn attributes once for the same reason
+    attr = *pAttr;
 
 
     err = Process_CreateUserChild(vp->proc, &attr, NULL, &cp);
@@ -43,7 +47,7 @@ SYSCALL_6(proc_spawn, const char* _Nonnull path, const char* _Nullable * _Nullab
 
         if (err == EOK) {
             err_phase = SPAWN_PHASE_EXEC;
-            err = Process_Exec(cp, pa->path, pa->argv, pa->envp);
+            err = Process_Exec(cp, path, pa->argv, pa->envp);
 
             if (err == EOK) {
                 // Register the new process with the process manager. This assigns a
