@@ -31,7 +31,7 @@ SYSCALL_4(fs_open, int wd, const char* _Nonnull path, fd_flags_t oflags, int* _N
     mtx_lock(&pp->mtx);
     err = FileManager_OpenFile(&pp->fm, pa->path, (pa->oflags & O_USERMASK) | O_USERSPACE, &hnd);
     if (err == EOK) {
-        err = HandlerTable_AdoptHandler(&pp->HandlerTable, hnd, pa->pOutIoc);
+        err = HandlerTable_AdoptHandler(&pp->HandlerTable, hnd, pa->oflags, pa->pOutIoc);
     }
     mtx_unlock(&pp->mtx);
 
@@ -56,7 +56,7 @@ SYSCALL_5(fs_create_file, int wd, const char* _Nonnull path, fd_flags_t oflags, 
     mtx_lock(&pp->mtx);
     err = FileManager_CreateFile(&pp->fm, pa->path, (pa->oflags & O_USERMASK) | O_USERSPACE, pa->fsperms, &hnd);
     if (err == EOK) {
-        err = HandlerTable_AdoptHandler(&pp->HandlerTable, hnd, pa->pOutIoc);
+        err = HandlerTable_AdoptHandler(&pp->HandlerTable, hnd, pa->oflags, pa->pOutIoc);
     }
     mtx_unlock(&pp->mtx);
 
@@ -81,7 +81,7 @@ SYSCALL_3(fs_open_directory, int wd, const char* _Nonnull path, int* _Nonnull pO
     mtx_lock(&pp->mtx);
     err = FileManager_OpenDirectory(&pp->fm, pa->path, &hnd);
     if (err == EOK) {
-        err = HandlerTable_AdoptHandler(&pp->HandlerTable, hnd, pa->pOutIoc);
+        err = HandlerTable_AdoptHandler(&pp->HandlerTable, hnd, 0, pa->pOutIoc);
     }
     mtx_unlock(&pp->mtx);
     

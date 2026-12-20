@@ -49,7 +49,7 @@ static errno_t _ensure_fd_slot_exists(HandlerTable* _Nonnull _Locked self, int f
 
     const int new_page_count = (fd_slot >> FDTAB_PAGE_SHIFT) + 1;
     const int new_table_size = new_page_count * FDTAB_PAGE_SIZE;
-    const int new_memblk_size = new_table_size * sizeof(HandlerRef);
+    const int new_memblk_size = new_table_size * sizeof(fd_slot_t);
     if (new_memblk_size < 0) {
         // overflow
         return EMFILE;
@@ -59,7 +59,7 @@ static errno_t _ensure_fd_slot_exists(HandlerTable* _Nonnull _Locked self, int f
     err = kalloc_cleared(new_memblk_size, &new_table);
     if (err == EOK) {
         if (self->table) {
-            memcpy(new_table, self->table, sizeof(HandlerRef) * (self->max_fd_num + 1));
+            memcpy(new_table, self->table, sizeof(fd_slot_t) * (self->max_fd_num + 1));
             kfree(self->table);
         }
 
@@ -80,7 +80,7 @@ static errno_t _alloc_fd_slot(HandlerTable* _Nonnull _Locked self, int min_fd, i
         const int last_fd = __min(self->table_size - 1, _FDNO_MAX);
 
         for (int i = min_fd; i <= last_fd; i++) {
-            if (self->table[i] == NULL) {
+            if (self->table[i].hnd == NULL) {
                 *out_fd = i;
                 self->max_fd_num = __max(self->max_fd_num, i);
                 return EOK;
@@ -98,16 +98,17 @@ static errno_t _alloc_fd_slot(HandlerTable* _Nonnull _Locked self, int min_fd, i
 
 static void _clear_fd_slot(HandlerTable* _Nonnull _Locked self, int fd)
 {
-    self->table[fd] = NULL;
+    self->table[fd].hnd = NULL;
+    self->table[fd].flags = 0;
 
     if (fd == self->max_fd_num) {
-        while (self->max_fd_num >= 0 && self->table[self->max_fd_num] == NULL) {
+        while (self->max_fd_num >= 0 && self->table[self->max_fd_num].hnd == NULL) {
             self->max_fd_num--;
         }
     }
 }
 
-errno_t HandlerTable_AdoptHandler(HandlerTable* _Nonnull self, HandlerRef _Consuming _Nonnull hnd, int * _Nonnull pOutIoc)
+errno_t HandlerTable_AdoptHandler(HandlerTable* _Nonnull self, HandlerRef _Consuming _Nonnull hnd, fd_flags_t slotFlags, int * _Nonnull pOutIoc)
 {
     decl_try_err();
     int new_fd = -1;
@@ -116,7 +117,8 @@ errno_t HandlerTable_AdoptHandler(HandlerTable* _Nonnull self, HandlerRef _Consu
 
     err = _alloc_fd_slot(self, 0, &new_fd);
     if (err == EOK) {
-        self->table[new_fd] = hnd;
+        self->table[new_fd].hnd = hnd;
+        self->table[new_fd].flags = (uint8_t)(slotFlags & O_SLOTMASK);
     }
 
     mtx_unlock(&self->mtx);
@@ -131,14 +133,59 @@ errno_t HandlerTable_CopyHandler(HandlerTable* _Nonnull self, int fd, HandlerRef
 
     mtx_lock(&self->mtx);
 
-    if (fd >= 0 && fd <= self->max_fd_num && self->table[fd]) {
-        *pOutHandler = Object_Retain(self->table[fd]);
+    if (fd >= 0 && fd <= self->max_fd_num && self->table[fd].hnd) {
+        *pOutHandler = Object_Retain(self->table[fd].hnd);
     }
     else {
         err = EBADF;
     }
     
     mtx_unlock(&self->mtx);
+    return err;
+}
+
+errno_t HandlerTable_SetFlags(HandlerTable* _Nonnull self, int fd, int op, fd_flags_t flags, fd_flags_t* _Nonnull pOldFlags)
+{
+    decl_try_err();
+    fd_flags_t old_hnd_flags = 0;
+    int old_slot_flags = 0;
+
+    mtx_lock(&self->mtx);
+
+    if (fd < 0 || fd > self->max_fd_num || self->table[fd].hnd == NULL) {
+        throw(EBADF);
+    }
+
+
+    // Update the handler flags first because this validates 'op'
+    fd_slot_t* slot = &self->table[fd];
+    const int new_slot_flags = flags & O_SLOTMASK;
+
+    try(Handler_SetFlags(slot->hnd, op, flags & ~O_SLOTMASK, &old_hnd_flags));
+    old_slot_flags = slot->flags;
+
+    switch (op) {
+        case FD_FOP_REPLACE:
+            slot->flags = (uint8_t)new_slot_flags;
+            break;
+
+        case FD_FOP_ADD:
+            slot->flags = (uint8_t)(old_slot_flags | new_slot_flags);
+            break;
+
+        case FD_FOP_REMOVE:
+            slot->flags = (uint8_t)(old_slot_flags & ~new_slot_flags);
+            break;
+
+        default:
+            // _FD_FOP_NOP
+            break;
+    }
+
+catch:
+    mtx_unlock(&self->mtx);
+
+    *pOldFlags = (old_hnd_flags & ~O_SLOTMASK) | old_slot_flags;
     return err;
 }
 
@@ -149,7 +196,7 @@ errno_t HandlerTable_DupHandler(HandlerTable* _Nonnull self, int fd, int min_fd,
 
     mtx_lock(&self->mtx);
 
-    if (fd < 0 || fd > self->max_fd_num || self->table[fd] == NULL) {
+    if (fd < 0 || fd > self->max_fd_num || self->table[fd].hnd == NULL) {
         err = EBADF;
     }
     else if (min_fd < 0 || min_fd > _FDNO_MAX) {
@@ -158,7 +205,9 @@ errno_t HandlerTable_DupHandler(HandlerTable* _Nonnull self, int fd, int min_fd,
     else {
         err = _alloc_fd_slot(self, min_fd, &new_fd);
         if (err == EOK) {
-            self->table[new_fd] = Object_Retain(self->table[fd]);
+            // A new descriptor does not inherit the descriptor flags
+            self->table[new_fd].hnd = Object_Retain(self->table[fd].hnd);
+            self->table[new_fd].flags = 0;
         }
     }
 
@@ -178,24 +227,30 @@ errno_t HandlerTable_DupHandlerTo(HandlerTable* _Nonnull self, int fd, HandlerTa
         mtx_lock(&other->mtx);
     }
 
-    if (fd < 0 || fd > self->max_fd_num || self->table[fd] == NULL) {
+    if (fd < 0 || fd > self->max_fd_num || self->table[fd].hnd == NULL) {
         throw(EBADF);
     }
     if (target_fd < 0 || target_fd > _FDNO_MAX) {
         throw(EBADF);
     }
+    if (self == other && fd == target_fd) {
+        // Duplicating a descriptor onto itself changes nothing. Keep its flags
+        goto catch;
+    }
 
 
     if (target_fd <= other->max_fd_num) {
         // target-fd slot exists: close the existing fd and replace with the new one
-        hnd_to_close = other->table[target_fd];
+        hnd_to_close = other->table[target_fd].hnd;
     }
     else {
         // target_fd slot does not exist: allocate it
         try(_ensure_fd_slot_exists(other, target_fd));
     }
 
-    other->table[target_fd] = Object_Retain(self->table[fd]);
+    // A new descriptor does not inherit the descriptor flags
+    other->table[target_fd].hnd = Object_Retain(self->table[fd].hnd);
+    other->table[target_fd].flags = 0;
     other->max_fd_num = __max(other->max_fd_num, target_fd);
 
 
@@ -226,8 +281,8 @@ errno_t HandlerTable_CloseHandler(HandlerTable* _Nonnull self, int fd)
     // data.
     mtx_lock(&self->mtx);
 
-    if (fd >= 0 && fd <= self->max_fd_num && self->table[fd]) {
-        hnd = self->table[fd];
+    if (fd >= 0 && fd <= self->max_fd_num && self->table[fd].hnd) {
+        hnd = self->table[fd].hnd;
         _clear_fd_slot(self, fd);
     }
 
@@ -245,7 +300,7 @@ errno_t HandlerTable_CloseHandler(HandlerTable* _Nonnull self, int fd)
 
 void HandlerTable_CloseAll(HandlerTable* _Nonnull self)
 {
-    HandlerRef* table;
+    fd_slot_t* table;
     int max_fd_num;
 
     mtx_lock(&self->mtx);
@@ -259,9 +314,9 @@ void HandlerTable_CloseAll(HandlerTable* _Nonnull self)
 
 
     for (int i = 0; i <= max_fd_num; i++) {
-        if (table[i]) {
-            Object_Release(table[i]);
-            table[i] = NULL;
+        if (table[i].hnd) {
+            Object_Release(table[i].hnd);
+            table[i].hnd = NULL;
         }
     }
     kfree(table);
@@ -278,9 +333,9 @@ void HandlerTable_CloseHandlersOnExec(HandlerTable* _Nonnull self)
         HandlerRef hnd = NULL;
 
         while (fd >= 0 && hnd == NULL) {
-            HandlerRef cur = self->table[fd];
+            HandlerRef cur = self->table[fd].hnd;
 
-            if (cur && (Handler_GetFlags(cur) & O_PERSISTEXEC) == 0) {
+            if (cur && (self->table[fd].flags & O_PERSISTEXEC) == 0) {
                 hnd = cur;
                 _clear_fd_slot(self, fd);
             }

@@ -18,7 +18,8 @@ errno_t Handler_Create(Class* _Nonnull pClass, int type, fd_flags_t oflags, Hand
 
     err = Object_Create(pClass, 0, (void**)&self);
     if (err == EOK) {
-        atomic_int_store(&self->flags, oflags);
+        // The descriptor flags (O_SLOTMASK) are stored in the handler table
+        atomic_int_store(&self->flags, oflags & ~O_SLOTMASK);
         self->type = type;
     }
     *pOutHandler = self;
@@ -31,7 +32,8 @@ errno_t Handler_Create(Class* _Nonnull pClass, int type, fd_flags_t oflags, Hand
 errno_t Handler_SetFlags(HandlerRef _Nonnull self, int op, fd_flags_t flags, fd_flags_t* _Nullable pOldFlags)
 {
     decl_try_err();
-    const int mod_flags = flags & O_MODMASK;
+    const int hnd_modmask = O_MODMASK & ~O_SLOTMASK;
+    const int mod_flags = flags & hnd_modmask;
     int old_flags;
 
     switch (op) {
@@ -51,7 +53,7 @@ errno_t Handler_SetFlags(HandlerRef _Nonnull self, int op, fd_flags_t flags, fd_
             old_flags = atomic_int_load(&self->flags);
             
             for(;;) {
-                const int new_flags = (old_flags & ~O_MODMASK) | mod_flags;
+                const int new_flags = (old_flags & ~hnd_modmask) | mod_flags;
 
                 if (atomic_int_compare_exchange_strong(&self->flags, &old_flags, new_flags)) {
                     break;

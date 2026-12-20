@@ -27,10 +27,10 @@ SYSCALL_1(pipe_create, int* _Nonnull fds)
 
     mtx_lock(&pp->mtx);
     needsUnlock = true;
-    try(HandlerTable_AdoptHandler(&pp->HandlerTable, rdHnd, &pa->fds[PIPE_FD_READ]));
+    try(HandlerTable_AdoptHandler(&pp->HandlerTable, rdHnd, 0, &pa->fds[PIPE_FD_READ]));
     rdHnd = NULL;
     rdAdopted = true;
-    try(HandlerTable_AdoptHandler(&pp->HandlerTable, wrHnd, &pa->fds[PIPE_FD_WRITE]));
+    try(HandlerTable_AdoptHandler(&pp->HandlerTable, wrHnd, 0, &pa->fds[PIPE_FD_WRITE]));
     wrHnd = NULL;
     mtx_unlock(&pp->mtx);
 

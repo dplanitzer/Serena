@@ -16,8 +16,8 @@ int proc_exec(const char* _Nonnull path, const char* _Nullable argv[], const cha
     // The kernel closes all descriptors without O_PERSISTEXEC on exec. Keep
     // stdin, stdout and stderr so that the new image inherits them. Note that
     // a descriptor that isn't open is simply skipped (fd_setflags() fails with
-    // EBADF) and that the flag is a property of the I/O channel and thus also
-    // visible through descriptors in other processes that share the channel.
+    // EBADF). O_PERSISTEXEC is a property of the descriptor and thus doesn't
+    // affect other descriptors that share the I/O channel.
     for (int fd = 0; fd <= 2; fd++) {
         (void)fd_setflags(fd, FD_FOP_ADD, O_PERSISTEXEC);
     }

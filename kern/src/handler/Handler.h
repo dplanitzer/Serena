@@ -93,6 +93,11 @@ open_class_funcs(Handler, Object,
 (((HandlerRef)(__self))->type)
 
 
+// Descriptor flags that belong to a descriptor (a handler table slot) and not
+// to the handler. A handler is shared by all descriptors that refer to it, in
+// this process and in other processes. A handler never stores these flags.
+#define O_SLOTMASK  O_PERSISTEXEC
+
 // Returns the handler flags that were passed to it at open() time.
 #define Handler_GetFlags(/*_Nonnull*/ __self) \
 ((fd_flags_t)atomic_int_load(&((HandlerRef)(__self))->flags))
@@ -106,7 +111,8 @@ open_class_funcs(Handler, Object,
 #define Handler_HasCommandAccess(/*_Nonnull*/ __self, __cmd) \
 ((Handler_GetFlags(__self) & IOCMD_ACCESSMODE(__cmd)) != 0)
 
-// Updates the handler flags. Note that only a subset of the flags are modifiable.
+// Updates the handler flags. Note that only a subset of the flags are modifiable
+// (O_MODMASK without O_SLOTMASK). All other flags are ignored.
 extern errno_t Handler_SetFlags(HandlerRef _Nonnull self, int op, fd_flags_t flags, fd_flags_t* _Nullable pOldFlags);
 
 

@@ -76,16 +76,13 @@ SYSCALL_4(fd_setflags, int fd, int op, fd_flags_t flags, fd_flags_t* _Nonnull pO
 {
     decl_try_err();
     ProcessRef pp = vp->proc;
-    HandlerRef hnd;
-    int old_flags;
+    fd_flags_t old_flags;
 
-    if ((err = HandlerTable_CopyHandler(&pp->HandlerTable, pa->fd, &hnd)) == EOK) {
-        err = Handler_SetFlags(hnd, pa->op, pa->flags & O_USERMASK, &old_flags);
-        Object_Release(hnd);
-
-        if (err == EOK) {
-            *(pa->pOldFlags) = old_flags & O_USERMASK;
-        }
+    // O_PERSISTEXEC is applied to the descriptor and the other modifiable flags
+    // to the handler
+    err = HandlerTable_SetFlags(&pp->HandlerTable, pa->fd, pa->op, pa->flags & O_USERMASK, &old_flags);
+    if (err == EOK) {
+        *(pa->pOldFlags) = old_flags & O_USERMASK;
     }
     return err;
 }
