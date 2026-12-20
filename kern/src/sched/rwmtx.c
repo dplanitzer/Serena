@@ -18,7 +18,7 @@ void rwmtx_init(rwmtx_t* _Nonnull self)
 {
     mtx_init(&self->mtx);
     cnd_init(&self->cv);
-    self->exclusiveOwnerVpId = 0;
+    self->exclusiveOwner = NULL;
     self->ownerCount = 0;
     self->state = _RWMTX_UNLOCKED;
 }
@@ -102,7 +102,7 @@ static errno_t _rwmtx_wrlock_slow(rwmtx_t* _Nonnull self)
         if (self->state == _RWMTX_UNLOCKED) {
             self->state = _RWMTX_LOCKED_EXCLUSIVE;
             self->ownerCount = 1;
-            self->exclusiveOwnerVpId = vcpu_current_id();
+            self->exclusiveOwner = vcpu_current();
             break;
         }
     }
@@ -122,15 +122,15 @@ errno_t rwmtx_wrlock(rwmtx_t* _Nonnull self)
         case _RWMTX_UNLOCKED:
             self->state = _RWMTX_LOCKED_EXCLUSIVE;
             self->ownerCount = 1;
-            self->exclusiveOwnerVpId = vcpu_current_id();
+            self->exclusiveOwner = vcpu_current();
             break;
 
         case _RWMTX_LOCKED_SHARED:
-            _rwmtx_wrlock_slow(self);
+            err = _rwmtx_wrlock_slow(self);
             break;
 
         case _RWMTX_LOCKED_EXCLUSIVE:
-            if (self->exclusiveOwnerVpId == vcpu_current_id()) {
+            if (self->exclusiveOwner == vcpu_current()) {
                 self->ownerCount++;
             }
             else {
@@ -143,7 +143,7 @@ errno_t rwmtx_wrlock(rwmtx_t* _Nonnull self)
     }
     mtx_unlock(&self->mtx);
 
-    return EOK;
+    return err;
 }
 
 
@@ -167,13 +167,13 @@ errno_t rwmtx_unlock(rwmtx_t* _Nonnull self)
             break;
 
         case _RWMTX_LOCKED_EXCLUSIVE:
-            if (self->exclusiveOwnerVpId != vcpu_current_id()) {
+            if (self->exclusiveOwner != vcpu_current()) {
                 err = EPERM;
             }
             else {
                 if (self->ownerCount == 1) {
                     self->ownerCount = 0;
-                    self->exclusiveOwnerVpId = 0;
+                    self->exclusiveOwner = NULL;
                     self->state = _RWMTX_UNLOCKED;
                     doBroadcast = true;
                 }
