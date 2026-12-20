@@ -402,7 +402,7 @@ void _proc_stop(ProcessRef _Nonnull _Locked self, int reason, int arg, bool noti
         return;
     }
 
-    _proc_set_state(self, PROC_STATE_STOPPED, reason, arg, notify_parent);
+    _proc_set_state(self, PROC_STATE_STOPPED, reason, arg);
 
 
     // There are two possible ways that suspension may be done:
@@ -432,17 +432,30 @@ void _proc_stop(ProcessRef _Nonnull _Locked self, int reason, int arg, bool noti
     )
 
 
-    if (this_vp) {
-        // the vcpu that is triggering the suspend is a member of the process
-        // 'self'. We've suspended all other vcpus above and we're now suspending
-        // this vcpu. Drop the lock, suspend it and reacquire the lock once the
-        // suspend returns since the caller expects the mutex locked
+    if (notify_parent || this_vp) {
+        // Drop the lock to notify the parent because the notification goes
+        // through the process manager and it locks the parent.
+        // If the vcpu that is triggering the suspend is a member of the process
+        // 'self', then we've suspended all other vcpus above and we're now
+        // suspending this vcpu. Suspend it with the lock dropped and reacquire
+        // the lock once the suspend returns since the caller expects the mutex
+        // locked. Note that the parent may continue us before we got suspended.
+        // _proc_continue() waits for our suspension in this case.
         mtx_unlock(&self->mtx);
-        vcpu_suspend(this_vp);
+        if (notify_parent) {
+            _proc_notify_parent(self);
+        }
+        if (this_vp) {
+            vcpu_suspend(this_vp);
+        }
         mtx_lock(&self->mtx);
     }
 
-    self->stopper_vcpu = NULL;
+    // Another vcpu of the process may have become the stop coordinator while we
+    // didn't hold the lock
+    if (self->stopper_vcpu == this_vp) {
+        self->stopper_vcpu = NULL;
+    }
 }
 
 // Resume all vcpus in the process if the process is currently in stopped state.
@@ -461,7 +474,7 @@ void _proc_continue(ProcessRef _Nonnull _Locked self, int reason, int arg, bool 
     }
 
 
-    _proc_set_state(self, PROC_STATE_RUNNING, reason, arg, notify_parent);
+    _proc_set_state(self, PROC_STATE_RUNNING, reason, arg);
 
 
     deque_for_each(&self->vcpu_queue, deque_node_t, it,
@@ -469,6 +482,15 @@ void _proc_continue(ProcessRef _Nonnull _Locked self, int reason, int arg, bool 
 
         vcpu_resume(cvp, false);
     )
+
+
+    if (notify_parent) {
+        // Drop the lock because the notification goes through the process
+        // manager and it locks the parent
+        mtx_unlock(&self->mtx);
+        _proc_notify_parent(self);
+        mtx_lock(&self->mtx);
+    }
 }
 
 void Process_Stop(ProcessRef _Nonnull self, int reason, int arg, bool notify_parent)

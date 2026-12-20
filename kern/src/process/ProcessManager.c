@@ -356,123 +356,137 @@ errno_t ProcessManager_GetProcessIds(ProcessManagerRef _Nonnull self, pid_t* _No
     return err;
 }
 
-static errno_t _send_signal_to_proc(ProcessManagerRef _Nonnull _Locked self, const sig_dispatch_t* _Nonnull dp)
-{
-    ProcessRef target_p = _get_proc_by_pid(self, dp->rcvr.id);
+// Signals are delivered without holding the process manager lock: delivering a
+// signal locks the receiving process and it may stop the process, which notifies
+// its parent through the process manager, and it may suspend the sending vcpu if
+// it belongs to the receiving process. We take strong references to the
+// receivers while holding the lock and we deliver after dropping the lock.
 
-    if (target_p) {
-        return Process_ReceiveSignal(target_p, &dp->sndr, dp->rcvr.target, dp->rcvr.vid, dp->signo);
-    }
-    else {
+// Number of receivers a process collection signal can be delivered to without
+// allocating memory
+#define SIG_COLLECTION_INLINE_COUNT 16
+
+
+static errno_t _send_signal_to_proc(ProcessManagerRef _Nonnull self, const sig_dispatch_t* _Nonnull dp)
+{
+    ProcessRef target_p = ProcessManager_CopyProcessForPid(self, dp->rcvr.id);
+
+    if (target_p == NULL) {
         return ESRCH;
+    }
+
+    const errno_t err = Process_ReceiveSignal(target_p, &dp->sndr, dp->rcvr.target, dp->rcvr.vid, dp->signo);
+    Process_Release(target_p);
+
+    return err;
+}
+
+// Returns true if 'cp' is a member of the process collection that 'dp' targets.
+static bool _is_collection_member(ProcessRef _Nonnull cp, const sig_dispatch_t* _Nonnull dp)
+{
+    switch (dp->rcvr.target) {
+        case SIG_TARGET_PROC_CHILDREN:
+            // kerneld is its own parent but not its own child
+            return (cp->ppid == dp->rcvr.id && cp->pid != dp->rcvr.id) ? true : false;
+
+        case SIG_TARGET_PROC_GROUP:
+            return (cp->pgrp == dp->rcvr.id) ? true : false;
+
+        case SIG_TARGET_SESSION:
+            return (cp->sid == dp->rcvr.id) ? true : false;
+
+        default:
+            abort();
+            /* NOT REACHED */
+            return false;
     }
 }
 
-static errno_t _send_signal_to_proc_children(ProcessManagerRef _Nonnull _Locked self, const sig_dispatch_t* _Nonnull dp)
+// Returns the number of processes in the collection that 'dp' targets. Stores
+// strong references to the first 'bufCount' of them in 'buf'.
+static size_t _get_collection_members(ProcessManagerRef _Nonnull _Locked self, const sig_dispatch_t* _Nonnull dp, ProcessRef _Nonnull * _Nullable buf, size_t bufCount)
+{
+    size_t count = 0;
+
+    for (size_t i = 0; i < HASH_CHAIN_COUNT; i++) {
+        queue_for_each(&self->pid_table[i], queue_node_t, it,
+            ProcessRef cp = proc_from_pid_qe(it);
+
+            if (_is_collection_member(cp, dp)) {
+                if (count < bufCount) {
+                    buf[count] = Process_Retain(cp);
+                }
+                count++;
+            }
+        )
+    }
+
+    return count;
+}
+
+static errno_t _send_signal_to_proc_collection(ProcessManagerRef _Nonnull self, const sig_dispatch_t* _Nonnull dp)
 {
     decl_try_err();
-    ProcessRef target_p = _get_proc_by_pid(self, dp->rcvr.id);
+    ProcessRef inline_procs[SIG_COLLECTION_INLINE_COUNT];
+    ProcessRef* procs = inline_procs;
+    size_t count;
     bool hasSuccess = false;
     errno_t first_err = EOK;
 
-    if (target_p == NULL || queue_empty(&target_p->rel.children)) {
+    mtx_lock(&self->mtx);
+    count = _get_collection_members(self, dp, NULL, 0);
+    if (count > SIG_COLLECTION_INLINE_COUNT) {
+        err = kalloc(sizeof(ProcessRef) * count, (void**)&procs);
+    }
+    if (err == EOK) {
+        count = _get_collection_members(self, dp, procs, count);
+    }
+    mtx_unlock(&self->mtx);
+
+    if (err != EOK) {
+        return err;
+    }
+    if (count == 0) {
         return ESRCH;
     }
 
-    queue_for_each(&target_p->rel.children, queue_node_t, it,
-        ProcessRef child_p = proc_from_child_qe(it);
 
-        err = Process_ReceiveSignal(child_p, &dp->sndr, SIG_TARGET_PROC, 0, dp->signo);
+    for (size_t i = 0; i < count; i++) {
+        err = Process_ReceiveSignal(procs[i], &dp->sndr, SIG_TARGET_PROC, 0, dp->signo);
         if (err == EOK) {
             hasSuccess = true;
         }
         else if (first_err == EOK) {
             first_err = err;
         }
-    )
 
-    if (hasSuccess) {
-        return EOK;
-    }
-    else {
-        return first_err;
-    }
-}
-
-static errno_t _send_signal_to_proc_collection(ProcessManagerRef _Nonnull _Locked self, const sig_dispatch_t* _Nonnull dp)
-{
-    decl_try_err();
-    bool hasMatch = false, hasSuccess = false;
-    errno_t first_err = EOK;
-
-    for (size_t i = 0; i < HASH_CHAIN_COUNT; i++) {
-        queue_for_each(&self->pid_table[i], queue_node_t, it,
-            ProcessRef cp = proc_from_pid_qe(it);
-            pid_t coll_id;
-
-            if (dp->rcvr.target == SIG_TARGET_PROC_GROUP) {
-                coll_id = cp->pgrp;
-            }
-            else if (dp->rcvr.target == SIG_TARGET_SESSION) {
-                coll_id = cp->sid;
-            }
-            else {
-                abort();
-            }
-
-
-            if (coll_id == dp->rcvr.id) {
-                hasMatch = true;
-
-                err = Process_ReceiveSignal(cp, &dp->sndr, SIG_TARGET_PROC, 0, dp->signo);
-                if (err == EOK) {
-                    hasSuccess = true;
-                }
-                else if (first_err == EOK) {
-                    first_err = err;
-                }
-            }
-        )
+        Process_Release(procs[i]);
     }
 
-    if (!hasMatch) {
-        return ESRCH;
+    if (procs != inline_procs) {
+        kfree(procs);
     }
-    else if (hasSuccess) {
-        // We were able to send the signal to at least one guy -> we count the whole operation as successful
-        return EOK;
-    }
-    else {
-        return first_err;
-    }
+
+
+    // We were able to send the signal to at least one guy -> we count the whole
+    // operation as successful
+    return (hasSuccess) ? EOK : first_err;
 }
 
 errno_t ProcessManager_SendSignal(ProcessManagerRef _Nonnull self, const sig_dispatch_t* _Nonnull dp)
 {
-    decl_try_err();
-
-    mtx_lock(&self->mtx);
     switch (dp->rcvr.target) {
         case SIG_TARGET_VCPU:
         case SIG_TARGET_VCPU_GROUP:
         case SIG_TARGET_PROC:
-            err = _send_signal_to_proc(self, dp);
-            break;
+            return _send_signal_to_proc(self, dp);
 
         case SIG_TARGET_PROC_CHILDREN:
-            err = _send_signal_to_proc_children(self, dp);
-            break;
-
         case SIG_TARGET_PROC_GROUP:
         case SIG_TARGET_SESSION:
-            err = _send_signal_to_proc_collection(self, dp);
-            break;
+            return _send_signal_to_proc_collection(self, dp);
 
         default:
-            err = EINVAL;
-            break;
+            return EINVAL;
     }
-    mtx_unlock(&self->mtx);
-
-    return err;
 }

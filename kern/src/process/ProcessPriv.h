@@ -158,8 +158,17 @@ extern bool _proc_is_terminating(ProcessRef _Nonnull _Locked self);
 
 extern errno_t _proc_acquire_vcpu(ProcessRef _Nonnull _Locked self, vcpu_func_t _Nonnull func, void* _Nullable arg, const vcpu_attr_t* _Nonnull attr, intptr_t udata, vcpu_t _Nullable * _Nonnull pOutVp);
 
-extern void _proc_set_state(ProcessRef _Nonnull _Locked self, int state, int reason, intptr_t arg, bool notify_parent);
+// Records the new run state and the reason for the state change.
+extern void _proc_set_state(ProcessRef _Nonnull _Locked self, int state, int reason, intptr_t arg);
 
+// Sends SIG_CHILD to the parent process. The caller must hold neither 'mtx'
+// nor the process manager lock because the signal is delivered through the
+// process manager and it locks the parent.
+extern void _proc_notify_parent(ProcessRef _Nonnull self);
+
+// Stop/continue the process. Both functions temporarily drop 'mtx' if they
+// notify the parent and _proc_stop() also drops it to suspend the calling vcpu
+// if it belongs to the process.
 extern void _proc_stop(ProcessRef _Nonnull _Locked self, int reason, int arg, bool notify_parent);
 extern void _proc_continue(ProcessRef _Nonnull _Locked self, int reason, int arg, bool notify_parent);
 

@@ -148,7 +148,10 @@ _Noreturn void Process_Terminate(ProcessRef _Nonnull self, int reason, int arg)
     _proc_terminate_and_reap_children(self);
     _proc_zombify(self);
 
-    _proc_set_state(self, PROC_STATE_TERMINATED, reason, arg, true);
+    mtx_lock(&self->mtx);
+    _proc_set_state(self, PROC_STATE_TERMINATED, reason, arg);
+    mtx_unlock(&self->mtx);
+    _proc_notify_parent(self);
 
     
     // Finally relinquish myself
