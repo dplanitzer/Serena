@@ -19,7 +19,8 @@
 
 // Creates a 2d image with size 'width' x 'height' pixels and pixel format
 // 'format'. Returns the unique image ID in 'pOutId' on success. Note
-// that the image width and height have to be > 1. The image may be directly
+// that the image width and height have to be in the range 1...8192 and that
+// 'format' must be a valid pixel format (EINVAL otherwise). The image may be directly
 // mapped into the address space of the owning process or manipulated with the
 // Blitter.
 // gdcCreateImage(int width, int height, gd_pixfmt_t format, int* _Nonnull pOutId)
@@ -65,7 +66,9 @@ IOCMD_MAKE(IOPROTO_FB, 5, _IOCMD_ACC_RDWR, 0)
 // are allocated.
 // 'If 'basePriority' is < 0 then 'count' sprites with an arbitrary and available
 // priority are allocated.
-// EAGAIN is returned if not enough sprites are available.
+// EAGAIN is returned if not enough sprites are available. EINVAL is returned if
+// 'count' is larger than the number of hardware sprites or if 'basePriority' +
+// 'count' goes past the highest sprite priority.
 // gdcAcquireSprites(int basePriority, size_t count, int* _Nonnull pOutSpriteIds)
 #define GDC_ACQUIRE_SPRITES \
 IOCMD_MAKE(IOPROTO_FB, 6, _IOCMD_ACC_WR, 0)

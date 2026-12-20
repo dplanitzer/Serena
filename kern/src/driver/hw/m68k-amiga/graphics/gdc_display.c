@@ -21,7 +21,7 @@ image_t*                    g_cur_front_buffer;
 
 errno_t gdcClut(size_t idx, size_t count, const gd_rgb32_t* _Nonnull entries)
 {
-    if (idx + count > g_clut_size) {
+    if (idx > g_clut_size || count > g_clut_size - idx) {
         return EINVAL;
     }
 
@@ -49,7 +49,7 @@ errno_t gdcClut(size_t idx, size_t count, const gd_rgb32_t* _Nonnull entries)
 
 errno_t gdcGetClut(size_t idx, size_t count, gd_rgb32_t* _Nonnull entries)
 {
-    if (idx + count > g_clut_size) {
+    if (idx > g_clut_size || count > g_clut_size - idx) {
         return EINVAL;
     }
 

@@ -118,39 +118,45 @@ static sprite_channel_t* _Nullable _sprite_channel_for_id(pid_t pid, int id)
 
 errno_t gdcAcquireSprites(pid_t pid, int basePriority, size_t count, int* _Nonnull pOutSpriteIds)
 {
+    int ids[SPRITE_COUNT];
     size_t alloced_count = 0;
 
     if (count == 0) {
         return EOK;
     }
 
+    // Requests for more sprites than the hardware has, or for priorities
+    // beyond the last sprite can never succeed
+    if (count > SPRITE_COUNT || basePriority >= SPRITE_COUNT
+        || (basePriority >= 0 && count > (size_t)(SPRITE_COUNT - basePriority))) {
+        return EINVAL;
+    }
+
+
     if (basePriority >= 0) {
-        for (int i = basePriority; i < (basePriority + __min(SPRITE_COUNT, count)) && (g_sprite[i].ownerPid == 0); i++) {
-            g_sprite[i].ownerPid = pid;
-            pOutSpriteIds[alloced_count++] = i;
+        for (int i = basePriority; alloced_count < count && g_sprite[i].ownerPid == 0; i++) {
+            ids[alloced_count++] = i;
         }
     }
     else {
-        for (int i = 0; i < __min(SPRITE_COUNT, count); i++) {
+        for (int i = 0; i < SPRITE_COUNT && alloced_count < count; i++) {
             if (g_sprite[i].ownerPid == 0) {
-                g_sprite[i].ownerPid = pid;
-                pOutSpriteIds[alloced_count++] = i;
+                ids[alloced_count++] = i;
             }
         }
     }
 
-
     if (alloced_count < count) {
-        // Couldn't get everything - undo what we did
-        for (size_t i = 0; i < alloced_count; i++) {
-            g_sprite[pOutSpriteIds[i]].ownerPid = 0;
-        }
-
         return EAGAIN;
     }
-    else {
-        return EOK;
+
+
+    for (size_t i = 0; i < count; i++) {
+        g_sprite[ids[i]].ownerPid = pid;
+        pOutSpriteIds[i] = ids[i];
     }
+
+    return EOK;
 }
 
 static void _release_sprite(sprite_channel_t* _Nonnull scp)

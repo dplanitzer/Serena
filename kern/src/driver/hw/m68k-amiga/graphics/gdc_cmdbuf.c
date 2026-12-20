@@ -90,6 +90,7 @@ errno_t gdcCreateCommandBuffer(pid_t pid, size_t reqSize, gd_cmdbuf_desc_t* _Non
 
 static void _gdcDestroyCommandBuffer(cmdbuf_t* _Nonnull cmdbuf)
 {
+    deque_remove(&g_cmdbuf_list, &cmdbuf->chain);
     kfree(cmdbuf->op);
     kfree(cmdbuf);
 }
@@ -119,6 +120,17 @@ void gdcDestroyCommandBuffersOwnedBy(pid_t pid)
     )
 }
 
+// Returns true if a command of size '__ilen' bytes that starts at '__ip' fits
+// completely inside the command buffer '__cmdbuf'. Expects that '__ip' lies
+// inside the command buffer.
+#define _cmd_fits(__cmdbuf, __ip, __ilen) \
+((size_t)((__cmdbuf)->opEnd - (const char*)(__ip)) >= (size_t)(__ilen))
+
+
+// Note that the executors below validate that a command fits completely inside
+// the command buffer before they look at anything but the opcode. A command
+// buffer that ends without a GD_OPCODE_END command is treated as if it would
+// end with one.
 static errno_t _exec_sprite_cmds(cmdbuf_t* cmdbuf)
 {
     decl_try_err();
@@ -126,23 +138,36 @@ static errno_t _exec_sprite_cmds(cmdbuf_t* cmdbuf)
     size_t ilen;
 
     while ((const char*)ip < cmdbuf->opEnd) {
+        if (!_cmd_fits(cmdbuf, ip, sizeof(gd_opcode_t))) {
+            return EINVAL;
+        }
+
         switch (ip->opcode) {
             case GD_OPCODE_END:                // gd_opcode_t
                 return EOK;
 
             case GD_OPCODE_SPRITE_IMAGE:       // gd_op_sprite_image   //XXX will turn into gdCmdSpriteBufferLevel
-                try(gdcBindSpriteImage(cmdbuf->ownerPid, ip->sprite_image.spriteId, ip->sprite_image.imageId));
                 ilen = sizeof(struct gd_op_sprite_image);
+                if (!_cmd_fits(cmdbuf, ip, ilen)) {
+                    return EINVAL;
+                }
+                try(gdcBindSpriteImage(cmdbuf->ownerPid, ip->sprite_image.spriteId, ip->sprite_image.imageId));
                 break;
 
             case GD_OPCODE_SPRITE_MOVE:        // struct gd_op_sprite_move
-                try(gdcMoveSprite(cmdbuf->ownerPid, ip->sprite_move.spriteId, ip->sprite_move.x, ip->sprite_move.y));
                 ilen = sizeof(struct gd_op_sprite_move);
+                if (!_cmd_fits(cmdbuf, ip, ilen)) {
+                    return EINVAL;
+                }
+                try(gdcMoveSprite(cmdbuf->ownerPid, ip->sprite_move.spriteId, ip->sprite_move.x, ip->sprite_move.y));
                 break;
 
             case GD_OPCODE_SPRITE_SHOW:        // struct gd_op_sprite_show
-                try(gdcShowSprite(cmdbuf->ownerPid, ip->sprite_show.spriteId, ip->sprite_show.visible != 0));
                 ilen = sizeof(struct gd_op_sprite_show);
+                if (!_cmd_fits(cmdbuf, ip, ilen)) {
+                    return EINVAL;
+                }
+                try(gdcShowSprite(cmdbuf->ownerPid, ip->sprite_show.spriteId, ip->sprite_show.visible != 0));
                 break;
 
             default:
@@ -158,19 +183,35 @@ catch:
 
 static errno_t _exec_transfer_cmds(cmdbuf_t* _Nonnull cmdbuf)
 {
+    decl_try_err();
     const union vio_op* ip = (const union vio_op*)cmdbuf->op;
-    image_t* dstbuf;
     size_t ilen;
 
     while ((const char*)ip < cmdbuf->opEnd) {
+        if (!_cmd_fits(cmdbuf, ip, sizeof(gd_opcode_t))) {
+            return EINVAL;
+        }
+
         switch (ip->opcode) {
             case GD_OPCODE_END:                // gd_opcode_t
                 return EOK;
 
-            case GD_OPCODE_WRITE_PIXELS:       // struct gd_op_write_pixels
-                gdcWritePixels(cmdbuf->ownerPid, ip->write_pixels.dstImageId, &ip->write_pixels.plane[0], ip->write_pixels.bytesPerRow, ip->write_pixels.format);
-                ilen = sizeof(struct gd_op_write_pixels) + (_gdGetPlaneCount(ip->write_pixels.format) - 1) * sizeof(void*);
+            case GD_OPCODE_WRITE_PIXELS: {     // struct gd_op_write_pixels
+                // The size of the command depends on the number of plane
+                // pointers, which depends on the pixel format. Read the format
+                // once so that the size check and the command use the same value.
+                if (!_cmd_fits(cmdbuf, ip, sizeof(struct gd_op_write_pixels))) {
+                    return EINVAL;
+                }
+
+                const gd_pixfmt_t format = ip->write_pixels.format;
+                ilen = sizeof(struct gd_op_write_pixels) + (_gdGetPlaneCount(format) - 1) * sizeof(void*);
+                if (!_cmd_fits(cmdbuf, ip, ilen)) {
+                    return EINVAL;
+                }
+                try(gdcWritePixels(cmdbuf->ownerPid, ip->write_pixels.dstImageId, &ip->write_pixels.plane[0], ip->write_pixels.bytesPerRow, format));
                 break;
+            }
 
             default:
                 return EINVAL;
@@ -178,22 +219,32 @@ static errno_t _exec_transfer_cmds(cmdbuf_t* _Nonnull cmdbuf)
 
         ip = (const union vio_op*)((const char*)ip + ilen);
     }
+
+catch:
+    return err;
 }
 
 static errno_t _exec_blit_cmds(cmdbuf_t* _Nonnull cmdbuf)
 {
+    decl_try_err();
     const union vio_op* ip = (const union vio_op*)cmdbuf->op;
-    image_t* dstbuf;
     size_t ilen;
 
     while ((const char*)ip < cmdbuf->opEnd) {
+        if (!_cmd_fits(cmdbuf, ip, sizeof(gd_opcode_t))) {
+            return EINVAL;
+        }
+
         switch (ip->opcode) {
             case GD_OPCODE_END:                // gd_opcode_t
                 return EOK;
 
             case GD_OPCODE_CLEAR_PIXELS:       // struct gd_op_clear_pixels
-                gdcClearPixels(cmdbuf->ownerPid, ip->clear_pixels.dstImageId);
                 ilen = sizeof(struct gd_op_clear_pixels);
+                if (!_cmd_fits(cmdbuf, ip, ilen)) {
+                    return EINVAL;
+                }
+                try(gdcClearPixels(cmdbuf->ownerPid, ip->clear_pixels.dstImageId));
                 break;
 
             default:
@@ -202,6 +253,9 @@ static errno_t _exec_blit_cmds(cmdbuf_t* _Nonnull cmdbuf)
 
         ip = (const union vio_op*)((const char*)ip + ilen);
     }
+
+catch:
+    return err;
 }
 
 errno_t gdcSubmitCommandBuffer(pid_t pid, int queue_id, int cmds_id)

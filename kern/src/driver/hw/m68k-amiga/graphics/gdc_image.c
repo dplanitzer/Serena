@@ -13,9 +13,36 @@
 #include <kern/kalloc.h>
 #include <kpi/process.h>
 
+// Maximum image size in pixels. Keeps all image byte size calculations far away
+// from size_t overflow (8 planes * 8192 * 8192 / 8 = 64MB)
+#define GD_MAX_IMAGE_WIDTH  8192
+#define GD_MAX_IMAGE_HEIGHT 8192
+
+
 static int      g_next_image_id = GD_DYNAMIC_IMAGE_BASE;
 static deque_t  g_image_table;
 
+
+static bool _is_valid_pixel_format(gd_pixfmt_t format)
+{
+    switch (format) {
+        case GD_COLOR_INDEX1:
+        case GD_COLOR_INDEX2:
+        case GD_COLOR_INDEX3:
+        case GD_COLOR_INDEX4:
+        case GD_COLOR_INDEX5:
+        case GD_COLOR_INDEX6:
+        case GD_COLOR_INDEX7:
+        case GD_COLOR_INDEX8:
+        case GD_RGB_HAM_6:
+        case GD_RGB_EHB_6:
+        case GD_RGB_SPRITE_2:
+            return true;
+
+        default:
+            return false;
+    }
+}
 
 static errno_t _alloc_single_plane(image_t* _Nonnull self)
 {
@@ -83,9 +110,12 @@ static void _destroy(image_t* _Nonnull self)
 errno_t _gdcCreateImage(pid_t pid, int width, int height, gd_pixfmt_t pixelFormat, image_t* _Nullable * _Nonnull pOutSelf)
 {
     decl_try_err();
-    image_t* self;
-    
-    if (width <= 0 || height <= 0) {
+    image_t* self = NULL;
+
+    if (width <= 0 || width > GD_MAX_IMAGE_WIDTH || height <= 0 || height > GD_MAX_IMAGE_HEIGHT) {
+        return EINVAL;
+    }
+    if (!_is_valid_pixel_format(pixelFormat)) {
         return EINVAL;
     }
 
@@ -113,7 +143,9 @@ errno_t _gdcCreateImage(pid_t pid, int width, int height, gd_pixfmt_t pixelForma
     return EOK;
     
 catch:
-    _destroy(self);
+    if (self) {
+        _destroy(self);
+    }
     return err;
 }
 
@@ -323,7 +355,7 @@ errno_t _gdcWritePixels(image_t* self, const void* _Nonnull planes[], size_t byt
             uint8_t* dp = self->plane[p];
 
             for (int y = 0; y < self->height; y++) {
-                memcpy(dp, sp, self->width >> 3);
+                memcpy(dp, sp, (self->width + 7) >> 3);
                 dp += self->bytesPerRow;
                 sp += bytesPerRow;
             }
