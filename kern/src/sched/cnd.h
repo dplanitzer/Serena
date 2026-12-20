@@ -56,6 +56,11 @@ extern errno_t cnd_wait(cnd_t* _Nonnull self, mtx_t* _Nonnull mtx);
 // system call epilog then relinquishes the vcpu or terminates the process.
 extern errno_t cnd_wait_abortable(cnd_t* _Nonnull self, mtx_t* _Nonnull mtx);
 
+// Same as cnd_timedwait() but the wait is aborted like cnd_wait_abortable()
+// does. Returns EABORTED if aborted, ETIMEDOUT if the deadline has passed and
+// EOK otherwise. An abort takes precedence over a timeout.
+extern errno_t cnd_timedwait_abortable(cnd_t* _Nonnull self, mtx_t* _Nonnull mtx, const nanotime_t* _Nonnull deadline);
+
 // Version of Wait() with an absolute timeout.
 extern errno_t cnd_timedwait(cnd_t* _Nonnull self, mtx_t* _Nonnull mtx, const nanotime_t* _Nonnull deadline);
 

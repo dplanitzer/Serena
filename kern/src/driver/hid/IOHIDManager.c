@@ -419,7 +419,7 @@ void IOHIDManager_PostEvent(IOHIDManagerRef _Nonnull self, int type, did_t drive
 
 // Dequeues and returns the next available event or ETIMEDOUT if no event is
 // available and a timeout > 0 was specified. Returns EAGAIN if no event is
-// available and the timeout is 0.
+// available and the timeout is 0. Returns EABORTED if the wait was aborted.
 errno_t IOHIDManager_GetNextEvent(IOHIDManagerRef _Nonnull self, const nanotime_t* _Nonnull timeout, hid_event_t* _Nonnull evt)
 {
     decl_try_err();
@@ -472,7 +472,7 @@ errno_t IOHIDManager_GetNextEvent(IOHIDManagerRef _Nonnull self, const nanotime_
 
         // A timeout means that we should re-evaluate the key repeat state and
         // the caller's timeout
-        err = cnd_timedwait(&self->evqCnd, &self->mtx, &deadline);
+        err = cnd_timedwait_abortable(&self->evqCnd, &self->mtx, &deadline);
         if (err == ETIMEDOUT) {
             err = EOK;
         }

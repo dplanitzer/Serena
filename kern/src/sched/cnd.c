@@ -60,7 +60,7 @@ errno_t cnd_wait(cnd_t* _Nonnull self, mtx_t* _Nonnull mtx)
     return err;
 }
 
-errno_t cnd_wait_abortable(cnd_t* _Nonnull self, mtx_t* _Nonnull mtx)
+static errno_t _cnd_wait_abortable(cnd_t* _Nonnull self, mtx_t* _Nonnull mtx, ticks_t deadline)
 {
     decl_try_err();
     vcpu_t vp = vcpu_current();
@@ -77,17 +77,28 @@ errno_t cnd_wait_abortable(cnd_t* _Nonnull self, mtx_t* _Nonnull mtx)
     }
 
     vp->wait_sigs = SIGSET_ABORTS;
-    err = mtx_unlock_then_wait(mtx, &self->wq, TICKS_MAX);
+    err = mtx_unlock_then_wait(mtx, &self->wq, deadline);
     vp->wait_sigs = 0;
 
-    if (err == EOK) {
-        err = vcpu_testabort_np();
+    // An abort takes precedence over a timeout
+    if (vcpu_testabort_np() == EABORTED) {
+        err = EABORTED;
     }
     preempt_restore(sps);
 
     mtx_lock(mtx);
 
     return err;
+}
+
+errno_t cnd_wait_abortable(cnd_t* _Nonnull self, mtx_t* _Nonnull mtx)
+{
+    return _cnd_wait_abortable(self, mtx, TICKS_MAX);
+}
+
+errno_t cnd_timedwait_abortable(cnd_t* _Nonnull self, mtx_t* _Nonnull mtx, const nanotime_t* _Nonnull wtp)
+{
+    return _cnd_wait_abortable(self, mtx, wq_calc_deadline(g_mono_clock, TIMER_ABSTIME, wtp));
 }
 
 errno_t cnd_timedwait(cnd_t* _Nonnull self, mtx_t* _Nonnull mtx, const nanotime_t* _Nonnull wtp)
