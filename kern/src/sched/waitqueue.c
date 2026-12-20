@@ -69,6 +69,14 @@ errno_t wq_wait_np(waitqueue_t _Nonnull self, const ticks_t deadline)
     const ticks_t start_ticks = clock_getticks(g_mono_clock);
     bool bTimeout = false;
 
+    // Return immediately if we're already past the deadline. This check must
+    // happen before we touch any of the wait state: the vcpu must not be left
+    // on the wait queue or in waiting state if we don't actually wait.
+    if (deadline < TICKS_MAX && deadline <= start_ticks) {
+        return ETIMEDOUT;
+    }
+
+
     // Do the actual wait with FIFO order
     deque_add_last(&self->q, &vp->rewa_qe);
     
@@ -85,13 +93,8 @@ errno_t wq_wait_np(waitqueue_t _Nonnull self, const ticks_t deadline)
     }
 
 
-    // Put us on the timeout queue. Note that we return immediately if we're
-    // already past the deadline
+    // Put us on the timeout queue
     if (deadline < TICKS_MAX) {
-        if (deadline <= start_ticks) {
-            return ETIMEDOUT;
-        }
-
         vp->timeout.deadline = deadline;
         vp->timeout.func = (deadline_func_t)sched_wait_timeout_irq;
         vp->timeout.arg = vp;
