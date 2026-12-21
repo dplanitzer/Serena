@@ -18,10 +18,10 @@ static bool clap_print_usage(const clap_param_t* _Nonnull p)
     while (p->type != clap_type_end && p->type != clap_type_command) {
         if (p->type == clap_type_usage && *p->u.text != '\0') {
             if (c == 0) {
-                printf("usage: %s\n", p->u.text);
+                iprintf("usage: %s\n", p->u.text);
             }
             else {
-                printf("       %s\n", p->u.text);
+                iprintf("       %s\n", p->u.text);
             }
             c++;
         }
@@ -29,7 +29,7 @@ static bool clap_print_usage(const clap_param_t* _Nonnull p)
     }
 
     if (c == 0) {
-        printf("usage:\n");
+        iprintf("usage:\n");
     }
 
     return (c > 0) ? true : false;
@@ -84,7 +84,7 @@ static void clap_print_param_help(const clap_param_t* _Nonnull p, int column_0_w
     cw += 2;
 
     if (p->short_label != '\0') {
-        printf("-%c", p->short_label);
+        iprintf("-%c", p->short_label);
         cw += 2;
     }
     if (p->short_label != '\0' && p->long_label && *p->long_label != '\0') {
@@ -92,12 +92,12 @@ static void clap_print_param_help(const clap_param_t* _Nonnull p, int column_0_w
         cw += 2;
     }
     if (p->long_label && *p->long_label != '\0') {
-        printf("--%s", p->long_label);
+        iprintf("--%s", p->long_label);
         cw += 2 + strlen(p->long_label);
     }
 
     int nSpaces = (cw <= column_0_width) ? column_0_width - cw : 0;
-    printf("%*s%s\n", 3 + nSpaces, "", p->help);
+    iprintf("%*s%s\n", 3 + nSpaces, "", p->help);
 }
 
 static void clap_print_params_help(const clap_param_t* _Nonnull params, size_t params_count)
@@ -173,12 +173,12 @@ static bool clap_print_commands_help(clap_t* _Nonnull self)
         const int cw = strlen(cp->u.cmd.name);
         const int nSpaces = (cw <= column_0_width) ? column_0_width - cw : 0;
 
-        printf("  %s%*s", cp->u.cmd.name, 2 + nSpaces, "");
+        iprintf("  %s%*s", cp->u.cmd.name, 2 + nSpaces, "");
         if (cp->u.cmd.usage && *cp->u.cmd.usage != '\0') {
-            printf(" %s", cp->u.cmd.usage);
+            iprintf(" %s", cp->u.cmd.usage);
         }
         if (cp->help && *cp->help != '\0') {
-            printf("   %s", cp->help);
+            iprintf("   %s", cp->help);
         }
         putchar('\n');
     }

@@ -74,10 +74,10 @@ void clap_vparam_error(const char* _Nonnull proc_name, const clap_param_t* _Nonn
 
     if (param->short_label != '\0' || (param->long_label && *param->long_label != '\0')) {
         if ((eo & clap_eo_long_label) == clap_eo_long_label) {
-            fprintf(stderr, "%s '--%s': ", param_kind, param->long_label);
+            fiprintf(stderr, "%s '--%s': ", param_kind, param->long_label);
         }
         else {
-            fprintf(stderr, "%s '-%c': ", param_kind, param->short_label);
+            fiprintf(stderr, "%s '-%c': ", param_kind, param->short_label);
         }
     }
 

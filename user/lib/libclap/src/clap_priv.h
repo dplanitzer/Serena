@@ -60,6 +60,8 @@ extern void _clap_help(clap_t* _Nonnull self, const clap_param_t* _Nonnull param
 #ifdef __SERENA__
 #include <ext/stdio.h>      // vfiprintf()
 #else
+#define fiprintf fprintf
+#define iprintf printf
 #define vfiprintf vfprintf
 #endif
 
