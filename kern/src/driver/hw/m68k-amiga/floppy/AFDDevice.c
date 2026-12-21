@@ -27,7 +27,7 @@ errno_t AFDDevice_Create(int drive, DriveState ds, const DriveParams* _Nonnull p
     AFDDeviceRef self;
     drive_info_t dinf;
 
-    dinf.platter = (params->driveType == kDriveType_3_5) ? DISK_DIAM_3_5 : DISK_DIAM_5_25;
+    dinf.platter = (params->driveType == kDriveType_5_25) ? DISK_DIAM_5_25 : DISK_DIAM_3_5;
     dinf.flags = 0;
     try(DiskDriver_Create(class(AFDDevice), 0, g_cats, &dinf, (IODriverRef*)&self));
 
@@ -68,6 +68,63 @@ int AFDDevice_getBootPriority(AFDDeviceRef _Nonnull self)
     return 1000 - self->drive;
 }
 
+// Sets the drive parameters and grows the DMA and track buffers if they are too
+// small for a track of the new disk geometry. The buffers never shrink. The
+// current drive parameters and buffers stay in place if an error occurs.
+static errno_t AFDDevice_SetParams(AFDDeviceRef _Nonnull self, const DriveParams* _Nonnull params)
+{
+    decl_try_err();
+    const int16_t readWordCount = DMA_BYTE_SIZE(params) / 2;
+    const int16_t writeWordCount = readWordCount + ADF_MFM_SYNC_SIZE/2; /* +2 for the 3bit loss on write DMA bug*/
+    uint16_t* dmaBuffer = NULL;
+    ADF_Sector* trackBuffer = NULL;
+
+    if (params->sectorsPerTrack > self->bufferedSectorsPerTrack) {
+        try(kalloc_options(sizeof(uint16_t) * writeWordCount, KALLOC_OPTION_UNIFIED, (void**) &dmaBuffer));
+        try(kalloc_options(TRACK_BUFFER_BYTE_SIZE(params->sectorsPerTrack), 0, (void**) &trackBuffer));
+
+        kfree(self->dmaBuffer);
+        self->dmaBuffer = dmaBuffer;
+        kfree(self->trackBuffer);
+        self->trackBuffer = trackBuffer;
+        self->bufferedSectorsPerTrack = params->sectorsPerTrack;
+    }
+
+    self->params = params;
+    self->sectorsPerTrack = params->sectorsPerTrack;
+    self->dmaReadWordCount = readWordCount;
+    self->dmaWriteWordCount = writeWordCount;
+    self->tbTrackNo = -1;
+
+    return EOK;
+
+catch:
+    kfree(dmaBuffer);
+    return err;
+}
+
+// Figures out whether the disk in the drive is a DD or a HD disk and updates the
+// drive parameters accordingly.
+static errno_t AFDDevice_DetectDensity(AFDDeviceRef _Nonnull self)
+{
+    // Only 3.5" drives support HD disks
+    if (self->params->driveType == kDriveType_5_25) {
+        return EOK;
+    }
+
+
+    // Reading the drive ID turns the drive motor off. Turn it off ourselves first
+    // so that our motor state stays in sync with the hardware
+    AFDDevice_MotorOff(self);
+
+    const DriveParams* params = AFDBus_GetDriveParams(IODriver_GetProvider(self), self->drive, &self->driveState);
+    if (params != &kDriveParams_3_5_HD) {
+        params = &kDriveParams_3_5_DD;
+    }
+
+    return (params != self->params) ? AFDDevice_SetParams(self, params) : EOK;
+}
+
 static void _AFDDevice_doSenseDisk(AFDDeviceRef _Nonnull self)
 {
     bool hasPhysDiskChange = false;
@@ -85,7 +142,9 @@ static void _AFDDevice_doSenseDisk(AFDDeviceRef _Nonnull self)
         const uint8_t status = AFDBus_GetStatus(IODriver_GetProvider(self), self->driveState);
         const unsigned int hasDisk = ((status & kDriveStatus_DiskChanged) == 0) ? 1 : 0;
 
-        if (hasDisk) {
+        // Treat the drive as empty if there's not enough memory for the buffers
+        // that a HD disk needs. We can't access the disk in this case
+        if (hasDisk && AFDDevice_DetectDensity(self) == EOK) {
             SensedDisk info;
     
             info.flags = DISK_FLAG_REMOVABLE;
@@ -124,20 +183,12 @@ static void AFDDevice_Reset(AFDDeviceRef _Nonnull self)
 
     nanotime_from_ms(&interval, 800);
 
-    // XXX hardcoded to DD for now
-    self->sectorsPerTrack = ADF_DD_SECS_PER_TRACK;
-
-    self->dmaReadWordCount = DMA_BYTE_SIZE(self->sectorsPerTrack) / 2;
-    self->dmaWriteWordCount = self->dmaReadWordCount + ADF_MFM_SYNC_SIZE/2; /* +2 for the 3bit loss on write DMA bug*/
     self->tbTrackNo = -1;
     self->head = -1;
     self->cylinder = -1;
 
     // The drive stays offline if we can't allocate its buffers
-    err = kalloc_options(sizeof(uint16_t) * self->dmaWriteWordCount, KALLOC_OPTION_UNIFIED, (void**) &self->dmaBuffer);
-    if (err == EOK) {
-        err = kalloc_options(TRACK_BUFFER_BYTE_SIZE(self->sectorsPerTrack), 0, (void**) &self->trackBuffer);
-    }
+    err = AFDDevice_SetParams(self, self->params);
 
 
     // Move the head to track 0 so that we know where the head is and figure out
@@ -715,12 +766,12 @@ static void AFDDevice_EncodeTrack(AFDDeviceRef _Nonnull self)
 {
     assert(self->tbTrackNo != -1);
 
-    // Track gap (1660 bytes)
-    memset(self->dmaBuffer, 0xAA, ADF_GAP_SIZE);
+    // Track gap
+    memset(self->dmaBuffer, 0xAA, self->params->gapSize);
 
 
-    // Sector #0, ... Sector #10
-    ADF_MFMPhysicalSector* pt = (ADF_MFMPhysicalSector*)&self->dmaBuffer[ADF_GAP_SIZE/2];
+    // Sector #0, ... Sector #10 (DD) or #21 (HD)
+    ADF_MFMPhysicalSector* pt = (ADF_MFMPhysicalSector*)&self->dmaBuffer[self->params->gapSize/2];
     const ADF_Sector* ps = &self->trackBuffer[0];
 
     for (int i = 0; i < self->sectorsPerTrack; i++) {
@@ -745,7 +796,7 @@ static void AFDDevice_EncodeTrack(AFDDeviceRef _Nonnull self)
     // that bit #0 of the last word in the sector data region may be 1 or 0 and
     // depending on that, the MSB in the word following the sector has to be
     // adjusted. So this word may come out as 0xAAAA or 0x2AAA.
-    pt = (ADF_MFMPhysicalSector*)&self->dmaBuffer[ADF_GAP_SIZE/2];
+    pt = (ADF_MFMPhysicalSector*)&self->dmaBuffer[self->params->gapSize/2];
 
     pt->sync[0] = ADF_MFM_PRESYNC;
     pt->sync[1] = ADF_MFM_PRESYNC;

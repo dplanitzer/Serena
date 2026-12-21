@@ -160,7 +160,7 @@ function(di)
 endfunction()
 
 di(create --force adf-dd)
-di(format sefs --label [==[Serena FD]==])
+di(format sefs -m=rwxr-xr-x --label [==[Serena FD]==])
 
 ${_serena_boot_disk_dirs}
 

@@ -114,7 +114,7 @@ Format a disk image by issuing a `format` command like this:
 ```
 diskimage -d <dmg_path> format fs_type
 ```
-Where the <fs_type> parameter specifies the desired filesystem type. The only filesystem type supported at this time is 'sefs' (Serena FS). The path argument specifies the path to the disk image. Use the `-q` switch to select quick formatting. Quick formatting does not wipe the disk image clean. Instead it only writes a new and empty root directory to the disk image. Use the `-o` option to specify the root directory user and group id and the `-m` option to specify the root directory permissions. Use the `-l` option to assign a label to the diskimage.
+Where the <fs_type> parameter specifies the desired filesystem type. The only filesystem type supported at this time is 'sefs' (Serena FS). The path argument specifies the path to the disk image. Use the `-q` switch to select quick formatting. Quick formatting does not wipe the disk image clean. Instead it only writes a new and empty root directory to the disk image. Use the `-o` option to specify the root directory user and group id and the `-m` option to specify the root directory permissions. The root directory is owned by the root user and everyone may read and write it (`rwxrwxrwx`) by default. Use the `-l` option to assign a label to the diskimage.
 
 Use the `list` command to list the contents of a disk image directory:
 ```

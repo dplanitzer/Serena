@@ -605,8 +605,9 @@ int main(int argc, const char* argv[])
     }
     else if (!strcmp(cmd_id, "format")) {
         // diskimage format
+        // Same default as the Serena 'disk format' command
         if (!permissions.isValid) {
-            permissions.p = fs_perms_from_octal(0755);
+            permissions.p = fs_perms_from_octal(0777);
         }
         if (!owner.isValid) {
             owner.uid = UID_ROOT;

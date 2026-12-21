@@ -26,10 +26,12 @@ enum {
 };
 
 
-// DMA track size (R/W): 1660 + 11 * 1088 -> 13,628 bytes
+// DMA track size (R/W):
+// DD: 1660 + 11 * 1088 -> 13,628 bytes
+// HD: 3320 + 22 * 1088 -> 27,256 bytes
 // AmigaDOS used a 14,716 bytes buffer (1660 + 12 * 1088 since it didn't use
 // hardware sync).
-#define DMA_BYTE_SIZE(__sectorsPerTrack) (ADF_GAP_SIZE + (__sectorsPerTrack) * (ADF_MFM_SYNC_SIZE + ADF_MFM_SECTOR_SIZE))
+#define DMA_BYTE_SIZE(__params) ((__params)->gapSize + (__params)->sectorsPerTrack * (ADF_MFM_SYNC_SIZE + ADF_MFM_SECTOR_SIZE))
 
 // Size of the track buffer in bytes
 #define TRACK_BUFFER_BYTE_SIZE(__sectorsPerTrack) (sizeof(ADF_Sector) * (__sectorsPerTrack))
@@ -48,9 +50,11 @@ final_class_ivars(AFDDevice, DiskDriver,
     int8_t                  tbSectorState[ADF_MAX_SECS_PER_TRACK];
     int16_t                 tbTrackNo;
 
-    // Disk geometry
+    // Disk geometry. Changes if a DD disk is replaced with a HD disk and vice versa
     const DriveParams* _Nonnull params;
     int8_t                      sectorsPerTrack;
+
+    int8_t                  bufferedSectorsPerTrack;            // DMA and track buffer are big enough for a track with this many sectors; 0 -> no buffers allocated yet
 
     int                     readErrorCount;                     // Number of read errors since last disk driver reset / disk change
 
@@ -73,6 +77,7 @@ final_class_ivars(AFDDevice, DiskDriver,
 
 extern errno_t AFDDevice_Create(int drive, DriveState ds, const DriveParams* _Nonnull params, AFDDeviceRef _Nullable * _Nonnull pOutDisk);
 static void AFDDevice_EstablishInitialDriveState(AFDDeviceRef _Nonnull self);
+static errno_t AFDDevice_SetParams(AFDDeviceRef _Nonnull self, const DriveParams* _Nonnull params);
 static void AFDDevice_OnMediaChanged(AFDDeviceRef _Nonnull self);
 static void AFDDevice_OnHardwareLost(AFDDeviceRef _Nonnull self);
 

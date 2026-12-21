@@ -18,10 +18,25 @@
 #include <sched/vcpu.h>
 
 
-const DriveParams   kDriveParams_3_5 = {
-    kDriveType_3_5,
+const DriveParams   kDriveParams_3_5_DD = {
+    kDriveType_3_5_DD,
     ADF_HEADS_PER_CYL,
     ADF_CYLS_PER_DISK,
+    ADF_DD_SECS_PER_TRACK,
+    ADF_DD_GAP_SIZE,
+    ADF_CYLS_PER_DISK/2,    // 0ns
+    INT8_MAX,               // 140ns
+    INT8_MAX,               // 280ns
+    INT8_MAX,               // 560ns
+    8,
+};
+
+const DriveParams   kDriveParams_3_5_HD = {
+    kDriveType_3_5_HD,
+    ADF_HEADS_PER_CYL,
+    ADF_CYLS_PER_DISK,
+    ADF_HD_SECS_PER_TRACK,
+    ADF_HD_GAP_SIZE,
     ADF_CYLS_PER_DISK/2,    // 0ns
     INT8_MAX,               // 140ns
     INT8_MAX,               // 280ns
@@ -33,6 +48,8 @@ const DriveParams   kDriveParams_5_25 = {
     kDriveType_5_25,
     2,
     40,
+    ADF_DD_SECS_PER_TRACK,
+    ADF_DD_GAP_SIZE,
     20,                     // 0ns
     INT8_MAX,               // 140ns
     INT8_MAX,               // 280ns
@@ -135,26 +152,8 @@ static void AFDBus_ScanBus(AFDBusRef _Nonnull self)
 {
     for (size_t slotId = 0; slotId < MAX_FLOPPY_DISK_DRIVES; slotId++) {
         DriveState ds = AFDBus_ResetDrive(self, slotId);
-        const uint32_t dt = AFDBus_GetDriveType(self, &ds);
-        const DriveParams* dp = NULL;
+        const DriveParams* dp = AFDBus_GetDriveParams(self, slotId, &ds);
         AFDDeviceRef drive;
-        
-        switch (dt) {
-            case kDriveType_3_5:    dp = &kDriveParams_3_5; break;
-            case kDriveType_5_25:   dp = &kDriveParams_5_25; break;
-
-            case kDriveType_None:
-                // Some internal drives (e.g. the ESCOM A1200 drive) don't
-                // support the ID mode and always return 0. Every Amiga has an
-                // internal 3.5" DD drive as df0, so assume that for drive 0
-                // (like Kickstart does).
-                if (slotId == 0) {
-                    dp = &kDriveParams_3_5;
-                }
-                break;
-
-            default:                break;
-        }
 
         if (dp) {
             const errno_t err = AFDDevice_Create(slotId, ds, dp, &drive);
@@ -237,6 +236,29 @@ uint32_t AFDBus_GetDriveType(AFDBusRef _Nonnull self, DriveState* _Nonnull cb)
     mtx_unlock(&self->mtx);
 
     return dt;
+}
+
+const DriveParams* _Nullable AFDBus_GetDriveParams(AFDBusRef _Nonnull self, int drive, DriveState* _Nonnull cb)
+{
+    switch (AFDBus_GetDriveType(self, cb)) {
+        case kDriveType_3_5_DD:
+            return &kDriveParams_3_5_DD;
+
+        case kDriveType_3_5_HD:
+            return &kDriveParams_3_5_HD;
+
+        case kDriveType_5_25:
+            return &kDriveParams_5_25;
+
+        case kDriveType_None:
+            // Some internal drives (e.g. the ESCOM A1200 drive) don't support
+            // the ID mode and always return 0. Every Amiga has an internal 3.5"
+            // DD drive as df0, so assume that for drive 0 (like Kickstart does).
+            return (drive == 0) ? &kDriveParams_3_5_DD : NULL;
+
+        default:
+            return NULL;
+    }
 }
 
 // Returns the current drive status
@@ -403,11 +425,13 @@ errno_t AFDBus_Dma(AFDBusRef _Nonnull self, DriveState cb, uint16_t precompensat
     mtx_unlock(&self->mtx);
 
 
-    // Wait for the DMA to complete
+    // Wait for the DMA to complete. A HD disk needs 400ms for a single revolution
+    // and a track read/write covers a bit more than one revolution. A read also
+    // has to wait for the first sync mark before the transfer starts
     nanotime_t now, dly, deadline;
     
     clock_gettime(g_mono_clock, &now);
-    nanotime_from_ms(&dly, 500);
+    nanotime_from_ms(&dly, 1000);
     nanotime_add(&deadline, &now, &dly);
     err = sem_timedwait(&self->done_sem, &deadline);
     if (err != EOK) {

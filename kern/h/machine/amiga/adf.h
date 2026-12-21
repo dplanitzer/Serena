@@ -12,12 +12,17 @@
 #define ADF_MFM_SYNC_SIZE           8
 #define ADF_MFM_SECTOR_SIZE         1080
 #define ADF_SECTOR_DATA_SIZE        512
-#define ADF_GAP_SIZE                1660
 #define ADF_HEADS_PER_CYL           2
 #define ADF_CYLS_PER_DISK           80
 
+// A HD track stores twice as many bytes as a DD track. The drive spins at half
+// speed (150rpm instead of 300rpm) if a HD disk is inserted. Thus the data rate is
+// the same for DD and HD disks
 #define ADF_DD_SECS_PER_TRACK   11
 #define ADF_HD_SECS_PER_TRACK   22
+
+#define ADF_DD_GAP_SIZE         1660
+#define ADF_HD_GAP_SIZE         3320
 
 #define ADF_MAX_SECS_PER_TRACK  ADF_HD_SECS_PER_TRACK
 
