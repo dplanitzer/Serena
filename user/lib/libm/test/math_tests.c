@@ -107,3 +107,39 @@ void m_nexttoward_test(int argc, char *argv[])
     assert_true(nexttoward(1.0, 0.0L) < 1.0);
     assert_true(nexttowardl(1.0L, 2.0L) == 1.0L + LDBL_EPSILON);
 }
+
+void m_exp2_test(int argc, char *argv[])
+{
+    assert_true(exp2(0.0) == 1.0);
+    assert_true(exp2(10.0) == 1024.0);
+    assert_true(exp2(-1.0) == 0.5);
+    assert_true(fabs(exp2(0.5) - 1.41421356237309504880) < 1.0e-15);
+    assert_true(isinf(exp2(2000.0)));
+    assert_true(exp2(-2000.0) == 0.0);
+    assert_true(isinf(exp2(INFINITY)));
+    assert_true(exp2(-INFINITY) == 0.0);
+    assert_true(isnan(exp2(NAN)));
+
+    assert_true(exp2f(10.0f) == 1024.0f);
+    assert_true(exp2f(-1.0f) == 0.5f);
+    assert_true(isinf(exp2f(200.0f)));
+    assert_true(isnan(exp2f(NAN)));
+
+    assert_true(exp2l(10.0L) == 1024.0L);
+}
+
+void m_acoshf_test(int argc, char *argv[])
+{
+    assert_true(acoshf(1.0f) == 0.0f);
+    assert_true(fabsf(acoshf(2.0f) - 1.3169579f) < 1.0e-6f);
+    assert_true(isinf(acoshf(INFINITY)));
+    assert_true(isnan(acoshf(0.5f)));
+    assert_true(isnan(acoshf(NAN)));
+}
+
+void m_dremf_test(int argc, char *argv[])
+{
+    assert_true(dremf(7.0f, 2.0f) == -1.0f);
+    assert_true(dremf(5.0f, 3.0f) == -1.0f);
+    assert_true(dremf(6.0f, 3.0f) == 0.0f);
+}

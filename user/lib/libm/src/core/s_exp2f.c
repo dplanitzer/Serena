@@ -137,10 +137,4 @@ exp2f(float x)
 	return (tv * twopk);
 }
 
-#else
-OLM_DLLEXPORT float
-exp2f(float x)
-{
-	return NAN;
-}
-#endif
+#endif /* __VBCC__: see src/vbcc */

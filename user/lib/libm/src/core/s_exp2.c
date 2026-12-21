@@ -397,10 +397,4 @@ exp2(double x)
 openlibm_weak_reference(exp2, exp2l);
 #endif
 
-#else
-OLM_DLLEXPORT double
-exp2(double x)
-{
-	return NAN;
-}
-#endif
+#endif /* __VBCC__: see src/vbcc */

@@ -19,7 +19,10 @@ extern void fenv_flag_test(int argc, char *argv[]);
 extern void fenv_raise_trap_test(int argc, char *argv[]);
 extern void fenv_round_test(int argc, char *argv[]);
 extern void fenv_traps_test(int argc, char *argv[]);
+extern void m_acoshf_test(int argc, char *argv[]);
 extern void m_bsd_test(int argc, char *argv[]);
+extern void m_dremf_test(int argc, char *argv[]);
+extern void m_exp2_test(int argc, char *argv[]);
 extern void m_ldexp_test(int argc, char *argv[]);
 extern void m_long_double_test(int argc, char *argv[]);
 extern void m_nexttoward_test(int argc, char *argv[]);
@@ -36,7 +39,10 @@ typedef struct test {
 
 
 static const test_t gTests[] = {
+    {"acoshf", m_acoshf_test, true},
     {"bsd", m_bsd_test, true},
+    {"dremf", m_dremf_test, true},
+    {"exp2", m_exp2_test, true},
     {"fenv_arith", fenv_arith_test, true},
     {"fenv_env", fenv_env_test, true},
     {"fenv_except", fenv_except_test, true},
