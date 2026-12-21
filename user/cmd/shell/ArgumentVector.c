@@ -8,8 +8,8 @@
 
 #include "ArgumentVector.h"
 #include "Utilities.h"
-#include <stdio.h>
 #include <string.h>
+#include <ext/stdio.h>
 
 
 #define INITIAL_TEXT_CAPACITY  256
@@ -132,10 +132,11 @@ void ArgumentVector_Close(ArgumentVector* _Nonnull self)
     }
     self->argv[self->argc] = NULL;
 }
-
+#if 0
 void ArgumentVector_Print(ArgumentVector* _Nonnull self)
 {
     for(int i = 0; i < ArgumentVector_GetArgc(self); i++) {
-        printf("[%d]: '%s'\n", i, ArgumentVector_GetArgv(self)[i]);
+        iprintf("[%d]: '%s'\n", i, ArgumentVector_GetArgv(self)[i]);
     }
 }
+#endif

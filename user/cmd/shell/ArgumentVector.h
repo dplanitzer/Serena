@@ -52,6 +52,6 @@ extern void ArgumentVector_EndOfArg(ArgumentVector* _Nonnull self);
 // closing the stream.
 extern void ArgumentVector_Close(ArgumentVector* _Nonnull self);
 
-extern void ArgumentVector_Print(ArgumentVector* _Nonnull self);
+//extern void ArgumentVector_Print(ArgumentVector* _Nonnull self);
 
 #endif  /* ArgumentVector_h */

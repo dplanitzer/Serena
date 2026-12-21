@@ -8,11 +8,11 @@
 
 #include "Interpreter.h"
 #include "Utilities.h"
-#include <errno.h>
 #include <clap.h>
-#include <stdio.h>
+#include <errno.h>
 #include <stdlib.h>
 #include <time.h>
+#include <ext/stdio.h>
 #include <serena/clock.h>
 
 
@@ -38,7 +38,7 @@ int cmd_uptime(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
         const time_t m = minsAsSecs / 60;
         const time_t s = minsAsSecs - m * 60;
 
-        printf("Uptime: %.2ld:%.2ld:%.2ld\n", h, m, s);
+        iprintf("Uptime: %.2ld:%.2ld:%.2ld\n", h, m, s);
         r = EXIT_SUCCESS;
     }
     else {

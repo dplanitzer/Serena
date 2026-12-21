@@ -10,8 +10,8 @@
 #include "Utilities.h"
 #include <errno.h>
 #include <clap.h>
-#include <stdio.h>
 #include <stdlib.h>
+#include <ext/stdio.h>
 #include <serena/process.h>
 
 
@@ -30,7 +30,7 @@ int cmd_id(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
 
     if (!clap_should_exit(status)) {
         if (proc_info(PROC_SELF, PROC_INFO_USER, &info) == 0) {
-            printf("uid=%u, gid=%u\n", info.uid, info.gid);
+            iprintf("uid=%u, gid=%u\n", info.uid, info.gid);
         }
         else {
             print_error(argv[0], NULL, errno);

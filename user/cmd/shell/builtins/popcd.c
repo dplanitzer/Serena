@@ -8,10 +8,10 @@
 
 #include "Interpreter.h"
 #include "Utilities.h"
-#include <errno.h>
-#include <stdio.h>
-#include <stdlib.h>
 #include <clap.h>
+#include <errno.h>
+#include <stdlib.h>
+#include <ext/stdio.h>
 #include <serena/process.h>
 
 
@@ -41,7 +41,7 @@ static int do_popcd(InterpreterRef _Nonnull ip, const char* _Nonnull proc_name)
         return EXIT_SUCCESS;
     }
     else {
-        fprintf(stderr, "%s: empty stack\n", proc_name);
+        fiprintf(stderr, "%s: empty stack\n", proc_name);
         return EXIT_FAILURE;
     }
 }

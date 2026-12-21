@@ -9,7 +9,7 @@
 #include "Script.h"
 #include <stdbool.h>
 #include <stdlib.h>
-#include <stdio.h>
+#include <ext/stdio.h>
 #include <string.h>
 
 
@@ -225,7 +225,7 @@ void Atom_Print(Atom* _Nonnull self)
 
     switch (self->type) {
         case kAtom_BacktickString:
-            printf("`%s`", Atom_GetString(self));
+            iprintf("`%s`", Atom_GetString(self));
             break;
 
         case kAtom_DoubleBacktickString:
@@ -235,7 +235,7 @@ void Atom_Print(Atom* _Nonnull self)
             break;
 
         case kAtom_SingleQuoteString:
-            printf("'%s'", Atom_GetString(self));
+            iprintf("'%s'", Atom_GetString(self));
             break;
 
         case kAtom_DoubleQuoteString:
@@ -245,7 +245,7 @@ void Atom_Print(Atom* _Nonnull self)
             break;
 
         case kAtom_Integer:
-            printf("%d", self->u.i32);
+            iprintf("%d", self->u.i32);
             break;
 
         case kAtom_VariableReference:
@@ -402,7 +402,7 @@ void Arithmetic_Print(Arithmetic* _Nonnull self)
         case kArithmetic_Division:
         case kArithmetic_Modulo:
             Arithmetic_Print(AS(self, BinaryArithmetic)->lhs);
-            printf(" %s", gInfix[self->type - kArithmetic_Pipeline]);
+            iprintf(" %s", gInfix[self->type - kArithmetic_Pipeline]);
             Arithmetic_Print(AS(self, BinaryArithmetic)->rhs);
             break;
 

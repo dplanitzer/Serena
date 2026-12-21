@@ -127,7 +127,7 @@ static bool login_user(void)
 
     // Make the current directory the user's home directory
     if (proc_setcwd(homePath) != 0) {
-        printf("Unable to change to %s: %s\n", homePath, strerror(errno));
+        iprintf("Unable to change to %s: %s\n", homePath, strerror(errno));
     }
 
     const pid_t pid = start_shell(shellPath, homePath);

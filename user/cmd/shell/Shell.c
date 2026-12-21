@@ -11,7 +11,7 @@
 #include "Utilities.h"
 #include <assert.h>
 #include <stdbool.h>
-#include <stdio.h>
+#include <ext/stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -66,7 +66,7 @@ static int _Shell_ExecuteString(ShellRef _Nonnull self, const char* _Nonnull str
     }
 
     if (err != 0) {
-        printf("Error: %s.\n", shell_strerror(err));
+        iprintf("Error: %s.\n", shell_strerror(err));
     }
 
     return err;
@@ -106,7 +106,7 @@ int Shell_RunContentsOfFile(ShellRef _Nonnull self, const char* _Nonnull path)
     char* text = NULL;
 
     if (read_contents_of_file(path, &text, NULL) != 0) {
-        printf("Error: %s: %s.\n", path, shell_strerror(errno));
+        iprintf("Error: %s: %s.\n", path, shell_strerror(errno));
         return -1;
     }
 

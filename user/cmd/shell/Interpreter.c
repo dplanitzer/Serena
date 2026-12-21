@@ -12,9 +12,9 @@
 #include <assert.h>
 #include <limits.h>
 #include <stdbool.h>
-#include <stdio.h>
 #include <string.h>
 #include <ext/stdlib.h>
+#include <ext/stdio.h>
 #include <serena/exception.h>
 #include <serena/proc_wait.h>
 #include <serena/proc_spawn.h>
@@ -266,10 +266,10 @@ static int Interpreter_ExecuteExternalCommand(InterpreterRef _Nonnull self, int 
     }
     if (ps.reason == WAIT_REASON_EXCEPTION) {
         if (ps.u.excptno == EXCPT_FORCED_ABORT) {
-            fprintf(stderr, "%s aborted.\n", argv[0]);
+            fiprintf(stderr, "%s aborted.\n", argv[0]);
         }
         else {
-            fprintf(stderr, "%s crashed: %d\n", argv[0], ps.u.excptno);
+            fiprintf(stderr, "%s crashed: %d\n", argv[0], ps.u.excptno);
         }
     }
 

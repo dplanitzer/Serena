@@ -12,11 +12,10 @@
 #include <errno.h>
 #include <flowterm.h>
 #include <stdbool.h>
-#include <stdio.h>
-#include <string.h>
 #include <time.h>
 #include <ext/math.h>
 #include <ext/stdlib.h>
+#include <ext/stdio.h>
 #include <ext/string.h>
 #include <serena/dir.h>
 #include <serena/file.h>
@@ -150,20 +149,20 @@ static int print_inode(const char* _Nonnull path, const char* _Nonnull entryName
 
     localtime_r(&attr.mod_time.tv_sec, &date);
         
-    ft_printf("%s %*d  %*u %*u  %*lld  ",
+    ft_iprintf("%s %*d  %*u %*u  %*lld  ",
         buf,
         nlink_w, attr.nlink,
         uid_w, attr.uid,
         gid_w, attr.gid,
         size_w, attr.size);
     if (!is_recent_date(&date)) {
-        printf("%s %d %d  ",
+        iprintf("%s %d %d  ",
             __gc_abbrev_ymon(date.tm_mon + 1),
             date.tm_mday,
             date.tm_year + 1900);
     }
     else {
-        ft_printf("%s %d %0.2d:%0.2d  ",
+        ft_iprintf("%s %d %0.2d:%0.2d  ",
             __gc_abbrev_ymon(date.tm_mon + 1),
             date.tm_mday,
             date.tm_hour,
@@ -301,7 +300,7 @@ int cmd_list(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
         const char* path = paths.strings[i];
 
         if (paths.count > 1) {
-            printf("%s:\n", path);
+            iprintf("%s:\n", path);
         }
 
         // Every listing gets its own column widths
