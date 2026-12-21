@@ -597,13 +597,12 @@ static void AFDDevice_DecodeSector(AFDDeviceRef _Nonnull self, int16_t offset, u
     mfm_decode_bits(mfmSector->label.odd_bits, (uint32_t*)&ps->label[0], 4);
 
 
-    // Save the decoded sector data
-    mfm_decode_bits(mfmSector->data.odd_bits, (uint32_t*)&ps->data[0], ADF_SECTOR_DATA_SIZE / sizeof(uint32_t));
+    // Save the decoded sector data and calculate its checksum
+    myChecksum = mfm_decode_bits_checksum(mfmSector->data.odd_bits, (uint32_t*)&ps->data[0], ADF_SECTOR_DATA_SIZE / sizeof(uint32_t));
 
 
     // Validate the sector data
     mfm_decode_bits(&mfmSector->data_checksum.odd_bits, &diskChecksum, 1);
-    myChecksum = mfm_checksum(mfmSector->data.odd_bits, 256);
 
     *pst = (diskChecksum == myChecksum) ? kSectorState_Ok : kSectorState_BadDataChecksum;
 }
@@ -751,7 +750,7 @@ static void AFDDevice_EncodeTrack(AFDDeviceRef _Nonnull self)
     pt->sync[0] = ADF_MFM_PRESYNC;
     pt->sync[1] = ADF_MFM_PRESYNC;
     for (int i = 0; i < self->sectorsPerTrack; i++) {
-        mfm_adj_clock_bits((uint16_t*)&pt->payload, (ADF_MFM_SECTOR_SIZE + ADF_MFM_SYNC_SIZE/2) / 2);
+        mfm_adj_clock_bits((uint32_t*)&pt->payload, (ADF_MFM_SECTOR_SIZE + ADF_MFM_SYNC_SIZE/2) / sizeof(uint32_t));
         pt++;
     }
 }
