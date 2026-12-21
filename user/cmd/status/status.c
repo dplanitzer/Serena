@@ -11,7 +11,7 @@
 #include <limits.h>
 #include <ext/stdlib.h>
 #include <flowterm.h>
-#include <stdio.h>
+#include <ext/stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <ext/math.h>
@@ -215,10 +215,10 @@ static void display_status(void)
     ft_cls();
 
     const run_procs_info_t* rp_info = run_procs_info();
-    printf("CPU usage: %d%% user, %d%% sys, %d%% idle\n", rp_info->usr_cpu_usage, rp_info->sys_cpu_usage, rp_info->idle_cpu_usage);
-    printf("Processes: %zu total, %zu running, %zu sleeping\n", rp_info->proc_count, rp_info->run_proc_count, rp_info->slp_proc_count);
-    printf("VCPUs: %zu acquired, %zu pooled    CPUs: %zu\n", rp_info->vcpu_count, rp_info->vcpu_pool_size, rp_info->cpu_count);
-    printf("RAM: %s total\n\n", fmt_mem_size(rp_info->phys_mem_size, mem_buf));
+    iprintf("CPU usage: %d%% user, %d%% sys, %d%% idle\n", rp_info->usr_cpu_usage, rp_info->sys_cpu_usage, rp_info->idle_cpu_usage);
+    iprintf("Processes: %zu total, %zu running, %zu sleeping\n", rp_info->proc_count, rp_info->run_proc_count, rp_info->slp_proc_count);
+    iprintf("VCPUs: %zu acquired, %zu pooled    CPUs: %zu\n", rp_info->vcpu_count, rp_info->vcpu_pool_size, rp_info->cpu_count);
+    iprintf("RAM: %s total\n\n", fmt_mem_size(rp_info->phys_mem_size, mem_buf));
     
     table_draw(g_table);
 
@@ -298,7 +298,7 @@ int main(int argc, char* argv[])
     cleanup();
 
     if (err) {
-        fprintf(stderr, "%s: %s\n", argv[0], err);
+        fiprintf(stderr, "%s: %s\n", argv[0], err);
         return EXIT_FAILURE;
     }
 

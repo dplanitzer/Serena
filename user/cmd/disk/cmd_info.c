@@ -9,7 +9,7 @@
 #include "cmds.h"
 #include <errno.h>
 #include <stdint.h>
-#include <stdio.h>
+#include <ext/stdio.h>
 #include <serena/filesystem.h>
 
 
@@ -34,8 +34,8 @@ static int print_reg_info(const fs_basic_info_t* _Nonnull info)
         return -1;
     }
 
-    sprintf(idBuf, "%u", info->fsid);
-    sprintf(fullBuf, "%u%%", fullPerc);
+    siprintf(idBuf, "%u", info->fsid);
+    siprintf(fullBuf, "%u%%", fullPerc);
 
     const char* labels[] = {
         "Disk", "ID", "Size", "Used", "Free", "Full", "Status", "Type", "Name"
@@ -66,7 +66,7 @@ static int print_cat_info(const fs_basic_info_t* _Nonnull info)
         return -1;
     }
 
-    sprintf(idBuf, "%u", info->fsid);
+    siprintf(idBuf, "%u", info->fsid);
 
     const char* labels[] = { "Catalog", "ID" };
     const char* values[] = { catName, idBuf };

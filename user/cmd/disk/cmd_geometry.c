@@ -9,7 +9,7 @@
 #include "cmds.h"
 #include <errno.h>
 #include <stdbool.h>
-#include <stdio.h>
+#include <ext/stdio.h>
 #include <serena/disk.h>
 #include <serena/fd.h>
 #include <serena/file.h>
@@ -65,10 +65,10 @@ int cmd_geometry(const char* _Nonnull path)
         char cylBuf[12], headsBuf[12], sptBuf[12], spdBuf[12];
         char sectorSizeBuf[FMT_BYTE_SIZE_BUFFER_SIZE];
 
-        sprintf(cylBuf, "%zu", di.cylinders);
-        sprintf(headsBuf, "%zu", di.heads);
-        sprintf(sptBuf, "%zu", di.sectorsPerTrack);
-        sprintf(spdBuf, "%zu", di.sectorsPerDisk);
+        siprintf(cylBuf, "%zu", di.cylinders);
+        siprintf(headsBuf, "%zu", di.heads);
+        siprintf(sptBuf, "%zu", di.sectorsPerTrack);
+        siprintf(spdBuf, "%zu", di.sectorsPerDisk);
 
         const char* labels[] = {
             "Disk", "Cylinders", "Heads", "Sectors/Track", "Sectors/Disk", "Sector Size"

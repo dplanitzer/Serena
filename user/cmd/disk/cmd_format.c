@@ -11,7 +11,7 @@
 #include <errno.h>
 #include <flowterm.h>
 #include <stdbool.h>
-#include <stdio.h>
+#include <ext/stdio.h>
 #include <time.h>
 #include <serena/disk.h>
 #include <serena/fd.h>
@@ -44,7 +44,7 @@ static int wipe_disk(int ioc, const disk_info_t* _Nonnull ip)
             didShowProgress = (r == 0 && trackCount > 0);
 
             for (size_t t = 0; r == 0 && t < trackCount; t++) {
-                printf("Formatting track: %u of %u\r", (unsigned)(t + 1), (unsigned)trackCount);
+                iprintf("Formatting track: %u of %u\r", (unsigned)(t + 1), (unsigned)trackCount);
                 ft_flush();
         
                 r = fd_cntl(ioc, IOCMD_DISK_FORMAT_TRACK, 0);

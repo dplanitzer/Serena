@@ -9,7 +9,7 @@
 #include "cmds.h"
 #include <errno.h>
 #include <limits.h>
-#include <stdio.h>
+#include <ext/stdio.h>
 #include <serena/file.h>
 #include <serena/process.h>
 
@@ -48,6 +48,6 @@ int cmd_fsid(const char* _Nonnull path)
         return -1;
     }
 
-    printf("%u\n", fsid);
+    iprintf("%u\n", fsid);
     return 0;
 }

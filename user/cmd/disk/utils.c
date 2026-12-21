@@ -7,9 +7,9 @@
 //
 
 #include "cmds.h"
-#include <stdio.h>
-#include <string.h>
 #include <ext/stdlib.h>
+#include <ext/stdio.h>
+#include <string.h>
 
 
 char* _Nonnull fmt_byte_size(uint64_t msize, char* _Nonnull buf)
@@ -58,11 +58,11 @@ void print_table(const char* _Nonnull labels[], const char* _Nonnull values[], i
             if (isLabels) {
                 // Labels are left aligned. No trailing padding after the last
                 // column
-                printf("%-*s%s", (i < count - 1) ? width : 0, strs[i], sep);
+                iprintf("%-*s%s", (i < count - 1) ? width : 0, strs[i], sep);
             }
             else {
                 // Values are right aligned
-                printf("%*s%s", width, strs[i], sep);
+                iprintf("%*s%s", width, strs[i], sep);
             }
         }
     }
