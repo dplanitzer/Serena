@@ -46,7 +46,7 @@ Serena is an operating system for vintage hardware like the Commodore Amiga. It 
 ## Building
 
 1. Build the host tools first: in `tools/` run `cmake --preset release` and `cmake --build --preset release` (CMake + Ninja, `tools/CMakeLists.txt` and `tools/CMakePresets.json`; on Windows MSVC from a Developer Command Prompt, on macOS/Linux the system C compiler). Intermediate files go to `build/tools/release` (or `build/tools/debug`), executables go to `build/tools`. This build step is usually only needed once since the tool binaries are persistently stored in the `build/tools` folder. Rebuilding the build tools is only needed if the whole `build` folder is deleted.
-2. Build the OS with CMake + Ninja in the project root: `cmake --preset release` (configure; needed once and to change a cache option, edited `CMakeLists.txt` files are picked up automatically) and `cmake --build --preset release`. Use the `debug` preset for a debug build. The `VBCC` environment variable must be set and `$VBCC/bin` must be on the `PATH`. This builds libsc/libc and the other libraries, the kernel (`kernel.bin`), the ROM (`Serena.rom`), all commands, demos and tests, and the boot disk image (`boot_disk.adf`).
+2. Build the OS with CMake + Ninja in the project root: `cmake --preset release` (configure; needed once and to change a cache option, edited `CMakeLists.txt` files are picked up automatically) and `cmake --build --preset release`. Use the `debug` preset for a debug build. The `VBCC` environment variable must be set and `$VBCC/bin` must be on the `PATH`. This builds libsc/libc and the other libraries, the kernel (`kernel.bin`), the ROM (`Serena.rom`), all commands, demos and tests, and the boot disk image (`boot_disk.adf`, a 3.5" HD disk).
 
 All intermediate files for the OS go into `build/<config>/objs`. The final binaries, SDK and disk image files go into `build/<config>/product`. Header dependencies are tracked (vbcc `-deps` through `cmake/vc-wrapper.cmake`, vasm `-dependall`), so changed headers rebuild the objects that include them.
 
@@ -61,7 +61,7 @@ Cache options (`cmake --preset release -D<option>=<value>`):
 Build structure: the root `CMakeLists.txt` adds every component with `add_subdirectory()` and defines the boot disk contents, the boot disk image, the ROM and the SDK. Components are declared with the functions in `cmake/SerenaFunctions.cmake`:
 - `serena_add_library(<name> ...)` – a static library (made with `libtool`), part of `build-all-libs` and the SDK.
 - `serena_add_kernel(<name> ...)` – the kernel binary.
-- `serena_add_command(<name> ...)`, `serena_add_demo(<name> ...)`, `serena_add_test(<name> ...)` – user programs linked with `_cstart.o` and libc. Commands and demos are put on the boot disk automatically; tests only with `BOOT_DISK`.
+- `serena_add_command(<name> ...)`, `serena_add_demo(<name> ...)`, `serena_add_test(<name> ...)` – user programs linked with `_cstart.o` and libc. All of them are put on the boot disk automatically, unless `NO_BOOT_DISK` is given.
 - `serena_add_package(<owner> DIR <dir> ...)` – compiles all `.c` and `.s` files of a source directory (or an explicit `FILES` list) with the owner's flavor (kernel/libsc/user flags), include dirs, defines and options, and adds the objects to the owner. Object file order in the owner follows the order of the `serena_add_package()` calls.
 - `serena_boot_disk_makedir()`, `serena_boot_disk_push()` – additional boot disk contents.
 

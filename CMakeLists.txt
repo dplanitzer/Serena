@@ -138,6 +138,8 @@ endforeach()
 # --------------------------------------------------------------------------
 # Boot Disk Image
 #
+# The boot disk is a 3.5" HD floppy disk (1760KB).
+#
 # The diskimage commands are written to a script. That way the commands do
 # not run into the command line length limit of the Windows shell.
 #
@@ -159,7 +161,7 @@ function(di)
     execute_process(COMMAND \"\${DISKIMAGE}\" -d \"\${DISK}\" \${ARGN} COMMAND_ERROR_IS_FATAL ANY)
 endfunction()
 
-di(create --force adf-dd)
+di(create --force adf-hd)
 di(format sefs -m=rwxr-xr-x --label [==[Serena FD]==])
 
 ${_serena_boot_disk_dirs}

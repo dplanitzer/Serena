@@ -72,11 +72,11 @@ You'll find the results in `build/release/product`:
 | File | Contents |
 |---|---|
 | `Serena.rom` | The ROM image with the kernel |
-| `boot_disk.adf` | The boot floppy disk with the shell, commands, demos and the libc tests |
+| `boot_disk.adf` | The boot floppy disk (3.5" HD) with the shell, commands, demos and tests |
 
 ## Running and Testing
 
-Set up an Amiga 1200, 3000 or 4000 in your emulator, select `Serena.rom` as the main ROM file and insert `boot_disk.adf` into drive DF0. The machine needs at least 1MB of RAM. Check the [recommended emulator settings](https://github.com/dplanitzer/Serena/wiki/Supported-Hardware#running-serena-in-an-emulator) too, so that the emulator behaves like the real hardware. See [Running Serena OS](https://github.com/dplanitzer/Serena/wiki/Running-Serena-OS) for details and for how to use real hardware.
+Set up an Amiga 1200, 3000 or 4000 in your emulator, select `Serena.rom` as the main ROM file and insert `boot_disk.adf` into drive DF0. The type of DF0 has to be a 3.5" HD drive. The machine needs at least 1MB of RAM. Check the [recommended emulator settings](https://github.com/dplanitzer/Serena/wiki/Supported-Hardware#running-serena-in-an-emulator) too, so that the emulator behaves like the real hardware. See [Running Serena OS](https://github.com/dplanitzer/Serena/wiki/Running-Serena-OS) for details and for how to use real hardware.
 
 ### Running the libc tests
 
@@ -95,7 +95,7 @@ A test that passes prints `ok` at the end. There is no command that runs all of 
 
 ### Running the other library tests
 
-The other libraries have their own test programs, for example `dqtest` for libdispatch and `libm_tests` for libm. They are built but not copied to the boot disk because space is limited. To run one, temporarily add `BOOT_DISK` to its `serena_add_test()` call in `user/lib/<library>/test/CMakeLists.txt` and build again. Please don't commit this change.
+The other libraries have their own test programs, for example `dqtest` for libdispatch and `libm_tests` for libm. You'll find them on the boot disk next to `ctest`.
 
 All test programs support `list`. `libclap_tests`, `libgd_tests` and `libm_tests` also support `all`, which runs their automatic tests in one go.
 

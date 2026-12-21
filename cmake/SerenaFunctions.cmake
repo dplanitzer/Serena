@@ -230,7 +230,7 @@ endfunction()
 #     [DEFINES <define>...]         C preprocessor defines of all packages
 #     [C_OPTIONS <option>...]       compiler options of all packages
 #     [LINK <library>...]           libraries (libc is always linked last)
-#     [BOOT_DISK | NO_BOOT_DISK]    copy the program to the boot disk or not
+#     [NO_BOOT_DISK]                do not copy the program to the boot disk
 #
 # Declares a user space program that is linked with _cstart.o and libc.
 # Commands are stored in the product 'cmd' folder and built by
@@ -238,10 +238,8 @@ endfunction()
 # built by build-all-demos. Also defines the target clean-<name>. More
 # packages may be added with serena_add_package().
 #
-# Commands are copied to ${SERENA_BOOT_DISK_CMD_DIR} and demos to
-# ${SERENA_BOOT_DISK_USER_DIR} on the boot disk, unless NO_BOOT_DISK is
-# given. Tests are only copied to ${SERENA_BOOT_DISK_USER_DIR} if BOOT_DISK
-# is given.
+# Commands are copied to ${SERENA_BOOT_DISK_CMD_DIR} and demos and tests to
+# ${SERENA_BOOT_DISK_USER_DIR} on the boot disk, unless NO_BOOT_DISK is given.
 #
 function(serena_add_command name)
     _serena_add_program(${name} COMMAND ${ARGN})
@@ -256,7 +254,7 @@ function(serena_add_test name)
 endfunction()
 
 function(_serena_add_program name kind)
-    cmake_parse_arguments(PARSE_ARGV 2 arg "BOOT_DISK;NO_BOOT_DISK" "OUTPUT_NAME" "PACKAGES;FILES;INCLUDES;DEFINES;C_OPTIONS;LINK")
+    cmake_parse_arguments(PARSE_ARGV 2 arg "NO_BOOT_DISK" "OUTPUT_NAME" "PACKAGES;FILES;INCLUDES;DEFINES;C_OPTIONS;LINK")
 
     if(NOT arg_OUTPUT_NAME)
         set(arg_OUTPUT_NAME "${name}")
@@ -313,16 +311,7 @@ function(_serena_add_program name kind)
     _serena_add_clean_target(${name})
     set_property(GLOBAL APPEND PROPERTY ${list_name} ${name})
 
-    if(kind STREQUAL "TEST")
-        set(on_boot_disk ${arg_BOOT_DISK})
-    else()
-        if(arg_NO_BOOT_DISK)
-            set(on_boot_disk FALSE)
-        else()
-            set(on_boot_disk TRUE)
-        endif()
-    endif()
-    if(on_boot_disk)
+    if(NOT arg_NO_BOOT_DISK)
         if(kind STREQUAL "COMMAND")
             serena_boot_disk_push("$<TARGET_FILE:${name}>"
                 DEST "${SERENA_BOOT_DISK_CMD_DIR}"
