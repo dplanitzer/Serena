@@ -22,7 +22,7 @@ Serena is an operating system for vintage hardware like the Commodore Amiga. It 
   - libc's `CMakeLists.txt` also builds `libsc.a`, a kernel-safe subset of libc (string, stdlib, malloc, ext, arch) that is linked into the kernel. libc headers are on the kernel include path.
   - Header files named `__*.h` are OS-private and are stripped from the SDK.
 - `user/cmd/` – command line programs: `shell` (the shell, see `user/cmd/shell/README.md`), `systemd`, `disk`, `status`, and `bin/` (small single-file commands: copy, cpu, delete, login, makedir, rename, touch, type).
-- `user/demo/` – demo programs (`hellodispatch`, `snake`) and shell scripts copied onto the boot disk. `hellodispatch` is also the SDK example; its `Makefile` is for SDK users and is not part of the OS build.
+- `user/demo/` – demo programs (`hellodispatch`, `snake`) and shell scripts copied onto the boot disk. `hellodispatch` is also the SDK example.
 - `user/keymap/` – keymap source files.
 - `tools/` – host build tools (see `tools/README.md`):
   - `makerom` – creates the 256KB Amiga ROM image from the kernel binary (and optionally a ROM disk image).
@@ -30,7 +30,8 @@ Serena is an operating system for vintage hardware like the Commodore Amiga. It 
   - `libtool` – creates static libraries from object files.
   - `keymap` – compiles key map files (not used in the regular build).
   - `tools/etc/` – linker scripts (`m68k-amiga-kern.ld`, `app.ld`) and VBCC config files (`m68k-{app,kern}-{windows,posix}.vcfg`).
-- `cmake/` – CMake support for the OS build: the vbcc toolchain file, compile/link rules (`VbccRules.cmake`), the `VASM` assembler language, `vc-wrapper.cmake`, the helper functions (`SerenaFunctions.cmake`) and the SDK script (`MakeSdk.cmake`).
+- `cmake/` – CMake support for the OS build: the vbcc toolchain file (`toolchain-vbcc-m68k.cmake`; `VbccToolchain.cmake` is the part shared with the SDK), compile/link rules (`VbccRules.cmake`), the `VASM` assembler language, `vc-wrapper.cmake`, the helper functions (`SerenaFunctions.cmake`) and the SDK script (`MakeSdk.cmake`).
+- `sdk/` – files that only exist in the SDK: `sdk/cmake/` (toolchain file and `serena_add_program/library/disk_image` functions for SDK users) and `sdk/example/` (CMake project files of the SDK examples; `build-sdk` combines them with the sources from `user/demo`). The SDK also ships copies of the vbcc/VASM files from `cmake/`, so those must not depend on the OS source tree.
 - `build/` – build output: `build/tools` (host tools), `build/<config>/objs` (CMake/Ninja build tree, object files) and `build/<config>/product` (kernel.bin, Serena.rom, boot disk, libs, cmds, demos, SDK) where `<config>` is `release` or `debug`.
 
 ## Building

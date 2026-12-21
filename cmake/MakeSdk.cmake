@@ -9,7 +9,11 @@
 # SDK_HOST_NAME     name of the host folder in 'bin', e.g. x86_64-windows
 # SDK_HOST_TOOLS    host tool executables that go into bin/<host>
 # SDK_CONF_FILES    linker scripts and vbcc config files that go into 'conf'
-# SDK_EXAMPLE_DIRS  example projects that go into 'example'
+# SDK_CMAKE_FILES   CMake toolchain and helper files that go into 'cmake'
+# SDK_EXAMPLE_DIRS  source folders of the examples that go into 'example'
+# SDK_EXAMPLE_PROJECTS_DIR
+#                   dir with the CMake project files of the examples. Its
+#                   contents are copied on top of 'example'
 # SDK_HEADER_DIRS   dirs whose contents go into 'include'
 # SDK_KERNEL_DIRS   dirs that go into 'include' as a whole (kpi, machine)
 # SDK_LIB_FILES     libraries and _cstart.o that go into 'lib'
@@ -31,13 +35,17 @@ file(COPY ${SDK_HOST_TOOLS} DESTINATION "${SDK_DIR}/bin/${SDK_HOST_NAME}"
 # conf
 file(COPY ${SDK_CONF_FILES} DESTINATION "${SDK_DIR}/conf")
 
-# example: everything except the files of the OS build
+# cmake
+file(COPY ${SDK_CMAKE_FILES} DESTINATION "${SDK_DIR}/cmake")
+
+# example: the sources without the CMakeLists.txt of the OS build, plus the
+# project files for SDK users
 foreach(dir IN LISTS SDK_EXAMPLE_DIRS)
     file(COPY "${dir}" DESTINATION "${SDK_DIR}/example"
         PATTERN "CMakeLists.txt" EXCLUDE
-        PATTERN "project.mk" EXCLUDE
     )
 endforeach()
+file(COPY "${SDK_EXAMPLE_PROJECTS_DIR}/" DESTINATION "${SDK_DIR}/example")
 
 # include: public headers only
 file(MAKE_DIRECTORY "${SDK_DIR}/include")
