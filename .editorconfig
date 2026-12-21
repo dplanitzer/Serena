@@ -1,0 +1,16 @@
+# Editor settings, see https://editorconfig.org. Line endings are enforced by
+# .gitattributes.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+
+[{*.{c,h,s,i,cmake,cmake.in},CMakeLists.txt}]
+indent_style = space
+indent_size = 4
+
+# Third-party code that uses tabs
+[user/lib/{libm/{h,src},libc/src/ieeefp}/**]
+indent_style = unset
+indent_size = unset
