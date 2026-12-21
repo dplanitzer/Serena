@@ -216,7 +216,7 @@ int main(int argc, char *argv[])
     }
 
     ft_fgcolor(&ft_ansi_cyan);
-    ft_puts("Serena OS v0.10.0-alpha\n");
+    ft_puts("Serena OS v0.10.0-beta\n");
     ft_fgcolor(&ft_ansi_default);
     ft_puts("Copyright 2023 - 2026, Dietmar Planitzer.\n\n");
     
