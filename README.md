@@ -66,9 +66,13 @@ The following hardware is supported at this time:
 
 Follow the instructions in the [Wiki](https://github.com/dplanitzer/Serena/wiki) to set up the needed development environment to build the OS, build it and run it with the help of an Amiga emulator or on real Amiga hardware.
 
+## Contributing
+
+Bug reports, documentation fixes, tests and code are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to report a bug, build and test the OS and submit a pull request.
+
 ## License
 
-Distributed under the MIT License. See `LICENSE.txt` for more information.
+Distributed under the MIT License. See [LICENSE](LICENSE) for more information, including the licenses of the third-party code that Serena OS uses.
 
 ## Contact
 
