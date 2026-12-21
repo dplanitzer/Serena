@@ -62,9 +62,12 @@ function(_serena_setup_target target)
     target_sources(${target} PRIVATE ${arg_SOURCES})
     target_include_directories(${target} PRIVATE ${arg_INCLUDES} "${SERENA_SDK_DIR}/include")
     # The vc config file (+file) has to be the first option
+    # Note that debug builds do not use -g: the debug info would be stripped by
+    # vlink -s anyway and vlink fails with error 53 if it strips the debug
+    # sections of object files compiled with -g.
     target_compile_options(${target} PRIVATE
         "$<${c}:+${SERENA_VC_CONFIG_APP};-c99;-cpp-comments>"
-        "$<$<AND:${c},${debug}>:-O0;-g>"
+        "$<$<AND:${c},${debug}>:-O0>"
         "$<$<AND:${c},$<NOT:${debug}>>:-O3;-size>"
         "$<${asm}:-Felf;-quiet;-nosym;-spaces;-m68060;-DTARGET_CPU_68020;-DMACHINE_AMIGA>"
     )

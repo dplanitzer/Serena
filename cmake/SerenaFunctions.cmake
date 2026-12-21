@@ -48,9 +48,12 @@ function(serena_apply_flavor target flavor)
     list(PREPEND c_defines DEBUG=1 TARGET_CPU_68020=1 MACHINE_AMIGA _POSIX_SOURCE=1 __ASSERT_LOD=1)
     list(PREPEND asm_options -Felf -quiet -nosym -spaces -m68060 -DTARGET_CPU_68020 -DMACHINE_AMIGA)
 
+    # Note that debug builds do not use -g: the debug info would be stripped by
+    # vlink -s anyway and vlink fails with error 53 if it strips the debug
+    # sections of object files compiled with -g.
     target_compile_options(${target} PRIVATE
         "$<${c}:${c_options}>"
-        "$<$<AND:${c},${debug}>:-O0;-g>"
+        "$<$<AND:${c},${debug}>:-O0>"
         "$<$<AND:${c},$<NOT:${debug}>>:-O3;-size>"
         "$<${asm}:${asm_options}>"
     )
