@@ -278,7 +278,7 @@ foreach(_serena_var IN ITEMS SDK_HOST_TOOLS SDK_CONF_FILES SDK_CMAKE_FILES SDK_E
             "${SERENA_ROOT_DIR}/cmake/CMakeVASMInformation.cmake"
         )
     elseif(_serena_var STREQUAL "SDK_EXAMPLE_DIRS")
-        set(_serena_values "${SERENA_USER_DIR}/demo/hellodispatch")
+        set(_serena_values "${SERENA_USER_DIR}/demo/hellodispatch" "${SERENA_USER_DIR}/demo/snake")
     elseif(_serena_var STREQUAL "SDK_EXAMPLE_PROJECTS_DIR")
         set(_serena_values "${SERENA_ROOT_DIR}/sdk/example")
     elseif(_serena_var STREQUAL "SDK_HEADER_DIRS")

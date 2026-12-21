@@ -66,8 +66,10 @@ function(_serena_setup_target target)
         "$<${c}:+${SERENA_VC_CONFIG_APP};-c99;-cpp-comments>"
         "$<$<AND:${c},${debug}>:-O0;-g>"
         "$<$<AND:${c},$<NOT:${debug}>>:-O3;-size>"
-        "$<${asm}:-Felf;-quiet;-nosym;-spaces;-m68060>"
+        "$<${asm}:-Felf;-quiet;-nosym;-spaces;-m68060;-DTARGET_CPU_68020;-DMACHINE_AMIGA>"
     )
+    # The SDK headers use these to select machine specific declarations
+    target_compile_definitions(${target} PRIVATE "$<${c}:TARGET_CPU_68020=1;MACHINE_AMIGA>")
     if(arg_C_OPTIONS)
         target_compile_options(${target} PRIVATE "$<${c}:${arg_C_OPTIONS}>")
     endif()
