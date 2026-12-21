@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: MIT
+#
+# Copyright (c) 2026 Dietmar Planitzer
+#
+
 # --------------------------------------------------------------------------
 # Helper functions for building Serena components with vbcc.
 #

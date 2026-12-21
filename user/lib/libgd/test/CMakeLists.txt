@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: MIT
+#
+# Copyright (c) 2026 Dietmar Planitzer
+#
+
 # --------------------------------------------------------------------------
 # libgd_tests: libgd tests (they also use private libgd headers)
 #

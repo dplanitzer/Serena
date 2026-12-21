@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: MIT
+#
+# Copyright (c) 2026 Dietmar Planitzer
+#
+
 # --------------------------------------------------------------------------
 # Defines the 'VASM' language: m68k assembly in Motorola syntax (.s files)
 # assembled with vasmm68k_mot. The toolchain file sets CMAKE_VASM_COMPILER.

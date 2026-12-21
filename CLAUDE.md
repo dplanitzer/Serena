@@ -6,7 +6,7 @@ Serena is an operating system for vintage hardware like the Commodore Amiga. It 
 
 - Always ask for permission before deleting any files or running any program, tool or compiled code (this includes `cmake` and `ninja`).
 - Preserve the existing formatting and commenting style: indent with 4 spaces, start every new source file with the copyright notice shown below, and match the surrounding naming conventions.
-- The copyright notice of a new `.c` or `.h` file looks like this. It starts in the first line of the file, uses the current year and is followed by exactly one empty line. Assembly files (`.s`, `.i`) use `;` instead of `//`. Never add it to third-party code (e.g. openlibm in `user/lib/libm`, `strtod`/`dtoa` in `user/lib/libc/src/ieeefp`) and never change or remove a third-party notice.
+- The copyright notice of a new `.c` or `.h` file looks like this. It starts in the first line of the file, uses the current year and is followed by exactly one empty line. Assembly files (`.s`, `.i`) use `;` instead of `//`. CMake files (`CMakeLists.txt`, `.cmake`, `.cmake.in`) use `#`. Never add it to third-party code (e.g. openlibm in `user/lib/libm`, `strtod`/`dtoa` in `user/lib/libc/src/ieeefp`) and never change or remove a third-party notice.
 
   ```
   // SPDX-License-Identifier: MIT

@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: MIT
+#
+# Copyright (c) 2026 Dietmar Planitzer
+#
+
 # --------------------------------------------------------------------------
 # Command lines for compiling, archiving and linking with vbcc. CMake loads
 # this file through CMAKE_USER_MAKE_RULES_OVERRIDE (see

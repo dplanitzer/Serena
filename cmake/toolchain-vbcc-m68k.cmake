@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: MIT
+#
+# Copyright (c) 2026 Dietmar Planitzer
+#
+
 # --------------------------------------------------------------------------
 # CMake toolchain file for building Serena OS with the vbcc tool chain:
 #   vc              C compiler driver (C sources)

@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: MIT
+#
+# Copyright (c) 2026 Dietmar Planitzer
+#
+
 # --------------------------------------------------------------------------
 # Command line for assembling .s files with vasm. The assembler options are
 # set per target by serena_apply_flavor() in SerenaFunctions.cmake.

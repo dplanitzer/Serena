@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: MIT
+#
+# Copyright (c) 2026 Dietmar Planitzer
+#
+
 # --------------------------------------------------------------------------
 # Runs vc with a private directory for its temporary files and turns the
 # dependency file that vbcc writes into a depfile for Ninja.

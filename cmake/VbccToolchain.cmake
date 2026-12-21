@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: MIT
+#
+# Copyright (c) 2026 Dietmar Planitzer
+#
+
 # --------------------------------------------------------------------------
 # The parts of the vbcc tool chain setup that the Serena OS build and the SDK
 # have in common. Included by their toolchain files, which have to set

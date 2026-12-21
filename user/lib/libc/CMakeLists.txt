@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: MIT
+#
+# Copyright (c) 2026 Dietmar Planitzer
+#
+
 # --------------------------------------------------------------------------
 # libc: the C library for user space programs (hosted)
 # libsc: the kernel-safe subset of libc that is linked into the kernel

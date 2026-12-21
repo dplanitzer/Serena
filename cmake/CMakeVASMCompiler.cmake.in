@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: MIT
+#
+# Copyright (c) 2026 Dietmar Planitzer
+#
+
 set(CMAKE_VASM_COMPILER "@CMAKE_VASM_COMPILER@")
 set(CMAKE_VASM_COMPILER_LOADED 1)
 set(CMAKE_VASM_COMPILER_ENV_VAR "VASM")

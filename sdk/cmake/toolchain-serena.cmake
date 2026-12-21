@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: MIT
+#
+# Copyright (c) 2026 Dietmar Planitzer
+#
+
 # --------------------------------------------------------------------------
 # CMake toolchain file for building Serena programs with the Serena SDK and
 # the vbcc tool chain.

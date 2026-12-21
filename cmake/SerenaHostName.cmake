@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: MIT
+#
+# Copyright (c) 2026 Dietmar Planitzer
+#
+
 # --------------------------------------------------------------------------
 # Sets SERENA_HOST_NAME to the name of the host tools folder in the SDK 'bin'
 # folder: <cpu>-<os>, e.g. x86_64-windows, arm64-macos or x86_64-linux.
