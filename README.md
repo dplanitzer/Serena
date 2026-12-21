@@ -51,16 +51,7 @@ The level of completeness and correctness of the various modules varies quite a 
 
 ## Supported Hardware
 
-The following hardware is supported at this time:
-
-* Amiga 500, 600 and 2000 with at least 1MB RAM and a 68020 accelerator installed
-* Amiga 1200
-* Amiga 3000 and 4000
-* Newer than the original chipsets work, but their specific features are not used
-* Motorola 68020, 68030, 68040 and 68060 CPU. Note that the CPU has to be at least a 68020 class CPU
-* Motorola 68881 and 68882 FPU
-* Commodore Amiga floppy disk drive
-* Zorro II and Zorro III RAM expansion boards
+Serena OS runs on the Amiga 1200, 3000 and 4000. See [Supported Hardware](https://github.com/dplanitzer/Serena/wiki/Supported-Hardware) in the Wiki for the full list of supported hardware and for how to configure an emulator.
 
 ## Getting Started
 

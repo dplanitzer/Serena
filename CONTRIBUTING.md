@@ -76,7 +76,7 @@ You'll find the results in `build/release/product`:
 
 ## Running and Testing
 
-Set up an Amiga 1200, 3000 or 4000 in your emulator, select `Serena.rom` as the main ROM file and insert `boot_disk.adf` into drive DF0. The machine needs at least 1MB of RAM. See [Running Serena OS](https://github.com/dplanitzer/Serena/wiki/Running-Serena-OS) for details and for how to use real hardware.
+Set up an Amiga 1200, 3000 or 4000 in your emulator, select `Serena.rom` as the main ROM file and insert `boot_disk.adf` into drive DF0. The machine needs at least 1MB of RAM. Check the [recommended emulator settings](https://github.com/dplanitzer/Serena/wiki/Supported-Hardware#running-serena-in-an-emulator) too, so that the emulator behaves like the real hardware. See [Running Serena OS](https://github.com/dplanitzer/Serena/wiki/Running-Serena-OS) for details and for how to use real hardware.
 
 ### Running the libc tests
 
