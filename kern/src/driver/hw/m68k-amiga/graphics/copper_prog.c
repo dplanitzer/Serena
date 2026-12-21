@@ -59,23 +59,39 @@ void copper_prog_destroy(copper_prog_t _Nullable prog)
 // MARK: Compilation
 ////////////////////////////////////////////////////////////////////////////////
 
+// The instructions are listed in the order in which _compile_field_prog() emits
+// them
 size_t calc_copper_prog_instruction_count(const video_conf_t* _Nonnull vc)
 {
     const int isLace = (vc->flags & VCFLAG_LACE) != 0;
-    size_t len = COLOR_COUNT                // CLUT
-            + 1                             // SPRxPTR/BPLxPTR DMA Barrier
-            + 2 * SPRITE_COUNT              // SPRxPT
-            + 2 * PLANE_COUNT               // BPLxPT[nplanes]
-            + 2                             // BPL1MOD, BPL2MOD
-            + 3                             // BPLCON0, BPLCON1, BPLCON2
-            + 2                             // DIWSTART, DIWSTOP
+    size_t len = 2                          // DIWSTART, DIWSTOP
             + 2                             // DDFSTART, DDFSTOP
+            + 3                             // BPLCON0, BPLCON1, BPLCON2
+            + 2                             // BPL1MOD, BPL2MOD
+            + 2 * PLANE_COUNT               // BPLxPT[nplanes]
+            + 2 * SPRITE_COUNT              // SPRxPT
+            + COLOR_COUNT                   // CLUT
             + 1                             // DMACON
             + 1;                            // COP_END
 
     return (isLace) ? 2 * len : len;
 }
 
+// Compiles the Copper program for a single field. The program is made up of the
+// following sections:
+//
+// 1. video control registers
+// 2. bitplane and sprite pointers
+// 3. color palette
+// 4. turn the raster DMA on and wait for the end of the frame
+//
+// The Copper starts executing the program at the top of the vertical blank. The
+// program does not wait for a specific scanline: it takes less than two scanlines
+// to execute and so all registers are set up long before the sprite DMA starts to
+// fetch the sprite control words and long before the display window opens.
+//
+// Every program sets up the complete video state. It does not rely on register
+// values that were left behind by the program that ran before it.
 static copper_instr_t* _Nonnull _compile_field_prog(
     copper_instr_t* _Nonnull ip, 
     copper_locs_t* _Nullable locs,
@@ -86,58 +102,28 @@ static copper_instr_t* _Nonnull _compile_field_prog(
     const int isHires = (vc->flags & VCFLAG_HIRES) != 0;
     const int isLace = (vc->flags & VCFLAG_LACE) != 0;
     const uint16_t w = vc->width;
-    const uint16_t h = vc->height;
     copper_instr_t* orig = ip;
 
-    // We wait here so that the Copper program editing code gets more time to
-    // change sprite pointers before the Copper program pokes them into the DMA
-    // registers. 
-    *ip++ = COP_WAIT(17, 0);
 
-    
-    // CLUT
-    if (locs) {
-        locs->clut = ip - orig;
-    }
-    for (int i = 0, r = COLOR_BASE; i < COLOR_COUNT; i++, r += 2) {
-        *ip++ = COP_MOVE(r, g_clut[i]);
-    }
+    //
+    // 1. Video control registers
+    //
+
+    // DIWSTART / DIWSTOP
+    *ip++ = COP_MOVE(DIWSTART, ((uint16_t)vc->vDwStart << 8) | vc->hDwStart);
+    *ip++ = COP_MOVE(DIWSTOP, ((uint16_t)vc->vDwStop << 8) | vc->hDwStop);
 
 
-    // SPRxPT
-    if (locs) {
-        locs->sprptr = ip - orig;
-    }
-    for (int i = 0, r = SPRITE_BASE; i < SPRITE_COUNT; i++, r += 4) {
-        image_t* sprpbo = (g_sprite[i].image && g_sprite[i].isVisible) ? g_sprite[i].image : NULL;
-        const uint32_t sprpt = (sprpbo) ? (uint32_t)_gdcGetImagePlane(sprpbo, 0) : (uint32_t)g_null_sprite_data;
-
-        *ip++ = COP_MOVE(r + 0, (sprpt >> 16) & UINT16_MAX);
-        *ip++ = COP_MOVE(r + 2, sprpt & UINT16_MAX);
-    }
-
-
-    // BPLxPT
-    if (pFrontBuffer) {
-        const uint16_t bpr = _gdcGetImageBytesPerRow(pFrontBuffer);
-        const uint16_t ddfMod = (isLace) ? bpr : bpr - (w >> 3);
-        const uint32_t firstLineByteOffset = isOddField ? 0 : ddfMod;
-
-        for (int i = 0, r = BPL_BASE; i < pFrontBuffer->planeCount; i++, r += 4) {
-            const uint32_t bplpt = (uint32_t)pFrontBuffer->plane[i] + firstLineByteOffset;
-        
-            *ip++ = COP_MOVE(r + 0, (bplpt >> 16) & UINT16_MAX);
-            *ip++ = COP_MOVE(r + 2, bplpt & UINT16_MAX);
-        }
-
-
-        // BPLxMOD
-        // Calculate the modulo:
-        // - the whole scanline (visible + padding bytes) if interlace mode
-        // - just the padding bytes (bytes per row - visible bytes) if non-interlace mode
-        *ip++ = COP_MOVE(BPL1MOD, ddfMod);
-        *ip++ = COP_MOVE(BPL2MOD, ddfMod);
-    }
+    // DDFSTART / DDFSTOP
+    // DDFSTART = low res:  DIWSTART / 2 - 8
+    //            high res: DIWSTART / 2 - 4
+    // DDFSTOP  = low res:  DDFSTART + 8*(nwords - 1)
+    //            high res: DDFSTART + 4*(nwords - 2)
+    const uint16_t nVisibleWords = w >> 4;
+    const uint16_t ddfStart = (vc->hDwStart >> 1) - ((isHires) ?  4 : 8);
+    const uint16_t ddfStop = ddfStart + ((isHires) ? (nVisibleWords - 2) << 2 : (nVisibleWords - 1) << 3);
+    *ip++ = COP_MOVE(DDFSTART, ddfStart);
+    *ip++ = COP_MOVE(DDFSTOP, ddfStop);
 
 
     // BPLCON0
@@ -168,29 +154,73 @@ static copper_instr_t* _Nonnull _compile_field_prog(
     *ip++ = COP_MOVE(BPLCON2, 0x0024);
 
 
-    // DIWSTART / DIWSTOP
-    *ip++ = COP_MOVE(DIWSTART, ((uint16_t)vc->vDwStart << 8) | vc->hDwStart);
-    *ip++ = COP_MOVE(DIWSTOP, ((uint16_t)vc->vDwStop << 8) | vc->hDwStop);
+    // BPLxMOD
+    // Calculate the modulo:
+    // - the whole scanline (visible + padding bytes) if interlace mode
+    // - just the padding bytes (bytes per row - visible bytes) if non-interlace mode
+    const uint16_t bpr = (pFrontBuffer) ? _gdcGetImageBytesPerRow(pFrontBuffer) : w >> 3;
+    const uint16_t ddfMod = (isLace) ? bpr : bpr - (w >> 3);
+    *ip++ = COP_MOVE(BPL1MOD, ddfMod);
+    *ip++ = COP_MOVE(BPL2MOD, ddfMod);
 
 
-    // DDFSTART / DDFSTOP
-    // DDFSTART = low res:  DIWSTART / 2 - 8
-    //            high res: DIWSTART / 2 - 4
-    // DDFSTOP  = low res:  DDFSTART + 8*(nwords - 1)
-    //            high res: DDFSTART + 4*(nwords - 2)
-    const uint16_t nVisibleWords = w >> 4;
-    const uint16_t ddfStart = (vc->hDwStart >> 1) - ((isHires) ?  4 : 8);
-    const uint16_t ddfStop = ddfStart + ((isHires) ? (nVisibleWords - 2) << 2 : (nVisibleWords - 1) << 3);
-    *ip++ = COP_MOVE(DDFSTART, ddfStart);
-    *ip++ = COP_MOVE(DDFSTOP, ddfStop);
+    //
+    // 2. Bitplane and sprite pointers
+    //
 
+    // BPLxPT
+    if (pFrontBuffer) {
+        const uint32_t firstLineByteOffset = isOddField ? 0 : ddfMod;
+
+        for (int i = 0, r = BPL_BASE; i < pFrontBuffer->planeCount; i++, r += 4) {
+            const uint32_t bplpt = (uint32_t)pFrontBuffer->plane[i] + firstLineByteOffset;
+        
+            *ip++ = COP_MOVE(r + 0, (bplpt >> 16) & UINT16_MAX);
+            *ip++ = COP_MOVE(r + 2, bplpt & UINT16_MAX);
+        }
+    }
+
+
+    // SPRxPT
+    if (locs) {
+        locs->sprptr = ip - orig;
+    }
+    for (int i = 0, r = SPRITE_BASE; i < SPRITE_COUNT; i++, r += 4) {
+        image_t* sprpbo = (g_sprite[i].image && g_sprite[i].isVisible) ? g_sprite[i].image : NULL;
+        const uint32_t sprpt = (sprpbo) ? (uint32_t)_gdcGetImagePlane(sprpbo, 0) : (uint32_t)g_null_sprite_data;
+
+        *ip++ = COP_MOVE(r + 0, (sprpt >> 16) & UINT16_MAX);
+        *ip++ = COP_MOVE(r + 2, sprpt & UINT16_MAX);
+    }
+
+
+    //
+    // 3. Color palette
+    //
+
+    if (locs) {
+        locs->clut = ip - orig;
+    }
+    for (int i = 0, r = COLOR_BASE; i < COLOR_COUNT; i++, r += 2) {
+        *ip++ = COP_MOVE(r, g_clut[i]);
+    }
+
+
+    //
+    // 4. Turn the raster DMA on and wait for the end of the frame
+    //
 
     // DMACON
+    // The raster DMA is off when a new program runs for the first time (see
+    // copper_csw()). It is turned on last to ensure that the DMA never uses stale
+    // pointers or control registers.
     const uint16_t bpl_bit = (pFrontBuffer) ? DMACONF_BPLEN : 0;
     *ip++ = COP_MOVE(DMACON, DMACONF_SETCLR | bpl_bit | DMACONF_SPREN | DMACONF_DMAEN);
 
 
     // COP_END
+    // Waits for a beam position that doesn't exist. The Copper restarts at the
+    // beginning of the next frame.
     *ip++ = COP_END();
 
     return ip;

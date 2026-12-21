@@ -31,7 +31,7 @@ extern void vbl_irq(void);
 
 static irq_handler_t            g_copper_vblank;
 copper_prog_t _Nullable         g_copper_ready_prog;        // xref copper_asm.s
-copper_prog_t _Nonnull          g_copper_running_prog;
+copper_prog_t _Nullable         g_copper_running_prog;      // NULL until the first program starts running
 static copper_prog_t _Nullable  g_copper_retired_progs;
 static sem_t                    g_copper_notify_sem;
 static int                      g_retire_signo;
@@ -43,13 +43,17 @@ volatile uint8_t                g_sprite_change_pending;                // xref 
 sprite_ctl_change_t             g_sprite_change_table[SPRITE_COUNT];    // xref copper_asm.s
 
 
+// Starts the Copper scheduler. Expects that the first Copper program is already
+// scheduled as the ready program. Note that this function does not turn the Copper
+// DMA on because there is no running program yet. The first vertical blank
+// interrupt switches to the ready program and turns the DMA on. See copper_csw().
 static void copper_start(void)
 {
-    // Wait until the end of the current frame to turn video related DMAs on
+    // Wait until the end of the current frame. A vertical blank interrupt may
+    // already be pending and it would trigger as soon as we enable the interrupt
+    // source. This ensures that the first program doesn't start running in the
+    // middle of a frame
     chipset_wait_bof();
-    hw_chips->cop1lc = g_copper_running_prog->odd_entry;
-    hw_chips->copjmp1 = 0;
-    hw_chips->dmacon = DMACONF_SETCLR | DMACONF_COPEN | DMACONF_DMAEN;
 
 
     // Activate the Copper context switcher
@@ -122,8 +126,11 @@ static void copper_csw(void)
     hw_chips->dmacon = DMACONF_COPEN | DMACONF_BPLEN | DMACONF_SPREN;
 
 
-    // Retire the currently running program
-    _copper_prog_retire(g_copper_running_prog);
+    // Retire the currently running program. There is none if this is the first
+    // program that we run
+    if (g_copper_running_prog) {
+        _copper_prog_retire(g_copper_running_prog);
+    }
 
 
     // Move the scheduled program to running state. But be sure to first

@@ -199,8 +199,9 @@ extern void copper_schedule(copper_prog_t _Nonnull prog, unsigned flags);
 extern copper_prog_t _Nullable copper_unschedule(void);
 
 
-// The currently running Copper program.
-extern copper_prog_t _Nonnull   g_copper_running_prog;
+// The currently running Copper program. NULL until the first program has started
+// running, which is the case once the initial display mode has been set.
+extern copper_prog_t _Nullable  g_copper_running_prog;
 
 
 // These functions edit the given Copper program to update it to reflect changes
