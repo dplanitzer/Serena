@@ -18,16 +18,11 @@
 #include <kpi/sefs_format.h>
 
 
-static errno_t block_write(intptr_t fd, const void* _Nonnull buf, blkno_t blockAddr, size_t blockSize)
+static int block_write(intptr_t fd, const void* _Nonnull buf, blkno_t blockAddr, size_t blockSize)
 {
     // Note that sefs_init() writes the blocks in ascending order starting at
     // block #0 and thus 'blockAddr' always matches the current file position
-    if (fwrite(buf, blockSize, 1, (FILE*)fd) == 1) {
-        return EOK;
-    }
-    else {
-        return errno;
-    }
+    return (fwrite(buf, blockSize, 1, (FILE*)fd) == 1) ? 0 : -1;
 }
 
 static int wipe_disk(int ioc, const disk_info_t* _Nonnull ip)
@@ -60,7 +55,7 @@ static int wipe_disk(int ioc, const disk_info_t* _Nonnull ip)
         }
     }
 
-    const errno_t saved_err = errno;
+    const int saved_err = errno;
     if (didShowProgress) {
         // Move past the progress line
         putchar('\n');
@@ -111,18 +106,14 @@ int cmd_format(bool bQuick, fs_perms_t rootDirPerms, uid_t rootDirUid, gid_t roo
         now.tv_nsec = 0;
 
         puts("Initializing filesystem...");
-        const errno_t err = sefs_init((intptr_t)fp, block_write, info.sectorsPerDisk / (kSFSBlockSize / info.sectorSize), kSFSBlockSize, &now, rootDirUid, rootDirGid, rootDirPerms, label);
-        if (err != EOK) {
-            errno = err;
-            r = -1;
-        }
+        r = sefs_init((intptr_t)fp, block_write, info.sectorsPerDisk / (kSFSBlockSize / info.sectorSize), kSFSBlockSize, &now, rootDirUid, rootDirGid, rootDirPerms, label);
     }
 
     if (r == 0) {
         r = (fclose(fp) == 0) ? 0 : -1;
     }
     else {
-        const errno_t saved_err = errno;
+        const int saved_err = errno;
         fclose(fp);
         errno = saved_err;
     }

@@ -10,7 +10,7 @@
 #define _KERN_SIGSET_H 1
 
 #include <stdbool.h>
-#include <ext/try.h>
+#include <kern/errno.h>
 #include <kpi/signal.h>
 
 extern const sigset_t SIGSET_EMPTY;

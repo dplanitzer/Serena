@@ -102,9 +102,9 @@ static Variable* _Nullable Scope_GetVariable(Scope* _Nonnull self, const char* _
     return _Scope_GetVariable(self, name, hash_string(name));
 }
 
-static errno_t Scope_Iterate(Scope* _Nonnull self, RunStackIterator _Nonnull cb, void* _Nullable context, bool* _Nonnull pOutDone)
+static int Scope_Iterate(Scope* _Nonnull self, RunStackIterator _Nonnull cb, void* _Nullable context, bool* _Nonnull pOutDone)
 {
-    decl_try_err();
+    int err = 0;
     bool done = false;
 
     for (size_t i = 0; i < self->hashtableCapacity; i++) {
@@ -113,7 +113,7 @@ static errno_t Scope_Iterate(Scope* _Nonnull self, RunStackIterator _Nonnull cb,
         while (vp) {
             err = cb(context, vp, self->level, &done);
 
-            if (err != EOK || done) {
+            if (err != 0 || done) {
                 goto out;
             }
         
@@ -126,15 +126,16 @@ out:
     return err;
 }
 
-static errno_t Scope_DeclareVariable(Scope* _Nonnull self, unsigned int modifiers, const char* _Nonnull name, const Value* value)
+static int Scope_DeclareVariable(Scope* _Nonnull self, unsigned int modifiers, const char* _Nonnull name, const Value* value)
 {
-    decl_try_err();
+    int err = 0;
     Variable* vp;
     const size_t hashCode = hash_string(name);
     const size_t hashIndex = hashCode % self->hashtableCapacity;
 
     if (_Scope_GetVariable(self, name, hashCode)) {
-        throw(EREDEFVAR);
+        err = EREDEFVAR;
+        goto catch;
     }
 
     vp = Variable_Create(modifiers, name, value);
@@ -238,7 +239,7 @@ void RunStack_PushScope(RunStack* _Nonnull self)
     self->currentScope = scope;
 }
 
-errno_t RunStack_PopScope(RunStack* _Nonnull self)
+int RunStack_PopScope(RunStack* _Nonnull self)
 {
     if (self->currentScope->parent == NULL) {
         return EUNDERFLOW;
@@ -273,7 +274,7 @@ errno_t RunStack_PopScope(RunStack* _Nonnull self)
         Scope_Destroy(scope);
     }
 
-    return EOK;
+    return 0;
 }
 
 static Scope* _Nullable _RunStack_GetScopeForName(RunStack* _Nonnull self, const char* _Nullable scopeName)
@@ -316,7 +317,7 @@ static Variable* _Nullable _RunStack_GetVariable(RunStack* _Nonnull self, const 
     return vp;
 }
 
-errno_t RunStack_SetVariablePublic(RunStack* _Nonnull self, const char* _Nullable scopeName, const char* _Nonnull name, bool bPublic)
+int RunStack_SetVariablePublic(RunStack* _Nonnull self, const char* _Nullable scopeName, const char* _Nonnull name, bool bPublic)
 {
     Scope* scope;
     Variable* vp = _RunStack_GetVariable(self, scopeName, name, &scope);
@@ -336,7 +337,7 @@ errno_t RunStack_SetVariablePublic(RunStack* _Nonnull self, const char* _Nullabl
         self->generationOfPublicVariables++;
     }
 
-    return EOK;
+    return 0;
 }
 
 int RunStack_GetGenerationOfPublicVariables(RunStack* _Nonnull self)
@@ -354,16 +355,16 @@ Variable* _Nullable RunStack_GetVariable(RunStack* _Nonnull self, const char* _N
     return _RunStack_GetVariable(self, scopeName, name, NULL);
 }
 
-errno_t RunStack_Iterate(RunStack* _Nonnull self, RunStackIterator _Nonnull cb, void* _Nullable context)
+int RunStack_Iterate(RunStack* _Nonnull self, RunStackIterator _Nonnull cb, void* _Nullable context)
 {
-    decl_try_err();
+    int err = 0;
     bool done = false;
     Scope* scope = self->currentScope;
 
     while (scope) {
         err = Scope_Iterate(scope, cb, context, &done);
 
-        if (err != EOK || done) {
+        if (err != 0 || done) {
             break;
         }
 
@@ -373,9 +374,9 @@ errno_t RunStack_Iterate(RunStack* _Nonnull self, RunStackIterator _Nonnull cb, 
     return err;
 }
 
-errno_t RunStack_DeclareVariable(RunStack* _Nonnull self, unsigned int modifiers, const char* _Nullable scopeName, const char* _Nonnull name, const Value* _Nonnull value)
+int RunStack_DeclareVariable(RunStack* _Nonnull self, unsigned int modifiers, const char* _Nullable scopeName, const char* _Nonnull name, const Value* _Nonnull value)
 {
-    decl_try_err();
+    int err = 0;
     Scope* scope = _RunStack_GetScopeForName(self, scopeName);
 
     if (scope == NULL) {
@@ -383,7 +384,7 @@ errno_t RunStack_DeclareVariable(RunStack* _Nonnull self, unsigned int modifiers
     }
 
     err = Scope_DeclareVariable(scope, modifiers, name, value);
-    if (err == EOK && (modifiers & kVarModifier_Public) == kVarModifier_Public) {
+    if (err == 0 && (modifiers & kVarModifier_Public) == kVarModifier_Public) {
         scope->publicVariablesCount++;
         self->generationOfPublicVariables++;
     }

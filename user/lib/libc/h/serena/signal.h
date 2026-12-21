@@ -29,7 +29,8 @@ extern int sig_route(int op, int signo, int target, id_t id);
 // Blocks the caller until one of the signals in 'set' is delivered to the vcpu.
 // or the specified timeout has occurred.
 // Returns the highest priority pending signal in 'signo' and clears it from the
-// list of pending signals. Returns EOK on success and ETIMEDOUT on a timeout.
+// list of pending signals. Returns 0 on success and -1 with errno set on failure;
+// errno is ETIMEDOUT on a timeout.
 // The timeout is a duration by default. Pass TIMER_ABSTIME in 'flags' to make
 // it an absolute time value. A NULL 'wtp' waits without a timeout.
 extern int sig_wait(const sigset_t* _Nonnull set, int flags, const nanotime_t* _Nullable wtp, int* _Nonnull signo);

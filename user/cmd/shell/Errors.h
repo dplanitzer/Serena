@@ -10,8 +10,16 @@
 #define Errors_h
 
 #include <errno.h>
-#include <ext/try.h>
 
+
+// The parser, the interpreter and their data structures return the shell's own
+// 'int' error codes: 0 on success and an error code on failure. An error code is
+// either one of the (negative) shell specific codes below or a (positive) EXXX
+// constant from <errno.h>. These functions do not set errno.
+//
+// Do not mix this up with the standard C error model, where a function returns -1
+// and sets errno. Note that -1 is the same as ESYNTAX. Code that calls a libc
+// function has to pick up the error from errno and return this error code.
 
 #define ESYNTAX         -1
 #define EUNDERFLOW      -2

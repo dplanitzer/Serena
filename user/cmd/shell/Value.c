@@ -216,19 +216,19 @@ static int xStrcmp(const char* _Nonnull lhs, size_t lhs_len, const char* _Nonnul
     }
 }
 
-errno_t Value_UnaryOp(Value* _Nonnull self, UnaryOperation op)
+int Value_UnaryOp(Value* _Nonnull self, UnaryOperation op)
 {
     switch (TUPLE_2(self->type, op)) {
         // Negation
         case TUPLE_2(kValue_Integer, kUnaryOp_Negative):
             self->u.i32 = I32_WRAP(0u - (uint32_t)self->u.i32);
-            return EOK;
+            return 0;
 
 
         // Not
         case TUPLE_2(kValue_Bool, kUnaryOp_Not):
             self->u.b = !self->u.b;
-            return EOK;
+            return 0;
 
 
         // Others
@@ -237,18 +237,18 @@ errno_t Value_UnaryOp(Value* _Nonnull self, UnaryOperation op)
     }
 }
 
-errno_t Value_BinaryOp(Value* _Nonnull lhs_r, const Value* _Nonnull rhs, BinaryOperation op)
+int Value_BinaryOp(Value* _Nonnull lhs_r, const Value* _Nonnull rhs, BinaryOperation op)
 {
     switch (TUPLE_3(lhs_r->type, rhs->type, op)) {
         // Equals
         case TUPLE_3(kValue_Bool, kValue_Bool, kBinaryOp_Equals):
             lhs_r->u.b = (lhs_r->u.b == rhs->u.b) ? true : false;
-            return EOK;
+            return 0;
 
         case TUPLE_3(kValue_Integer, kValue_Integer, kBinaryOp_Equals):
             lhs_r->type = kValue_Bool;
             lhs_r->u.b = (lhs_r->u.i32 == rhs->u.i32) ? true : false;
-            return EOK;
+            return 0;
 
         case TUPLE_3(kValue_String, kValue_String, kBinaryOp_Equals): {
             const char* lhs_chars = Value_GetCharacters(lhs_r);
@@ -259,19 +259,19 @@ errno_t Value_BinaryOp(Value* _Nonnull lhs_r, const Value* _Nonnull rhs, BinaryO
 
             Value_Deinit(lhs_r);
             Value_InitBool(lhs_r, r);
-            return EOK;
+            return 0;
         }
 
 
         // NotEquals
         case TUPLE_3(kValue_Bool, kValue_Bool, kBinaryOp_NotEquals):
             lhs_r->u.b = (lhs_r->u.b != rhs->u.b) ? true : false;
-            return EOK;
+            return 0;
 
         case TUPLE_3(kValue_Integer, kValue_Integer, kBinaryOp_NotEquals):
             lhs_r->type = kValue_Bool;
             lhs_r->u.b = (lhs_r->u.i32 != rhs->u.i32) ? true : false;
-            return EOK;
+            return 0;
 
         case TUPLE_3(kValue_String, kValue_String, kBinaryOp_NotEquals): {
             const char* lhs_chars = Value_GetCharacters(lhs_r);
@@ -282,7 +282,7 @@ errno_t Value_BinaryOp(Value* _Nonnull lhs_r, const Value* _Nonnull rhs, BinaryO
 
             Value_Deinit(lhs_r);
             Value_InitBool(lhs_r, r);
-            return EOK;
+            return 0;
         }
 
 
@@ -290,7 +290,7 @@ errno_t Value_BinaryOp(Value* _Nonnull lhs_r, const Value* _Nonnull rhs, BinaryO
         case TUPLE_3(kValue_Integer, kValue_Integer, kBinaryOp_LessEquals):
             lhs_r->type = kValue_Bool;
             lhs_r->u.b = (lhs_r->u.i32 <= rhs->u.i32) ? true : false;
-            return EOK;
+            return 0;
 
         case TUPLE_3(kValue_String, kValue_String, kBinaryOp_LessEquals): {
             const char* lhs_chars = Value_GetCharacters(lhs_r);
@@ -301,7 +301,7 @@ errno_t Value_BinaryOp(Value* _Nonnull lhs_r, const Value* _Nonnull rhs, BinaryO
 
             Value_Deinit(lhs_r);
             Value_InitBool(lhs_r, r);
-            return EOK;
+            return 0;
         }
 
 
@@ -309,7 +309,7 @@ errno_t Value_BinaryOp(Value* _Nonnull lhs_r, const Value* _Nonnull rhs, BinaryO
         case TUPLE_3(kValue_Integer, kValue_Integer, kBinaryOp_GreaterEquals):
             lhs_r->type = kValue_Bool;
             lhs_r->u.b = (lhs_r->u.i32 >= rhs->u.i32) ? true : false;
-            return EOK;
+            return 0;
 
         case TUPLE_3(kValue_String, kValue_String, kBinaryOp_GreaterEquals): {
             const char* lhs_chars = Value_GetCharacters(lhs_r);
@@ -320,7 +320,7 @@ errno_t Value_BinaryOp(Value* _Nonnull lhs_r, const Value* _Nonnull rhs, BinaryO
 
             Value_Deinit(lhs_r);
             Value_InitBool(lhs_r, r);
-            return EOK;
+            return 0;
         }
 
 
@@ -328,7 +328,7 @@ errno_t Value_BinaryOp(Value* _Nonnull lhs_r, const Value* _Nonnull rhs, BinaryO
         case TUPLE_3(kValue_Integer, kValue_Integer, kBinaryOp_Less):
             lhs_r->type = kValue_Bool;
             lhs_r->u.b = (lhs_r->u.i32 < rhs->u.i32) ? true : false;
-            return EOK;
+            return 0;
 
         case TUPLE_3(kValue_String, kValue_String, kBinaryOp_Less): {
             const char* lhs_chars = Value_GetCharacters(lhs_r);
@@ -339,7 +339,7 @@ errno_t Value_BinaryOp(Value* _Nonnull lhs_r, const Value* _Nonnull rhs, BinaryO
 
             Value_Deinit(lhs_r);
             Value_InitBool(lhs_r, r);
-            return EOK;
+            return 0;
         }
 
 
@@ -347,7 +347,7 @@ errno_t Value_BinaryOp(Value* _Nonnull lhs_r, const Value* _Nonnull rhs, BinaryO
         case TUPLE_3(kValue_Integer, kValue_Integer, kBinaryOp_Greater):
             lhs_r->type = kValue_Bool;
             lhs_r->u.b = (lhs_r->u.i32 > rhs->u.i32) ? true : false;
-            return EOK;
+            return 0;
 
         case TUPLE_3(kValue_String, kValue_String, kBinaryOp_Greater): {
             const char* lhs_chars = Value_GetCharacters(lhs_r);
@@ -358,30 +358,30 @@ errno_t Value_BinaryOp(Value* _Nonnull lhs_r, const Value* _Nonnull rhs, BinaryO
 
             Value_Deinit(lhs_r);
             Value_InitBool(lhs_r, r);
-            return EOK;
+            return 0;
         }
 
 
         // Addition
         case TUPLE_3(kValue_Integer, kValue_Integer, kBinaryOp_Addition):
             lhs_r->u.i32 = I32_WRAP((uint32_t)lhs_r->u.i32 + (uint32_t)rhs->u.i32);
-            return EOK;
+            return 0;
 
         case TUPLE_3(kValue_String, kValue_String, kBinaryOp_Addition):
             Value_Appending(lhs_r, rhs);
-            return EOK;
+            return 0;
 
 
         // Subtraction
         case TUPLE_3(kValue_Integer, kValue_Integer, kBinaryOp_Subtraction):
             lhs_r->u.i32 = I32_WRAP((uint32_t)lhs_r->u.i32 - (uint32_t)rhs->u.i32);
-            return EOK;
+            return 0;
 
 
         // Multiplication
         case TUPLE_3(kValue_Integer, kValue_Integer, kBinaryOp_Multiplication):
             lhs_r->u.i32 = I32_WRAP((uint32_t)lhs_r->u.i32 * (uint32_t)rhs->u.i32);
-            return EOK;
+            return 0;
 
 
         // Division
@@ -389,11 +389,11 @@ errno_t Value_BinaryOp(Value* _Nonnull lhs_r, const Value* _Nonnull rhs, BinaryO
             if (rhs->u.i32 == -1) {
                 // INT32_MIN / -1 overflows. Wraps around to INT32_MIN
                 lhs_r->u.i32 = I32_WRAP(0u - (uint32_t)lhs_r->u.i32);
-                return EOK;
+                return 0;
             }
             else if (rhs->u.i32 != 0) {
                 lhs_r->u.i32 = lhs_r->u.i32 / rhs->u.i32;
-                return EOK;
+                return 0;
             } else {
                 return EDIVBYZERO;
             }
@@ -404,11 +404,11 @@ errno_t Value_BinaryOp(Value* _Nonnull lhs_r, const Value* _Nonnull rhs, BinaryO
             if (rhs->u.i32 == -1) {
                 // INT32_MIN % -1 overflows. The result is always 0
                 lhs_r->u.i32 = 0;
-                return EOK;
+                return 0;
             }
             else if (rhs->u.i32 != 0) {
                 lhs_r->u.i32 = lhs_r->u.i32 % rhs->u.i32;
-                return EOK;
+                return 0;
             } else {
                 return EDIVBYZERO;
             }

@@ -38,14 +38,14 @@ typedef struct NameTable {
 } NameTable;
 
 
-typedef errno_t (*NameTableIterator)(void* _Nullable context, const Name* _Nonnull name, int level, bool* _Nonnull pOutDone);
+typedef int (*NameTableIterator)(void* _Nullable context, const Name* _Nonnull name, int level, bool* _Nonnull pOutDone);
 
 
 extern NameTable* _Nonnull NameTable_Create(void);
 extern void NameTable_Destroy(NameTable* _Nullable self);
 
 extern void NameTable_PushNamespace(NameTable* _Nonnull self);
-extern errno_t NameTable_PopNamespace(NameTable* _Nonnull self);
+extern int NameTable_PopNamespace(NameTable* _Nonnull self);
 
 // Looks through the namespaces on the namespace stack and returns the top-most
 // definition of the name 'name'.
@@ -60,8 +60,8 @@ extern Name* _Nullable NameTable_GetName(NameTable* _Nonnull self, const char* _
 // the parent scope X-1 are iterated. The iteration continues until the callback
 // either returns with an error or it sets 'pOutDone' to true. Note that
 // 'pOutDone' is initialized to false when the iterator is called.
-extern errno_t NameTable_Iterate(NameTable* _Nonnull self, NameTableIterator _Nonnull cb, void* _Nullable context);
+extern int NameTable_Iterate(NameTable* _Nonnull self, NameTableIterator _Nonnull cb, void* _Nullable context);
 
-extern errno_t NameTable_DeclareName(NameTable* _Nonnull self, const char* _Nonnull name, CommandCallback _Nonnull cb);
+extern int NameTable_DeclareName(NameTable* _Nonnull self, const char* _Nonnull name, CommandCallback _Nonnull cb);
 
 #endif  /* NameTable_h */

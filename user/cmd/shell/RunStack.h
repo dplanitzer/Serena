@@ -47,19 +47,19 @@ typedef struct RunStack {
 } RunStack;
 
 
-typedef errno_t (*RunStackIterator)(void* _Nullable context, const Variable* _Nonnull v, int level, bool* _Nonnull pOutDone);
+typedef int (*RunStackIterator)(void* _Nullable context, const Variable* _Nonnull v, int level, bool* _Nonnull pOutDone);
 
 
 extern RunStack* _Nonnull RunStack_Create(void);
 extern void RunStack_Destroy(RunStack* _Nullable self);
 
 extern void RunStack_PushScope(RunStack* _Nonnull self);
-extern errno_t RunStack_PopScope(RunStack* _Nonnull self);
+extern int RunStack_PopScope(RunStack* _Nonnull self);
 
 // Marks the variable named 'name' as public or internal. Public variables are
 // exported to the environment and thus are visible to child processes; internal
 // variables are only visible to the shell process.
-extern errno_t RunStack_SetVariablePublic(RunStack* _Nonnull self, const char* _Nullable scope, const char* _Nonnull name, bool bPublic);
+extern int RunStack_SetVariablePublic(RunStack* _Nonnull self, const char* _Nullable scope, const char* _Nonnull name, bool bPublic);
 
 // Returns a number that represents the current generation of public variables.
 // This number changes every time a new public variable is added to the current
@@ -85,8 +85,8 @@ extern Variable* _Nullable RunStack_GetVariable(RunStack* _Nonnull self, const c
 // scope X-1 are iterated. The iteration continues until the callback either
 // returns with an error or it sets 'pOutDone' to true. Note that 'pOutDone' is
 // initialized to false when the iterator is called.
-extern errno_t RunStack_Iterate(RunStack* _Nonnull self, RunStackIterator _Nonnull cb, void* _Nullable context);
+extern int RunStack_Iterate(RunStack* _Nonnull self, RunStackIterator _Nonnull cb, void* _Nullable context);
 
-extern errno_t RunStack_DeclareVariable(RunStack* _Nonnull self, unsigned int modifiers, const char* _Nullable scope, const char* _Nonnull name, const Value* _Nonnull value);
+extern int RunStack_DeclareVariable(RunStack* _Nonnull self, unsigned int modifiers, const char* _Nullable scope, const char* _Nonnull name, const Value* _Nonnull value);
 
 #endif  /* RunStack_h */

@@ -11,7 +11,7 @@
 #include "__synch.h"
 #include <stddef.h>
 
-errno_t mtx_lock(mtx_t* _Nonnull self)
+int mtx_lock(mtx_t* _Nonnull self)
 {
     int s = _MTX_AVAILABLE;
     atomic_int_compare_exchange_strong(&self->state, &s, _MTX_LOCKED);
@@ -27,5 +27,5 @@ errno_t mtx_lock(mtx_t* _Nonnull self)
         }
     }
 
-    return EOK;
+    return 0;
 }

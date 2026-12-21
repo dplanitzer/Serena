@@ -51,13 +51,13 @@ extern InterpreterRef _Nonnull Interpreter_Create(rl_t _Nonnull lineReader);
 extern void Interpreter_Destroy(InterpreterRef _Nullable self);
 
 // Interprets 'pScript' and executes all its statements.
-extern errno_t Interpreter_Execute(InterpreterRef _Nonnull self, Script* _Nonnull script, ExecuteOptions options);
+extern int Interpreter_Execute(InterpreterRef _Nonnull self, Script* _Nonnull script, ExecuteOptions options);
 
 //
 // For use by command callbacks
 //
 
-extern errno_t Interpreter_IterateVariables(InterpreterRef _Nonnull self, RunStackIterator _Nonnull cb, void* _Nullable context);
+extern int Interpreter_IterateVariables(InterpreterRef _Nonnull self, RunStackIterator _Nonnull cb, void* _Nullable context);
 
 extern int Interpreter_GetHistoryCount(InterpreterRef _Nonnull self);
 extern const char* _Nonnull Interpreter_GetHistoryAt(InterpreterRef _Nonnull self, int idx);

@@ -8,8 +8,8 @@
 
 #include "__synch.h"
 
-errno_t sem_init(sem_t* _Nonnull self, int value)
+int sem_init(sem_t* _Nonnull self, int value)
 {
     atomic_init(&self->value, value);
-    return EOK;
+    return 0;
 }

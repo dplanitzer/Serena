@@ -14,9 +14,9 @@
 #include <ext/math.h>
 
 #define exit_code(__err) \
-(((__err) == EOK) ? EXIT_SUCCESS : EXIT_FAILURE)
+(((__err) == 0) ? EXIT_SUCCESS : EXIT_FAILURE)
 
-extern void print_error(const char* _Nonnull cmd, const char* _Nullable path, errno_t err);
+extern void print_error(const char* _Nonnull cmd, const char* _Nullable path, int err);
 extern const char* char_to_ascii(char ch, char buf[3]);
 extern int read_contents_of_file(const char* _Nonnull path, char* _Nullable * _Nonnull pOutText, size_t* _Nullable pOutLength);
 

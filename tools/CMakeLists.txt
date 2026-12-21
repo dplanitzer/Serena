@@ -130,7 +130,6 @@ set(DISKIMAGE_EXT_C_SOURCES
     "${LIBC_SOURCES_DIR}/ext/pow2_ul.c"
     "${LIBC_SOURCES_DIR}/ext/pow2_ull.c"
     "${LIBC_SOURCES_DIR}/ext/queue.c"
-    "${LIBC_SOURCES_DIR}/ext/_Try_bang_failed.c"
 )
 
 set(DISKIMAGE_KERN_C_SOURCES

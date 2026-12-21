@@ -12,9 +12,13 @@
 #include <_cmndef.h>
 #include <ext/atomic.h>
 #include <ext/nanotime.h>
-#include <ext/errno.h>
+#include <errno.h>
 
 __CPP_BEGIN
+
+// Error reporting: all mutex functions return 0 on success and an error number
+// (EXXX constant from <errno.h>) on failure, like the POSIX pthread functions do.
+// They do not return -1 and they do not report their errors through errno.
 
 typedef struct mtx {
     volatile atomic_int state;
@@ -29,34 +33,37 @@ typedef struct mtx {
 #define mtx_recursive   2   /* mutex which additionally supports recursion; (*) not yet supported */
 
 
-// Initializes a mutex.
-extern errno_t mtx_init(mtx_t* _Nonnull mutex, int type);
+// Initializes a mutex. Returns 0 on success and EINVAL if 'type' is not a
+// supported mutex type.
+extern int mtx_init(mtx_t* _Nonnull mutex, int type);
 
 // Deinitializes the given mutex. Triggers undefined behavior if the mutex is
 // currently locked.
 extern void mtx_destroy(mtx_t* _Nonnull mutex);
 
 
-// Attempts to acquire the given mutex. Returns 0 on success and -1 with errno
-// set to EAGAIN if the mutex is currently being held by some other execution
-// context.
+// Attempts to acquire the given mutex without blocking. Returns 0 on success and
+// EBUSY if the mutex is currently being held by some execution context.
 // @Concurrency: Safe
-extern errno_t mtx_trylock(mtx_t* _Nonnull mutex);
+extern int mtx_trylock(mtx_t* _Nonnull mutex);
 
-// Blocks the caller until the mutex can be successfully taken. Returns EOK on
-// success and a suitable error code if the lock operation failed for some reason.
+// Blocks the caller until the mutex can be successfully taken. Returns 0 on
+// success and an error number if the lock operation failed for some reason.
 // @Concurrency: Safe
-extern errno_t mtx_lock(mtx_t* _Nonnull mutex);
+extern int mtx_lock(mtx_t* _Nonnull mutex);
 
 // Blocks the caller until either the mutex can be successfully taken or a timeout
-// has occurred. Returns EOK on success and ETIMEDOUT on a timeout.
+// has occurred. Returns 0 on success, ETIMEDOUT on a timeout and EINVAL if the
+// mutex was not initialized with the mtx_timed type. The caller holds the mutex
+// only if 0 is returned. 'wtp' is an absolute point in time if 'flags' includes
+// TIMER_ABSTIME and a duration relative to the current time otherwise.
 // @Concurrency: Safe
-extern errno_t mtx_timedlock(mtx_t* _Nonnull self, int flags, const nanotime_t* _Nonnull wtp);
+extern int mtx_timedlock(mtx_t* _Nonnull self, int flags, const nanotime_t* _Nonnull wtp);
 
-// Unlocks the mutex. Returns EPERM if the caller does not hold the mutex.
-// Returns EOK on success.
+// Unlocks the mutex. Returns 0 on success. Triggers undefined behavior if the
+// caller does not hold the mutex.
 // @Concurrency: Safe
-extern errno_t mtx_unlock(mtx_t* _Nonnull mutex);
+extern int mtx_unlock(mtx_t* _Nonnull mutex);
 
 __CPP_END
 

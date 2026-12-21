@@ -9,9 +9,9 @@
 #ifndef StackAllocator_h
 #define StackAllocator_h
 
+#include <_cmndef.h>
 #include <stdbool.h>
 #include <stddef.h>
-#include <ext/errno.h>
 
 struct StackPage;
 

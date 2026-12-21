@@ -127,6 +127,9 @@ extern void strtod_test(int argc, char *argv[]);
 // strtol
 extern void strtol_test(int argc, char *argv[]);
 
+// synch
+extern void synch_test(int argc, char *argv[]);
+
 // time
 extern void time_test(int argc, char *argv[]);
 
@@ -240,6 +243,8 @@ static const test_t gTests[] = {
     {"strtol", strtol_test, false},
 
     {"str", str_test, false},
+
+    {"synch", synch_test, false},
 
     {"time", time_test, false},
 

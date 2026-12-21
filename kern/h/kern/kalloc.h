@@ -10,7 +10,7 @@
 #define _KERN_KALLOC_H 1
 
 #include <stddef.h>
-#include <ext/try.h>
+#include <kern/errno.h>
 
 struct mem_desc;
 struct sys_desc;

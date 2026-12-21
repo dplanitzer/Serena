@@ -31,10 +31,10 @@ bool __sem_trywait(sem_t* _Nonnull self)
     /* NOT REACHED */
 }
 
-errno_t sem_trywait(sem_t* _Nonnull self)
+int sem_trywait(sem_t* _Nonnull self)
 {
     if (__sem_trywait(self)) {
-        return EOK;
+        return 0;
     }
     else {
         return EAGAIN;

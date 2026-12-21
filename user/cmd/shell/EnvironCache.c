@@ -91,13 +91,13 @@ static int ec_strcmp(const char *lhs, const char *rhs)
     }
 }
 
-static errno_t _EnvironCache_CollectEnvironmentVariables(void* _Nullable context, const Variable* _Nonnull vp, int scopeLevel, bool* _Nonnull pOutDone)
+static int _EnvironCache_CollectEnvironmentVariables(void* _Nullable context, const Variable* _Nonnull vp, int scopeLevel, bool* _Nonnull pOutDone)
 {
     EnvironCache* self = context;
 
     // We only care about exported variables
     if ((vp->modifiers & kVarModifier_Public) == 0) {
-        return EOK;
+        return 0;
     }
 
 
@@ -109,7 +109,7 @@ static errno_t _EnvironCache_CollectEnvironmentVariables(void* _Nullable context
 
     while (entry) {
         if (!ec_strcmp(vp->name, entry->kv)) {
-            return EOK;
+            return 0;
         }
 
         entry = entry->next;
@@ -134,7 +134,7 @@ static errno_t _EnvironCache_CollectEnvironmentVariables(void* _Nullable context
     self->hashtable[hashIndex] = newEntry;
     self->envtableCount++;
 
-    return EOK;
+    return 0;
 }
 
 static void _EnvironCache_BuildEnvironTable(EnvironCache* _Nonnull self)
@@ -170,7 +170,7 @@ char* _Nullable * _Nullable EnvironCache_GetEnvironment(EnvironCache* _Nonnull s
     if (self->generation != stGen) {
         _EnvironCache_ClearCache(self);
 
-        if (RunStack_Iterate(self->runStack, _EnvironCache_CollectEnvironmentVariables, self) == EOK) {
+        if (RunStack_Iterate(self->runStack, _EnvironCache_CollectEnvironmentVariables, self) == 0) {
             _EnvironCache_BuildEnvironTable(self);
             self->generation = stGen;
         }

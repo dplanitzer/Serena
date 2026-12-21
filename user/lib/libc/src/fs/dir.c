@@ -8,7 +8,7 @@
 
 #include <stddef.h>
 #include <stdlib.h>
-#include <ext/errno.h>
+#include <errno.h>
 #include <serena/_syscall.h>
 #include <serena/fd.h>
 #include <__readdir.h>

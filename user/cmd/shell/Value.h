@@ -13,7 +13,6 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <ext/errno.h>
 
 typedef enum ValueType {
     kValue_Never = 0,           // Bottom type (uninhabited)
@@ -96,7 +95,7 @@ typedef enum UnaryOperation {
     kUnaryOp_Not,               // (kArithmetic_Not)
 } UnaryOperation;
 
-extern errno_t Value_UnaryOp(Value* _Nonnull self, UnaryOperation op);
+extern int Value_UnaryOp(Value* _Nonnull self, UnaryOperation op);
 
 
 typedef enum BinaryOperation {
@@ -113,7 +112,7 @@ typedef enum BinaryOperation {
     kBinaryOp_Modulo,           // (kArithmetic_Modulo)
 } BinaryOperation;
 
-extern errno_t Value_BinaryOp(Value* _Nonnull lhs_r, const Value* _Nonnull rhs, BinaryOperation op);
+extern int Value_BinaryOp(Value* _Nonnull lhs_r, const Value* _Nonnull rhs, BinaryOperation op);
 
 // Converts the provided value to its string representation. Does nothing if the
 // value is already a string.

@@ -9,9 +9,9 @@
 #include "__synch.h"
 #include <serena/clock.h>
 
-errno_t sem_timedwait(sem_t* _Nonnull self, int flags, const nanotime_t* _Nonnull wtp)
+int sem_timedwait(sem_t* _Nonnull self, int flags, const nanotime_t* _Nonnull wtp)
 {
-    int r = 0;
+    int err = 0;
     nanotime_t now, a_timeout;
 
     if ((flags & TIMER_ABSTIME) == TIMER_ABSTIME) {
@@ -30,10 +30,10 @@ errno_t sem_timedwait(sem_t* _Nonnull self, int flags, const nanotime_t* _Nonnul
         }
 
         if (woa_wait(&self->value, 0, flags, &a_timeout) != 0) {
-            r = -1;
+            err = errno;
             break;
         }
     }
 
-    return (r == 0) ? EOK : errno;
+    return err;
 }

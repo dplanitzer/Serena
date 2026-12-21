@@ -8,8 +8,8 @@
 
 #include "__synch.h"
 
-errno_t cnd_init(cnd_t* _Nonnull self)
+int cnd_init(cnd_t* _Nonnull self)
 {
     atomic_init(&self->seq, 0);    
-    return EOK;
+    return 0;
 }

@@ -11,19 +11,18 @@
 #include "__synch.h"
 #include <serena/clock.h>
 
-errno_t mtx_timedlock(mtx_t* _Nonnull self, int flags, const nanotime_t* _Nonnull wtp)
+int mtx_timedlock(mtx_t* _Nonnull self, int flags, const nanotime_t* _Nonnull wtp)
 {
     if (!_MTX_TIMED(self)) {
         return EINVAL;
     }
 
 
-    int r = 0;
+    int err = 0;
     int s = _MTX_AVAILABLE;
     atomic_int_compare_exchange_strong(&self->state, &s, _MTX_LOCKED);
 
     if (s != _MTX_AVAILABLE) {
-        int r = 0;
         nanotime_t now, a_timeout;
 
         if ((flags & TIMER_ABSTIME) == TIMER_ABSTIME) {
@@ -42,12 +41,12 @@ errno_t mtx_timedlock(mtx_t* _Nonnull self, int flags, const nanotime_t* _Nonnul
 
         while (s != _MTX_AVAILABLE) {
             if (woa_wait(&self->state, _MTX_CONTENDED, flags, &a_timeout) != 0) {
-                r = -1;
+                err = errno;
                 break;
             }
             s = atomic_int_exchange(&self->state, _MTX_CONTENDED);
         }
     }
 
-    return (r == 0) ? EOK : errno;
+    return err;
 }

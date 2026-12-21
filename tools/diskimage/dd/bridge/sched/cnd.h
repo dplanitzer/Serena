@@ -10,7 +10,7 @@
 #define di_ConditionVariable_h
 
 #include <ext/nanotime.h>
-#include <ext/try.h>
+#include <kern/errno.h>
 #include <sched/mtx.h>
 #include <hd/hd_sched.h>
 

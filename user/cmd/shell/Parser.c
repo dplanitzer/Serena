@@ -21,13 +21,12 @@
 
 #define match(__id) Parser_Match(self, __id)
 #define matchAndSwitchMode(__id, __mode) Parser_MatchAndSwitchMode(self, __id, __mode)
-#define failOnIncomplete(__t) ((__t)->isIncomplete) ? ESYNTAX : EOK
 
-static errno_t Parser_VarReference(Parser* _Nonnull self, VarRef* _Nullable * _Nonnull pOutVarRef);
-static errno_t Parser_EscapedArithmeticExpression(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr);
-static errno_t Parser_ParenthesizedArithmeticExpression(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr);
-static errno_t Parser_ArithmeticExpression(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull _Nonnull pOutExpr);
-static errno_t Parser_Block(Parser* _Nonnull self, Block* _Nullable * _Nonnull pOutBlock);
+static int Parser_VarReference(Parser* _Nonnull self, VarRef* _Nullable * _Nonnull pOutVarRef);
+static int Parser_EscapedArithmeticExpression(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr);
+static int Parser_ParenthesizedArithmeticExpression(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr);
+static int Parser_ArithmeticExpression(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull _Nonnull pOutExpr);
+static int Parser_Block(Parser* _Nonnull self, Block* _Nullable * _Nonnull pOutBlock);
 
 
 Parser* _Nonnull Parser_Create(void)
@@ -49,27 +48,27 @@ void Parser_Destroy(Parser* _Nullable self)
     }
 }
 
-static errno_t Parser_Match(Parser* _Nonnull self, TokenId id)
+static int Parser_Match(Parser* _Nonnull self, TokenId id)
 {
     const Token* t = Lexer_GetToken(&self->lexer);
 
     if (t->id == id) {
         Lexer_ConsumeToken(&self->lexer);
-        return EOK;
+        return 0;
     }
     else {
         return ESYNTAX;
     }
 }
 
-static errno_t Parser_MatchAndSwitchMode(Parser* _Nonnull self, TokenId id, LexerMode mode)
+static int Parser_MatchAndSwitchMode(Parser* _Nonnull self, TokenId id, LexerMode mode)
 {
     if (Lexer_GetToken(&self->lexer)->id != id) {
         return ESYNTAX;
     }
     Lexer_SetMode(&self->lexer, mode);
     Lexer_ConsumeToken(&self->lexer);
-    return EOK;
+    return 0;
 }
 
 
@@ -82,9 +81,9 @@ static errno_t Parser_MatchAndSwitchMode(Parser* _Nonnull self, TokenId id, Lexe
 //         | VAR_NAME(dq_mode)
 //       )* DOUBLE_QUOTE(dq_mode)
 //     ;
-static errno_t Parser_CompoundString(Parser* _Nonnull self, bool isBacktick, CompoundString* _Nullable * _Nonnull pOutStr)
+static int Parser_CompoundString(Parser* _Nonnull self, bool isBacktick, CompoundString* _Nullable * _Nonnull pOutStr)
 {
-    decl_try_err();
+    int err = 0;
     CompoundString* str = NULL;
     Segment* seg = NULL;
     TokenId quoteToken = (isBacktick) ? kToken_DoubleBacktick : kToken_DoubleQuote;
@@ -92,7 +91,10 @@ static errno_t Parser_CompoundString(Parser* _Nonnull self, bool isBacktick, Com
     Value v;
     bool done = false;
 
-    try(matchAndSwitchMode(quoteToken, lexerMode));
+    err = matchAndSwitchMode(quoteToken, lexerMode);
+    if (err != 0) {
+        goto catch;
+    }
     str = CompoundString_Create(self->allocator);
 
     while(!done) {
@@ -106,7 +108,10 @@ static errno_t Parser_CompoundString(Parser* _Nonnull self, bool isBacktick, Com
                 break;
 
             case kToken_EscapeSequence:
-                try(failOnIncomplete(t));
+                if (t->isIncomplete) {
+                    err = ESYNTAX;
+                    goto catch;
+                }
                 ConstantsPool_GetStringValue(self->constantsPool, t->u.string, t->length, &v);
                 seg = Segment_CreateLiteral(self->allocator, kSegment_EscapeSequence, &v);
                 consume();
@@ -114,14 +119,20 @@ static errno_t Parser_CompoundString(Parser* _Nonnull self, bool isBacktick, Com
 
             case kToken_EscapedExpression: {
                 Arithmetic* expr = NULL;
-                try(Parser_EscapedArithmeticExpression(self, &expr));
+                err = Parser_EscapedArithmeticExpression(self, &expr);
+                if (err != 0) {
+                    goto catch;
+                }
                 seg = Segment_CreateArithmeticExpression(self->allocator, expr);
                 break;
             }
 
             case kToken_VariableName: {
                 VarRef* vref = NULL;
-                try(Parser_VarReference(self, &vref));
+                err = Parser_VarReference(self, &vref);
+                if (err != 0) {
+                    goto catch;
+                }
                 seg = Segment_CreateVarRef(self->allocator, vref);
                 break;
             }
@@ -131,8 +142,8 @@ static errno_t Parser_CompoundString(Parser* _Nonnull self, bool isBacktick, Com
                     done = true;
                     break;
                 }
-                throw(ESYNTAX);
-                break;
+                err = ESYNTAX;
+                goto catch;
         }
 
         if (seg) {
@@ -144,7 +155,7 @@ static errno_t Parser_CompoundString(Parser* _Nonnull self, bool isBacktick, Com
     consume();
 
     *pOutStr = str;
-    return EOK;
+    return 0;
 
 catch:
     Lexer_SetMode(&self->lexer, kLexerMode_Default);
@@ -156,18 +167,27 @@ catch:
 // escapedArithmeticExpression
 //     : ESCAPED_EXPRESSION arithmeticExpression CLOSE_PARA
 //     ;
-static errno_t Parser_EscapedArithmeticExpression(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
+static int Parser_EscapedArithmeticExpression(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
 {
-    decl_try_err();
+    int err = 0;
     LexerMode savedMode = Lexer_GetMode(&self->lexer);
     Arithmetic* expr = NULL;
 
-    try(matchAndSwitchMode(kToken_EscapedExpression, kLexerMode_Default));
-    try(Parser_ArithmeticExpression(self, &expr));
-    try(matchAndSwitchMode(kToken_ClosingParenthesis, savedMode));
+    err = matchAndSwitchMode(kToken_EscapedExpression, kLexerMode_Default);
+    if (err != 0) {
+        goto catch;
+    }
+    err = Parser_ArithmeticExpression(self, &expr);
+    if (err != 0) {
+        goto catch;
+    }
+    err = matchAndSwitchMode(kToken_ClosingParenthesis, savedMode);
+    if (err != 0) {
+        goto catch;
+    }
 
     *pOutExpr = expr;
-    return EOK;
+    return 0;
 
 catch:
     Lexer_SetMode(&self->lexer, savedMode);
@@ -179,17 +199,26 @@ catch:
 // parenthesizedArithmeticExpression
 //     : OPEN_PARA arithmeticExpression CLOSE_PARA
 //     ;
-static errno_t Parser_ParenthesizedArithmeticExpression(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
+static int Parser_ParenthesizedArithmeticExpression(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
 {
-    decl_try_err();
+    int err = 0;
     Arithmetic* expr = NULL;
 
-    try(match(kToken_OpeningParenthesis));
-    try(Parser_ArithmeticExpression(self, &expr));
-    try(match(kToken_ClosingParenthesis));
+    err = match(kToken_OpeningParenthesis);
+    if (err != 0) {
+        goto catch;
+    }
+    err = Parser_ArithmeticExpression(self, &expr);
+    if (err != 0) {
+        goto catch;
+    }
+    err = match(kToken_ClosingParenthesis);
+    if (err != 0) {
+        goto catch;
+    }
 
     *pOutExpr = expr;
-    return EOK;
+    return 0;
 
 catch:
     *pOutExpr = NULL;
@@ -200,18 +229,19 @@ catch:
 // varReference
 //     : VAR_NAME
 //     ;
-static errno_t Parser_VarReference(Parser* _Nonnull self, VarRef* _Nullable * _Nonnull pOutVarRef)
+static int Parser_VarReference(Parser* _Nonnull self, VarRef* _Nullable * _Nonnull pOutVarRef)
 {
-    decl_try_err();
+    int err = 0;
     const Token* t = Lexer_GetToken(&self->lexer);
 
     if (t->id != kToken_VariableName) {
-        throw(ESYNTAX);
+        err = ESYNTAX;
+        goto catch;
     }
 
     *pOutVarRef = VarRef_Create(self->allocator, t->u.string);
     consume();
-    return EOK;
+    return 0;
 
 catch:
     *pOutVarRef = NULL;
@@ -239,9 +269,9 @@ static const char* _Nonnull get_op2_token_string(TokenId id)
 //         | doubleBacktickString
 //         ;
 //     ;
-static errno_t Parser_CommandPrimaryFragment(Parser* _Nonnull self, Atom* _Nullable * _Nonnull pOutAtom)
+static int Parser_CommandPrimaryFragment(Parser* _Nonnull self, Atom* _Nullable * _Nonnull pOutAtom)
 {
-    decl_try_err();
+    int err = 0;
     const Token* t = Lexer_GetToken(&self->lexer);
     const bool hasLeadingWhitespace = t->hasLeadingWhitespace;
 
@@ -249,14 +279,20 @@ static errno_t Parser_CommandPrimaryFragment(Parser* _Nonnull self, Atom* _Nulla
 
     switch (t->id) {
         case kToken_BacktickString:
-            try(failOnIncomplete(t));
+            if (t->isIncomplete) {
+                err = ESYNTAX;
+                goto catch;
+            }
             *pOutAtom = Atom_CreateWithString(self->allocator, kAtom_BacktickString, t->u.string, t->length, hasLeadingWhitespace);
             consume();
             break;
 
         case kToken_DoubleBacktick: {
             CompoundString* str = NULL;
-            try(Parser_CompoundString(self, true, &str));
+            err = Parser_CompoundString(self, true, &str);
+            if (err != 0) {
+                goto catch;
+            }
             *pOutAtom = Atom_CreateWithCompoundString(self->allocator, kAtom_DoubleBacktickString, str, hasLeadingWhitespace);
             break;
         }
@@ -267,7 +303,10 @@ static errno_t Parser_CommandPrimaryFragment(Parser* _Nonnull self, Atom* _Nulla
             break;
 
         case kToken_Identifier:
-            try(failOnIncomplete(t));
+            if (t->isIncomplete) {
+                err = ESYNTAX;
+                goto catch;
+            }
             *pOutAtom = Atom_CreateWithString(self->allocator, kAtom_Identifier, t->u.string, t->length, hasLeadingWhitespace);
             consume();
             break;
@@ -312,9 +351,9 @@ catch:
 //     | literal
 //     | parenthesizedArithmeticExpression
 //     ;
-static errno_t Parser_CommandSecondaryFragment(Parser* _Nonnull self, Atom* _Nullable * _Nonnull pOutAtom)
+static int Parser_CommandSecondaryFragment(Parser* _Nonnull self, Atom* _Nullable * _Nonnull pOutAtom)
 {
-    decl_try_err();
+    int err = 0;
     const Token* t = Lexer_GetToken(&self->lexer);
     const bool hasLeadingWhitespace = t->hasLeadingWhitespace;
 
@@ -345,27 +384,39 @@ static errno_t Parser_CommandSecondaryFragment(Parser* _Nonnull self, Atom* _Nul
             break;
 
         case kToken_BacktickString:
-            try(failOnIncomplete(t));
+            if (t->isIncomplete) {
+                err = ESYNTAX;
+                goto catch;
+            }
             *pOutAtom = Atom_CreateWithString(self->allocator, kAtom_BacktickString, t->u.string, t->length, hasLeadingWhitespace);
             consume();
             break;
 
         case kToken_DoubleBacktick: {
             CompoundString* str = NULL;
-            try(Parser_CompoundString(self, true, &str));
+            err = Parser_CompoundString(self, true, &str);
+            if (err != 0) {
+                goto catch;
+            }
             *pOutAtom = Atom_CreateWithCompoundString(self->allocator, kAtom_DoubleBacktickString, str, hasLeadingWhitespace);
             break;
         }
 
         case kToken_SingleQuoteString:
-            try(failOnIncomplete(t));
+            if (t->isIncomplete) {
+                err = ESYNTAX;
+                goto catch;
+            }
             *pOutAtom = Atom_CreateWithString(self->allocator, kAtom_SingleQuoteString, t->u.string, t->length, hasLeadingWhitespace);
             consume();
             break;
 
         case kToken_DoubleQuote: {
             CompoundString* str = NULL;
-            try(Parser_CompoundString(self, t->id == kToken_DoubleBacktick, &str));
+            err = Parser_CompoundString(self, t->id == kToken_DoubleBacktick, &str);
+            if (err != 0) {
+                goto catch;
+            }
             *pOutAtom = Atom_CreateWithCompoundString(self->allocator, kAtom_DoubleQuoteString, str, hasLeadingWhitespace);
             break;
         }
@@ -385,21 +436,30 @@ static errno_t Parser_CommandSecondaryFragment(Parser* _Nonnull self, Atom* _Nul
         case kToken_True:
         case kToken_Var:
         case kToken_While:
-            try(failOnIncomplete(t));
+            if (t->isIncomplete) {
+                err = ESYNTAX;
+                goto catch;
+            }
             *pOutAtom = Atom_CreateWithString(self->allocator, kAtom_Identifier, t->u.string, t->length, hasLeadingWhitespace);
             consume();
             break;
 
         case kToken_OpeningParenthesis: {
             Arithmetic* expr = NULL;
-            try(Parser_ParenthesizedArithmeticExpression(self, &expr));
+            err = Parser_ParenthesizedArithmeticExpression(self, &expr);
+            if (err != 0) {
+                goto catch;
+            }
             *pOutAtom = Atom_CreateWithArithmeticExpression(self->allocator, expr, hasLeadingWhitespace);
             break;
         }
 
         case kToken_VariableName: {
             VarRef* vref = NULL;
-            try(Parser_VarReference(self, &vref));
+            err = Parser_VarReference(self, &vref);
+            if (err != 0) {
+                goto catch;
+            }
             *pOutAtom = Atom_CreateWithVarRef(self->allocator, vref, hasLeadingWhitespace);
             break;
         }
@@ -416,9 +476,9 @@ catch:
 // command
 //     : commandPrimaryFragment commandSecondaryFragment*
 //     ;
-static errno_t Parser_Command(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutCmd)
+static int Parser_Command(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutCmd)
 {
-    decl_try_err();
+    int err = 0;
     Arithmetic* expr = NULL;
     Atom* atom = NULL;
 
@@ -427,16 +487,23 @@ static errno_t Parser_Command(Parser* _Nonnull self, Arithmetic* _Nullable * _No
 
 
     // Primary fragment is required
-    try(Parser_CommandPrimaryFragment(self, &atom));
+    err = Parser_CommandPrimaryFragment(self, &atom);
+    if (err != 0) {
+        goto catch;
+    }
     if (atom == NULL) {
-        throw(ESYNTAX);
+        err = ESYNTAX;
+        goto catch;
     }
     CommandArithmetic_AddAtom(cmd, atom);
 
 
     // Secondary fragments are optional
     for (;;) {
-        try(Parser_CommandSecondaryFragment(self, &atom));
+        err = Parser_CommandSecondaryFragment(self, &atom);
+        if (err != 0) {
+            goto catch;
+        }
         if (atom == NULL) {
             break;
         }
@@ -446,7 +513,7 @@ static errno_t Parser_Command(Parser* _Nonnull self, Arithmetic* _Nullable * _No
     }
 
     *pOutCmd = expr;
-    return EOK;
+    return 0;
 
 catch:
     *pOutCmd = NULL;
@@ -461,9 +528,9 @@ catch:
 //     | SINGLE_QUOTED_STRING
 //     | doubleQuotedString
 //     ;
-static errno_t Parser_Literal(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
+static int Parser_Literal(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
 {
-    decl_try_err();
+    int err = 0;
     const Token* t = Lexer_GetToken(&self->lexer);
     const bool hasLeadingWhitespace = t->hasLeadingWhitespace;
     Arithmetic* expr = NULL;
@@ -489,7 +556,10 @@ static errno_t Parser_Literal(Parser* _Nonnull self, Arithmetic* _Nullable * _No
             break;
 
         case kToken_SingleQuoteString:
-            try(failOnIncomplete(t));
+            if (t->isIncomplete) {
+                err = ESYNTAX;
+                goto catch;
+            }
             ConstantsPool_GetStringValue(self->constantsPool, t->u.string, t->length, &v);
             *pOutExpr = Arithmetic_CreateLiteral(self->allocator, hasLeadingWhitespace, &v);
             consume();
@@ -497,16 +567,19 @@ static errno_t Parser_Literal(Parser* _Nonnull self, Arithmetic* _Nullable * _No
 
         case kToken_DoubleQuote: {
             CompoundString* str = NULL;
-            try(Parser_CompoundString(self, false, &str));
+            err = Parser_CompoundString(self, false, &str);
+            if (err != 0) {
+                goto catch;
+            }
             *pOutExpr = Arithmetic_CreateCompoundString(self->allocator, hasLeadingWhitespace, str);
             break;
         }
 
         default:
-            throw(ESYNTAX);
-            break;
+            err = ESYNTAX;
+            goto catch;
     }
-    return EOK;
+    return 0;
 
 catch:
     *pOutExpr = NULL;
@@ -517,25 +590,37 @@ catch:
 // ifExpression
 //    : IF arithmeticExpression block (ELSE block)?
 //    ;
-static errno_t Parser_IfExpression(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
+static int Parser_IfExpression(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
 {
-    decl_try_err();
+    int err = 0;
     Arithmetic* condExpr = NULL;
     Block* thenBlock = NULL;
     Block* elseBlock = NULL;
 
-    try(match(kToken_If));
+    err = match(kToken_If);
+    if (err != 0) {
+        goto catch;
+    }
     const bool hasLeadingWhitespace = Lexer_GetToken(&self->lexer)->hasLeadingWhitespace;
 
-    try(Parser_ArithmeticExpression(self, &condExpr));
-    try(Parser_Block(self, &thenBlock));
+    err = Parser_ArithmeticExpression(self, &condExpr);
+    if (err != 0) {
+        goto catch;
+    }
+    err = Parser_Block(self, &thenBlock);
+    if (err != 0) {
+        goto catch;
+    }
     if (peek(kToken_Else)) {
         consume();
-        try(Parser_Block(self, &elseBlock));
+        err = Parser_Block(self, &elseBlock);
+        if (err != 0) {
+            goto catch;
+        }
     }
 
     *pOutExpr = Arithmetic_CreateIfThen(self->allocator, hasLeadingWhitespace, condExpr, thenBlock, elseBlock);
-    return EOK;
+    return 0;
 
 catch:
     *pOutExpr = NULL;
@@ -546,20 +631,29 @@ catch:
 // whileExpression
 //     : WHILE arithmeticExpression block
 //     ;
-static errno_t Parser_WhileExpression(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
+static int Parser_WhileExpression(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
 {
-    decl_try_err();
+    int err = 0;
     Arithmetic* condExpr = NULL;
     Block* bodyBlock = NULL;
 
-    try(match(kToken_While));
+    err = match(kToken_While);
+    if (err != 0) {
+        goto catch;
+    }
     const bool hasLeadingWhitespace = Lexer_GetToken(&self->lexer)->hasLeadingWhitespace;
 
-    try(Parser_ArithmeticExpression(self, &condExpr));
-    try(Parser_Block(self, &bodyBlock));
+    err = Parser_ArithmeticExpression(self, &condExpr);
+    if (err != 0) {
+        goto catch;
+    }
+    err = Parser_Block(self, &bodyBlock);
+    if (err != 0) {
+        goto catch;
+    }
 
     *pOutExpr = Arithmetic_CreateWhile(self->allocator, hasLeadingWhitespace, condExpr, bodyBlock);
-    return EOK;
+    return 0;
 
 catch:
     *pOutExpr = NULL;
@@ -574,9 +668,9 @@ catch:
 //     | conditionalExpression
 //     | loopExpression
 //    ;
-static errno_t Parser_PrimaryExpression(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
+static int Parser_PrimaryExpression(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
 {
-    decl_try_err();
+    int err = 0;
     const Token* t = Lexer_GetToken(&self->lexer);
     const bool hasLeadingWhitespace = t->hasLeadingWhitespace;
     Arithmetic* expr = NULL;
@@ -584,31 +678,46 @@ static errno_t Parser_PrimaryExpression(Parser* _Nonnull self, Arithmetic* _Null
     switch (t->id) {
         case kToken_VariableName: {
             VarRef* vref = NULL;
-            try(Parser_VarReference(self, &vref));
+            err = Parser_VarReference(self, &vref);
+            if (err != 0) {
+                goto catch;
+            }
             *pOutExpr = Arithmetic_CreateVarRef(self->allocator, hasLeadingWhitespace, vref);
             break;
         }
 
         case kToken_OpeningParenthesis: {
             Arithmetic* expr = NULL;
-            try(Parser_ParenthesizedArithmeticExpression(self, &expr));
+            err = Parser_ParenthesizedArithmeticExpression(self, &expr);
+            if (err != 0) {
+                goto catch;
+            }
             *pOutExpr = Arithmetic_CreateUnary(self->allocator, hasLeadingWhitespace, kArithmetic_Parenthesized, expr);
             break;
         }
 
         case kToken_If:
-            try(Parser_IfExpression(self, pOutExpr));
+            err = Parser_IfExpression(self, pOutExpr);
+            if (err != 0) {
+                goto catch;
+            }
             break;
 
         case kToken_While:
-            try(Parser_WhileExpression(self, pOutExpr));
+            err = Parser_WhileExpression(self, pOutExpr);
+            if (err != 0) {
+                goto catch;
+            }
             break;
 
         default:
-            try(Parser_Literal(self, pOutExpr));
+            err = Parser_Literal(self, pOutExpr);
+            if (err != 0) {
+                goto catch;
+            }
             break;
     }
-    return EOK;
+    return 0;
 
 catch:
     *pOutExpr = NULL;
@@ -619,9 +728,9 @@ catch:
 // prefixUnaryExpression
 //     : prefixOperator* primaryExpression
 //     ;
-static errno_t Parser_PrefixUnaryExpression(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
+static int Parser_PrefixUnaryExpression(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
 {
-    decl_try_err();
+    int err = 0;
     Arithmetic* firstExpr = NULL;
     Arithmetic* curExpr = NULL;
     Arithmetic* expr = NULL;
@@ -658,7 +767,10 @@ static errno_t Parser_PrefixUnaryExpression(Parser* _Nonnull self, Arithmetic* _
 
 
     // Grab the value the operators apply to
-    try(Parser_PrimaryExpression(self, &expr));
+    err = Parser_PrimaryExpression(self, &expr);
+    if (err != 0) {
+        goto catch;
+    }
     if (curExpr) {
         AS(curExpr, UnaryArithmetic)->expr = expr;
         *pOutExpr = firstExpr;
@@ -667,7 +779,7 @@ static errno_t Parser_PrefixUnaryExpression(Parser* _Nonnull self, Arithmetic* _
         *pOutExpr = expr;
     }
     
-    return EOK;
+    return 0;
 
 catch:
     *pOutExpr = NULL;
@@ -678,14 +790,17 @@ catch:
 // multiplication
 //     : prefixUnaryExpression (multiplicationOperator prefixUnaryExpression)*
 //     ;
-static errno_t Parser_Multiplication(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
+static int Parser_Multiplication(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
 {
-    decl_try_err();
+    int err = 0;
     Arithmetic* expr = NULL;
     Arithmetic* lhs = NULL;
     Arithmetic* rhs = NULL;
 
-    try(Parser_PrefixUnaryExpression(self, &lhs));
+    err = Parser_PrefixUnaryExpression(self, &lhs);
+    if (err != 0) {
+        goto catch;
+    }
 
     for (;;) {
         const Token* t = Lexer_GetToken(&self->lexer);
@@ -704,14 +819,17 @@ static errno_t Parser_Multiplication(Parser* _Nonnull self, Arithmetic* _Nullabl
         }
 
         consume();
-        try(Parser_PrefixUnaryExpression(self, &rhs));
+        err = Parser_PrefixUnaryExpression(self, &rhs);
+        if (err != 0) {
+            goto catch;
+        }
         expr = Arithmetic_CreateBinary(self->allocator, hasLeadingWhitespace, type, lhs, rhs);
         lhs = expr;
         expr = NULL;
     }
 
     *pOutExpr = lhs;
-    return EOK;
+    return 0;
 
 catch:
     *pOutExpr = NULL;
@@ -722,14 +840,17 @@ catch:
 // addition
 //     : multiplication (additionOperator multiplication)*
 //     ;
-static errno_t Parser_Addition(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
+static int Parser_Addition(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
 {
-    decl_try_err();
+    int err = 0;
     Arithmetic* expr = NULL;
     Arithmetic* lhs = NULL;
     Arithmetic* rhs = NULL;
 
-    try(Parser_Multiplication(self, &lhs));
+    err = Parser_Multiplication(self, &lhs);
+    if (err != 0) {
+        goto catch;
+    }
 
     for (;;) {
         const Token* t = Lexer_GetToken(&self->lexer);
@@ -747,14 +868,17 @@ static errno_t Parser_Addition(Parser* _Nonnull self, Arithmetic* _Nullable * _N
         }
 
         consume();
-        try(Parser_Multiplication(self, &rhs));
+        err = Parser_Multiplication(self, &rhs);
+        if (err != 0) {
+            goto catch;
+        }
         expr = Arithmetic_CreateBinary(self->allocator, hasLeadingWhitespace, type, lhs, rhs);
         lhs = expr;
         expr = NULL;
     }
 
     *pOutExpr = lhs;
-    return EOK;
+    return 0;
 
 catch:
     *pOutExpr = NULL;
@@ -765,14 +889,17 @@ catch:
 // comparison
 //     : addition (comparisonOperator addition)*
 //     ;
-static errno_t Parser_Comparison(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
+static int Parser_Comparison(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
 {
-    decl_try_err();
+    int err = 0;
     Arithmetic* expr = NULL;
     Arithmetic* lhs = NULL;
     Arithmetic* rhs = NULL;
 
-    try(Parser_Addition(self, &lhs));
+    err = Parser_Addition(self, &lhs);
+    if (err != 0) {
+        goto catch;
+    }
 
     for (;;) {
         const Token* t = Lexer_GetToken(&self->lexer);
@@ -794,14 +921,17 @@ static errno_t Parser_Comparison(Parser* _Nonnull self, Arithmetic* _Nullable * 
         }
 
         consume();
-        try(Parser_Addition(self, &rhs));
+        err = Parser_Addition(self, &rhs);
+        if (err != 0) {
+            goto catch;
+        }
         expr = Arithmetic_CreateBinary(self->allocator, hasLeadingWhitespace, type, lhs, rhs);
         lhs = expr;
         expr = NULL;
     }
 
     *pOutExpr = lhs;
-    return EOK;
+    return 0;
 
 catch:
     *pOutExpr = NULL;
@@ -812,27 +942,33 @@ catch:
 // conjunction
 //     : comparison (CONJUNCTION comparison)*
 //     ;
-static errno_t Parser_Conjunction(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
+static int Parser_Conjunction(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
 {
-    decl_try_err();
+    int err = 0;
     Arithmetic* expr = NULL;
     Arithmetic* lhs = NULL;
     Arithmetic* rhs = NULL;
 
-    try(Parser_Comparison(self, &lhs));
+    err = Parser_Comparison(self, &lhs);
+    if (err != 0) {
+        goto catch;
+    }
 
     while (peek(kToken_Conjunction)) {
         const bool hasLeadingWhitespace = Lexer_GetToken(&self->lexer)->hasLeadingWhitespace;
 
         consume();
-        try(Parser_Comparison(self, &rhs));
+        err = Parser_Comparison(self, &rhs);
+        if (err != 0) {
+            goto catch;
+        }
         expr = Arithmetic_CreateBinary(self->allocator, hasLeadingWhitespace, kArithmetic_Conjunction, lhs, rhs);
         lhs = expr;
         expr = NULL;
     }
 
     *pOutExpr = lhs;
-    return EOK;
+    return 0;
 
 catch:
     *pOutExpr = NULL;
@@ -843,27 +979,33 @@ catch:
 // disjunction
 //     : conjunction (DISJUNCTION conjunction)*
 //     ;
-static errno_t Parser_Disjunction(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
+static int Parser_Disjunction(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
 {
-    decl_try_err();
+    int err = 0;
     Arithmetic* expr = NULL;
     Arithmetic* lhs = NULL;
     Arithmetic* rhs = NULL;
 
-    try(Parser_Conjunction(self, &lhs));
+    err = Parser_Conjunction(self, &lhs);
+    if (err != 0) {
+        goto catch;
+    }
 
     while (peek(kToken_Disjunction)) {
         const bool hasLeadingWhitespace = Lexer_GetToken(&self->lexer)->hasLeadingWhitespace;
 
         consume();
-        try(Parser_Conjunction(self, &rhs));
+        err = Parser_Conjunction(self, &rhs);
+        if (err != 0) {
+            goto catch;
+        }
         expr = Arithmetic_CreateBinary(self->allocator, hasLeadingWhitespace, kArithmetic_Disjunction, lhs, rhs);
         lhs = expr;
         expr = NULL;
     }
 
     *pOutExpr = lhs;
-    return EOK;
+    return 0;
 
 catch:
     *pOutExpr = NULL;
@@ -874,9 +1016,9 @@ catch:
 // arithmeticExpression
 //     : (disjunction | command) (BAR command)*
 //     ;
-static errno_t Parser_ArithmeticExpression(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
+static int Parser_ArithmeticExpression(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
 {
-    decl_try_err();
+    int err = 0;
     Arithmetic* expr = NULL;
     Arithmetic* lhs = NULL;
     Arithmetic* rhs = NULL;
@@ -888,12 +1030,18 @@ static errno_t Parser_ArithmeticExpression(Parser* _Nonnull self, Arithmetic* _N
         case kToken_Slash:
         case kToken_Identifier:
             // a command
-            try(Parser_Command(self, &lhs));
+            err = Parser_Command(self, &lhs);
+            if (err != 0) {
+                goto catch;
+            }
             break;
 
         default:
             // a disjunction
-            try(Parser_Disjunction(self, &lhs));
+            err = Parser_Disjunction(self, &lhs);
+            if (err != 0) {
+                goto catch;
+            }
             break;
     }
 
@@ -902,14 +1050,17 @@ static errno_t Parser_ArithmeticExpression(Parser* _Nonnull self, Arithmetic* _N
         const bool hasLeadingWhitespace = Lexer_GetToken(&self->lexer)->hasLeadingWhitespace;
 
         consume();
-        try(Parser_Command(self, &rhs));
+        err = Parser_Command(self, &rhs);
+        if (err != 0) {
+            goto catch;
+        }
         expr = Arithmetic_CreateBinary(self->allocator, hasLeadingWhitespace, kArithmetic_Pipeline, lhs, rhs);
         lhs = expr;
         expr = NULL;
     }
 
     *pOutExpr = lhs;
-    return EOK;
+    return 0;
 
 catch:
     *pOutExpr = NULL;
@@ -920,42 +1071,50 @@ catch:
 // varDeclExpression
 //     : (INTERNAL | PUBLIC)? (LET | VAR) VAR_NAME ASSIGNMENT arithmeticExpression
 //     ;
-static errno_t Parser_VarDeclExpression(Parser* _Nonnull self, Expression* _Nullable * _Nonnull pOutDecl)
+static int Parser_VarDeclExpression(Parser* _Nonnull self, Expression* _Nullable * _Nonnull pOutDecl)
 {
-    decl_try_err();
+    int err = 0;
     VarRef* vref = NULL;
     Arithmetic* expr = NULL;
     unsigned int modifiers = 0;
 
-    if (match(kToken_Public) == EOK) {
+    if (match(kToken_Public) == 0) {
         modifiers |= kVarModifier_Public;
     }
-    else if (match(kToken_Internal) == EOK) {
+    else if (match(kToken_Internal) == 0) {
         modifiers &= ~kVarModifier_Public;
     }
 
-    if (match(kToken_Let) == EOK) {
+    if (match(kToken_Let) == 0) {
         modifiers &= ~kVarModifier_Mutable;
     }
-    else if (match(kToken_Var) == EOK) {
+    else if (match(kToken_Var) == 0) {
         modifiers |= kVarModifier_Mutable;
     }
     else {
-        throw(ESYNTAX);
+        err = ESYNTAX;
+        goto catch;
     }
 
     const Token* t = Lexer_GetToken(&self->lexer);
     if (t->id != kToken_VariableName) {
-        throw(ESYNTAX);
+        err = ESYNTAX;
+        goto catch;
     }
     vref = VarRef_Create(self->allocator, t->u.string);
     consume();
 
-    try(match(kToken_Assignment));
-    try(Parser_ArithmeticExpression(self, &expr));
+    err = match(kToken_Assignment);
+    if (err != 0) {
+        goto catch;
+    }
+    err = Parser_ArithmeticExpression(self, &expr);
+    if (err != 0) {
+        goto catch;
+    }
 
     *pOutDecl = Expression_CreateVarDecl(self->allocator, modifiers, vref, expr);
-    return EOK;
+    return 0;
 
 catch:
     *pOutDecl = NULL;
@@ -966,12 +1125,15 @@ catch:
 // breakExpression
 //     : BREAK arithmeticExpression?
 //     ;
-static errno_t Parser_BreakExpression(Parser* _Nonnull self, Expression* _Nullable * _Nonnull pOutExpr)
+static int Parser_BreakExpression(Parser* _Nonnull self, Expression* _Nullable * _Nonnull pOutExpr)
 {
-    decl_try_err();
+    int err = 0;
     Arithmetic* arithExpr = NULL;
 
-    try(match(kToken_Break));
+    err = match(kToken_Break);
+    if (err != 0) {
+        goto catch;
+    }
 
     switch (Lexer_GetToken(&self->lexer)->id) {
         case kToken_Newline:
@@ -984,12 +1146,15 @@ static errno_t Parser_BreakExpression(Parser* _Nonnull self, Expression* _Nullab
 
         default:
             // Arithmetic expression
-            try(Parser_ArithmeticExpression(self, &arithExpr));
+            err = Parser_ArithmeticExpression(self, &arithExpr);
+            if (err != 0) {
+                goto catch;
+            }
             break;
     }
 
     *pOutExpr = Expression_CreateBreak(self->allocator, arithExpr);
-    return EOK;
+    return 0;
 
 catch:
     *pOutExpr = NULL;
@@ -1000,9 +1165,9 @@ catch:
 // terminator
 //     : NL | SEMICOLON | AMPERSAND
 //     ;
-static errno_t Parser_Terminator(Parser* _Nonnull self, bool isNested, bool* _Nonnull pOutIsAsync)
+static int Parser_Terminator(Parser* _Nonnull self, bool isNested, bool* _Nonnull pOutIsAsync)
 {
-    decl_try_err();
+    int err = 0;
     const Token* t = Lexer_GetToken(&self->lexer);
     bool isAsync = false;
 
@@ -1062,9 +1227,9 @@ static errno_t Parser_Terminator(Parser* _Nonnull self, bool isNested, bool* _No
 // breakExpression
 //     : BREAK arithmeticExpression?
 //     ;
-static errno_t Parser_Expression(Parser* _Nonnull self, bool isNested, Expression* _Nullable * _Nonnull pOutExpr)
+static int Parser_Expression(Parser* _Nonnull self, bool isNested, Expression* _Nullable * _Nonnull pOutExpr)
 {
-    decl_try_err();
+    int err = 0;
     const Token* t = Lexer_GetToken(&self->lexer);
     Expression* expr = NULL;
 
@@ -1082,11 +1247,17 @@ static errno_t Parser_Expression(Parser* _Nonnull self, bool isNested, Expressio
         case kToken_Let:
         case kToken_Var:
             // Variable declaration
-            try(Parser_VarDeclExpression(self, &expr));
+            err = Parser_VarDeclExpression(self, &expr);
+            if (err != 0) {
+                goto catch;
+            }
             break;
 
         case kToken_Break:
-            try(Parser_BreakExpression(self, &expr));
+            err = Parser_BreakExpression(self, &expr);
+            if (err != 0) {
+                goto catch;
+            }
             break;
 
         case kToken_Continue:
@@ -1097,14 +1268,20 @@ static errno_t Parser_Expression(Parser* _Nonnull self, bool isNested, Expressio
         default: {
             // Arithmetic expression or assignment
             Arithmetic* arithExpr = NULL;
-            try(Parser_ArithmeticExpression(self, &arithExpr));
+            err = Parser_ArithmeticExpression(self, &arithExpr);
+            if (err != 0) {
+                goto catch;
+            }
 
             // Check for assignment expression
             if (peek(kToken_Assignment)) {
                 Arithmetic* rvalue = NULL;
 
                 consume();
-                try(Parser_ArithmeticExpression(self, &rvalue));
+                err = Parser_ArithmeticExpression(self, &rvalue);
+                if (err != 0) {
+                    goto catch;
+                }
                 expr = Expression_CreateAssignment(self->allocator, arithExpr, rvalue);
             }
             else {
@@ -1114,10 +1291,13 @@ static errno_t Parser_Expression(Parser* _Nonnull self, bool isNested, Expressio
     }
 
     // Required terminator
-    try(Parser_Terminator(self, isNested, &expr->isAsync));
+    err = Parser_Terminator(self, isNested, &expr->isAsync);
+    if (err != 0) {
+        goto catch;
+    }
 
     *pOutExpr = expr;
-    return EOK;
+    return 0;
 
 catch:
     *pOutExpr = NULL;
@@ -1128,14 +1308,14 @@ catch:
 // expressions:
 //     : expression*
 //     ;
-static errno_t Parser_ExpressionList(Parser* _Nonnull self, ExpressionList* _Nonnull exprList, int endToken, bool isNested)
+static int Parser_ExpressionList(Parser* _Nonnull self, ExpressionList* _Nonnull exprList, int endToken, bool isNested)
 {
-    decl_try_err();
+    int err = 0;
     Expression* expr;
 
     while (!peek(endToken)) {
         err = Parser_Expression(self, isNested, &expr);
-        if (err != EOK) {
+        if (err != 0) {
             break;
         }
 
@@ -1149,17 +1329,26 @@ static errno_t Parser_ExpressionList(Parser* _Nonnull self, ExpressionList* _Non
 // block
 //     : OPEN_BRACE expressions CLOSE_BRACE
 //     ;
-static errno_t Parser_Block(Parser* _Nonnull self, Block* _Nullable * _Nonnull pOutBlock)
+static int Parser_Block(Parser* _Nonnull self, Block* _Nullable * _Nonnull pOutBlock)
 {
-    decl_try_err();
+    int err = 0;
     Block* block = Block_Create(self->allocator);
 
-    try(match(kToken_OpeningBrace));
-    try(Parser_ExpressionList(self, &block->exprs, '}', true));
-    try(match(kToken_ClosingBrace));
+    err = match(kToken_OpeningBrace);
+    if (err != 0) {
+        goto catch;
+    }
+    err = Parser_ExpressionList(self, &block->exprs, '}', true);
+    if (err != 0) {
+        goto catch;
+    }
+    err = match(kToken_ClosingBrace);
+    if (err != 0) {
+        goto catch;
+    }
 
     *pOutBlock = block;
-    return EOK;
+    return 0;
 
 catch:
     *pOutBlock = NULL;
@@ -1170,12 +1359,12 @@ catch:
 // script
 //     : expressions EOF
 //     ;
-static errno_t Parser_Script(Parser* _Nonnull self, Script* _Nonnull script)
+static int Parser_Script(Parser* _Nonnull self, Script* _Nonnull script)
 {
-    decl_try_err();
+    int err = 0;
 
     err = Parser_ExpressionList(self, &script->exprs, kToken_Eof, false);
-    if (err == EOK) {
+    if (err == 0) {
         err = match(kToken_Eof);
     }
     return err;
@@ -1183,9 +1372,9 @@ static errno_t Parser_Script(Parser* _Nonnull self, Script* _Nonnull script)
 
 // Parses the text 'text' and updates the script object 'script' to reflect the
 // result of parsing 'text'.
-errno_t Parser_Parse(Parser* _Nonnull self, const char* _Nonnull text, Script* _Nonnull script)
+int Parser_Parse(Parser* _Nonnull self, const char* _Nonnull text, Script* _Nonnull script)
 {
-    decl_try_err();
+    int err = 0;
 
     Lexer_SetInput(&self->lexer, text);
     self->allocator = script->allocator;

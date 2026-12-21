@@ -10,7 +10,7 @@
 #define _MTX_H 1
 
 #include <stdint.h>
-#include <ext/try.h>
+#include <kern/errno.h>
 #include <sched/waitqueue.h>
 
 struct vcpu;

@@ -10,10 +10,10 @@
 
 #include "__synch.h"
 
-errno_t cnd_broadcast(cnd_t* _Nonnull self)
+int cnd_broadcast(cnd_t* _Nonnull self)
 {
     atomic_int_fetch_add(&self->seq, 1);
     woa_wakeup(&self->seq, WAKEUP_ALL);
 
-    return EOK;
+    return 0;
 }

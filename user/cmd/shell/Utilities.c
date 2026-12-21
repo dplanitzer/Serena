@@ -17,7 +17,7 @@
 #include <serena/process.h>
 
 
-void print_error(const char* _Nonnull proc_name, const char* _Nullable path, errno_t err)
+void print_error(const char* _Nonnull proc_name, const char* _Nullable path, int err)
 {
     const char* errstr = shell_strerror(err);
 

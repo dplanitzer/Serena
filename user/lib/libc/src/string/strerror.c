@@ -60,7 +60,7 @@ char * _Nonnull strerror(int err_no)
         /*ENOTEMPTY*/       "Directory not empty"
     };
 
-    if (err_no == EOK) {
+    if (err_no == 0) {
         return "No error";
     }
     else if (err_no >= __EFIRST && err_no <= __ELAST) {

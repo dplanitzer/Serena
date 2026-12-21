@@ -14,7 +14,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <ext/queue.h>
-#include <ext/try.h>
+#include <kern/errno.h>
 #include <hal/hw/m68k-amiga/chipset.h>
 #include <sched/mtx.h>
 #include <sched/waitqueue.h>

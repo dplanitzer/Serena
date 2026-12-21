@@ -36,10 +36,10 @@ extern void OpStack_PushString(OpStack* _Nonnull self, const char* str, size_t l
 extern void OpStack_PopAll(OpStack* _Nonnull self);
 
 // Pops the top-most entry off the operand stack.
-extern errno_t OpStack_Pop(OpStack* _Nonnull self);
+extern int OpStack_Pop(OpStack* _Nonnull self);
 
 // Pops the top-most 'count' entries off the operand stack.
-extern errno_t OpStack_PopSome(OpStack* _Nonnull self, size_t count);
+extern int OpStack_PopSome(OpStack* _Nonnull self, size_t count);
 
 // Returns true if the operand stack is empty
 #define OpStack_IsEmpty(__self) (((__self)->count == 0) ? true : false)

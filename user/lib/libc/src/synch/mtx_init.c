@@ -8,7 +8,7 @@
 
 #include "__synch.h"
 
-errno_t mtx_init(mtx_t* _Nonnull self, int type)
+int mtx_init(mtx_t* _Nonnull self, int type)
 {
     switch (type) {
         case mtx_plain:
@@ -22,5 +22,5 @@ errno_t mtx_init(mtx_t* _Nonnull self, int type)
     atomic_init(&self->state, 0);
     self->caps = type;
     
-    return EOK;
+    return 0;
 }

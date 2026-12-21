@@ -10,7 +10,7 @@
 #define _SEM_H 1
 
 #include <stdbool.h>
-#include <ext/try.h>
+#include <kern/errno.h>
 #include <sched/waitqueue.h>
 
 

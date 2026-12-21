@@ -85,7 +85,7 @@ void dd_wipe_disk(dd_disk_t disk)
     RamContainer_WipeDisk((RamContainerRef)disk->fsContainer);
 }
 
-static errno_t block_write(intptr_t fd, const void* buf, blkno_t blockAddr, size_t blockSize)
+static int block_write(intptr_t fd, const void* buf, blkno_t blockAddr, size_t blockSize)
 {
     RamContainerRef fsContainer = (RamContainerRef)fd;
     FSBlock blk;
@@ -96,13 +96,16 @@ static errno_t block_write(intptr_t fd, const void* buf, blkno_t blockAddr, size
         e1 = FSContainer_UnmapBlock(fsContainer, blk.token, kWriteBlock_Sync);
     }
 
-    return e1;
+    if (e1 != EOK) {
+        errno = e1;
+        return -1;
+    }
+    return 0;
 }
 
 
 int dd_format_disk(dd_disk_t disk, const char* fsType, const char* label, fs_perms_t rootDirPerms, uid_t rootDirUid, gid_t rootDirGid, int flags)
 {
-    decl_try_err();
     nanotime_t now;
 
     if (strcmp(fsType, "sefs")) {
@@ -122,15 +125,7 @@ int dd_format_disk(dd_disk_t disk, const char* fsType, const char* label, fs_per
     }
 
     FSGetCurrentTime(&now);
-    err = sefs_init((intptr_t)disk->fsContainer, block_write, FSContainer_GetBlockCount(disk->fsContainer), FSContainer_GetBlockSize(disk->fsContainer), &now, rootDirUid, rootDirGid, rootDirPerms, label);
-    
-    if (err == EOK) {
-        return 0;
-    }
-    else {
-        errno = err;
-        return -1;
-    }
+    return sefs_init((intptr_t)disk->fsContainer, block_write, FSContainer_GetBlockCount(disk->fsContainer), FSContainer_GetBlockSize(disk->fsContainer), &now, rootDirUid, rootDirGid, rootDirPerms, label);
 }
 
 

@@ -8,10 +8,10 @@
 
 #include "__synch.h"
 
-errno_t mtx_trylock(mtx_t* _Nonnull self)
+int mtx_trylock(mtx_t* _Nonnull self)
 {
     int s = _MTX_AVAILABLE;
     atomic_int_compare_exchange_strong(&self->state, &s, _MTX_LOCKED);
     
-    return (s == _MTX_AVAILABLE) ? EOK : EAGAIN;
+    return (s == _MTX_AVAILABLE) ? 0 : EBUSY;
 }

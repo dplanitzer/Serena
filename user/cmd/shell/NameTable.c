@@ -102,9 +102,9 @@ static Name* _Nullable Namespace_GetName(Namespace* _Nonnull self, const char* _
     return _Namespace_GetName(self, name, hash_string(name));
 }
 
-static errno_t Namespace_IterateSymbols(Namespace* _Nonnull self, NameTableIterator _Nonnull cb, void* _Nullable context, bool* _Nonnull pOutDone)
+static int Namespace_IterateSymbols(Namespace* _Nonnull self, NameTableIterator _Nonnull cb, void* _Nullable context, bool* _Nonnull pOutDone)
 {
-    decl_try_err();
+    int err = 0;
     bool done = false;
 
     for (size_t i = 0; i < self->hashtableCapacity; i++) {
@@ -113,7 +113,7 @@ static errno_t Namespace_IterateSymbols(Namespace* _Nonnull self, NameTableItera
         while (np) {
             err = cb(context, np, self->level, &done);
 
-            if (err != EOK || done) {
+            if (err != 0 || done) {
                 goto out;
             }
         
@@ -126,15 +126,16 @@ out:
     return err;
 }
 
-static errno_t Namespace_DeclareName(Namespace* _Nonnull self, const char* _Nonnull name, CommandCallback _Nonnull cb)
+static int Namespace_DeclareName(Namespace* _Nonnull self, const char* _Nonnull name, CommandCallback _Nonnull cb)
 {
-    decl_try_err();
+    int err = 0;
     Name* np;
     const size_t hashCode = hash_string(name);
     const size_t hashIndex = hashCode % self->hashtableCapacity;
 
     if (_Namespace_GetName(self, name, hashCode)) {
-        throw(EREDEFVAR);
+        err = EREDEFVAR;
+        goto catch;
     }
 
     np = Name_Create(name, cb);
@@ -181,7 +182,7 @@ void NameTable_PushNamespace(NameTable* _Nonnull self)
     self->currentNamespace = Namespace_Create(self->currentNamespace);
 }
 
-errno_t NameTable_PopNamespace(NameTable* _Nonnull self)
+int NameTable_PopNamespace(NameTable* _Nonnull self)
 {
     if (self->currentNamespace->parent == NULL) {
         return EUNDERFLOW;
@@ -192,7 +193,7 @@ errno_t NameTable_PopNamespace(NameTable* _Nonnull self)
     ns->parent = NULL;
     Namespace_Destroy(ns);
 
-    return EOK;
+    return 0;
 }
 
 static Name* _Nullable _NameTable_GetName(NameTable* _Nonnull self, const char* _Nonnull name, Namespace* _Nonnull * _Nullable pOutNamespace)
@@ -220,16 +221,16 @@ Name* _Nullable NameTable_GetName(NameTable* _Nonnull self, const char* _Nonnull
     return _NameTable_GetName(self, name, NULL);
 }
 
-errno_t NameTable_Iterate(NameTable* _Nonnull self, NameTableIterator _Nonnull cb, void* _Nullable context)
+int NameTable_Iterate(NameTable* _Nonnull self, NameTableIterator _Nonnull cb, void* _Nullable context)
 {
-    decl_try_err();
+    int err = 0;
     bool done = false;
     Namespace* ns = self->currentNamespace;
 
     while (ns) {
         err = Namespace_IterateSymbols(ns, cb, context, &done);
 
-        if (err != EOK || done) {
+        if (err != 0 || done) {
             break;
         }
 
@@ -239,7 +240,7 @@ errno_t NameTable_Iterate(NameTable* _Nonnull self, NameTableIterator _Nonnull c
     return err;
 }
 
-errno_t NameTable_DeclareName(NameTable* _Nonnull self, const char* _Nonnull name, CommandCallback _Nonnull cb)
+int NameTable_DeclareName(NameTable* _Nonnull self, const char* _Nonnull name, CommandCallback _Nonnull cb)
 {
     return Namespace_DeclareName(self->currentNamespace, name, cb);
 }

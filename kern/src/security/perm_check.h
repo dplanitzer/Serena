@@ -9,7 +9,7 @@
 #ifndef PERM_CHECK_H_
 #define PERM_CHECK_H_
 
-#include <ext/try.h>
+#include <kern/errno.h>
 #ifndef __DISKIMAGE__
 #include <kern/signal.h>
 #endif

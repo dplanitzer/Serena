@@ -534,7 +534,7 @@ bool __lsta_isvalidptr(lsta_t _Nonnull self, void* _Nullable ptr)
 }
 
 // Adds the given memory region to the allocator's available memory pool.
-errno_t __lsta_add_memregion(lsta_t _Nonnull self, const mem_desc_t* _Nonnull md)
+int __lsta_add_memregion(lsta_t _Nonnull self, const mem_desc_t* _Nonnull md)
 {
     if (md->lower == NULL || md->upper == md->lower) {
         return EINVAL;
@@ -544,15 +544,15 @@ errno_t __lsta_add_memregion(lsta_t _Nonnull self, const mem_desc_t* _Nonnull md
     if (mr) {
         self->last_region->next = mr;
         self->last_region = mr;
-        return EOK;
+        return 0;
     }
     return ENOMEM;
 }
 
-static errno_t __lsta_trygrowstore(lsta_t _Nonnull self, size_t minByteCount)
+static int __lsta_trygrowstore(lsta_t _Nonnull self, size_t minByteCount)
 {
     if (self->grow_func && self->grow_func(self, minByteCount)) {
-        return EOK;
+        return 0;
     }
     return ENOMEM;
 }
@@ -586,7 +586,7 @@ void* _Nullable __lsta_alloc(lsta_t _Nonnull self, size_t nbytes)
 
     // Try expanding the backing store if we've exhausted our existing memory regions
     if (ptr == NULL) {
-        if (__lsta_trygrowstore(self, MEM_REGION_SIZE_FOR(nbytes)) == EOK) {
+        if (__lsta_trygrowstore(self, MEM_REGION_SIZE_FOR(nbytes)) == 0) {
             ptr = mem_region_alloc(self->last_region, nbytes);
         }
     }
@@ -594,12 +594,12 @@ void* _Nullable __lsta_alloc(lsta_t _Nonnull self, size_t nbytes)
     return ptr;
 }
 
-// Attempts to deallocate the given memory block. Returns EOK on success and
+// Attempts to deallocate the given memory block. Returns 0 on success and
 // ENOTBLK if the allocator does not manage the given memory block.
-errno_t __lsta_dealloc(lsta_t _Nonnull self, void* _Nullable ptr)
+int __lsta_dealloc(lsta_t _Nonnull self, void* _Nullable ptr)
 {
     if (ptr == NULL || ((uintptr_t) ptr) == UINTPTR_MAX) {
-        return EOK;
+        return 0;
     }
     
     // Find out which memory region contains the block that we want to free
@@ -613,7 +613,7 @@ errno_t __lsta_dealloc(lsta_t _Nonnull self, void* _Nullable ptr)
     // Tell the memory region to free the memory block
     mem_region_free(mr, ptr);
     
-    return EOK;
+    return 0;
 }
 
 void* _Nullable __lsta_realloc(lsta_t _Nonnull self, void * _Nullable ptr, size_t new_size)
@@ -654,7 +654,7 @@ void* _Nullable __lsta_realloc(lsta_t _Nonnull self, void * _Nullable ptr, size_
 // Returns the size of the given memory block. This is the size minus the block
 // header and plus whatever additional memory the allocator added based on its
 // internal alignment constraints.
-errno_t __lsta_getblocksize(lsta_t _Nonnull self, void* _Nullable ptr, size_t* _Nonnull pOutSize)
+int __lsta_getblocksize(lsta_t _Nonnull self, void* _Nullable ptr, size_t* _Nonnull pOutSize)
 {
     if (ptr == NULL || ((uintptr_t) ptr) == UINTPTR_MAX) {
         return 0;
@@ -670,5 +670,5 @@ errno_t __lsta_getblocksize(lsta_t _Nonnull self, void* _Nullable ptr, size_t* _
 
     *pOutSize = mem_region_block_size(mr, ptr);
 
-    return EOK;
+    return 0;
 }

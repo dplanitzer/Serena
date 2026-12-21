@@ -13,7 +13,7 @@
 #include <stddef.h>
 #include <stdnoreturn.h>
 #include <ext/queue.h>
-#include <ext/try.h>
+#include <kern/errno.h>
 #include <hal/clock.h>
 #include <hal/cpu.h>
 #include <hal/sys_desc.h>

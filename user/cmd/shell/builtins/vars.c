@@ -23,15 +23,15 @@ static CLAP_DECL(params,
 );
 
 
-static errno_t iter_vars(void* _Nullable context, const Variable* _Nonnull v, int level, bool* _Nonnull pOutDone)
+static int iter_vars(void* _Nullable context, const Variable* _Nonnull v, int level, bool* _Nonnull pOutDone)
 {
     struct Context* ctx = context;
 
     if (ctx->matchPublic && (v->modifiers & kVarModifier_Public) == 0) {
-        return EOK;
+        return 0;
     }
     if (!ctx->matchPublic && (v->modifiers & kVarModifier_Public) == kVarModifier_Public) {
-        return EOK;
+        return 0;
     }
 
     fputs(v->name, stdout);
@@ -41,10 +41,10 @@ static errno_t iter_vars(void* _Nullable context, const Variable* _Nonnull v, in
 
     ctx->outVarCount++;
 
-    return EOK;
+    return 0;
 }
 
-static errno_t do_vars(InterpreterRef _Nonnull ip)
+static int do_vars(InterpreterRef _Nonnull ip)
 {
     struct Context ctx;
 
@@ -62,7 +62,7 @@ static errno_t do_vars(InterpreterRef _Nonnull ip)
     ctx.outVarCount = 0;
     Interpreter_IterateVariables(ip, iter_vars, &ctx);
 
-    return EOK;
+    return 0;
 }
 
 int cmd_vars(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)

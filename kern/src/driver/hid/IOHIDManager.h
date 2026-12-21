@@ -10,7 +10,7 @@
 #define IOHIDManager_h
 
 #include <kobj/Object.h>
-#include <ext/try.h>
+#include <kern/errno.h>
 #include <kobj/Object.h>
 #include <kpi/gd_core.h>
 #include <kpi/hid.h>

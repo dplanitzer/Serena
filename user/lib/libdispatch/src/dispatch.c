@@ -43,7 +43,7 @@ static bool _dispatch_init(dispatch_t _Nonnull self, const dispatch_attr_t* _Non
     }
 
 
-    errno_t err = mtx_init(&self->mutex, mtx_plain);
+    int err = mtx_init(&self->mutex, mtx_plain);
     if (err != 0) {
         errno = err;
         return false;
@@ -331,7 +331,7 @@ static int _dispatch_await(dispatch_t _Nonnull _Locked self, dispatch_item_t _No
     }
 
     while (item->state < DISPATCH_STATE_FINISHED) {
-        const errno_t err = cnd_wait(&self->cond, &self->mutex);
+        const int err = cnd_wait(&self->cond, &self->mutex);
         
         if (err != 0) {
             errno = err;

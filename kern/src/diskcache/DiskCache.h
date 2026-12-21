@@ -10,7 +10,7 @@
 #define DiskCache_h
 
 #include <stdbool.h>
-#include <ext/try.h>
+#include <kern/errno.h>
 #include <ext/queue.h>
 #include <kobj/AnyRefs.h>
 #include <filesystem/FSBlock.h>

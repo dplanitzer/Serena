@@ -8,6 +8,7 @@
 
 #include "StackAllocator.h"
 #include <assert.h>
+#include <errno.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,7 +22,7 @@
 #error "don't know how to align heap blocks"
 #endif
 
-static errno_t StackAllocator_AllocateBackingStore(StackAllocatorRef _Nonnull self, size_t nbytes);
+static int StackAllocator_AllocateBackingStore(StackAllocatorRef _Nonnull self, size_t nbytes);
 
 
 StackAllocatorRef _Nonnull StackAllocator_Create(size_t pageSize, size_t pageCacheCapacity)
@@ -104,7 +105,7 @@ void StackAllocator_DeallocAll(StackAllocatorRef _Nonnull self)
     }
 }
 
-static errno_t StackAllocator_AllocateBackingStore(StackAllocatorRef _Nonnull self, size_t nbytes)
+static int StackAllocator_AllocateBackingStore(StackAllocatorRef _Nonnull self, size_t nbytes)
 {
     __STATIC_ASSERT(sizeof(struct StackPage) <= HEAP_ALIGNMENT, stack_page_fits_heap_alignment);
 

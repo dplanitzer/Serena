@@ -10,7 +10,7 @@
 
 #include "__synch.h"
 
-errno_t mtx_unlock(mtx_t* _Nonnull self)
+int mtx_unlock(mtx_t* _Nonnull self)
 {
     if (atomic_int_fetch_sub(&self->state, 1) != _MTX_LOCKED) {
 #if defined(__M68K__)
@@ -22,5 +22,5 @@ errno_t mtx_unlock(mtx_t* _Nonnull self)
 #endif
         woa_wakeup(&self->state, WAKEUP_ONE);
     }
-    return EOK;
+    return 0;
 }

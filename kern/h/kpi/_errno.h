@@ -65,9 +65,3 @@
 #define __ELAST     45
 
 #endif /* __KPI_ERRNO_H */
-
-
-#if __ERRNO_T_WANTED == 1 && __ERRNO_T_DEFINED != 1
-#define __ERRNO_T_DEFINED 1
-typedef int errno_t;
-#endif

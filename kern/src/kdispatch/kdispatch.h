@@ -14,7 +14,7 @@
 #include <stdnoreturn.h>
 #include <ext/queue.h>
 #include <ext/nanotime.h>
-#include <ext/try.h>
+#include <kern/errno.h>
 #include <kpi/vcpu.h>
 
 __CPP_BEGIN

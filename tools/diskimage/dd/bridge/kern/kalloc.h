@@ -9,7 +9,7 @@
 #ifndef _KERN_KALLOC_H
 #define _KERN_KALLOC_H 1
 
-#include <ext/try.h>
+#include <kern/errno.h>
 #include <kpi/types.h>
 
 // kalloc_options options

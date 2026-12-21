@@ -10,7 +10,7 @@
 #define _CBUF_H
 
 #include <stddef.h>
-#include <ext/try.h>
+#include <kern/errno.h>
 
 
 // Ring buffer primitives. The ring buffer size must be a multiple of a power-of-2.

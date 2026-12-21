@@ -45,9 +45,9 @@
 
 static void Interpreter_DeclareInternalCommands(InterpreterRef _Nonnull self);
 static void Interpreter_DeclareEnvironmentVariables(InterpreterRef _Nonnull self);
-static errno_t Interpreter_CompoundString(InterpreterRef _Nonnull self, CompoundString* _Nonnull str);
-static errno_t Interpreter_ArithmeticExpression(InterpreterRef _Nonnull self, Arithmetic* _Nonnull expr);
-static inline errno_t Interpreter_Block(InterpreterRef _Nonnull self, Block* _Nonnull block);
+static int Interpreter_CompoundString(InterpreterRef _Nonnull self, CompoundString* _Nonnull str);
+static int Interpreter_ArithmeticExpression(InterpreterRef _Nonnull self, Arithmetic* _Nonnull expr);
+static inline int Interpreter_Block(InterpreterRef _Nonnull self, Block* _Nonnull block);
 
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -108,7 +108,7 @@ void Interpreter_Destroy(InterpreterRef _Nullable self)
     }
 }
 
-errno_t Interpreter_IterateVariables(InterpreterRef _Nonnull self, RunStackIterator _Nonnull cb, void* _Nullable context)
+int Interpreter_IterateVariables(InterpreterRef _Nonnull self, RunStackIterator _Nonnull cb, void* _Nullable context)
 {
     return RunStack_Iterate(self->runStack, cb, context);
 }
@@ -153,7 +153,7 @@ static void Interpreter_DeclareInternalCommands(InterpreterRef _Nonnull self)
 
 static void Interpreter_DeclareEnvironmentVariables(InterpreterRef _Nonnull self)
 {
-    decl_try_err();
+    int err = 0;
     Value val;
     char** envp = environ;
 
@@ -177,13 +177,13 @@ static void Interpreter_DeclareEnvironmentVariables(InterpreterRef _Nonnull self
     }
 }
 
-static errno_t Interpreter_PushVariable(InterpreterRef _Nonnull self, VarRef* _Nonnull vref)
+static int Interpreter_PushVariable(InterpreterRef _Nonnull self, VarRef* _Nonnull vref)
 {
     Variable* varp = RunStack_GetVariable(self->runStack, vref->scope, vref->name);
     
     if (varp) {
         OpStack_Push(self->opStack, &varp->value);
-        return EOK;
+        return 0;
      }
      else {
         return EUNDEFVAR;
@@ -216,21 +216,26 @@ static bool should_use_search_path(const char* _Nonnull path)
     return true;
 }
 
-static errno_t Interpreter_ExecuteExternalCommand(InterpreterRef _Nonnull self, int argc, char** argv, char** envp)
+static int Interpreter_ExecuteExternalCommand(InterpreterRef _Nonnull self, int argc, char** argv, char** envp)
 {
     static const char* gSearchPath = "/System/Commands/";
 
-    decl_try_err();
+    int err = 0;
     char* cmdPath = NULL;
     const bool needsSearchPath = should_use_search_path(argv[0]);
     const size_t searchPathLen = (needsSearchPath) ? strlen(gSearchPath) : 0;
     
     const size_t cmdPathLen = searchPathLen + strlen(argv[0]);
     if (cmdPathLen > PATH_MAX - 1) {
-        throw(ENAMETOOLONG);
+        err = ENAMETOOLONG;
+        goto catch;
     }
 
-    try_null(cmdPath, StackAllocator_Alloc(self->allocator, cmdPathLen + 1), ENOMEM);
+    cmdPath = StackAllocator_Alloc(self->allocator, cmdPathLen + 1);
+    if (cmdPath == NULL) {
+        err = ENOMEM;
+        goto catch;
+    }
     if (needsSearchPath) {
         strcpy(cmdPath, gSearchPath);
         strcat(cmdPath, argv[0]);
@@ -246,18 +251,18 @@ static errno_t Interpreter_ExecuteExternalCommand(InterpreterRef _Nonnull self, 
     proc_spawnattr_init(&sa);
 
     const int r = proc_spawn(cmdPath, argv, envp, &sa, NULL, &sres);
-    err = errno;
+    err = (r == 0) ? 0 : errno;
     proc_spawnattr_destroy(&sa);
-    if (r != 0) {
-        throw(err);
+    if (err != 0) {
+        goto catch;
     }
-    err = EOK;
 
 
     // Wait for the command to complete its task
     proc_waitres_t ps;
     if (proc_wait(WAIT_FOR_TERMINATED, WAIT_PID, sres.pid, 0, &ps) != 0) {
-        throw(errno);
+        err = errno;
+        goto catch;
     }
     if (ps.reason == WAIT_REASON_EXCEPTION) {
         if (ps.u.excptno == EXCPT_FORCED_ABORT) {
@@ -276,12 +281,12 @@ catch:
     return (err == ENOENT) ? ENOCMD : err;
 }
 
-static errno_t Interpreter_SerializeValue(InterpreterRef _Nonnull self, const Value* vp)
+static int Interpreter_SerializeValue(InterpreterRef _Nonnull self, const Value* vp)
 {
     switch (vp->type) {
         case kValue_String:
             ArgumentVector_AppendBytes(self->argumentVector, Value_GetCharacters(vp), Value_GetLength(vp));
-            return EOK;
+            return 0;
 
         case kValue_Bool:
         case kValue_Integer:
@@ -293,7 +298,7 @@ static errno_t Interpreter_SerializeValue(InterpreterRef _Nonnull self, const Va
             Value_ToString(vtos);
             ArgumentVector_AppendBytes(self->argumentVector, Value_GetCharacters(vtos), Value_GetLength(vtos));
             OpStack_Pop(self->opStack);
-            return EOK;
+            return 0;
         }
 
         case kValue_Never:
@@ -304,19 +309,19 @@ static errno_t Interpreter_SerializeValue(InterpreterRef _Nonnull self, const Va
     }
 }
 
-static errno_t Interpreter_SerializeVariable(InterpreterRef _Nonnull self, const VarRef* vref)
+static int Interpreter_SerializeVariable(InterpreterRef _Nonnull self, const VarRef* vref)
 {
     Variable* varp = RunStack_GetVariable(self->runStack, vref->scope, vref->name);
 
     return (varp) ? Interpreter_SerializeValue(self, &varp->value) : EUNDEFVAR;
 }
 
-static errno_t Interpreter_SerializeCompoundString(InterpreterRef _Nonnull self, CompoundString* _Nonnull str)
+static int Interpreter_SerializeCompoundString(InterpreterRef _Nonnull self, CompoundString* _Nonnull str)
 {
-    decl_try_err();
+    int err = 0;
 
     err = Interpreter_CompoundString(self, str);
-    if (err == EOK) {
+    if (err == 0) {
         const Value* vp = OpStack_GetTos(self->opStack);
         ArgumentVector_AppendBytes(self->argumentVector, Value_GetCharacters(vp), Value_GetLength(vp));
     }
@@ -325,21 +330,21 @@ static errno_t Interpreter_SerializeCompoundString(InterpreterRef _Nonnull self,
     return err;
 }
 
-static errno_t Interpreter_SerializeInteger(InterpreterRef _Nonnull self, int32_t i32)
+static int Interpreter_SerializeInteger(InterpreterRef _Nonnull self, int32_t i32)
 {
     char buf[__INT_MAX_BASE_10_DIGITS + 2];     // digits, sign and nul
 
     itoa(i32, buf, 10);
     ArgumentVector_AppendBytes(self->argumentVector, buf, strlen(buf));
-    return EOK;
+    return 0;
 }
 
-static errno_t Interpreter_SerializeArithmeticExpression(InterpreterRef _Nonnull self, Arithmetic* _Nonnull expr)
+static int Interpreter_SerializeArithmeticExpression(InterpreterRef _Nonnull self, Arithmetic* _Nonnull expr)
 {
-    decl_try_err();
+    int err = 0;
 
     err = Interpreter_ArithmeticExpression(self, expr);
-    if (err == EOK) {
+    if (err == 0) {
         Value* vp = OpStack_GetTos(self->opStack);
 
         Value_ToString(vp);
@@ -349,14 +354,14 @@ static errno_t Interpreter_SerializeArithmeticExpression(InterpreterRef _Nonnull
     return err;
 }
 
-static errno_t Interpreter_SerializeCommandFragment(InterpreterRef _Nonnull self, Atom* _Nonnull atom)
+static int Interpreter_SerializeCommandFragment(InterpreterRef _Nonnull self, Atom* _Nonnull atom)
 {
     switch (atom->type) {
         case kAtom_BacktickString:
         case kAtom_SingleQuoteString:
         case kAtom_Identifier:
             ArgumentVector_AppendBytes(self->argumentVector, Atom_GetString(atom), Atom_GetStringLength(atom));
-            return EOK;
+            return 0;
 
         case kAtom_Integer:
             return Interpreter_SerializeInteger(self, atom->u.i32);
@@ -385,22 +390,25 @@ static errno_t Interpreter_SerializeCommandFragment(InterpreterRef _Nonnull self
 // XXX can then serialize the original number the way it was written. This will also
 // XXX then take care of subtle differences like Unicode chars were not normalized
 // XXX in the source but are normalized after lexing, etc.
-static errno_t Interpreter_SerializeCommand(InterpreterRef _Nonnull self, Atom* _Nonnull atoms, bool* _Nonnull pOutIsForcedExternal)
+static int Interpreter_SerializeCommand(InterpreterRef _Nonnull self, Atom* _Nonnull atoms, bool* _Nonnull pOutIsForcedExternal)
 {
-    decl_try_err();
+    int err = 0;
     Atom* atom = atoms;
     bool isFirstArg = true;
 
     *pOutIsForcedExternal = false;
     ArgumentVector_Open(self->argumentVector);
 
-    while (atom && err == EOK) {
+    while (atom && err == 0) {
         bool isFirstAtom = true;
 
         // We always pick up the first atom in an non-whitespace-separated-atom-sequence
         // The 2nd, 3rd, etc we only pick up if they don't have leading whitespace
         while (atom && (!atom->hasLeadingWhitespace || isFirstAtom)) {
-            try(Interpreter_SerializeCommandFragment(self, atom));
+            err = Interpreter_SerializeCommandFragment(self, atom);
+            if (err != 0) {
+                goto catch;
+            }
 
             if (isFirstArg && (atom->type == kAtom_BacktickString || atom->type == kAtom_DoubleBacktickString)) {
                 *pOutIsForcedExternal = true;
@@ -415,20 +423,23 @@ static errno_t Interpreter_SerializeCommand(InterpreterRef _Nonnull self, Atom* 
     }
 
     ArgumentVector_Close(self->argumentVector);
-    return EOK;
+    return 0;
 
 catch:
     return err;
 }
 
-static errno_t Interpreter_Command(InterpreterRef _Nonnull self, CommandArithmetic* _Nonnull cmd)
+static int Interpreter_Command(InterpreterRef _Nonnull self, CommandArithmetic* _Nonnull cmd)
 {
-    decl_try_err();
+    int err = 0;
     bool isForcedExternal;
 
     // Create the command argument vector by converting all atoms in the command
     // expression into argument strings.
-    try(Interpreter_SerializeCommand(self, cmd->atoms, &isForcedExternal));
+    err = Interpreter_SerializeCommand(self, cmd->atoms, &isForcedExternal);
+    if (err != 0) {
+        goto catch;
+    }
     
     const int argc = ArgumentVector_GetArgc(self->argumentVector);
     char** argv = ArgumentVector_GetArgv(self->argumentVector);
@@ -438,7 +449,7 @@ static errno_t Interpreter_Command(InterpreterRef _Nonnull self, CommandArithmet
     // Check whether this is a builtin command and execute it, if so
     if (!isForcedExternal) {
         if (Interpreter_ExecuteInternalCommand(self, argc, argv, envp)) {
-            return EOK;
+            return 0;
         }
     }
 
@@ -450,13 +461,13 @@ catch:
     return err;
 }
 
-static errno_t Interpreter_CompoundString(InterpreterRef _Nonnull self, CompoundString* _Nonnull str)
+static int Interpreter_CompoundString(InterpreterRef _Nonnull self, CompoundString* _Nonnull str)
 {
-    decl_try_err();
+    int err = 0;
     Segment* seg = str->segs;
     size_t nComponents = 0;
 
-    while (seg && err == EOK) {
+    while (seg && err == 0) {
         switch (seg->type) {
             case kSegment_EscapeSequence:
             case kSegment_String:
@@ -480,7 +491,7 @@ static errno_t Interpreter_CompoundString(InterpreterRef _Nonnull self, Compound
         nComponents++;
     }
 
-    if (err == EOK) {
+    if (err == 0) {
         if (nComponents > 0) {
             ValueArray_ToString(OpStack_GetNth(self->opStack, nComponents - 1), nComponents);
             OpStack_PopSome(self->opStack, nComponents - 1);
@@ -491,11 +502,11 @@ static errno_t Interpreter_CompoundString(InterpreterRef _Nonnull self, Compound
     return err;
 }
 
-static errno_t Interpreter_BoolExpression(InterpreterRef _Nonnull self, Arithmetic* _Nonnull expr, Value* _Nullable * _Nonnull pOutValue)
+static int Interpreter_BoolExpression(InterpreterRef _Nonnull self, Arithmetic* _Nonnull expr, Value* _Nullable * _Nonnull pOutValue)
 {
-    errno_t err = Interpreter_ArithmeticExpression(self, expr);
+    int err = Interpreter_ArithmeticExpression(self, expr);
     
-    if (err == EOK) {
+    if (err == 0) {
         Value* vp = OpStack_GetTos(self->opStack);
 
         *pOutValue = vp;
@@ -506,17 +517,17 @@ static errno_t Interpreter_BoolExpression(InterpreterRef _Nonnull self, Arithmet
     return err; 
 }
 
-static errno_t Interpreter_Disjunction(InterpreterRef _Nonnull self, Arithmetic* _Nonnull expr)
+static int Interpreter_Disjunction(InterpreterRef _Nonnull self, Arithmetic* _Nonnull expr)
 {
-    decl_try_err();
+    int err = 0;
     Value* lhs_r;
     Value* rhs;
 
     err = Interpreter_BoolExpression(self, AS(expr, BinaryArithmetic)->lhs, &lhs_r);
-    if(err == EOK) {
+    if(err == 0) {
         if (!lhs_r->u.b) {
             err = Interpreter_BoolExpression(self, AS(expr, BinaryArithmetic)->rhs, &rhs);
-            if (err == EOK) {
+            if (err == 0) {
                 // Evaluating the rhs may have moved the op-stack. Re-fetch the lhs
                 lhs_r = OpStack_GetNth(self->opStack, 1);
                 lhs_r->u.b = rhs->u.b;
@@ -528,17 +539,17 @@ static errno_t Interpreter_Disjunction(InterpreterRef _Nonnull self, Arithmetic*
     return err;
 }
 
-static errno_t Interpreter_Conjunction(InterpreterRef _Nonnull self, Arithmetic* _Nonnull expr)
+static int Interpreter_Conjunction(InterpreterRef _Nonnull self, Arithmetic* _Nonnull expr)
 {
-    decl_try_err();
+    int err = 0;
     Value* lhs_r;
     Value* rhs;
 
     err = Interpreter_BoolExpression(self, AS(expr, BinaryArithmetic)->lhs, &lhs_r);
-    if (err == EOK) {
+    if (err == 0) {
         if (lhs_r->u.b) {
             err = Interpreter_BoolExpression(self, AS(expr, BinaryArithmetic)->rhs, &rhs);
-            if (err == EOK) {
+            if (err == 0) {
                 // Evaluating the rhs may have moved the op-stack. Re-fetch the lhs
                 lhs_r = OpStack_GetNth(self->opStack, 1);
                 lhs_r->u.b = rhs->u.b;
@@ -550,14 +561,14 @@ static errno_t Interpreter_Conjunction(InterpreterRef _Nonnull self, Arithmetic*
     return err;
 }
 
-static errno_t Interpreter_BinaryOp(InterpreterRef _Nonnull self, Arithmetic* _Nonnull expr)
+static int Interpreter_BinaryOp(InterpreterRef _Nonnull self, Arithmetic* _Nonnull expr)
 {
-    decl_try_err();
+    int err = 0;
 
     err = Interpreter_ArithmeticExpression(self, AS(expr, BinaryArithmetic)->lhs);
-    if (err == EOK) {
+    if (err == 0) {
         err = Interpreter_ArithmeticExpression(self, AS(expr, BinaryArithmetic)->rhs);
-        if (err == EOK) {
+        if (err == 0) {
             err = Value_BinaryOp(OpStack_GetNth(self->opStack, 1), OpStack_GetTos(self->opStack), expr->type - kArithmetic_Equals);
             OpStack_Pop(self->opStack);
         }
@@ -565,24 +576,24 @@ static errno_t Interpreter_BinaryOp(InterpreterRef _Nonnull self, Arithmetic* _N
     return err;
 }
 
-static errno_t Interpreter_UnaryOp(InterpreterRef _Nonnull self, Arithmetic* _Nonnull expr)
+static int Interpreter_UnaryOp(InterpreterRef _Nonnull self, Arithmetic* _Nonnull expr)
 {
-    decl_try_err();
+    int err = 0;
 
     err = Interpreter_ArithmeticExpression(self, AS(expr, UnaryArithmetic)->expr);
-    if (err == EOK) {
+    if (err == 0) {
         err = Value_UnaryOp(OpStack_GetTos(self->opStack), expr->type - kArithmetic_Negative);
     }
     return err;
 }
 
-static errno_t Interpreter_IfThen(InterpreterRef _Nonnull self, IfArithmetic* _Nonnull expr)
+static int Interpreter_IfThen(InterpreterRef _Nonnull self, IfArithmetic* _Nonnull expr)
 {
-    decl_try_err();
+    int err = 0;
     Value* cond_r;
 
     err = Interpreter_BoolExpression(self, expr->cond, &cond_r);
-    if (err == EOK) {
+    if (err == 0) {
         const bool isTrue = cond_r->u.b;
 
         OpStack_Pop(self->opStack);
@@ -604,16 +615,16 @@ static errno_t Interpreter_IfThen(InterpreterRef _Nonnull self, IfArithmetic* _N
     return err;
 }
 
-static errno_t Interpreter_While(InterpreterRef _Nonnull self, WhileArithmetic* _Nonnull expr)
+static int Interpreter_While(InterpreterRef _Nonnull self, WhileArithmetic* _Nonnull expr)
 {
-    decl_try_err();
+    int err = 0;
     Value* cond_r;
     bool didLoopProduceValue = false;
 
     self->loopNestingCount++;
     while (true) {        
         err = Interpreter_BoolExpression(self, expr->cond, &cond_r);
-        if (err != EOK) {
+        if (err != 0) {
             break;
         }
 
@@ -630,14 +641,14 @@ static errno_t Interpreter_While(InterpreterRef _Nonnull self, WhileArithmetic* 
         }
 
         err = Interpreter_Block(self, expr->body);
-        if (err != EOK) {
+        if (err != 0) {
             if (err == ECONTINUE) {
                 continue;
             }
             else if (err == EBREAK) {
                 // The break expression already pushed a value on the op-stack
                 didLoopProduceValue = true;
-                err = EOK;
+                err = 0;
                 break;
             }
             else {
@@ -656,7 +667,7 @@ static errno_t Interpreter_While(InterpreterRef _Nonnull self, WhileArithmetic* 
     return err;
 }
 
-static errno_t Interpreter_ArithmeticExpression(InterpreterRef _Nonnull self, Arithmetic* _Nonnull expr)
+static int Interpreter_ArithmeticExpression(InterpreterRef _Nonnull self, Arithmetic* _Nonnull expr)
 {
     switch (expr->type) {
         case kArithmetic_Pipeline:
@@ -691,7 +702,7 @@ static errno_t Interpreter_ArithmeticExpression(InterpreterRef _Nonnull self, Ar
 
         case kArithmetic_Literal:
             OpStack_Push(self->opStack, &AS(expr, LiteralArithmetic)->value);
-            return EOK;
+            return 0;
 
         case kArithmetic_CompoundString:
             return Interpreter_CompoundString(self, AS(expr, CompoundStringArithmetic)->string);
@@ -715,7 +726,7 @@ static errno_t Interpreter_ArithmeticExpression(InterpreterRef _Nonnull self, Ar
 
 // Supported assignment forms:
 //  $VAR_NAME = expr
-static errno_t Interpreter_Assignment(InterpreterRef _Nonnull self, AssignmentExpression* _Nonnull stmt)
+static int Interpreter_Assignment(InterpreterRef _Nonnull self, AssignmentExpression* _Nonnull stmt)
 {
     if (stmt->lvalue->type != kArithmetic_VarRef) {
         return ENOTLVALUE;
@@ -730,8 +741,8 @@ static errno_t Interpreter_Assignment(InterpreterRef _Nonnull self, AssignmentEx
         return EIMMUTABLE;
     }
 
-    errno_t err = Interpreter_ArithmeticExpression(self, stmt->rvalue);
-    if (err == EOK) {
+    int err = Interpreter_ArithmeticExpression(self, stmt->rvalue);
+    if (err == 0) {
         Value_Deinit(&lvar->value);
         Value_InitCopy(&lvar->value, OpStack_GetTos(self->opStack));
         OpStack_Pop(self->opStack);
@@ -748,16 +759,16 @@ static errno_t Interpreter_Assignment(InterpreterRef _Nonnull self, AssignmentEx
     return err;
 }
 
-static errno_t Interpreter_VarDeclExpression(InterpreterRef _Nonnull self, VarDeclExpression* _Nonnull decl)
+static int Interpreter_VarDeclExpression(InterpreterRef _Nonnull self, VarDeclExpression* _Nonnull decl)
 {
-    decl_try_err();
+    int err = 0;
     
     err = Interpreter_ArithmeticExpression(self, decl->expr);
-    if (err == EOK) {
+    if (err == 0) {
         const Value* vp = OpStack_GetTos(self->opStack);
 
         err = RunStack_DeclareVariable(self->runStack, decl->modifiers, decl->vref->scope, decl->vref->name, vp);
-        if (err == EOK) {
+        if (err == 0) {
             OpStack_Pop(self->opStack);
 
             // Result is Void
@@ -768,9 +779,9 @@ static errno_t Interpreter_VarDeclExpression(InterpreterRef _Nonnull self, VarDe
     return err;
 }
 
-static errno_t Interpreter_BreakExpression(InterpreterRef _Nonnull self, BreakExpression* _Nonnull expr)
+static int Interpreter_BreakExpression(InterpreterRef _Nonnull self, BreakExpression* _Nonnull expr)
 {
-    decl_try_err();
+    int err = 0;
 
     if (self->loopNestingCount == 0) {
         return ENOTLOOP;
@@ -783,15 +794,15 @@ static errno_t Interpreter_BreakExpression(InterpreterRef _Nonnull self, BreakEx
         OpStack_PushVoid(self->opStack);
     }
 
-    return (err == EOK) ? EBREAK : err;
+    return (err == 0) ? EBREAK : err;
 }
 
-static errno_t Interpreter_Expression(InterpreterRef _Nonnull self, Expression* _Nonnull expr)
+static int Interpreter_Expression(InterpreterRef _Nonnull self, Expression* _Nonnull expr)
 {
     switch (expr->type) {
         case kExpression_Null:
             OpStack_PushVoid(self->opStack);
-            return EOK;
+            return 0;
 
         case kExpression_ArithmeticExpression:
             return Interpreter_ArithmeticExpression(self, AS(expr, ArithmeticExpression)->expr);
@@ -835,15 +846,15 @@ static void Interpreter_PrintResult(InterpreterRef _Nonnull self)
     }
 }
 
-static errno_t Interpreter_ExpressionList(InterpreterRef _Nonnull self, ExpressionList* _Nonnull exprList, bool bPrintResults)
+static int Interpreter_ExpressionList(InterpreterRef _Nonnull self, ExpressionList* _Nonnull exprList, bool bPrintResults)
 {
-    decl_try_err();
+    int err = 0;
     Expression* expr = exprList->exprs;
 
     if (expr) {
         while (expr) {
             err = Interpreter_Expression(self, expr);
-            if (err != EOK) {
+            if (err != 0) {
                 break;
             }
 
@@ -866,9 +877,9 @@ static errno_t Interpreter_ExpressionList(InterpreterRef _Nonnull self, Expressi
     return err;
 }
 
-static inline errno_t Interpreter_Block(InterpreterRef _Nonnull self, Block* _Nonnull block)
+static inline int Interpreter_Block(InterpreterRef _Nonnull self, Block* _Nonnull block)
 {
-    decl_try_err();
+    int err = 0;
 
     RunStack_PushScope(self->runStack);
     err = Interpreter_ExpressionList(self, &block->exprs, false);
@@ -878,9 +889,9 @@ static inline errno_t Interpreter_Block(InterpreterRef _Nonnull self, Block* _No
 }
 
 // Interprets 'script' and executes all its expressions.
-errno_t Interpreter_Execute(InterpreterRef _Nonnull self, Script* _Nonnull script, ExecuteOptions options)
+int Interpreter_Execute(InterpreterRef _Nonnull self, Script* _Nonnull script, ExecuteOptions options)
 {
-    decl_try_err();
+    int err = 0;
     const bool bPushScope = (options & kExecute_PushScope) == kExecute_PushScope;
     const bool bInteractive = (options & kExecute_Interactive) == kExecute_Interactive;
 

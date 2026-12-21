@@ -12,7 +12,6 @@
 #include <_cmndef.h>
 #include <stdbool.h>
 #include <stddef.h>
-#define __ERRNO_T_WANTED 1
 #include <kpi/_errno.h>
 
 __CPP_BEGIN
@@ -53,20 +52,22 @@ extern unsigned int    __g_lsta_debug;
 
 extern lsta_t _Nullable __lsta_create(const mem_desc_t* _Nonnull md, lsta_grow_func_t _Nullable growFunc, lsta_error_func_t _Nonnull errFunc);
 
-// Adds the given memory region to the allocator's available memory pool.
-extern errno_t __lsta_add_memregion(lsta_t _Nonnull self, const mem_desc_t* _Nonnull md);
+// Adds the given memory region to the allocator's available memory pool. Returns
+// 0 on success and an error number otherwise. Note that this allocator is also
+// used by the kernel, which has no errno.
+extern int __lsta_add_memregion(lsta_t _Nonnull self, const mem_desc_t* _Nonnull md);
 
 extern void* _Nullable __lsta_alloc(lsta_t _Nonnull self, size_t nbytes);
 extern void* _Nullable __lsta_realloc(lsta_t _Nonnull self, void * _Nullable ptr, size_t new_size);
 
-// Attempts to deallocate the given memory block. Returns EOK on success and
+// Attempts to deallocate the given memory block. Returns 0 on success and
 // ENOTBLK if the allocator does not manage the given memory block.
-extern errno_t __lsta_dealloc(lsta_t _Nonnull self, void* _Nullable ptr);
+extern int __lsta_dealloc(lsta_t _Nonnull self, void* _Nullable ptr);
 
 // Returns the size of the given memory block. This is the size minus the block
 // header and plus whatever additional memory the allocator added based on its
 // internal alignment constraints.
-extern errno_t __lsta_getblocksize(lsta_t _Nonnull self, void* _Nonnull ptr, size_t* _Nonnull pOutSize);
+extern int __lsta_getblocksize(lsta_t _Nonnull self, void* _Nonnull ptr, size_t* _Nonnull pOutSize);
 
 // Returns true if the given pointer is a base pointer of a memory block that
 // was allocated with the given allocator.

@@ -56,7 +56,7 @@ static bool __malloc_expand_backing_store(lsta_t _Nonnull pAllocator, size_t min
 
         md.lower = ptr;
         md.upper = ptr + nbytes;
-        if (__lsta_add_memregion(pAllocator, &md) == EOK) {
+        if (__lsta_add_memregion(pAllocator, &md) == 0) {
             return true;
         }
     }

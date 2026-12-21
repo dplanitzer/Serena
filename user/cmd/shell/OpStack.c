@@ -103,18 +103,18 @@ void OpStack_PopAll(OpStack* _Nonnull self)
     self->count = 0;
 }
 
-errno_t OpStack_Pop(OpStack* _Nonnull self)
+int OpStack_Pop(OpStack* _Nonnull self)
 {
     if (self->count > 0) {
         Value_Deinit(&self->values[--self->count]);
-        return EOK;
+        return 0;
     }
     else {
         return EUNDERFLOW;
     }
 }
 
-errno_t OpStack_PopSome(OpStack* _Nonnull self, size_t count)
+int OpStack_PopSome(OpStack* _Nonnull self, size_t count)
 {
     if (self->count < count) {
         return EUNDERFLOW;
@@ -123,7 +123,7 @@ errno_t OpStack_PopSome(OpStack* _Nonnull self, size_t count)
     while (count-- > 0) {
         Value_Deinit(&self->values[--self->count]);
     }
-    return EOK;
+    return 0;
 }
 
 Value* _Nullable OpStack_GetTos(OpStack* _Nonnull self)

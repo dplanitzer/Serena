@@ -11,7 +11,7 @@
 #include "__synch.h"
 #include <stddef.h>
 
-errno_t cnd_wait(cnd_t* _Nonnull self, mtx_t* _Nonnull mutex)
+int cnd_wait(cnd_t* _Nonnull self, mtx_t* _Nonnull mutex)
 {
     const int seq = atomic_int_load(&self->seq);
 
@@ -23,5 +23,5 @@ errno_t cnd_wait(cnd_t* _Nonnull self, mtx_t* _Nonnull mutex)
         woa_wait(&mutex->state, _MTX_CONTENDED, 0, NULL);
     }
 
-    return EOK;
+    return 0;
 }

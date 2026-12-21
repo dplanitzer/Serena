@@ -9,7 +9,7 @@
 #ifndef di_rwmtx_h
 #define di_rwmtx_h
 
-#include <ext/try.h>
+#include <kern/errno.h>
 #include <hd/hd_sched.h>
 
 // Opaque storage; see <sched/mtx.h>

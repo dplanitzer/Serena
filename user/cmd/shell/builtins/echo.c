@@ -28,7 +28,7 @@ static CLAP_DECL(params,
 );
 
 
-static errno_t do_echo(clap_string_array_t* _Nonnull strs, bool isNoSpace, bool isNoLine)
+static int do_echo(clap_string_array_t* _Nonnull strs, bool isNoSpace, bool isNoLine)
 {
     for (size_t i = 0; i < strs->count; i++) {
         fputs(strs->strings[i], stdout);
@@ -45,7 +45,7 @@ static errno_t do_echo(clap_string_array_t* _Nonnull strs, bool isNoSpace, bool 
         fflush(stdout);
     }
 
-    return EOK;
+    return 0;
 }
 
 int cmd_echo(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)

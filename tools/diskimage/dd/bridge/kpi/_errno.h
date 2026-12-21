@@ -23,9 +23,4 @@
 #define ENOTIOCTLCMD EINVAL
 #endif
 
-#if __ERRNO_T_WANTED == 1 && __ERRNO_T_DEFINED != 1 && !defined(_WIN32) && !defined(_WIN64)
-#define __ERRNO_T_DEFINED 1
-typedef int errno_t;
-#endif
-
 #endif /* _DI_ERRNO_H */

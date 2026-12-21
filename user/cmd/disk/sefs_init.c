@@ -7,6 +7,7 @@
 //
 
 #include "sefs_init.h"
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 #include <ext/bit.h>
@@ -30,32 +31,38 @@ static void alloc_bmp_mark_used(uint8_t *bitmap, blkno_t lba, bool inUse)
     }
 }
 
-errno_t sefs_init(intptr_t fd, sefs_block_write_t _Nonnull block_write, blkcnt_t blockCount, size_t blockSize, const nanotime_t* creatTime, uid_t uid, gid_t gid, fs_perms_t permissions, const char* _Nonnull label)
+int sefs_init(intptr_t fd, sefs_block_write_t _Nonnull block_write, blkcnt_t blockCount, size_t blockSize, const nanotime_t* creatTime, uid_t uid, gid_t gid, fs_perms_t permissions, const char* _Nonnull label)
 {
-    decl_try_err();
+    int r = -1;
 
     // Make sure that the disk is compatible with our FS
     if (!ispow2_sz(blockSize)) {
-        return EINVAL;
+        errno = EINVAL;
+        return -1;
     }
     if (blockSize < kSFSVolume_MinBlockSize) {
-        return EINVAL;
+        errno = EINVAL;
+        return -1;
     }
     if (blockCount < kSFSVolume_MinBlockCount) {
-        return ENOSPC;
+        errno = ENOSPC;
+        return -1;
     }
     if (strlen(label) > kSFSMaxVolumeLabelLength) {
-        return ERANGE;
+        errno = ERANGE;
+        return -1;
     }
     if (blockCount > UINT32_MAX) {
         // The volume header stores the block count in 32 bits
-        return EFBIG;
+        errno = EFBIG;
+        return -1;
     }
 
 
     void* bp = malloc(blockSize);
     if (bp == NULL) {
-        return ENOMEM;
+        errno = ENOMEM;
+        return -1;
     }
 
 
@@ -93,7 +100,9 @@ errno_t sefs_init(intptr_t fd, sefs_block_write_t _Nonnull block_write, blkcnt_t
     vhp->lbaAllocBitmap = htobe32(1);
     vhp->labelLength = strlen(label);
     memcpy(vhp->label, label, vhp->labelLength);
-    try(block_write(fd, bp, 0, blockSize));
+    if (block_write(fd, bp, 0, blockSize) != 0) {
+        goto catch;
+    }
 
 
     // Write the allocation bitmap
@@ -115,7 +124,9 @@ errno_t sefs_init(intptr_t fd, sefs_block_write_t _Nonnull block_write, blkcnt_t
             bitNo++;
         }
 
-        try(block_write(fd, bp, 1 + i, blockSize));
+        if (block_write(fd, bp, 1 + i, blockSize) != 0) {
+            goto catch;
+        }
     }
 
 
@@ -139,7 +150,9 @@ errno_t sefs_init(intptr_t fd, sefs_block_write_t _Nonnull block_write, blkcnt_t
     ip->permissions = htobe16(permissions & 0777);
     ip->bmapType = kSFSBlockMap_Tree;
     ip->bmap.direct[0] = htobe32(rootDirContLba);
-    try(block_write(fd, bp, rootDirLba, blockSize));
+    if (block_write(fd, bp, rootDirLba, blockSize) != 0) {
+        goto catch;
+    }
 
 
     // Write the root directory content. This is just the entries '.' and '..'
@@ -153,9 +166,21 @@ errno_t sefs_init(intptr_t fd, sefs_block_write_t _Nonnull block_write, blkcnt_t
     dep[1].len = 2;
     dep[1].filename[0] = '.';
     dep[1].filename[1] = '.';
-    try(block_write(fd, bp, rootDirContLba, blockSize));
+    if (block_write(fd, bp, rootDirContLba, blockSize) != 0) {
+        goto catch;
+    }
+    r = 0;
 
 catch:
-    free(bp);
-    return err;
+    if (r != 0) {
+        // Make sure that free() doesn't change the error
+        const int saved_err = errno;
+
+        free(bp);
+        errno = saved_err;
+    }
+    else {
+        free(bp);
+    }
+    return r;
 }

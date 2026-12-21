@@ -1,21 +1,26 @@
 //
-//  ext/_try.h
-//  libc, libsc
+//  kern/errno.h
+//  kernel
 //
 //  Created by Dietmar Planitzer on 2/11/24.
 //  Copyright © 2024 Dietmar Planitzer. All rights reserved.
 //
 
-#ifndef _EXT_TRY_H
-#define _EXT_TRY_H
+#ifndef _KERN_ERRNO_H
+#define _KERN_ERRNO_H 1
 
 #include <_cmndef.h>
-#define __ERRNO_T_WANTED 1
 #include <kpi/_errno.h>
-#undef __ERRNO_T_WANTED
 #include <stdnoreturn.h>
 
 __CPP_BEGIN
+
+// The error type used by all kernel code. A function which can fail returns EOK on
+// success and one of the EXXX constants from <kpi/_errno.h> on failure. Note that
+// this type is not available to user space. User space code uses the standard C
+// error model and <errno.h> instead.
+typedef int errno_t;
+
 
 #if __TRY_BANG_LOD == 1
 _Noreturn extern void _Try_bang_failed1(int lineno, const char* _Nonnull funcname, errno_t err);
@@ -91,4 +96,4 @@ _Noreturn extern void _Try_bang_failed0(void);
 
 __CPP_END
 
-#endif /* _EXT_TRY_H */
+#endif /* _KERN_ERRNO_H */
