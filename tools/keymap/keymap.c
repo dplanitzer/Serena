@@ -19,7 +19,7 @@
 #include <clap.h>
 
 
-// keymap is built together with the other host tools by tools/Makefile.
+// keymap is built together with the other host tools by tools/CMakeLists.txt.
 // See tools/README.md.
 
 

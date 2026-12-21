@@ -1,0 +1,502 @@
+# --------------------------------------------------------------------------
+# Helper functions for building Serena components with vbcc.
+#
+# A component (library, kernel, command) is made up of packages. A package is
+# a directory of .c and .s files that is compiled into an OBJECT library and
+# whose object files are added to the component in the order in which the
+# packages are declared.
+#
+# Flavors select the vc configuration file and compiler settings:
+#   USER    user space libraries and programs
+#   LIBSC   libsc: the kernel-safe subset of libc that is linked into the kernel
+#   KERNEL  the kernel
+#
+
+
+# --------------------------------------------------------------------------
+# serena_apply_flavor(<target> <flavor>)
+#
+# Applies the compiler and assembler settings of <flavor> to <target>. Must be
+# called before any other compile options are added to the target so that
+# the vc configuration file option comes first.
+#
+function(serena_apply_flavor target flavor)
+    set(c "$<COMPILE_LANGUAGE:C>")
+    set(asm "$<COMPILE_LANGUAGE:VASM>")
+    set(debug "$<CONFIG:Debug>")
+
+    if(flavor STREQUAL "USER")
+        set(vc_config "${SERENA_VC_CONFIG_APP}")
+        set(c_options -fpu=68881)
+        set(c_defines _OPEN_SYS_ITOA_EXT=1)
+        set(asm_options "")
+    elseif(flavor STREQUAL "LIBSC")
+        set(vc_config "${SERENA_VC_CONFIG_KERN}")
+        set(c_options "")
+        set(c_defines __TRY_BANG_LOD=1)
+        set(asm_options "")
+    elseif(flavor STREQUAL "KERNEL")
+        set(vc_config "${SERENA_VC_CONFIG_KERN}")
+        set(c_options "-dontwarn=51$<COMMA>148$<COMMA>208")
+        set(c_defines __TRY_BANG_LOD=1 __KERNEL__=1 __IOGPBUS__=2)
+        set(asm_options -nowarn=62)
+    else()
+        message(FATAL_ERROR "${target}: unknown flavor '${flavor}'")
+    endif()
+
+    list(PREPEND c_options "+${vc_config}" -c99 -cpp-comments)
+    list(PREPEND c_defines DEBUG=1 TARGET_CPU_68020=1 MACHINE_AMIGA _POSIX_SOURCE=1 __ASSERT_LOD=1)
+    list(PREPEND asm_options -Felf -quiet -nosym -spaces -m68060 -DTARGET_CPU_68020 -DMACHINE_AMIGA)
+
+    target_compile_options(${target} PRIVATE
+        "$<${c}:${c_options}>"
+        "$<$<AND:${c},${debug}>:-O0;-g>"
+        "$<$<AND:${c},$<NOT:${debug}>>:-O3;-size>"
+        "$<${asm}:${asm_options}>"
+    )
+    target_compile_definitions(${target} PRIVATE "$<${c}:${c_defines}>")
+endfunction()
+
+
+# --------------------------------------------------------------------------
+# Internal: makes all paths in the list variable <var> absolute relative to
+# the current source directory.
+#
+macro(_serena_absolute_paths var)
+    set(_serena_abs_paths "")
+    foreach(_serena_path IN LISTS ${var})
+        cmake_path(ABSOLUTE_PATH _serena_path BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE)
+        list(APPEND _serena_abs_paths "${_serena_path}")
+    endforeach()
+    set(${var} ${_serena_abs_paths})
+endmacro()
+
+
+# --------------------------------------------------------------------------
+# Internal: adds a clean-<target> target that removes the files and
+# directories listed in the SERENA_CLEAN_FILES property of <target>.
+#
+function(_serena_add_clean_target target)
+    add_custom_target(clean-${target}
+        COMMAND "${CMAKE_COMMAND}" -E rm -rf "$<TARGET_PROPERTY:${target},SERENA_CLEAN_FILES>"
+        COMMAND_EXPAND_LISTS
+        VERBATIM
+    )
+endfunction()
+
+
+# --------------------------------------------------------------------------
+# serena_add_library(<name>
+#     [FLAVOR USER|LIBSC]           default: USER
+#     [OUTPUT_NAME <file name>]     default: <name> (".a" is appended)
+#     [PUBLIC_INCLUDES <dir>...]    include dirs of the library and its users
+#     [PRIVATE_INCLUDES <dir>...]   include dirs of the library only
+#     [DEFINES <define>...]         C preprocessor defines of all packages
+#     [C_OPTIONS <option>...]       compiler options of all packages
+#     [LINK <library>...]           libraries this library depends on
+#     [SDK_HEADERS <dir>...]        default: h (if it exists)
+#     [NO_SDK])                     leave the library out of the SDK
+#
+# Declares a static library that is stored in the product 'lib' folder. Add
+# its sources with serena_add_package(). Also defines the target
+# clean-<name>. USER libraries are built by build-all-libs.
+#
+# USER libraries are part of the SDK unless NO_SDK is given. The contents of
+# the SDK_HEADERS dirs are copied to the SDK 'include' folder (except the
+# OS-private __*.h files).
+#
+function(serena_add_library name)
+    cmake_parse_arguments(PARSE_ARGV 1 arg "NO_SDK" "FLAVOR;OUTPUT_NAME" "PUBLIC_INCLUDES;PRIVATE_INCLUDES;DEFINES;C_OPTIONS;LINK;SDK_HEADERS")
+
+    if(NOT arg_FLAVOR)
+        set(arg_FLAVOR USER)
+    endif()
+    if(NOT arg_OUTPUT_NAME)
+        set(arg_OUTPUT_NAME "${name}")
+    endif()
+    _serena_absolute_paths(arg_PUBLIC_INCLUDES)
+    _serena_absolute_paths(arg_PRIVATE_INCLUDES)
+
+    add_library(${name} STATIC)
+    set_target_properties(${name} PROPERTIES
+        PREFIX ""
+        OUTPUT_NAME "${arg_OUTPUT_NAME}"
+        SUFFIX ".a"
+        LINKER_LANGUAGE C
+        ARCHIVE_OUTPUT_DIRECTORY "${SERENA_PRODUCT_LIB_DIR}"
+        SERENA_FLAVOR "${arg_FLAVOR}"
+        SERENA_PUBLIC_INCLUDES "${arg_PUBLIC_INCLUDES}"
+        SERENA_PRIVATE_INCLUDES "${arg_PRIVATE_INCLUDES}"
+        SERENA_DEFINES "${arg_DEFINES}"
+        SERENA_C_OPTIONS "${arg_C_OPTIONS}"
+        SERENA_LINK "${arg_LINK}"
+        SERENA_CLEAN_FILES "${SERENA_PRODUCT_LIB_DIR}/${arg_OUTPUT_NAME}.a"
+    )
+    target_include_directories(${name} INTERFACE ${arg_PUBLIC_INCLUDES})
+    if(arg_LINK)
+        target_link_libraries(${name} PUBLIC ${arg_LINK})
+    endif()
+
+    _serena_add_clean_target(${name})
+
+    if(arg_FLAVOR STREQUAL "USER")
+        set_property(GLOBAL APPEND PROPERTY SERENA_USER_LIBRARIES ${name})
+
+        if(NOT arg_NO_SDK)
+            if(NOT arg_SDK_HEADERS AND IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/h")
+                set(arg_SDK_HEADERS h)
+            endif()
+            _serena_absolute_paths(arg_SDK_HEADERS)
+            set_property(GLOBAL APPEND PROPERTY SERENA_SDK_LIBRARIES ${name})
+            set_property(GLOBAL APPEND PROPERTY SERENA_SDK_HEADER_DIRS ${arg_SDK_HEADERS})
+        endif()
+    endif()
+endfunction()
+
+
+# --------------------------------------------------------------------------
+# serena_add_kernel(<name>
+#     OUTPUT_FILE <path>            the raw kernel binary
+#     LINKER_SCRIPT <path>
+#     [MAP_FILE <path>]             vlink symbol map
+#     [INCLUDES <dir>...]           include dirs of all kernel packages
+#     [LINK <library>...])          libraries linked into the kernel
+#
+# Declares the kernel executable. Add its sources with serena_add_package().
+# The packages are linked in the order in which they are declared. Also
+# defines the target clean-<name>.
+#
+function(serena_add_kernel name)
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "OUTPUT_FILE;LINKER_SCRIPT;MAP_FILE" "INCLUDES;LINK")
+
+    if(NOT arg_OUTPUT_FILE OR NOT arg_LINKER_SCRIPT)
+        message(FATAL_ERROR "serena_add_kernel: OUTPUT_FILE and LINKER_SCRIPT are required")
+    endif()
+    _serena_absolute_paths(arg_INCLUDES)
+    _serena_absolute_paths(arg_LINKER_SCRIPT)
+    cmake_path(GET arg_OUTPUT_FILE PARENT_PATH output_dir)
+    cmake_path(GET arg_OUTPUT_FILE STEM LAST_ONLY output_name)
+    cmake_path(GET arg_OUTPUT_FILE EXTENSION LAST_ONLY output_suffix)
+
+    add_executable(${name})
+    set_target_properties(${name} PROPERTIES
+        OUTPUT_NAME "${output_name}"
+        SUFFIX "${output_suffix}"
+        LINKER_LANGUAGE C
+        RUNTIME_OUTPUT_DIRECTORY "${output_dir}"
+        LINK_DEPENDS "${arg_LINKER_SCRIPT}"
+        SERENA_FLAVOR KERNEL
+        SERENA_PUBLIC_INCLUDES ""
+        SERENA_PRIVATE_INCLUDES "${arg_INCLUDES}"
+        SERENA_DEFINES ""
+        SERENA_C_OPTIONS ""
+        SERENA_LINK "${arg_LINK}"
+        SERENA_CLEAN_FILES "${arg_OUTPUT_FILE}"
+    )
+
+    target_link_options(${name} PRIVATE -brawbin1 -T "${arg_LINKER_SCRIPT}" -nowarn=22 -s)
+    if(arg_MAP_FILE)
+        target_link_options(${name} PRIVATE "-M${arg_MAP_FILE}")
+        set_property(TARGET ${name} APPEND PROPERTY SERENA_CLEAN_FILES "${arg_MAP_FILE}")
+        set_property(TARGET ${name} APPEND PROPERTY ADDITIONAL_CLEAN_FILES "${arg_MAP_FILE}")
+    endif()
+    if(arg_LINK)
+        target_link_libraries(${name} PRIVATE ${arg_LINK})
+    endif()
+
+    _serena_add_clean_target(${name})
+endfunction()
+
+
+# --------------------------------------------------------------------------
+# serena_add_command(<name> <program options>)
+# serena_add_demo(<name> <program options>)
+# serena_add_test(<name> <program options>)
+#
+# Program options:
+#     [OUTPUT_NAME <file name>]     default: <name>
+#     [PACKAGES <dir>...]           source directories, default: "."
+#     [FILES <file>...]             build from just these files of the current
+#                                   directory instead of PACKAGES
+#     [INCLUDES <dir>...]           include dirs of all packages
+#     [DEFINES <define>...]         C preprocessor defines of all packages
+#     [C_OPTIONS <option>...]       compiler options of all packages
+#     [LINK <library>...]           libraries (libc is always linked last)
+#     [BOOT_DISK | NO_BOOT_DISK]    copy the program to the boot disk or not
+#
+# Declares a user space program that is linked with _cstart.o and libc.
+# Commands are stored in the product 'cmd' folder and built by
+# build-all-cmds. Demos and tests are stored in the product 'demo' folder and
+# built by build-all-demos. Also defines the target clean-<name>. More
+# packages may be added with serena_add_package().
+#
+# Commands are copied to ${SERENA_BOOT_DISK_CMD_DIR} and demos to
+# ${SERENA_BOOT_DISK_USER_DIR} on the boot disk, unless NO_BOOT_DISK is
+# given. Tests are only copied to ${SERENA_BOOT_DISK_USER_DIR} if BOOT_DISK
+# is given.
+#
+function(serena_add_command name)
+    _serena_add_program(${name} COMMAND ${ARGN})
+endfunction()
+
+function(serena_add_demo name)
+    _serena_add_program(${name} DEMO ${ARGN})
+endfunction()
+
+function(serena_add_test name)
+    _serena_add_program(${name} TEST ${ARGN})
+endfunction()
+
+function(_serena_add_program name kind)
+    cmake_parse_arguments(PARSE_ARGV 2 arg "BOOT_DISK;NO_BOOT_DISK" "OUTPUT_NAME" "PACKAGES;FILES;INCLUDES;DEFINES;C_OPTIONS;LINK")
+
+    if(NOT arg_OUTPUT_NAME)
+        set(arg_OUTPUT_NAME "${name}")
+    endif()
+    if(kind STREQUAL "COMMAND")
+        set(output_dir "${SERENA_PRODUCT_CMD_DIR}")
+        set(list_name SERENA_COMMANDS)
+    else()
+        set(output_dir "${SERENA_PRODUCT_DEMO_DIR}")
+        set(list_name SERENA_DEMOS)
+    endif()
+    _serena_absolute_paths(arg_INCLUDES)
+
+    # libc is always needed and has to come after all other libraries
+    list(REMOVE_ITEM arg_LINK libc)
+    list(APPEND arg_LINK libc)
+
+    get_property(cstart_file GLOBAL PROPERTY SERENA_CSTART_FILE)
+    set(app_ld "${SERENA_ROOT_DIR}/tools/etc/app.ld")
+
+    add_executable(${name})
+    set_target_properties(${name} PROPERTIES
+        OUTPUT_NAME "${arg_OUTPUT_NAME}"
+        SUFFIX ""
+        LINKER_LANGUAGE C
+        RUNTIME_OUTPUT_DIRECTORY "${output_dir}"
+        LINK_DEPENDS "${app_ld};${cstart_file}"
+        SERENA_FLAVOR USER
+        SERENA_PUBLIC_INCLUDES ""
+        SERENA_PRIVATE_INCLUDES "${arg_INCLUDES}"
+        SERENA_DEFINES "${arg_DEFINES}"
+        SERENA_C_OPTIONS "${arg_C_OPTIONS}"
+        SERENA_LINK "${arg_LINK}"
+        SERENA_CLEAN_FILES "${output_dir}/${arg_OUTPUT_NAME}"
+    )
+
+    # _cstart.o must be the first object file. The link options come before
+    # the object files on the vlink command line.
+    target_link_options(${name} PRIVATE -bataritos -T "${app_ld}" -s "${cstart_file}")
+    target_link_libraries(${name} PRIVATE ${arg_LINK})
+    add_dependencies(${name} libc_cstart_file)
+
+    if(arg_FILES)
+        serena_add_package(${name} FILES ${arg_FILES})
+    else()
+        if(NOT arg_PACKAGES)
+            set(arg_PACKAGES ".")
+        endif()
+        foreach(dir IN LISTS arg_PACKAGES)
+            serena_add_package(${name} DIR "${dir}")
+        endforeach()
+    endif()
+
+    _serena_add_clean_target(${name})
+    set_property(GLOBAL APPEND PROPERTY ${list_name} ${name})
+
+    if(kind STREQUAL "TEST")
+        set(on_boot_disk ${arg_BOOT_DISK})
+    else()
+        if(arg_NO_BOOT_DISK)
+            set(on_boot_disk FALSE)
+        else()
+            set(on_boot_disk TRUE)
+        endif()
+    endif()
+    if(on_boot_disk)
+        if(kind STREQUAL "COMMAND")
+            serena_boot_disk_push("$<TARGET_FILE:${name}>"
+                DEST "${SERENA_BOOT_DISK_CMD_DIR}"
+                MODE rwxr-xr-x
+                DEPENDS ${name}
+            )
+        else()
+            serena_boot_disk_push("$<TARGET_FILE:${name}>"
+                DEST "${SERENA_BOOT_DISK_USER_DIR}"
+                MODE rwxr-x---
+                OWNER "${SERENA_BOOT_DISK_USER_ID}"
+                DEPENDS ${name}
+            )
+        endif()
+    endif()
+endfunction()
+
+
+# --------------------------------------------------------------------------
+# serena_boot_disk_makedir(<path>
+#     [MODE <mode>]                 e.g. rwxr-xr-x
+#     [OWNER <uid:gid>])
+#
+# Creates the directory <path> (and its missing parents) on the boot disk.
+# Directories are created in the order of the calls and before any file is
+# copied to the boot disk.
+#
+function(serena_boot_disk_makedir path)
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "MODE;OWNER" "")
+
+    set(args makedir -p)
+    if(arg_MODE)
+        list(APPEND args "-m=${arg_MODE}")
+    endif()
+    if(arg_OWNER)
+        list(APPEND args "-o=${arg_OWNER}")
+    endif()
+    list(APPEND args "${path}")
+    _serena_boot_disk_command(SERENA_BOOT_DISK_DIRS ${args})
+endfunction()
+
+
+# --------------------------------------------------------------------------
+# serena_boot_disk_push(<file>
+#     DEST <dir>                    boot disk directory, ending in '/'
+#     [MODE <mode>]                 e.g. rwxr-xr-x
+#     [OWNER <uid:gid>]
+#     [DEPENDS <target>...])        targets that produce <file>
+#
+# Copies <file> to the directory <dir> on the boot disk. <file> may be a
+# generator expression like $<TARGET_FILE:shell>.
+#
+function(serena_boot_disk_push file)
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "DEST;MODE;OWNER" "DEPENDS")
+
+    if(NOT arg_DEST)
+        message(FATAL_ERROR "serena_boot_disk_push: DEST is missing")
+    endif()
+    if(NOT IS_ABSOLUTE "${file}" AND NOT file MATCHES "^\\$<")
+        set(file "${CMAKE_CURRENT_SOURCE_DIR}/${file}")
+    endif()
+
+    set(args push)
+    if(arg_MODE)
+        list(APPEND args "-m=${arg_MODE}")
+    endif()
+    if(arg_OWNER)
+        list(APPEND args "-o=${arg_OWNER}")
+    endif()
+    list(APPEND args "${file}" "${arg_DEST}")
+    _serena_boot_disk_command(SERENA_BOOT_DISK_FILES ${args})
+
+    if(arg_DEPENDS)
+        set_property(GLOBAL APPEND PROPERTY SERENA_BOOT_DISK_DEPENDS ${arg_DEPENDS})
+    else()
+        set_property(GLOBAL APPEND PROPERTY SERENA_BOOT_DISK_DEPENDS "${file}")
+    endif()
+endfunction()
+
+
+# Appends one 'diskimage' command to the global property <list>. The commands
+# end up in the boot disk script, where di() runs them.
+function(_serena_boot_disk_command list)
+    set(line "di(")
+    foreach(arg IN LISTS ARGN)
+        string(APPEND line " [==[${arg}]==]")
+    endforeach()
+    string(APPEND line " )")
+    set_property(GLOBAL APPEND PROPERTY ${list} "${line}")
+endfunction()
+
+
+# --------------------------------------------------------------------------
+# serena_add_package(<owner>
+#     [DIR <dir>]               source directory, default: current directory
+#     [FILES <file>...]         only these files (relative to DIR) instead
+#                               of all *.c and *.s files in DIR
+#     [EXCLUDE <file>...]       files (relative to DIR) to leave out
+#     [DEFINES <define>...]     additional C preprocessor defines
+#     [INCLUDES <dir>...]       additional include dirs
+#     [C_OPTIONS <option>...]   additional compiler options
+#     [ASM_OPTIONS <option>...] additional assembler options
+#     [NAME <target name>])     default: <owner>_<DIR>
+#
+# Compiles the sources of a package with the flavor, include dirs, defines
+# and compiler options of <owner> and adds the object files to <owner>. The
+# include dirs are: the public and private include dirs of <owner>, INCLUDES
+# and DIR.
+#
+function(serena_add_package owner)
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "DIR;NAME" "FILES;EXCLUDE;DEFINES;INCLUDES;C_OPTIONS;ASM_OPTIONS")
+
+    if(NOT arg_DIR)
+        set(arg_DIR ".")
+    endif()
+    cmake_path(ABSOLUTE_PATH arg_DIR BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE OUTPUT_VARIABLE dir)
+    string(REGEX REPLACE "/$" "" dir "${dir}")
+    _serena_absolute_paths(arg_INCLUDES)
+
+    if(arg_FILES)
+        list(TRANSFORM arg_FILES PREPEND "${dir}/" OUTPUT_VARIABLE sources)
+    else()
+        # C files first, then assembly files (same order as the old makefiles)
+        file(GLOB c_sources CONFIGURE_DEPENDS "${dir}/*.c")
+        file(GLOB asm_sources CONFIGURE_DEPENDS "${dir}/*.s")
+        set(sources ${c_sources} ${asm_sources})
+    endif()
+    foreach(file IN LISTS arg_EXCLUDE)
+        list(REMOVE_ITEM sources "${dir}/${file}")
+    endforeach()
+
+    if(NOT sources)
+        message(WARNING "${owner}: package '${arg_DIR}' has no sources")
+        return()
+    endif()
+
+    if(NOT arg_NAME)
+        file(RELATIVE_PATH rel_dir "${CMAKE_CURRENT_SOURCE_DIR}" "${dir}")
+        if(rel_dir STREQUAL "")
+            set(rel_dir "main")
+        endif()
+        string(MAKE_C_IDENTIFIER "${owner}_${rel_dir}" arg_NAME)
+    endif()
+
+    get_target_property(flavor ${owner} SERENA_FLAVOR)
+    get_target_property(public_includes ${owner} SERENA_PUBLIC_INCLUDES)
+    get_target_property(private_includes ${owner} SERENA_PRIVATE_INCLUDES)
+    get_target_property(owner_defines ${owner} SERENA_DEFINES)
+    get_target_property(owner_c_options ${owner} SERENA_C_OPTIONS)
+    get_target_property(link ${owner} SERENA_LINK)
+
+    foreach(var public_includes private_includes owner_defines owner_c_options link)
+        if("${${var}}" MATCHES "-NOTFOUND$")
+            set(${var} "")
+        endif()
+    endforeach()
+
+    set(defines ${owner_defines} ${arg_DEFINES})
+    set(c_options ${owner_c_options} ${arg_C_OPTIONS})
+
+    add_library(${arg_NAME} OBJECT ${sources})
+    serena_apply_flavor(${arg_NAME} ${flavor})
+    target_include_directories(${arg_NAME} PRIVATE
+        ${public_includes}
+        ${arg_INCLUDES}
+        ${private_includes}
+        "${dir}"
+    )
+    if(defines)
+        target_compile_definitions(${arg_NAME} PRIVATE "$<$<COMPILE_LANGUAGE:C>:${defines}>")
+    endif()
+    if(c_options)
+        target_compile_options(${arg_NAME} PRIVATE "$<$<COMPILE_LANGUAGE:C>:${c_options}>")
+    endif()
+    if(arg_ASM_OPTIONS)
+        target_compile_options(${arg_NAME} PRIVATE "$<$<COMPILE_LANGUAGE:VASM>:${arg_ASM_OPTIONS}>")
+    endif()
+    if(link)
+        # Only for the include dirs of the libraries
+        target_link_libraries(${arg_NAME} PRIVATE ${link})
+    endif()
+
+    target_sources(${owner} PRIVATE $<TARGET_OBJECTS:${arg_NAME}>)
+    set_property(TARGET ${owner} APPEND PROPERTY SERENA_CLEAN_FILES "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/${arg_NAME}.dir")
+endfunction()

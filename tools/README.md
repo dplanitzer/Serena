@@ -39,6 +39,8 @@ libtool create path/to/libc.a a.o b.o c.o ...
 
 Where the first argument after the "create" keyword is the path and name of the static library that should be created and where the rest of the argument line is a list of object code files that go into the static library.
 
+The `create` and `add` commands also accept the option `-F <file>` (or `--files=<file>`). The option may appear before the library path or anywhere in the list of object files. Libtool then reads additional object file paths from the given file. The paths in the file are separated by whitespace and a path that contains spaces may be enclosed in double quotes. This is useful if the list of object files is too long for the command line and it is used by the CMake build on Windows.
+
 Use the following command to list the contents of an existing static library:
 
 ```

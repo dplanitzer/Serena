@@ -60,12 +60,16 @@
             	"type": "shell",
             	"command": "",
             	"args": [
-                	"make",
-                	"all",
-                	"-s",
-	                "-R",
-    	            "--directory=${workspaceFolder}/../"
-        	    ],
+					"cmake",
+					"--build",
+					"--preset",
+					"release",
+					"--target",
+					"all"
+				],
+				"options": {
+					"cwd": "${workspaceFolder}/../"
+				},
             	"group":  {
                 	"kind": "build",
 	                "isDefault": false
@@ -81,12 +85,16 @@
             	"type": "shell",
 	            "command": "",
     	        "args": [
-        	        "make",
-            	    "build-rom",
-                	"-s",
-	                "-R",
-    	            "--directory=${workspaceFolder}/../"
-	            ],
+					"cmake",
+					"--build",
+					"--preset",
+					"release",
+					"--target",
+					"build-rom"
+				],
+				"options": {
+					"cwd": "${workspaceFolder}/../"
+				},
     	        "group":  {
         	        "kind": "build",
             	    "isDefault": false
@@ -102,12 +110,16 @@
 	            "type": "shell",
     	        "command": "",
         	    "args": [
-            	    "make",
-                	"build-boot-dmg",
-	                "-s",
-    	            "-R",
-        	        "--directory=${workspaceFolder}/../"
-	            ],
+					"cmake",
+					"--build",
+					"--preset",
+					"release",
+					"--target",
+					"build-boot-dmg"
+				],
+				"options": {
+					"cwd": "${workspaceFolder}/../"
+				},
     	        "group":  {
         	        "kind": "build",
             	    "isDefault": false
@@ -123,12 +135,16 @@
 	            "type": "shell",
     	        "command": "",
         	    "args": [
-            	    "make",
-                	"build-sdk",
-	                "-s",
-    	            "-R",
-        	        "--directory=${workspaceFolder}/../"
-	            ],
+					"cmake",
+					"--build",
+					"--preset",
+					"release",
+					"--target",
+					"build-sdk"
+				],
+				"options": {
+					"cwd": "${workspaceFolder}/../"
+				},
     	        "group":  {
         	        "kind": "build",
             	    "isDefault": false
@@ -144,12 +160,16 @@
 	            "type": "shell",
     	        "command": "",
         	    "args": [
-	                "make",
-    	            "clean",
-        	        "-s",
-            	    "-R",
-                	"--directory=${workspaceFolder}/../"
-	            ],
+					"cmake",
+					"--build",
+					"--preset",
+					"release",
+					"--target",
+					"clean"
+				],
+				"options": {
+					"cwd": "${workspaceFolder}/../"
+				},
     	        "group":  {
         	        "kind": "build",
             	    "isDefault": false
@@ -165,12 +185,16 @@
         	    "type": "shell",
 	            "command": "",
     	        "args": [
-        	        "make",
-	                "clean-rom",
-    	            "-s",
-        	        "-R",
-            	    "--directory=${workspaceFolder}/../"
-	            ],
+					"cmake",
+					"--build",
+					"--preset",
+					"release",
+					"--target",
+					"clean-rom"
+				],
+				"options": {
+					"cwd": "${workspaceFolder}/../"
+				},
     	        "group":  {
         	        "kind": "build",
             	    "isDefault": false
@@ -186,12 +210,16 @@
 	            "type": "shell",
     	        "command": "",
         	    "args": [
-            	    "make",
-	                "clean-boot-disk",
-    	            "-s",
-        	        "-R",
-            	    "--directory=${workspaceFolder}/../"
-	            ],
+					"cmake",
+					"--build",
+					"--preset",
+					"release",
+					"--target",
+					"clean-boot-disk"
+				],
+				"options": {
+					"cwd": "${workspaceFolder}/../"
+				},
     	        "group":  {
         	        "kind": "build",
             	    "isDefault": false
@@ -207,12 +235,16 @@
     	        "type": "shell",
         	    "command": "",
             	"args": [
-	                "make",
-    	            "clean-libc",
-        	        "-s",
-            	    "-R",
-	                "--directory=${workspaceFolder}/../"
-    	        ],
+					"cmake",
+					"--build",
+					"--preset",
+					"release",
+					"--target",
+					"clean-libc"
+				],
+				"options": {
+					"cwd": "${workspaceFolder}/../"
+				},
         	    "group":  {
             	    "kind": "build",
                 	"isDefault": false
@@ -228,12 +260,16 @@
     	        "type": "shell",
         	    "command": "",
             	"args": [
-	                "make",
-    	            "clean-libm",
-        	        "-s",
-            	    "-R",
-	                "--directory=${workspaceFolder}/../"
-    	        ],
+					"cmake",
+					"--build",
+					"--preset",
+					"release",
+					"--target",
+					"clean-libm"
+				],
+				"options": {
+					"cwd": "${workspaceFolder}/../"
+				},
         	    "group":  {
             	    "kind": "build",
                 	"isDefault": false
@@ -249,12 +285,16 @@
         	    "type": "shell",
             	"command": "",
 	            "args": [
-    	            "make",
-        	        "clean-libdispatch",
-            	    "-s",
-	                "-R",
-    	            "--directory=${workspaceFolder}/../"
-	            ],
+					"cmake",
+					"--build",
+					"--preset",
+					"release",
+					"--target",
+					"clean-libdispatch"
+				],
+				"options": {
+					"cwd": "${workspaceFolder}/../"
+				},
     	        "group":  {
         	        "kind": "build",
             	    "isDefault": false
@@ -270,12 +310,16 @@
         	    "type": "shell",
             	"command": "",
 	            "args": [
-    	            "make",
-        	        "clean-sh",
-	                "-s",
-    	            "-R",
-	                "--directory=${workspaceFolder}/../"
-	            ],
+					"cmake",
+					"--build",
+					"--preset",
+					"release",
+					"--target",
+					"clean-shell"
+				],
+				"options": {
+					"cwd": "${workspaceFolder}/../"
+				},
     	        "group":  {
         	        "kind": "build",
             	    "isDefault": false
@@ -291,12 +335,16 @@
         	    "type": "shell",
             	"command": "",
 	            "args": [
-    	            "make",
-        	        "clean-sdk",
-	                "-s",
-    	            "-R",
-	                "--directory=${workspaceFolder}/../"
-	            ],
+					"cmake",
+					"--build",
+					"--preset",
+					"release",
+					"--target",
+					"clean-sdk"
+				],
+				"options": {
+					"cwd": "${workspaceFolder}/../"
+				},
     	        "group":  {
         	        "kind": "build",
             	    "isDefault": false

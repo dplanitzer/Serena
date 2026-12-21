@@ -17,7 +17,7 @@
 #include <clap.h>
 
 
-// makerom is built together with the other host tools by tools/Makefile.
+// makerom is built together with the other host tools by tools/CMakeLists.txt.
 // See tools/README.md.
 
 

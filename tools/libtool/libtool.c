@@ -7,6 +7,7 @@
 //
 
 #include "ar.h"
+#include <ctype.h>
 #include <errno.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -20,7 +21,7 @@
 #endif
 
 
-// libtool is built together with the other host tools by tools/Makefile.
+// libtool is built together with the other host tools by tools/CMakeLists.txt.
 // See tools/README.md.
 
 
@@ -43,6 +44,157 @@ void fatal(const char* fmt, ...)
     va_start(ap, fmt);
     vfatal(fmt, ap);
     va_end(ap);
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// Object file lists
+////////////////////////////////////////////////////////////////////////////////
+
+typedef struct PathList {
+    const char**    paths;
+    size_t          count;
+    size_t          capacity;
+} PathList;
+
+static void PathList_Append(PathList* pList, const char* path)
+{
+    if (pList->count == pList->capacity) {
+        const size_t newCapacity = (pList->capacity > 0) ? pList->capacity * 2 : 64;
+        const char** newPaths = realloc(pList->paths, newCapacity * sizeof(const char*));
+
+        if (newPaths == NULL) {
+            fatal("out of memory");
+            // NOT REACHED
+        }
+        pList->paths = newPaths;
+        pList->capacity = newCapacity;
+    }
+
+    pList->paths[pList->count++] = path;
+}
+
+// Reads the object file paths stored in the file at 'listPath' and appends them
+// to 'pList'. The paths are separated by whitespace (spaces, tabs or line
+// breaks). A path that contains whitespace may be enclosed in double quotes.
+// This is the format of the response files that build systems like CMake/Ninja
+// generate when a command line would get too long. The path strings stay valid
+// until the process exits.
+static void PathList_AppendFromFile(PathList* pList, const char* listPath)
+{
+    FILE* s = fopen(listPath, "rb");
+    size_t size = 0;
+    size_t capacity = 4096;
+    char* buf = malloc(capacity);
+
+    if (s == NULL) {
+        fatal("Unable to open '%s': %s", listPath, strerror(errno));
+        // NOT REACHED
+    }
+    if (buf == NULL) {
+        fatal("out of memory");
+        // NOT REACHED
+    }
+
+    // Read the whole file and NUL terminate it
+    for (;;) {
+        if (size + 1 >= capacity) {
+            char* newBuf = realloc(buf, capacity * 2);
+
+            if (newBuf == NULL) {
+                fatal("out of memory");
+                // NOT REACHED
+            }
+            buf = newBuf;
+            capacity *= 2;
+        }
+
+        const size_t nRead = fread(&buf[size], 1, capacity - size - 1, s);
+        if (nRead == 0) {
+            break;
+        }
+        size += nRead;
+    }
+    if (ferror(s)) {
+        fatal("Unable to read '%s': %s", listPath, strerror(errno));
+        // NOT REACHED
+    }
+    fclose(s);
+    buf[size] = '\0';
+
+
+    // Split the file contents into paths
+    char* p = buf;
+
+    for (;;) {
+        char* path;
+
+        while (*p != '\0' && isspace((unsigned char)*p)) {
+            p++;
+        }
+        if (*p == '\0') {
+            break;
+        }
+
+        if (*p == '"') {
+            path = ++p;
+            while (*p != '\0' && *p != '"') {
+                p++;
+            }
+            if (*p == '\0') {
+                fatal("%s: missing closing '\"'", listPath);
+                // NOT REACHED
+            }
+        }
+        else {
+            path = p;
+            while (*p != '\0' && !isspace((unsigned char)*p)) {
+                p++;
+            }
+        }
+
+        const bool isAtEnd = (*p == '\0');
+        *p = '\0';
+        PathList_Append(pList, path);
+
+        if (isAtEnd) {
+            break;
+        }
+        p++;
+    }
+}
+
+// Returns the object file paths from the command line followed by the paths
+// from the object list file, if one was specified with -F. A '-F <file>' pair
+// may also appear in the list of object file paths (clap stops interpreting
+// options once the variable argument list has started). CMake/Ninja place
+// the pair there. Fails if there are no object file paths at all.
+static PathList get_obj_paths(const char** cmdLinePaths, size_t nCmdLinePaths, const char* listPath)
+{
+    PathList list = {NULL, 0, 0};
+
+    for (size_t i = 0; i < nCmdLinePaths; i++) {
+        if (!strcmp(cmdLinePaths[i], "-F")) {
+            if (i + 1 >= nCmdLinePaths) {
+                fatal("expected a file name after -F");
+                // NOT REACHED
+            }
+            PathList_AppendFromFile(&list, cmdLinePaths[++i]);
+        }
+        else {
+            PathList_Append(&list, cmdLinePaths[i]);
+        }
+    }
+    if (listPath) {
+        PathList_AppendFromFile(&list, listPath);
+    }
+
+    if (list.count == 0) {
+        fatal("expected at least one object file");
+        // NOT REACHED
+    }
+
+    return list;
 }
 
 
@@ -335,6 +487,7 @@ static void cmd_list(const char* libPath)
 static clap_string_array_t paths = {NULL, 0};
 static const char* cmd_id = "";
 static bool use_original_mtime = false;
+static const char* obj_list_path = NULL;
 
 CLAP_DECL(params,
     CLAP_VERSION("1.0"),
@@ -342,8 +495,10 @@ CLAP_DECL(params,
     CLAP_USAGE("libtool <command> ..."),
 
     CLAP_REQUIRED_COMMAND("create", &cmd_id, "<lib_path> <obj_path ...>", "Builds a new static library from a list of object files. Replaces the library file at 'lib_path' if it already exists."),
+        CLAP_STRING('F', "files", &obj_list_path, "Read additional object file paths from the given file. The paths are separated by whitespace and may be enclosed in double quotes"),
         CLAP_VARARG(&paths),
     CLAP_REQUIRED_COMMAND("add", &cmd_id, "<lib_path> <obj_path ...>", "Adds object files to the library file. Replaces a member with the same name as an object file or appends the object file. Creates the library file if it doesn't exist yet."),
+        CLAP_STRING('F', "files", &obj_list_path, "Read additional object file paths from the given file. The paths are separated by whitespace and may be enclosed in double quotes"),
         CLAP_VARARG(&paths),
     CLAP_REQUIRED_COMMAND("remove", &cmd_id, "<lib_path> <obj_path ...>", "Removes object files from the library file. Only the filename of an object file path is used to find the member to remove."),
         CLAP_VARARG(&paths),
@@ -365,18 +520,20 @@ int main(int argc, char* argv[])
     clap_parse(0, params, argc, (const char**)argv);
 
     if (!strcmp("create", cmd_id)) {
-        if (paths.count < 2) {
+        if (paths.count < 1) {
             fatal("expected a library name and at least one object file");
             // not reached
         }
-        cmd_create(paths.strings[0], &paths.strings[1], paths.count - 1, kLongNameFormat_BSD);
+        PathList objPaths = get_obj_paths(&paths.strings[1], paths.count - 1, obj_list_path);
+        cmd_create(paths.strings[0], objPaths.paths, objPaths.count, kLongNameFormat_BSD);
     }
     else if (!strcmp("add", cmd_id)) {
-        if (paths.count < 2) {
+        if (paths.count < 1) {
             fatal("expected a library name and at least one object file");
             // not reached
         }
-        cmd_add(paths.strings[0], &paths.strings[1], paths.count - 1, kLongNameFormat_BSD);
+        PathList objPaths = get_obj_paths(&paths.strings[1], paths.count - 1, obj_list_path);
+        cmd_add(paths.strings[0], objPaths.paths, objPaths.count, kLongNameFormat_BSD);
     }
     else if (!strcmp("remove", cmd_id)) {
         if (paths.count < 2) {
