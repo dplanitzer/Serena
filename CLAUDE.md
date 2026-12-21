@@ -47,7 +47,6 @@ Build targets (`cmake --build --preset release --target <name>`):
 - `clean` (global, also removes the SDK), `clean-<component>` (e.g. `clean-kernel`, `clean-libc`, `clean-shell`), `clean-rom`, `clean-boot-disk`, `clean-sdk`.
 
 Cache options (`cmake --preset release -D<option>=<value>`):
-- `SERENA_BOOT_FROM_ROM=ON` – embed a 256K `smg` boot disk in the ROM instead of booting from floppy (default `OFF`).
 - `SERENA_TOOLS_DIR` – where the host tools are found (default `build/tools`).
 
 Build structure: the root `CMakeLists.txt` adds every component with `add_subdirectory()` and defines the boot disk contents, the boot disk image, the ROM and the SDK. Components are declared with the functions in `cmake/SerenaFunctions.cmake`:

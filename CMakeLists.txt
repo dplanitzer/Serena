@@ -64,19 +64,8 @@ set(SERENA_SDK_DIR "${SERENA_PRODUCT_DIR}/serena-sdk")
 # --------------------------------------------------------------------------
 # Boot Disk
 #
-# OFF: boot from floppy disk (boot_disk.adf)
-# ON:  embed a 256K boot disk (boot_disk.smg) in the ROM
-#
 
-option(SERENA_BOOT_FROM_ROM "Embed the boot disk in the ROM instead of booting from floppy disk" OFF)
-
-if(SERENA_BOOT_FROM_ROM)
-    set(SERENA_BOOT_DISK_FILE "${SERENA_PRODUCT_DIR}/boot_disk.smg")
-    set(SERENA_BOOT_DISK_CREATE_ARGS --size=256k smg)
-else()
-    set(SERENA_BOOT_DISK_FILE "${SERENA_PRODUCT_DIR}/boot_disk.adf")
-    set(SERENA_BOOT_DISK_CREATE_ARGS adf-dd)
-endif()
+set(SERENA_BOOT_DISK_FILE "${SERENA_PRODUCT_DIR}/boot_disk.adf")
 
 # Where serena_add_command(), serena_add_demo() and serena_add_test() put
 # programs on the boot disk
@@ -153,7 +142,6 @@ get_property(_serena_boot_disk_files GLOBAL PROPERTY SERENA_BOOT_DISK_FILES)
 get_property(_serena_boot_disk_depends GLOBAL PROPERTY SERENA_BOOT_DISK_DEPENDS)
 list(JOIN _serena_boot_disk_dirs "\n" _serena_boot_disk_dirs)
 list(JOIN _serena_boot_disk_files "\n" _serena_boot_disk_files)
-list(JOIN SERENA_BOOT_DISK_CREATE_ARGS " " _serena_boot_disk_create_args)
 
 set(SERENA_BOOT_DISK_SCRIPT "${CMAKE_BINARY_DIR}/MakeBootDisk.cmake")
 file(GENERATE OUTPUT "${SERENA_BOOT_DISK_SCRIPT}" CONTENT
@@ -166,7 +154,7 @@ function(di)
     execute_process(COMMAND \"\${DISKIMAGE}\" -d \"\${DISK}\" \${ARGN} COMMAND_ERROR_IS_FATAL ANY)
 endfunction()
 
-di(create --force ${_serena_boot_disk_create_args})
+di(create --force adf-dd)
 di(format sefs --label [==[Serena FD]==])
 
 ${_serena_boot_disk_dirs}
@@ -198,16 +186,10 @@ add_custom_target(clean-boot-disk
 
 set(SERENA_ROM_FILE "${SERENA_PRODUCT_DIR}/Serena.rom")
 
-if(SERENA_BOOT_FROM_ROM)
-    set(_serena_rom_disk "${SERENA_BOOT_DISK_FILE}")
-else()
-    set(_serena_rom_disk "")
-endif()
-
 add_custom_command(
     OUTPUT "${SERENA_ROM_FILE}"
-    COMMAND "${SERENA_MAKEROM}" "${SERENA_ROM_FILE}" "$<TARGET_FILE:kernel>" ${_serena_rom_disk}
-    DEPENDS kernel "$<TARGET_FILE:kernel>" "${SERENA_MAKEROM}" ${_serena_rom_disk}
+    COMMAND "${SERENA_MAKEROM}" "${SERENA_ROM_FILE}" "$<TARGET_FILE:kernel>"
+    DEPENDS kernel "$<TARGET_FILE:kernel>" "${SERENA_MAKEROM}"
     COMMENT "Making ROM"
     VERBATIM
 )
@@ -218,9 +200,6 @@ add_custom_target(clean-rom
     VERBATIM
 )
 add_dependencies(clean-rom clean-kernel)
-if(SERENA_BOOT_FROM_ROM)
-    add_dependencies(clean-rom clean-boot-disk)
-endif()
 
 
 # --------------------------------------------------------------------------
