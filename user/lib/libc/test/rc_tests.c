@@ -16,13 +16,16 @@ void rc_test(int argc, char *argv[])
 
     rc_retain(&rc);
     assert_int_eq(2, rc);
+    assert_int_eq(2, rc_getcount(&rc));
 
     rc_retain(&rc);
     assert_int_eq(3, rc);
+    assert_int_eq(3, rc_getcount(&rc));
 
 
     assert_bool_eq(false, rc_release(&rc));
     assert_int_eq(2, rc);
+    assert_int_eq(2, rc_getcount(&rc));
 
     assert_bool_eq(false, rc_release(&rc));
     assert_int_eq(1, rc);

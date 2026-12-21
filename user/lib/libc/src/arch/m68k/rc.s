@@ -31,6 +31,7 @@ _rc_retain:
 _rc_getcount:
     inline
     cargs getcount_rc_ptr.l
-        move.l  getcount_rc_ptr(sp), d0
+        move.l  getcount_rc_ptr(sp), a0
+        move.l  (a0), d0
         rts
     einline

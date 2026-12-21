@@ -40,7 +40,7 @@ extern int vcpu_attr_setqos(vcpu_attr_t* _Nonnull attr, int qos, int priority);
 
 
 // Acquires a vcpu. 'attr' specifies various attributes and how the vcpu should
-// be acquired. Returns the id of the newly acquired vcpu on success and -1 if
+// be acquired. Returns the newly acquired vcpu on success and NULL if
 // acquisition has failed. Each vcpu has a unique id and may be assigned a group
 // id. Note that you should use the new_vcpu_groupid() function to generate a
 // unique group id to ensure that your group id will not clash with the group
