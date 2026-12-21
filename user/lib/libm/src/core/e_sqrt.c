@@ -89,6 +89,8 @@
 
 #include "math_private.h"
 
+#ifndef __VBCC__
+
 static	const double	one	= 1.0, tiny=1.0e-300;
 
 OLM_DLLEXPORT double
@@ -191,6 +193,8 @@ __ieee754_sqrt(double x)
 #if (LDBL_MANT_DIG == 53)
 openlibm_weak_reference(sqrt, sqrtl);
 #endif
+
+#endif /* __VBCC__: see src/arch/m68k/sqrt.s */
 
 /*
 Other methods  (use floating-point arithmetic)

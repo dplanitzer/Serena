@@ -94,6 +94,7 @@ void fenv_flag_test(int argc, char *argv[])
 void fenv_arith_test(int argc, char *argv[])
 {
     volatile double zero = 0.0;
+    volatile double zero2 = 0.0;    // vbcc folds x / x to 1.0, even if x is volatile
     volatile double big = DBL_MAX;
     volatile double r;
 
@@ -103,7 +104,7 @@ void fenv_arith_test(int argc, char *argv[])
     assert_int_eq(0, fetestexcept(FE_INVALID));
 
     feclearexcept(FE_ALL_EXCEPT);
-    r = zero / zero;
+    r = zero / zero2;
     assert_true(fetestexcept(FE_INVALID) != 0);
     assert_int_eq(0, fetestexcept(FE_DIVBYZERO));
 

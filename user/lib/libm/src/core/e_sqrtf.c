@@ -17,6 +17,8 @@
 
 #include "math_private.h"
 
+#ifndef __VBCC__
+
 static	const float	one	= 1.0, tiny=1.0e-30;
 
 OLM_DLLEXPORT float
@@ -84,3 +86,5 @@ __ieee754_sqrtf(float x)
 	SET_FLOAT_WORD(z,ix);
 	return z;
 }
+
+#endif /* __VBCC__: see src/arch/m68k/sqrt.s */

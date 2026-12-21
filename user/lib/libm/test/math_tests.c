@@ -143,3 +143,21 @@ void m_dremf_test(int argc, char *argv[])
     assert_true(dremf(5.0f, 3.0f) == -1.0f);
     assert_true(dremf(6.0f, 3.0f) == 0.0f);
 }
+
+void m_sqrt_test(int argc, char *argv[])
+{
+    assert_true(sqrt(4.0) == 2.0);
+    assert_true(sqrt(0.0) == 0.0);
+    assert_true(signbit(sqrt(-0.0)));
+    assert_true(fabs(sqrt(2.0) - 1.41421356237309504880) < 1.0e-15);
+    assert_true(isinf(sqrt(INFINITY)));
+    assert_true(isnan(sqrt(-4.0)));
+    assert_true(isnan(sqrt(-INFINITY)));
+    assert_true(isnan(sqrt(NAN)));
+
+    assert_true(sqrtf(9.0f) == 3.0f);
+    assert_true(isnan(sqrtf(-4.0f)));
+
+    assert_true(sqrtl(16.0L) == 4.0L);
+    assert_true(isnan(sqrtl(-4.0L)));
+}

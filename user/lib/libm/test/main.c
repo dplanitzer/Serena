@@ -26,6 +26,7 @@ extern void m_exp2_test(int argc, char *argv[]);
 extern void m_ldexp_test(int argc, char *argv[]);
 extern void m_long_double_test(int argc, char *argv[]);
 extern void m_nexttoward_test(int argc, char *argv[]);
+extern void m_sqrt_test(int argc, char *argv[]);
 extern void m_types_test(int argc, char *argv[]);
 
 
@@ -53,6 +54,7 @@ static const test_t gTests[] = {
     {"ldexp", m_ldexp_test, true},
     {"long_double", m_long_double_test, true},
     {"nexttoward", m_nexttoward_test, true},
+    {"sqrt", m_sqrt_test, true},
     {"types", m_types_test, true},
 
     {"", NULL, false}
