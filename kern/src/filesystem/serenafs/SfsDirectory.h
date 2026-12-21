@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  SfsDirectory.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 2/18/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #ifndef SfsDirectory_h

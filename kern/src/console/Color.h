@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  Color.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 3/24/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #ifndef Color_h

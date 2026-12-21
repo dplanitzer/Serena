@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  _off.h
-//  libc, libsc
-//
-//  Created by Dietmar Planitzer on 2/27/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #ifndef __OFF_H

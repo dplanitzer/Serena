@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  pathcopy_r.c
-//  libc
-//
-//  Created by Dietmar Planitzer on 10/29/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #include <serena/path.h>

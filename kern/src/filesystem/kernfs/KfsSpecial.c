@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  KfsSpecial.c
-//  kernel
-//
-//  Created by Dietmar Planitzer on 8/3/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #include "KfsSpecial.h"

@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  ext/ckdint.h
-//  diskimage
-//
-//  Created by Dietmar Planitzer on 12/14/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #include "../../../../user/lib/libc/h/ext/ckdint.h"

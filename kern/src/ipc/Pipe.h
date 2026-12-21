@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  Pipe.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 7/9/21.
-//  Copyright © 2021 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2021 Dietmar Planitzer
 //
 
 #ifndef Pipe_h

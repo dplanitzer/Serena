@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  serena/filesystem.h
-//  libc
-//
-//  Created by Dietmar Planitzer on 12/15/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #ifndef _SERENA_FILESYSTEM_H

@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  OpStack.h
-//  sh
-//
-//  Created by Dietmar Planitzer on 7/15/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #ifndef OpStack_h

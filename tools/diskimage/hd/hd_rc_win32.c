@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  hd_rc_win32.c
-//  diskimage
-//
-//  Created by Dietmar Planitzer on 12/15/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #if defined(_WIN32) || defined(_WIN64)

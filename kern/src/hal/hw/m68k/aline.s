@@ -1,11 +1,7 @@
+; SPDX-License-Identifier: MIT
 ;
-;  aline.s
-;  kernel
+; Copyright (c) 2026 Dietmar Planitzer
 ;
-;  Created by Dietmar Planitzer on 12/15/26.
-;  Copyright © 2026 Dietmar Planitzer. All rights reserved.
-;
-
 
 ;
 ; Line A exception handler. Implements the atomic operations which user space

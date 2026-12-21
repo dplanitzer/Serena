@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  sefs_init.c
-//  cmd/disk
-//
-//  Created by Dietmar Planitzer on 11/11/23.
-//  Copyright © 2023 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2023 Dietmar Planitzer
 //
 
 #include "sefs_init.h"

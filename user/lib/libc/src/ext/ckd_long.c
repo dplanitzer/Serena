@@ -1,10 +1,8 @@
+// SPDX-License-Identifier: MIT
 //
-//  ckd_long.c
-//  libc, libsc
+// Copyright (c) 2026 Dietmar Planitzer
 //
-//  Created by Dietmar Planitzer on 12/14/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
-//
+
 // The 68k versions are in arch/m68k/ckd_int.s. int and long are both 32 bits
 // wide on the 68k and share the code there
 #if !defined(__M68K__)

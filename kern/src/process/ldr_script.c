@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  ldr_script.c
-//  kernel
-//
-//  Created by Dietmar Planitzer on 4/21/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #include "ldr_script.h"

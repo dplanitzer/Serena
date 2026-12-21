@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  RomDisk.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 2/29/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #ifndef RomDisk_h

@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  kalloc.c
-//  kernel
-//
-//  Created by Dietmar Planitzer on 8/6/23.
-//  Copyright © 2023 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2023 Dietmar Planitzer
 //
 
 #define _LSTA_MEM_DESC_DEFINED 1

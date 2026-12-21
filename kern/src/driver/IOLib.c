@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  IOLib.c
-//  kernel
-//
-//  Created by Dietmar Planitzer on 7/4/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #include "IOLib.h"

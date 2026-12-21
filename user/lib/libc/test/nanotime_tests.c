@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  nanotime_tests.c
-//  C Tests
-//
-//  Created by Dietmar Planitzer on 12/15/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #include <limits.h>

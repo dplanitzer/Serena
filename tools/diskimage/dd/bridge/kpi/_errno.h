@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  kpi/_errno.h
-//  diskimage
-//
-//  Created by Dietmar Planitzer on 1/6/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #ifndef _DI_ERRNO_H

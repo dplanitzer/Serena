@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  AFDDevice.c
-//  kernel
-//
-//  Created by Dietmar Planitzer on 2/12/21.
-//  Copyright © 2021 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2021 Dietmar Planitzer
 //
 
 #include "AFDDevicePriv.h"

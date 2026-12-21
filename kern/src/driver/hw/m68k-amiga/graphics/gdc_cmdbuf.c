@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  gdc_cmdbuf.c
-//  kernel
-//
-//  Created by Dietmar Planitzer on 7/9/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #include "gdc_priv.h"

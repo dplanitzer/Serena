@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  IOPlatformExpert.c
-//  kernel
-//
-//  Created by Dietmar Planitzer on 9/17/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #include "IOPlatformExpert.h"

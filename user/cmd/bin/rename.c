@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  rename.c
-//  cmds
-//
-//  Created by Dietmar Planitzer on 4/22/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #include <clap.h>

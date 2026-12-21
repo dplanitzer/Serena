@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  memcpy.c
-//  libsc
-//
-//  Created by Dietmar Planitzer on 3/14/21.
-//  Copyright © 2021 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2021 Dietmar Planitzer
 //
 
 #include "__string.h"

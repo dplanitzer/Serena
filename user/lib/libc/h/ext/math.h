@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  ext/math.h
-//  libc, libsc
-//
-//  Created by Dietmar Planitzer on 9/6/23.
-//  Copyright © 2023 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2023 Dietmar Planitzer
 //
 
 #ifndef _EXT_MATH_H

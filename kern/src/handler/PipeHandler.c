@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  PipeHandler.c
-//  kernel
-//
-//  Created by Dietmar Planitzer on 3/31/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #include "PipeHandler.h"

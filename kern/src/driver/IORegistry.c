@@ -1,11 +1,7 @@
+// SPDX-License-Identifier: MIT
 //
-//  IORegistry.c
-//  kernel
+// Copyright (c) 2026 Dietmar Planitzer
 //
-//  Created by Dietmar Planitzer on 6/24/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
-//
-
 
 #include "IORegistry.h"
 #include <assert.h>

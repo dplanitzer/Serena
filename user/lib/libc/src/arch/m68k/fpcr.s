@@ -1,9 +1,6 @@
+; SPDX-License-Identifier: MIT
 ;
-;  arch/m68k/fpcr.s
-;  libc
-;
-;  Created by Dietmar Planitzer on 12/14/26.
-;  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+; Copyright (c) 2026 Dietmar Planitzer
 ;
 
 ; Serena runs the FPU with extended (64 bit mantissa) rounding precision. Code

@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  _absdiv.h
-//  libc, libsc
-//
-//  Created by Dietmar Planitzer on 12/26/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #ifndef __ABSDIV_H

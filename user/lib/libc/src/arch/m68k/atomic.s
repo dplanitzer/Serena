@@ -1,9 +1,6 @@
+; SPDX-License-Identifier: MIT
 ;
-;  arch/m68k/atomic.s
-;  libc, libsc
-;
-;  Created by Dietmar Planitzer on 6/25/25.
-;  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+; Copyright (c) 2025 Dietmar Planitzer
 ;
 
     xdef _atomic_flag_test_and_set

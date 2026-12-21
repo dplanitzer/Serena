@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  serena/spinlock.h
-//  libc
-//
-//  Created by Dietmar Planitzer on 6/25/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #ifndef _SERENA_SPINLOCK_H

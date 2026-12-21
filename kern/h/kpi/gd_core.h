@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  kpi/gd_core.h
-//  kpi
-//
-//  Created by Dietmar Planitzer on 2/2/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #ifndef _KPI_GD_CORE_H

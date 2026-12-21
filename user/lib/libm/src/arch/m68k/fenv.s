@@ -1,9 +1,6 @@
+; SPDX-License-Identifier: MIT
 ;
-;  fenv.s
-;  libm
-;
-;  Created by Dietmar Planitzer on 2/18/24.
-;  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+; Copyright (c) 2024 Dietmar Planitzer
 ;
 
     xdef _feclearexcept

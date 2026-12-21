@@ -1,11 +1,7 @@
+; SPDX-License-Identifier: MIT
 ;
-;  __flt64touint64.s
-;  libsc
+; Copyright (c) 2026 Dietmar Planitzer
 ;
-;  Created by Dietmar Planitzer on 5/29/26.
-;  Copyright © 2026 Dietmar Planitzer. All rights reserved.
-;
-
 
     xdef __flt64touint64
 

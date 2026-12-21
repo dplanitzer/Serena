@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  StackAllocator.h
-//  sh
-//
-//  Created by Dietmar Planitzer on 1/21/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #ifndef StackAllocator_h

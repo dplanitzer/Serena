@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  mtx.c
-//  kernel
-//
-//  Created by Dietmar Planitzer on 3/27/21.
-//  Copyright © 2021 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2021 Dietmar Planitzer
 //
 
 #include "mtx.h"

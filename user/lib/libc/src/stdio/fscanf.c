@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  fscanf.c
-//  libc
-//
-//  Created by Dietmar Planitzer on 1/26/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #include <ext/__scn.h>

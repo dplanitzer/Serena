@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  sigset.c
-//  libc
-//
-//  Created by Dietmar Planitzer on 7/1/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #include <errno.h>

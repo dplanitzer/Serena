@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  clock.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 2/11/21.
-//  Copyright © 2021 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2021 Dietmar Planitzer
 //
 
 #ifndef _CLOCK_H

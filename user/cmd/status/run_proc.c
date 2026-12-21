@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  run_proc.c
-//  status
-//
-//  Created by Dietmar Planitzer on 4/15/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #include "run_proc.h"

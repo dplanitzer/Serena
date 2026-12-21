@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  Console.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 2/9/21.
-//  Copyright © 2021 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2021 Dietmar Planitzer
 //
 
 #ifndef Console_h

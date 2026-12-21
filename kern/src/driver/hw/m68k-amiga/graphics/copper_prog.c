@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  copper_prog.c
-//  kernel
-//
-//  Created by Dietmar Planitzer on 8/27/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #include "gdc_priv.h"

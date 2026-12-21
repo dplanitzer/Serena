@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  kpi/syslimits.h
-//  kpi
-//
-//  Created by Dietmar Planitzer on 9/15/23.
-//  Copyright © 2023 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2023 Dietmar Planitzer
 //
 
 #ifndef _KPI_SYSLIMITS_H

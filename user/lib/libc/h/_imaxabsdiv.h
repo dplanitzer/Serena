@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  _imaxabsdiv.h
-//  libc
-//
-//  Created by Dietmar Planitzer on 12/26/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #ifndef __IMAXABSDIV_H

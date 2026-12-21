@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  proc_img.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 4/21/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #ifndef _PROC_IMG_H_

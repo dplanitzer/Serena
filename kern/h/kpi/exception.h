@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  kpi/exception.h
-//  kpi
-//
-//  Created by Dietmar Planitzer on 7/24/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #ifndef _KERN_EXCEPTION_H

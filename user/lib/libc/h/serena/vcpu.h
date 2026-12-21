@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  serena/vcpu.h
-//  libc
-//
-//  Created by Dietmar Planitzer on 6/29/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #ifndef _SERENA_VCPU_H

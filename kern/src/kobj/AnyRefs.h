@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  AnyRefs.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 9/14/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #ifndef AnyRefs_h

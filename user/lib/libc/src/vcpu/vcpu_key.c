@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  vcpu_key.c
-//  libc
-//
-//  Created by Dietmar Planitzer on 6/29/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #include "__vcpu.h"

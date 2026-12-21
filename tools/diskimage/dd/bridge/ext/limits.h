@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  ext/limits.h
-//  diskimage
-//
-//  Created by Dietmar Planitzer on 12/24/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #ifndef _DI_LIMITS_H

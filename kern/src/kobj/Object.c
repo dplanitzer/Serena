@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  Object.c
-//  kernel
-//
-//  Created by Dietmar Planitzer on 11/16/23.
-//  Copyright © 2023 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2023 Dietmar Planitzer
 //
 
 #include "Object.h"

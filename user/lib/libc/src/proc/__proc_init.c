@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  __proc_init.c
-//  libc
-//
-//  Created by Dietmar Planitzer on 4/27/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #include <__stdlib.h>

@@ -1,9 +1,6 @@
+; SPDX-License-Identifier: MIT
 ;
-;  rc_kei.s
-;  libc
-;
-;  Created by Dietmar Planitzer on 7/30/25.
-;  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+; Copyright (c) 2025 Dietmar Planitzer
 ;
 
     include <machine/m68k/kei.i>

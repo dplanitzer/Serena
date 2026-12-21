@@ -1,10 +1,8 @@
+// SPDX-License-Identifier: MIT
 //
-//  ckd_llong.c
-//  libc, libsc
+// Copyright (c) 2026 Dietmar Planitzer
 //
-//  Created by Dietmar Planitzer on 12/14/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
-//
+
 #include "__ckdint.h"
 
 

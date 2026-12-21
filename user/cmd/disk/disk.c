@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  disk.c
-//  cmd/disk
-//
-//  Created by Dietmar Planitzer on 4/16/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #include <clap.h>

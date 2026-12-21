@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  gdc_priv.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 8/25/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #ifndef _GDC_PRIV_H

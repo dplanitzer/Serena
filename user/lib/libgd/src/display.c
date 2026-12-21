@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  display.c
-//  libgd
-//
-//  Created by Dietmar Planitzer on 8/13/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #include <gd/display.h>

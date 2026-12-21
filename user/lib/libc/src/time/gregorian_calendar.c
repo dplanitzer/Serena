@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  gregorian_calendar.c
-//  libc
-//
-//  Created by Dietmar Planitzer on 1/9/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #include "gregorian_calendar.h"

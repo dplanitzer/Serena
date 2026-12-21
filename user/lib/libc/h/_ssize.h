@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  _ssize.h
-//  libc, libsc
-//
-//  Created by Dietmar Planitzer on 3/11/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #ifndef __SSIZE_H

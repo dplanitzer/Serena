@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  Inode.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 11/07/23.
-//  Copyright © 2023 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2023 Dietmar Planitzer
 //
 
 #ifndef Inode_h

@@ -1,10 +1,8 @@
+// SPDX-License-Identifier: MIT
 //
-//  ckd_int.c
-//  libc, libsc
+// Copyright (c) 2026 Dietmar Planitzer
 //
-//  Created by Dietmar Planitzer on 12/14/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
-//
+
 // The 68k versions are in arch/m68k/ckd_int.s
 #if !defined(__M68K__)
 #include "__ckdint.h"

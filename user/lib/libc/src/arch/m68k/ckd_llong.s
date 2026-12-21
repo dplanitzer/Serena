@@ -1,11 +1,7 @@
+; SPDX-License-Identifier: MIT
 ;
-;  ckd_llong.s
-;  libc, libsc
+; Copyright (c) 2026 Dietmar Planitzer
 ;
-;  Created by Dietmar Planitzer on 12/14/26.
-;  Copyright © 2026 Dietmar Planitzer. All rights reserved.
-;
-
 
 ; Checked addition and subtraction for long long. The 64 bit operation is
 ; ADD.L/SUB.L on the low longs followed by ADDX.L/SUBX.L on the high longs.

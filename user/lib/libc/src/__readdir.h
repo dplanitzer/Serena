@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  __readdir.h
-//  libc
-//
-//  Created by Dietmar Planitzer on 4/5/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #ifndef __READDIR_H

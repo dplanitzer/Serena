@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  main.c
-//  systemd
-//
-//  Created by Dietmar Planitzer on 2/6/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #include <errno.h>

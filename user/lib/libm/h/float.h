@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  float.h
-//  libm, libsc
-//
-//  Created by Dietmar Planitzer on 2/13/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #ifndef _FLOAT_H

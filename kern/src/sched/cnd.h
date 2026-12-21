@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  cnd.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 4/7/21.
-//  Copyright © 2021 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2021 Dietmar Planitzer
 //
 
 #ifndef _CND_H

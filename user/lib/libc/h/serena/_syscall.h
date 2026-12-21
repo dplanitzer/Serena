@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  _syscall.h
-//  libc
-//
-//  Created by Dietmar Planitzer on 12/10/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #ifndef __SERENA_SYSCALL_H

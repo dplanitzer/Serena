@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  IOHIDDisplay.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 9/11/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #ifndef IOHIDDisplay_h

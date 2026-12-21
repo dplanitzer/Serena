@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  SfsAllocator.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 12/21/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #ifndef SfsAllocator_h

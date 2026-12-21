@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  mtx_deinit.c
-//  libc
-//
-//  Created by Dietmar Planitzer on 5/9/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #include "__synch.h"

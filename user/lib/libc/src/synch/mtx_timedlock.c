@@ -1,12 +1,9 @@
+// SPDX-License-Identifier: MIT
 //
-//  mtx_timedlock.c
-//  libc
+// Copyright (c) 2026 Dietmar Planitzer
 //
+
 //  Based on: https://www.akkadia.org/drepper/futex.pdf
-// 
-//  Created by Dietmar Planitzer on 5/23/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
-//
 
 #include "__synch.h"
 #include <serena/clock.h>

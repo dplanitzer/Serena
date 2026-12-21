@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  wchar.h
-//  libc
-//
-//  Created by Dietmar Planitzer on 12/7/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #ifndef _WCHAR_H

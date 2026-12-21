@@ -1,9 +1,6 @@
+; SPDX-License-Identifier: MIT
 ;
-;  arch/m68k/strcpy_x.s
-;  libc, libsc
-;
-;  Created by Dietmar Planitzer on 2/28/26.
-;  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+; Copyright (c) 2026 Dietmar Planitzer
 ;
 
     xdef _strcpy_x

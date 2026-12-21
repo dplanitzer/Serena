@@ -1,9 +1,6 @@
+; SPDX-License-Identifier: MIT
 ;
-;  rc.s
-;  kernel
-;
-;  Created by Dietmar Planitzer on 7/30/25.
-;  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+; Copyright (c) 2025 Dietmar Planitzer
 ;
 
     include "cpu.i"

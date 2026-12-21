@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (c) 2024 Dietmar Planitzer
+//
+
 // USA keyboard layout
 // key format:
 // unshifted, shift, alt, shift + alt

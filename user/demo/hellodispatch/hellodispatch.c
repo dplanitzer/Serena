@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  hellodispatch.c
-//  hellodispatch
-//
-//  Created by Dietmar Planitzer on 1/24/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #include <dispatch.h>

@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  qsort.c
-//  libc, libsc
-//
-//  Created by Dietmar Planitzer on 8/21/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #include <_sortsearch.h>

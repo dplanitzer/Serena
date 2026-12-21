@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  dispatch_tests.c
-//  libdispatch tests
-//
-//  Created by Dietmar Planitzer on 5/35/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #include <dispatch.h>

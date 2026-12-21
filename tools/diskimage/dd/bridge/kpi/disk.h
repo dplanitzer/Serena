@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  kpi/disk.h
-//  diskimage
-//
-//  Created by Dietmar Planitzer on 5/15/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #include "../../../../kern/h/kpi/disk.h"

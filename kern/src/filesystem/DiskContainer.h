@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  DiskContainer.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 10/12/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #ifndef DiskContainer_h

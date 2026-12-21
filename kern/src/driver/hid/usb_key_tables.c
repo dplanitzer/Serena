@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  usb_key_tables.c
-//  kernel
-//
-//  Created by Dietmar Planitzer on 1/14/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #include <stdint.h>

@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  serena/exception.h
-//  libc
-//
-//  Created by Dietmar Planitzer on 7/24/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #ifndef _SERENA_EXCEPTION_H

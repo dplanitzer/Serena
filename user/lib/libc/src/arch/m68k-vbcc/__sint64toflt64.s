@@ -1,10 +1,8 @@
+; SPDX-License-Identifier: MIT
 ;
-;  __sint64toflt64.s
-;  libsc
+; Copyright (c) 2026 Dietmar Planitzer
 ;
-;  Created by Dietmar Planitzer on 5/29/26.
-;  Copyright © 2026 Dietmar Planitzer. All rights reserved.
-;
+
 ; Based on: <https://stackoverflow.com/questions/64081675/how-to-convert-64-bit-int-to-float-on-32-bit-powerpc>
 
 

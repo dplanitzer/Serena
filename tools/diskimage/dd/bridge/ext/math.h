@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  ext/math.h
-//  diskimage
-//
-//  Created by Dietmar Planitzer on 5/15/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #if defined(_WIN32) || defined(_WIN64)

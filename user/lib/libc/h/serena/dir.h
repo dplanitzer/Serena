@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  dir.h
-//  libc
-//
-//  Created by Dietmar Planitzer on 2/11/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #ifndef _SERENA_DIR_H

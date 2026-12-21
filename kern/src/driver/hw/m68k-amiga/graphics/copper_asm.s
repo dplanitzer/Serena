@@ -1,9 +1,6 @@
+; SPDX-License-Identifier: MIT
 ;
-;  driver/hw/m68k-amiga/graphics/copper_asm.s
-;  kernel
-;
-;  Created by Dietmar Planitzer on 9/16/25.
-;  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+; Copyright (c) 2025 Dietmar Planitzer
 ;
 
     include <hal/hw/m68k-amiga/chipset.i>

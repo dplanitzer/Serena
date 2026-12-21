@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  vcpu_pool.c
-//  kernel
-//
-//  Created by Dietmar Planitzer on 4/14/21.
-//  Copyright © 2021 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2021 Dietmar Planitzer
 //
 
 #include "vcpu_pool.h"

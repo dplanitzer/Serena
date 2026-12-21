@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  main.c
-//  C Tests
-//
-//  Created by Dietmar Planitzer on 7/9/23.
-//  Copyright © 2023 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2023 Dietmar Planitzer
 //
 
 #include <stdbool.h>

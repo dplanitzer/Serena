@@ -1,11 +1,7 @@
+; SPDX-License-Identifier: MIT
 ;
-;  rc.s
-;  libsc
+; Copyright (c) 2025 Dietmar Planitzer
 ;
-;  Created by Dietmar Planitzer on 7/30/25.
-;  Copyright © 2025 Dietmar Planitzer. All rights reserved.
-;
-
 
     xdef _rc_retain
     xdef _rc_getcount

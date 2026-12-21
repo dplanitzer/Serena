@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  waitqueue.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 6/28/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #ifndef _WAITQUEUE_H

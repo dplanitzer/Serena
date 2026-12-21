@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  readline.c
-//  readline
-//
-//  Created by Dietmar Planitzer on 12/29/23.
-//  Copyright © 2023 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2023 Dietmar Planitzer
 //
 
 #include "__readline.h"

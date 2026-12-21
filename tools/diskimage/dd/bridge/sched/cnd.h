@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  cnd.h
-//  diskimage
-//
-//  Created by Dietmar Planitzer on 3/10/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #ifndef di_ConditionVariable_h

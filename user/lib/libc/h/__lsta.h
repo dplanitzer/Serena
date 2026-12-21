@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  __lsta.h
-//  libc, libsc
-//
-//  Created by Dietmar Planitzer on 2/4/21.
-//  Copyright © 2021 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2021 Dietmar Planitzer
 //
 
 #ifndef __LSTA_H

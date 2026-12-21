@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  FileManager.c
-//  kernel
-//
-//  Created by Dietmar Planitzer on 12/16/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #include "FileManager.h"

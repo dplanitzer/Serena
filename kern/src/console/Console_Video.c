@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  Console_Video.c
-//  kernel
-//
-//  Created by Dietmar Planitzer on 3/27/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #include "ConsolePriv.h"

@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  IOHIDDevice.c
-//  kernel
-//
-//  Created by Dietmar Planitzer on 1/12/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #include "IOHIDDevice.h"

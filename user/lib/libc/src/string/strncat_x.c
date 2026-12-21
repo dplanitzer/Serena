@@ -1,10 +1,8 @@
+// SPDX-License-Identifier: MIT
 //
-//  strncat_x.c
-//  libc, libsc
+// Copyright (c) 2026 Dietmar Planitzer
 //
-//  Created by Dietmar Planitzer on 10/24/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
-//
+
 #include <ext/string.h>
 
 

@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  asserts.c
-//  libgd tests
-//
-//  Created by Dietmar Planitzer on 5/26/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #include <stdarg.h>

@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  hidevent.h
-//  libc
-//
-//  Created by Dietmar Planitzer on 5/31/21.
-//  Copyright © 2021 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2021 Dietmar Planitzer
 //
 
 #ifndef _SERENA_HID_EVENT_H

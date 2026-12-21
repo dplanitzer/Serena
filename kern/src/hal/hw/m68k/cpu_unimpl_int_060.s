@@ -1,11 +1,7 @@
+; SPDX-License-Identifier: MIT
 ;
-;  machine/hw/m68k/cpu_unimpl_int_060.s
-;  kernel
+; Copyright (c) 2026 Dietmar Planitzer
 ;
-;  Created by Dietmar Planitzer on 12/13/26.
-;  Copyright © 2026 Dietmar Planitzer. All rights reserved.
-;
-
 
 ;
 ; MC68060 Unimplemented Integer Instruction exception handler (vector 61).

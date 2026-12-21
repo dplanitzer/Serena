@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  kpi/filesystem.h
-//  kpi
-//
-//  Created by Dietmar Planitzer on 12/15/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #ifndef _KERN_FILESYSTEM_H

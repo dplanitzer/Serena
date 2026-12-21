@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  setjmp.h
-//  libc
-//
-//  Created by Dietmar Planitzer on 8/26/23.
-//  Copyright © 2023 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2023 Dietmar Planitzer
 //
 
 #ifndef _SETJMP_H

@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  _wchar_minmax.h
-//  libc, libsc
-//
-//  Created by Dietmar Planitzer on 12/12/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #ifndef __WCHAR_MINMAX_H

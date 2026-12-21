@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  tmpfile.c
-//  libc
-//
-//  Created by Dietmar Planitzer on 2/7/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #include <stdio.h>

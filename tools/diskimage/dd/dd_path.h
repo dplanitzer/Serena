@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  dd_path.h
-//  diskimage
-//
-//  Created by Dietmar Planitzer on 11/14/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #ifndef DD_PATH_H

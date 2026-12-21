@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  math_tests.c
-//  libm tests
-//
-//  Created by Dietmar Planitzer on 12/14/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #include <float.h>

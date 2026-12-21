@@ -1,9 +1,6 @@
+; SPDX-License-Identifier: MIT
 ;
-;  arch/m68k-vbcc/__moduint64_020.s
-;  libsc
-;
-;  Created by Dietmar Planitzer on 12/30/25.
-;  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+; Copyright (c) 2025 Dietmar Planitzer
 ;
 
     xdef __moduint64_020

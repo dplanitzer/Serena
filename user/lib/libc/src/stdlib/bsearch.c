@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  bsearch.c
-//  libc, libsc
-//
-//  Created by Dietmar Planitzer on 8/23/23.
-//  Copyright © 2023 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2023 Dietmar Planitzer
 //
 
 #include <_sortsearch.h>

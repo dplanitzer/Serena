@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  _mbstate.h
-//  libc
-//
-//  Created by Dietmar Planitzer on 12/7/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #ifndef __MBSTATE_H

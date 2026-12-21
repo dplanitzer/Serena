@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  Geometry.c
-//  kernel
-//
-//  Created by Dietmar Planitzer on 3/5/21.
-//  Copyright © 2021 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2021 Dietmar Planitzer
 //
 
 #include "Geometry.h"

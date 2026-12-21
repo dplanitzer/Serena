@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  fs_setperms.c
-//  libc
-//
-//  Created by Dietmar Planitzer on 5/17/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #include <serena/file.h>

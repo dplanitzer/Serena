@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  __locale_init.c
-//  libc
-//
-//  Created by Dietmar Planitzer on 2/13/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #include "_locale.h"

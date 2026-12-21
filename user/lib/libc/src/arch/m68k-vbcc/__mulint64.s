@@ -1,11 +1,7 @@
+; SPDX-License-Identifier: MIT
 ;
-;  __mulint64.s
-;  libsc
+; Copyright (c) 2021 Dietmar Planitzer
 ;
-;  Created by Dietmar Planitzer on 2/2/21.
-;  Copyright © 2021 Dietmar Planitzer. All rights reserved.
-;
-
 
     xdef __mulint64_020
     xdef __mulint64_060

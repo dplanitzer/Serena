@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  AmiPotgo.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 12/19/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #ifndef AmiPotgo_h

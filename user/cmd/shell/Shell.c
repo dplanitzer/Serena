@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  Shell.c
-//  sh
-//
-//  Created by Dietmar Planitzer on 2/25/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #include "Shell.h"

@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  rwmtx.h
-//  diskimage
-//
-//  Created by Dietmar Planitzer on 4/23/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #ifndef di_rwmtx_h

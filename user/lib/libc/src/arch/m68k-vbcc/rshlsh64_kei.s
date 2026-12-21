@@ -1,11 +1,7 @@
+; SPDX-License-Identifier: MIT
 ;
-;  rshlsh64_kei.s
-;  libc
+; Copyright (c) 2025 Dietmar Planitzer
 ;
-;  Created by Dietmar Planitzer on 12/31/25.
-;  Copyright © 2025 Dietmar Planitzer. All rights reserved.
-;
-
 
     include "__kei.i"
 

@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  FSBlock.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 3/27/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #ifndef FSBlock_h

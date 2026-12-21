@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  kei.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 2/4/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #ifndef kei_h

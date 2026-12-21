@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  pipe_tests.c
-//  C Tests
-//
-//  Created by Dietmar Planitzer on 2/20/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #include <dispatch.h>

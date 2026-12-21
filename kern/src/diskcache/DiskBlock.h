@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  DiskBlock.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 10/30/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #ifndef DiskBlock_h

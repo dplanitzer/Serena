@@ -1,9 +1,6 @@
+; SPDX-License-Identifier: MIT
 ;
-;  arch/m68k/setjmp.s
-;  libc
-;
-;  Created by Dietmar Planitzer on 8/26/23.
-;  Copyright © 2023 Dietmar Planitzer. All rights reserved.
+; Copyright (c) 2023 Dietmar Planitzer
 ;
 
     xdef _setjmp

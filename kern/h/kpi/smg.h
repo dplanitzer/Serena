@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  smg.h
-//  kpi
-//
-//  Created by Dietmar Planitzer on 6/29/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #ifndef _KPI_SMG_H

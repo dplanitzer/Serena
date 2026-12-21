@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  syscalls.c
-//  kernel
-//
-//  Created by Dietmar Planitzer on 7/19/21.
-//  Copyright © 2021 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2021 Dietmar Planitzer
 //
 
 #include "syscalldecls.h"

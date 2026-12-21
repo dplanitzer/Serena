@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  Object.h
-//  diskimage
-//
-//  Created by Dietmar Planitzer on 3/12/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #include "../../../../kern/src/kobj/Object.h"

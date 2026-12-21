@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  perm_check.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 1/11/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #ifndef PERM_CHECK_H_

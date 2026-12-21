@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  clap.h
-//  libclap
-//
-//  Created by Dietmar Planitzer on 5/27/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #ifndef _CLAP_H

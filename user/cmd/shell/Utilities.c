@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  Utilities.c
-//  sh
-//
-//  Created by Dietmar Planitzer on 5/20/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #include "Utilities.h"

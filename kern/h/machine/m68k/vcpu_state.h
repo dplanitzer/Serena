@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  machine/m68k/vcpu_state.h
-//  kpi
-//
-//  Created by Dietmar Planitzer on 12/24/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #ifndef _MACHINE_M68K_VCPU_STATE_H

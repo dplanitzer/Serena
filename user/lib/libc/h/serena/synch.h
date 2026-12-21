@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  serena/synch.h
-//  libc
-//
-//  Created by Dietmar Planitzer on 5/8/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #ifndef _SERENA_SYNCH_H

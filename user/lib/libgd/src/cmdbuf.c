@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  cmdbuf.c
-//  libgd
-//
-//  Created by Dietmar Planitzer on 8/14/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #include "gd_priv.h"

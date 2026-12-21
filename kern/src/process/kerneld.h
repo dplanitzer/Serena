@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  kerneld.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 7/12/23.
-//  Copyright © 2023 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2023 Dietmar Planitzer
 //
 
 #ifndef _KERNELD_H_

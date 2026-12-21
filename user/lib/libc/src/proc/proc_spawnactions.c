@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  proc_spawnactions.c
-//  libc
-//
-//  Created by Dietmar Planitzer on 4/26/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #include <errno.h>

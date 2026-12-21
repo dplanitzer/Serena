@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  IODiskCommand.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 3/28/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #ifndef IODiskCommand_h

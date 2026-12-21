@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  Handler.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 10/23/23.
-//  Copyright © 2023 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2023 Dietmar Planitzer
 //
 
 #ifndef Handler_h

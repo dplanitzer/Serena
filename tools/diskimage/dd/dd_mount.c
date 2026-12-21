@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  FSManager.c
-//  diskimage
-//
-//  Created by Dietmar Planitzer on 3/7/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #include "dd.h"

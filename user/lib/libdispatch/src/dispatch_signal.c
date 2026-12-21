@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  dispatch_signal.c
-//  libdispatch
-//
-//  Created by Dietmar Planitzer on 9/21/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #include "dispatch_priv.h"

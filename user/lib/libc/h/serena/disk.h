@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  serena/disk.h
-//  libc
-//
-//  Created by Dietmar Planitzer on 10/10/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #ifndef _SERENA_DISK_H

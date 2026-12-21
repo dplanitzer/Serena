@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  kern/signal.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 5/03/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #ifndef _KERN_SIGNAL_H

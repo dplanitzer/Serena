@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  dispatch_timer.c
-//  libdispatch
-//
-//  Created by Dietmar Planitzer on 7/10/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #include "dispatch_priv.h"

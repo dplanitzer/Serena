@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  SfsFile.c
-//  kernel
-//
-//  Created by Dietmar Planitzer on 2/17/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #include "SfsFile.h"

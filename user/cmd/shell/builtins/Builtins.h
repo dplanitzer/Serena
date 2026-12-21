@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  Builtins.h
-//  sh
-//
-//  Created by Dietmar Planitzer on 7/9/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #ifndef Builtins_h

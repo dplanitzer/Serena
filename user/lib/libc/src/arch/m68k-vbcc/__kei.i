@@ -1,11 +1,7 @@
+; SPDX-License-Identifier: MIT
 ;
-;  __kei.i
-;  libc
+; Copyright (c) 2026 Dietmar Planitzer
 ;
-;  Created by Dietmar Planitzer on 12/13/26.
-;  Copyright © 2026 Dietmar Planitzer. All rights reserved.
-;
-
 
         ifnd KEI_I_LIBC
 KEI_I_LIBC  set 1

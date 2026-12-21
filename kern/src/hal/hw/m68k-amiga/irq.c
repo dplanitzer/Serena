@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  driver/hw/m68k-amiga/irq.c
-//  kernel
-//
-//  Created by Dietmar Planitzer on 8/12/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #include <assert.h>

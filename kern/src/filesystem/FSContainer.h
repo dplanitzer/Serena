@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  FSContainer.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 10/12/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #ifndef FSContainer_h

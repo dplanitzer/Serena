@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  kern/sigset.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 9/22/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #ifndef _KERN_SIGSET_H

@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  Value.h
-//  sh
-//
-//  Created by Dietmar Planitzer on 7/5/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #ifndef Value_h

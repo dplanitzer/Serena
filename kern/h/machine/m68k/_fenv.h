@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  machine/m68k/_fenv.h
-//  kpi
-//
-//  Created by Dietmar Planitzer on 2/13/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #ifndef _MACHINE_M68K_FENV_H

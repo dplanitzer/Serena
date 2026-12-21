@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  makerom.c
-//  makerom
-//
-//  Created by Dietmar Planitzer on 2/15/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #include <assert.h>

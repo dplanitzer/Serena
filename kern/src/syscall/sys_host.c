@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  sys_host.c
-//  kernel
-//
-//  Created by Dietmar Planitzer on 3/30/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #include "syscalldecls.h"

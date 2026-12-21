@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  Console_VT52.c
-//  kernel
-//
-//  Created by Dietmar Planitzer on 1/7/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #include "ConsolePriv.h"

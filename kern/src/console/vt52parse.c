@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  vt52parse.c
-//  kernel
-//
-//  Created by Dietmar Planitzer on 1/6/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #include "vt52parse.h"

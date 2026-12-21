@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  __digits.c
-//  libc, libsc
-//
-//  Created by Dietmar Planitzer on 3/5/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 const char* const __g_digits_16_uc = "0123456789ABCDEF";

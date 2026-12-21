@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  ResolvedPath.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 11/28/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #ifndef ResolvedPath_h

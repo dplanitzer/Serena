@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  ZorroBus.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 10/13/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #ifndef ZorroBus_h

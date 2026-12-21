@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  AmiMouse.c
-//  kernel
-//
-//  Created by Dietmar Planitzer on 5/25/21.
-//  Copyright © 2021 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2021 Dietmar Planitzer
 //
 
 #include "AmiMouse.h"

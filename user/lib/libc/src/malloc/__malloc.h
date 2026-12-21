@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  __malloc.h
-//  libc
-//
-//  Created by Dietmar Planitzer on 8/21/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #ifndef __MALLOC_H

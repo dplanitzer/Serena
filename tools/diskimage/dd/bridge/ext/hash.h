@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  ext/hash.h
-//  diskimage
-//
-//  Created by Dietmar Planitzer on 12/25/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #include "../../../../user/lib/libc/h/ext/hash.h"

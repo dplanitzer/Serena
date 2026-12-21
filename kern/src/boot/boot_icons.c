@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  boot_icons.c
-//  kernel
-//
-//  Created by Dietmar Planitzer on 2/9/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #include "boot_screen.h"

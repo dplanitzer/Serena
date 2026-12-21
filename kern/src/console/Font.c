@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  Font.c
-//  kernel
-//
-//  Created by Dietmar Planitzer on 5/31/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #include "Font.h"

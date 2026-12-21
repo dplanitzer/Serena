@@ -1,11 +1,8 @@
+// SPDX-License-Identifier: MIT
 //
-//  arch/m68k/_divmod64.c
-//  libsc
+// Copyright (c) 2021 Dietmar Planitzer
 //
-//  Created by Dietmar Planitzer on 2/2/21.
-//  Copyright © 2021 Dietmar Planitzer. All rights reserved.
-//
-//
+
 // divmnu() are taken from the book Hacker's Delight, 2nd Edition by Henry S Warren, Jr.
 //
 // The reference code from the book can be found at:

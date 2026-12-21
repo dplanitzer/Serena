@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  Errors.c
-//  sh
-//
-//  Created by Dietmar Planitzer on 7/7/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #include "Errors.h"

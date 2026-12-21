@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  DiskCache.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 11/6/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #ifndef DiskCache_h

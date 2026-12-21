@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  kdispatch_priv.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 7/10/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #ifndef _KDISPATCH_PRIV_H

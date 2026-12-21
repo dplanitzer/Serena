@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  ConstantsPool.h
-//  sh
-//
-//  Created by Dietmar Planitzer on 7/22/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #ifndef ConstantsPool_h

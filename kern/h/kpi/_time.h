@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  _time.h
-//  libc, libsc
-//
-//  Created by Dietmar Planitzer on 2/5/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #ifndef __KPI_TIME_H

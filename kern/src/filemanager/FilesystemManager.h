@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  FilesystemManager.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 12/12/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #ifndef FilesystemManager_h

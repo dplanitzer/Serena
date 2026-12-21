@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  KernFSPriv.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 12/3/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #ifndef KernFSPriv_h

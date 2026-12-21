@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  PathComponent.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 1/14/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #ifndef PathComponent_h

@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  __fmt.h
-//  libc, libsc
-//
-//  Created by Dietmar Planitzer on 1/23/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #ifndef __EXT_FMT_H

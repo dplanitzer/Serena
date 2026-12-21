@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  save.c
-//  sh
-//
-//  Created by Dietmar Planitzer on 8/5/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #include "Interpreter.h"

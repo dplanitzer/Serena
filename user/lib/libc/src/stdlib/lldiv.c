@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  lldiv.c
-//  libc, libsc
-//
-//  Created by Dietmar Planitzer on 12/30/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #include <__crt.h>

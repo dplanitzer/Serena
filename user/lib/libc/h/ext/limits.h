@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  ext/limits.h
-//  libc, libsc
-//
-//  Created by Dietmar Planitzer on 2/2/21.
-//  Copyright © 2021 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2021 Dietmar Planitzer
 //
 
 #ifndef _EXT_LIMITS_H

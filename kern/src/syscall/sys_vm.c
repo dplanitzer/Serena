@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  sys_vm.c
-//  kernel
-//
-//  Created by Dietmar Planitzer on 7/5/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #include "syscalldecls.h"

@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  ext/nanotime.c
-//  libc, libsc
-//
-//  Created by Dietmar Planitzer on 2/12/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #include <ext/nanotime.h>

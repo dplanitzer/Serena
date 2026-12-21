@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  vline.c
-//  libflowterm
-//
-//  Created by Dietmar Planitzer on 9/4/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #include "__flowterm.h"

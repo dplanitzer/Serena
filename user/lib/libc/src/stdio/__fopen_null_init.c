@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  __fopen_null_init.c
-//  libc
-//
-//  Created by Dietmar Planitzer on 1/31/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #include "__stdio.h"

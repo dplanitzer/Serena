@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  kern/kalloc.h
-//  diskimage
-//
-//  Created by Dietmar Planitzer on 8/6/23.
-//  Copyright © 2023 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2023 Dietmar Planitzer
 //
 
 #ifndef _KERN_KALLOC_H

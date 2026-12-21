@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  fd_flags.c
-//  libc
-//
-//  Created by Dietmar Planitzer on 4/11/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #include <serena/fd.h>

@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  __strtou64.c
-//  libc, libsc
-//
-//  Created by Dietmar Planitzer on 1/1/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #include <__itoa.h>

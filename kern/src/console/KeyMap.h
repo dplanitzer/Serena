@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  KeyMap.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 9/8/23.
-//  Copyright © 2023 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2023 Dietmar Planitzer
 //
 
 #ifndef KeyMap_h

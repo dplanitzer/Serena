@@ -1,12 +1,9 @@
+// SPDX-License-Identifier: MIT
 //
-//  cnd_timedwait.c
-//  libc
+// Copyright (c) 2026 Dietmar Planitzer
 //
+
 //  Based on: https://locklessinc.com/articles/mutex_cv_futex/
-//
-//  Created by Dietmar Planitzer on 5/9/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
-//
 
 #include "__synch.h"
 #include <stddef.h>

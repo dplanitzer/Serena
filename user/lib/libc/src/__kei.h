@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  __kei.h
-//  libc
-//
-//  Created by Dietmar Planitzer on 12/30/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #ifndef ___KEI_H

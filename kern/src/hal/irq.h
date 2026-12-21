@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  irq.h
-//  Kernel
-//
-//  Created by Dietmar Planitzer on 8/12/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #ifndef _IRQ_H

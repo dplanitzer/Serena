@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  excpt_sethandler.c
-//  libc
-//
-//  Created by Dietmar Planitzer on 7/24/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #include <serena/exception.h>

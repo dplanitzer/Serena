@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  touch.c
-//  cmds
-//
-//  Created by Dietmar Planitzer on 5/19/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #include <clap.h>

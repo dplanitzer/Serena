@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  woa_wakeup.c
-//  libc
-//
-//  Created by Dietmar Planitzer on 5/8/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #include <serena/synch.h>

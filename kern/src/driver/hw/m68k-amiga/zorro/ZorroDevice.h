@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  ZorroDevice.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 1/18/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #ifndef ZorroDevice_h

@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  cpu_info.c
-//  libc
-//
-//  Created by Dietmar Planitzer on 5/24/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #include <serena/host.h>

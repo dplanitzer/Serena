@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  Any.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 4/12/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #ifndef Any_h

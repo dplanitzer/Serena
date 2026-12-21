@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  machine/hw/m68k/cpu.c
-//  kernel
-//
-//  Created by Dietmar Planitzer on 7/9/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #include <hal/cpu.h>

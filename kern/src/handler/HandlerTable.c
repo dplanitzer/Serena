@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  HandlerTable.c
-//  kernel
-//
-//  Created by Dietmar Planitzer on 4/12/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #include "HandlerTable.h"

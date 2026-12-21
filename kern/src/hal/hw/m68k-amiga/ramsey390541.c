@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  ramsey390541.c
-//  kernel
-//
-//  Created by Dietmar Planitzer on 7/31/23.
-//  Copyright © 2023 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2023 Dietmar Planitzer
 //
 
 #include "ramsey390541.h"

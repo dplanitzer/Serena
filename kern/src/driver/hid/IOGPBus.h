@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  IOGPBus.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 1/13/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #ifndef IOGPBus_h

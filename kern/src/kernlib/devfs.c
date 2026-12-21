@@ -1,11 +1,7 @@
+// SPDX-License-Identifier: MIT
 //
-//  devfs.c
-//  kernel
+// Copyright (c) 2024 Dietmar Planitzer
 //
-//  Created by Dietmar Planitzer on 9/11/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
-//
-
 
 #include <kern/devfs.h>
 #include <string.h>

@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  rwmtx.c
-//  kernel
-//
-//  Created by Dietmar Planitzer on 4/21/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #include "rwmtx.h"

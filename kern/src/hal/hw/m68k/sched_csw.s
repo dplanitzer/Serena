@@ -1,9 +1,6 @@
+; SPDX-License-Identifier: MIT
 ;
-;  sched_csw.s
-;  kernel
-;
-;  Created by Dietmar Planitzer on 2/23/21.
-;  Copyright © 2021 Dietmar Planitzer. All rights reserved.
+; Copyright (c) 2021 Dietmar Planitzer
 ;
 
     include "cpu.i

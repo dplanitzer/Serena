@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  PseudoHandler.c
-//  kernel
-//
-//  Created by Dietmar Planitzer on 6/23/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #include "PseudoHandler.h"

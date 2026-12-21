@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  SerenaFS.c
-//  kernel
-//
-//  Created by Dietmar Planitzer on 11/11/23.
-//  Copyright © 2023 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2023 Dietmar Planitzer
 //
 
 #include "SerenaFSPriv.h"

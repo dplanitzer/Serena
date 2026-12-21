@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  strtobuf.c
-//  kernel
-//
-//  Created by Dietmar Planitzer on 5/28/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #include <kern/kernlib.h>

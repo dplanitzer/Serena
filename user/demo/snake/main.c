@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  main.c
-//  snake
-//
-//  Created by Dietmar Planitzer on 3/13/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 //

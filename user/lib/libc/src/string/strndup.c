@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  strndup.c
-//  libc
-//
-//  Created by Dietmar Planitzer on 8/23/23.
-//  Copyright © 2023 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2023 Dietmar Planitzer
 //
 
 #define __STDC_WANT_LIB_EXT1__ 1

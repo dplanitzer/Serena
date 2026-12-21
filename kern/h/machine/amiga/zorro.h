@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  machine/amiga/zorro.h
-//  kpi
-//
-//  Created by Dietmar Planitzer on 1/18/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #ifndef _MAC_AMIGA_ZORRO_H

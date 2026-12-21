@@ -1,11 +1,7 @@
+; SPDX-License-Identifier: MIT
 ;
-;  intflt_kei.s
-;  libc
+; Copyright (c) 2026 Dietmar Planitzer
 ;
-;  Created by Dietmar Planitzer on 5/29/26.
-;  Copyright © 2026 Dietmar Planitzer. All rights reserved.
-;
-
 
     include "__kei.i"
 

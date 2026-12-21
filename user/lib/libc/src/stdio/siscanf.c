@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  siscanf.c
-//  libc
-//
-//  Created by Dietmar Planitzer on 3/1/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #include <ext/__scn.h>

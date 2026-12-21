@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  video_conf.c
-//  kernel
-//
-//  Created by Dietmar Planitzer on 9/2/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #include "video_conf.h"

@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  Process_Filesystem.c
-//  kernel
-//
-//  Created by Dietmar Planitzer on 12/20/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #include "ProcessPriv.h"

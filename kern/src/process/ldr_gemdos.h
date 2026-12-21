@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  ldr_gemdos.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 8/25/23.
-//  Copyright © 2023 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2023 Dietmar Planitzer
 //
 
 #ifndef _LDR_GEMDOS_H

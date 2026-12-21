@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  proc_property.c
-//  libc
-//
-//  Created by Dietmar Planitzer on 4/8/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #include <serena/process.h>

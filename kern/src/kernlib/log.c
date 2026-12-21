@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  log.c
-//  kernel
-//
-//  Created by Dietmar Planitzer on 7/17/23.
-//  Copyright © 2023 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2023 Dietmar Planitzer
 //
 
 #include <kern/log.h>

@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  cmd_fsid.c
-//  cmd/disk
-//
-//  Created by Dietmar Planitzer on 12/15/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #include "cmds.h"

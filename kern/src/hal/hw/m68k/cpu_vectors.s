@@ -1,11 +1,7 @@
+; SPDX-License-Identifier: MIT
 ;
-;  machine/hw/m68k/cpu_vectors.s
-;  kernel
+; Copyright (c) 2021 Dietmar Planitzer
 ;
-;  Created by Dietmar Planitzer on 2/2/21.
-;  Copyright © 2021 Dietmar Planitzer. All rights reserved.
-;
-
 
 ;
 ; Trap, exception and interrupt handlers.

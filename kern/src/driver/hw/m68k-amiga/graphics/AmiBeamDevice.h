@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  AmiBeamDevice.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 7/8/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #ifndef AmiBeamDevice_h

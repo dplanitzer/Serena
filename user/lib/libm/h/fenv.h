@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  fenv.h
-//  libm
-//
-//  Created by Dietmar Planitzer on 2/13/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #ifndef _FENV_H

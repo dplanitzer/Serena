@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  hd_sched_win32.c
-//  diskimage
-//
-//  Created by Dietmar Planitzer on 3/10/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #if defined(_WIN32) || defined(_WIN64)

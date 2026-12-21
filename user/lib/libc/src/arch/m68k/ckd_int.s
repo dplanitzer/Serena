@@ -1,11 +1,7 @@
+; SPDX-License-Identifier: MIT
 ;
-;  ckd_int.s
-;  libc, libsc
+; Copyright (c) 2026 Dietmar Planitzer
 ;
-;  Created by Dietmar Planitzer on 12/14/26.
-;  Copyright © 2026 Dietmar Planitzer. All rights reserved.
-;
-
 
 ; Checked arithmetic for int and long. Both are 32 bits wide on the 68k and
 ; share the same code. The result is the wrapped 32 bit value. Signed overflow

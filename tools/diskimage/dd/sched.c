@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  sched.c
-//  diskimage
-//
-//  Created by Dietmar Planitzer on 12/15/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 // The kernel's lock API (<sched/mtx.h>, <sched/cnd.h>, <sched/rwmtx.h>) on top

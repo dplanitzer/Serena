@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  _null.h
-//  libc, libsc
-//
-//  Created by Dietmar Planitzer on 8/30/23.
-//  Copyright © 2023 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2023 Dietmar Planitzer
 //
 
 #ifndef __NULL_H

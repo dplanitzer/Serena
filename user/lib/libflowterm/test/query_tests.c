@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  query_tests.c
-//  libflowterm Tests
-//
-//  Created by Dietmar Planitzer on 8/30/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #include <flowterm.h>

@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  inttypes.h
-//  libc
-//
-//  Created by Dietmar Planitzer on 8/29/23.
-//  Copyright © 2023 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2023 Dietmar Planitzer
 //
 
 #ifndef _INTTYPES_H

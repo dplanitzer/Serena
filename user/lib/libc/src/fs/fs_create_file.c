@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  fs_create_file.c
-//  libc
-//
-//  Created by Dietmar Planitzer on 4/14/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #include <serena/_syscall.h>

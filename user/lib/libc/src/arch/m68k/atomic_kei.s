@@ -1,9 +1,6 @@
+; SPDX-License-Identifier: MIT
 ;
-;  atomic_kei.s
-;  libc
-;
-;  Created by Dietmar Planitzer on 1/4/26.
-;  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+; Copyright (c) 2026 Dietmar Planitzer
 ;
 
     include <machine/m68k/kei.i>

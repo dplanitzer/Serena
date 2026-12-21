@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  ulltoa.c
-//  libc
-//
-//  Created by Dietmar Planitzer on 8/23/23.
-//  Copyright © 2023 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2023 Dietmar Planitzer
 //
 
 #include <errno.h>

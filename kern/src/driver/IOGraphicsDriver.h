@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  IOGraphicsDriver_h.h
-//  kernel
-//
-//  Created by Dietmar Planitzer on 8/12/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #ifndef IOGraphicsDriver_h_h

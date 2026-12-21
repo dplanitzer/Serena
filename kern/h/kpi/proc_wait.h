@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  kpi/proc_wait.h
-//  kpi
-//
-//  Created by Dietmar Planitzer on 5/02/26.
-//  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2026 Dietmar Planitzer
 //
 
 #ifndef _KPI_PROC_WAIT_H

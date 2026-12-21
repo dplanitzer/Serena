@@ -1,9 +1,6 @@
+; SPDX-License-Identifier: MIT
 ;
-;  atomic.s
-;  kernel
-;
-;  Created by Dietmar Planitzer on 1/3/26.
-;  Copyright © 2026 Dietmar Planitzer. All rights reserved.
+; Copyright (c) 2026 Dietmar Planitzer
 ;
 
     include "cpu.i"

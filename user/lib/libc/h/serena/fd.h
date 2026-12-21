@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  fd.h
-//  libc
-//
-//  Created by Dietmar Planitzer on 5/13/25.
-//  Copyright © 2025 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2025 Dietmar Planitzer
 //
 
 #ifndef _SERENA_FD_H

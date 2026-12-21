@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: MIT
 //
-//  cmd_get.c
-//  diskimage
-//
-//  Created by Dietmar Planitzer on 3/10/24.
-//  Copyright © 2024 Dietmar Planitzer. All rights reserved.
+// Copyright (c) 2024 Dietmar Planitzer
 //
 
 #include "diskimage.h"
