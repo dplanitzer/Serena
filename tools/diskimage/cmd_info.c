@@ -33,7 +33,7 @@ static int print_info(dd_disk_t _Nonnull disk)
     printf("Full:          %u%%\n", fullPerc);
     printf("Status:        %s\n", (info.isReadOnly) ? "Read Only" : "Read/Write");
     printf("FS Type:       %s\n", info.type);
-    printf("Label:         %s\n", label);
+    printf("Label:         \"%s\"\n", label);
 
     return 0;
 }
