@@ -42,7 +42,8 @@ int cmd_geometry(const char* _Nonnull dmgPath)
         case DD_FORMAT_AMIGA_HD:
             printf("Cylinders:     %zu\n", info.cylindersPerDisk);
             printf("Heads:         %zu\n", info.headsPerCylinder);
-            printf("Sectors:       %zu\n\n", info.sectorsPerTrack);
+            printf("Sectors/Track: %zu\n", info.sectorsPerTrack);
+            printf("Sectors/Disk:  %zu\n\n", info.sectorsPerTrack * info.cylindersPerDisk * info.headsPerCylinder);
             printf("Sector Size:   %zuB\n", info.bytesPerSector);
             printf("Disk Capacity: %s\n", di_byte_size(info.physicalSize, fmt_buf));
             break;
