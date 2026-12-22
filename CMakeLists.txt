@@ -258,6 +258,7 @@ foreach(_serena_var IN ITEMS SDK_HOST_TOOLS SDK_CONF_FILES SDK_CMAKE_FILES SDK_E
             "${SERENA_ROOT_DIR}/cmake/VbccToolchain.cmake"
             "${SERENA_ROOT_DIR}/cmake/VbccRules.cmake"
             "${SERENA_ROOT_DIR}/cmake/vc-wrapper.cmake"
+            "${SERENA_ROOT_DIR}/cmake/vasm-depfile.cmake"
             "${SERENA_ROOT_DIR}/cmake/CMakeDetermineVASMCompiler.cmake"
             "${SERENA_ROOT_DIR}/cmake/CMakeTestVASMCompiler.cmake"
             "${SERENA_ROOT_DIR}/cmake/CMakeVASMCompiler.cmake.in"

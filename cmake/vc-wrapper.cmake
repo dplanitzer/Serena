@@ -21,6 +21,12 @@
 #   --serena-depobj=<object>    the target name in the depfile
 #   --serena-vbcc-has-depfile   vbcc supports the -depfile option
 #
+# vc doesn't work if the path of its temporary directory contains spaces. It
+# runs the delete command from the vc config file with a quoted path for some of
+# its temporary files and with an unquoted path for others. So adding quotes to
+# the config file doesn't help. This script uses a directory inside of the
+# system's temporary directory if the path of <dir> contains spaces.
+#
 # With --serena-depfile vc runs with '-deps -deps-for-libs'. vbcc then writes
 # a make-style dependency line to a '.dep' file. This file is written to the
 # temporary directory if vbcc supports the -depfile option. This way multiple
@@ -54,6 +60,10 @@ foreach(i RANGE ${last_arg_idx})
         elseif(arg STREQUAL "--serena-vbcc-has-depfile")
             set(vbcc_has_depfile TRUE)
         else()
+            # vc passes this option on without quoting it
+            if(arg MATCHES "^-I([^\"]* [^\"]*)$")
+                set(arg "-I\"${CMAKE_MATCH_1}\"")
+            endif()
             list(APPEND command "${arg}")
         endif()
     elseif(arg STREQUAL "--")
@@ -66,6 +76,22 @@ if(NOT command)
 endif()
 
 cmake_path(ABSOLUTE_PATH SERENA_VC_TEMP_DIR NORMALIZE OUTPUT_VARIABLE temp_dir)
+if(temp_dir MATCHES " ")
+    foreach(var IN ITEMS TMPDIR TEMP TMP)
+        if(NOT "$ENV{${var}}" STREQUAL "" AND NOT "$ENV{${var}}" MATCHES " ")
+            file(TO_CMAKE_PATH "$ENV{${var}}" system_temp_dir)
+            break()
+        endif()
+    endforeach()
+    if(NOT system_temp_dir)
+        if(CMAKE_HOST_WIN32)
+            message(FATAL_ERROR "vc-wrapper: the path of the build directory and the TEMP directory contain spaces. vc needs a TEMP directory without spaces.")
+        endif()
+        set(system_temp_dir "/tmp")
+    endif()
+    string(SHA1 temp_dir_hash "${temp_dir}")
+    set(temp_dir "${system_temp_dir}/serena-vc-${temp_dir_hash}")
+endif()
 file(TO_NATIVE_PATH "${temp_dir}" native_temp_dir)
 
 file(REMOVE_RECURSE "${temp_dir}")
@@ -110,10 +136,7 @@ endif()
 if(depfile)
     set(dep_options -deps -deps-for-libs)
     if(vbcc_has_depfile)
-        # Use the relative path that we were given since vc passes this option on
-        # without quoting it
-        file(TO_CMAKE_PATH "${SERENA_VC_TEMP_DIR}/vbcc.dep" vbcc_dep_file)
-        list(APPEND dep_options "-depfile=${vbcc_dep_file}")
+        list(APPEND dep_options "-depfile=${temp_dir}/vbcc.dep")
     endif()
 
     # The vc config file option (+file) has to stay the first option
@@ -165,9 +188,28 @@ if(depfile AND "${result}" STREQUAL "0")
         # white space.
         string(REGEX REPLACE "^[^\n]*:[ \t]" "" content "${content}")
         # Escaped spaces, then Windows path separators
-        string(REPLACE "\\ " "<SERENA_SPACE>" content "${content}")
+        string(REPLACE "\\ " " " content "${content}")
         string(REPLACE "\\" "/" content "${content}")
-        string(REGEX MATCHALL "[^ \t\r\n]+" deps "${content}")
+        string(REGEX MATCHALL "[^ \t\r\n]+" words "${content}")
+
+        # vbcc doesn't escape spaces in paths. So join words until they name an
+        # existing file.
+        set(path "")
+        foreach(word IN LISTS words)
+            if(path STREQUAL "")
+                set(path "${word}")
+            else()
+                string(APPEND path " ${word}")
+            endif()
+            cmake_path(ABSOLUTE_PATH path BASE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}" OUTPUT_VARIABLE path_abs)
+            if(EXISTS "${path_abs}" AND NOT IS_DIRECTORY "${path_abs}")
+                list(APPEND deps "${path}")
+                set(path "")
+            endif()
+        endforeach()
+        if(NOT path STREQUAL "")
+            message(WARNING "vc-wrapper: unexpected dependency '${path}' for '${source}'.")
+        endif()
     else()
         message(WARNING "vc-wrapper: vbcc wrote no dependency file for '${source}'. Header changes will not rebuild it.")
         set(deps "${source}")
@@ -182,7 +224,7 @@ if(depfile AND "${result}" STREQUAL "0")
     string(REPLACE " " "\\ " out "${depobj}")
     string(APPEND out ":")
     foreach(dep IN LISTS deps)
-        string(REPLACE "<SERENA_SPACE>" "\\ " dep "${dep}")
+        string(REPLACE " " "\\ " dep "${dep}")
         string(APPEND out " \\\n  ${dep}")
     endforeach()
     string(APPEND out "\n")

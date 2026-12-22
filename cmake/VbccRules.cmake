@@ -32,11 +32,11 @@ set(CMAKE_C_COMPILE_OBJECT "\"${CMAKE_COMMAND}\" -DSERENA_VC_TEMP_DIR=<OBJECT>.t
 # converts the dependency file that vbcc writes into a depfile for Ninja.
 set(CMAKE_DEPFILE_FLAGS_C "--serena-depfile=<DEP_FILE> --serena-depobj=<OBJECT>")
 
-# Newer vbcc versions accept '-depfile=<file>'. Older ones (including some 0.9h
-# builds) stop with an error and always write the dependency file next to the
-# source file. Compilations of the same source file that run at the same time
-# may then lose their header dependencies. The version number doesn't tell which
-# one we have and so try it out.
+# Some vbcc versions accept '-depfile=<file>'. The official 0.9h release doesn't:
+# it stops with an error and always writes the dependency file next to the source
+# file. Compilations of the same source file that run at the same time may then
+# lose their header dependencies. There are 0.9h builds with and without this
+# option and so the version number doesn't tell. Try it out instead.
 set(_serena_probe_dir "${CMAKE_BINARY_DIR}/CMakeFiles/serena-vbcc-probe")
 file(REMOVE_RECURSE "${_serena_probe_dir}")
 file(MAKE_DIRECTORY "${_serena_probe_dir}")

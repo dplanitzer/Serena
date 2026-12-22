@@ -13,6 +13,11 @@ set(CMAKE_INCLUDE_FLAG_VASM "-I")
 
 if(NOT CMAKE_VASM_COMPILE_OBJECT)
     set(CMAKE_VASM_COMPILE_OBJECT "<CMAKE_VASM_COMPILER> <FLAGS> <DEFINES> <INCLUDES> -o <OBJECT> <SOURCE>")
+
+    # Ninja can't read the depfile that vasm writes if a path contains spaces
+    if("${CMAKE_SOURCE_DIR}${CMAKE_BINARY_DIR}${CMAKE_CURRENT_LIST_DIR}" MATCHES " ")
+        list(APPEND CMAKE_VASM_COMPILE_OBJECT "\"${CMAKE_COMMAND}\" -DSERENA_DEPFILE=<DEP_FILE> -P \"${CMAKE_CURRENT_LIST_DIR}/vasm-depfile.cmake\"")
+    endif()
 endif()
 
 # Header dependencies: vasm writes a make-style depfile while it assembles.
