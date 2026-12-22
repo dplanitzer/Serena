@@ -78,9 +78,9 @@ void AmiKeyboard_getReport(AmiKeyboardRef _Nonnull self, IOHIDReport* _Nonnull r
 {
     char keyCode;
     
-    const unsigned sim = irq_set_mask(IRQ_MASK_KEYBOARD);
+    const unsigned sim = irq_disable();
     const size_t r = _cbuf_get(&self->keyQueue, &keyCode);
-    irq_restore_mask(sim);
+    irq_restore(sim);
 
     if (r > 0) {
         report->type = (keyCode & 0x80) ? kIOHIDReportType_KeyUp : kIOHIDReportType_KeyDown;

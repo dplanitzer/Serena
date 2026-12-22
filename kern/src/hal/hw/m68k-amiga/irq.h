@@ -49,30 +49,9 @@
 #define IRQ_ID_ZORRO_HIGH           IRQ_ID_INT6_EXTERN
 
 
-// Interrupt masks
-#define IRQ_MASK_ALL                0x0700
-#define IRQ_MASK_CIA_B              0x0600
-#define IRQ_MASK_EXTERN             0x0600
-#define IRQ_MASK_DISK_SYNC          0x0500
-#define IRQ_MASK_SERIAL_RBF         0x0500
-#define IRQ_MASK_AUDIO3             0x0400
-#define IRQ_MASK_AUDIO2             0x0400
-#define IRQ_MASK_AUDIO1             0x0400
-#define IRQ_MASK_AUDIO0             0x0400
-#define IRQ_MASK_BLITTER            0x0300
-#define IRQ_MASK_VBLANK             0x0300
-#define IRQ_MASK_COPPER             0x0300
-#define IRQ_MASK_CIA_A              0x0200
-#define IRQ_MASK_PORTS              0x0200
-#define IRQ_MASK_SOFT               0x0100
-#define IRQ_MASK_DISK_BLOCK         0x0100
-#define IRQ_MASK_SERIAL_TBE         0x0100
-#define IRQ_MASK_NONE               0x0000
-
-// Logical interrupt mask names
-#define IRQ_MASK_KEYBOARD           IRQ_MASK_CIA_A
-#define IRQ_MASK_INT2_EXTERN        IRQ_MASK_PORTS
-#define IRQ_MASK_INT6_EXTERN        IRQ_MASK_EXTERN
+// The irq_restore() state that turns all interrupts on. Only meant to be used by
+// the boot code to turn interrupts on for the first time.
+#define IRQ_STATE_ENABLED           0x0000
 
 
 // Direct handler type definitions for specific interrupt types

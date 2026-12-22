@@ -80,14 +80,14 @@ static void _copper_prog_retire(copper_prog_t _Nonnull prog)
 
 void copper_schedule(copper_prog_t _Nonnull prog, unsigned flags)
 {
-    const unsigned sim = irq_set_mask(IRQ_MASK_VBLANK);
+    const unsigned sim = irq_disable();
     if (g_copper_ready_prog) {
         _copper_prog_retire(g_copper_ready_prog);
     }
 
     g_copper_ready_prog = prog;
     prog->state = COP_STATE_READY;
-    irq_restore_mask(sim);
+    irq_restore(sim);
 
 
     if (!g_copper_scheduler_running) {
@@ -107,10 +107,10 @@ void copper_schedule(copper_prog_t _Nonnull prog, unsigned flags)
 // Replaced with assembler version 9/16/2025 (copper_asm.s)
 copper_prog_t _Nullable copper_unschedule(void)
 {
-    const unsigned sim = irq_set_mask(IRQ_MASK_VBLANK);
+    const unsigned sim = irq_disable();
     copper_prog_t prog = g_copper_ready_prog;
     g_copper_ready_prog = NULL;
-    irq_restore_mask(sim);
+    irq_restore(sim);
     return prog;
 }
 #endif
@@ -208,19 +208,19 @@ void vbl_irq(void)
 // Replaced with assembler version 9/16/2025 (copper_asm.s)
 void sprite_ctl_submit(int spridx, void* _Nonnull sprptr, uint32_t ctl)
 {
-    unsigned sim = irq_set_mask(IRQ_MASK_VBLANK);
+    unsigned sim = irq_disable();
     g_sprite_change_table[spridx].ptr = sprptr;
     g_sprite_change_table[spridx].ctl = ctl;
     g_sprite_change_pending |= (1 << spridx);
-    irq_restore_mask(sim);
+    irq_restore(sim);
 }
 
 
 void sprite_ctl_cancel(int spridx)
 {
-    unsigned sim = irq_set_mask(IRQ_MASK_VBLANK);
+    unsigned sim = irq_disable();
     g_sprite_change_pending &= ~(1 << spridx);
-    irq_restore_mask(sim);
+    irq_restore(sim);
 }
 #endif
 
@@ -358,7 +358,7 @@ copper_prog_t _Nullable copper_get_editable_prog(void)
 
 static copper_prog_t _Nullable copper_acquire_retired_prog(void)
 {
-    const unsigned sim = irq_set_mask(IRQ_MASK_VBLANK);
+    const unsigned sim = irq_disable();
     copper_prog_t prog = g_copper_retired_progs;
 
     if (prog) {
@@ -366,7 +366,7 @@ static copper_prog_t _Nullable copper_acquire_retired_prog(void)
         prog->next = NULL;
     }
 
-    irq_restore_mask(sim);
+    irq_restore(sim);
 
     return prog;
 }

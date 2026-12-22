@@ -29,7 +29,7 @@ void AmiPotgo_SetPortMode(int port, int mode)
 
     // Mask IRQs to make the shadow update and the register write atomic with
     // respect to other port drivers
-    const unsigned sim = irq_set_mask(IRQ_MASK_ALL);
+    const unsigned sim = irq_disable();
     if (mode == kAmiPotgo_Analog) {
         g_potgo &= ~portBits;
     }
@@ -37,12 +37,12 @@ void AmiPotgo_SetPortMode(int port, int mode)
         g_potgo |= portBits;
     }
     hw_chips->potgo = g_potgo;
-    irq_restore_mask(sim);
+    irq_restore(sim);
 }
 
 void AmiPotgo_StartCounters(void)
 {
-    const unsigned sim = irq_set_mask(IRQ_MASK_ALL);
+    const unsigned sim = irq_disable();
     hw_chips->potgo = g_potgo | POTGORF_START;
-    irq_restore_mask(sim);
+    irq_restore(sim);
 }

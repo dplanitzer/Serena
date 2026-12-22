@@ -151,7 +151,7 @@ _Noreturn static void OnStartup(const sys_desc_t* _Nonnull pSysDesc)
 
 
     // Enable interrupt processing
-    irq_restore_mask(IRQ_MASK_NONE);
+    irq_restore(IRQ_STATE_ENABLED);
 
 
     // Create the process manager

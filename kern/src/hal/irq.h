@@ -27,16 +27,24 @@ typedef void (*irq_handler_func_t)(void* _Nullable arg);
 
 
 
-// Sets the CPU's interrupt priority mask to 'mask' and returns the previous mask.
-// Calls to irq_set_mask() may be nested by pairing them with irq_restore_mask():
-// first call sets the new mask and returns the previous mask and the second call
-// in a pair restores the previously saved mask. This function only establishes
-// the new mask if it is more restrictive than the currently active mask. It
-// returns the currently active mask if any case. 
-extern unsigned irq_set_mask(unsigned mask);
+// Disables all interrupts and returns the previous interrupt state. Use this
+// function to protect state that is shared with an interrupt handler. Pass the
+// returned state to irq_restore() to restore the previous interrupt state. Calls
+// to irq_disable() may be nested by pairing them with irq_restore().
+//
+// Note that there is intentionally no way to disable just some of the interrupts:
+// every interrupt may trigger a context switch when it returns. The vcpu that we
+// switch to runs with its own interrupt state and this would turn the interrupts
+// back on that the original vcpu wanted to keep off.
+//
+// The code between irq_disable() and irq_restore() should be as short as possible
+// and it must not block because a voluntary context switch turns interrupts back
+// on too.
+extern unsigned irq_disable(void);
 
-// Restores the CPU IRQ mask to 'mask'.
-extern void irq_restore_mask(unsigned mask);
+// Restores the interrupt state to 'state' which must be a value that was returned
+// by irq_disable().
+extern void irq_restore(unsigned state);
 
 
 // Enables generation of the given interrupt type. This implicitly turns on the

@@ -22,8 +22,8 @@
     xref __sched_switch_context
 
 
-    xdef _irq_set_mask
-    xdef _irq_restore_mask
+    xdef _irq_disable
+    xdef _irq_restore
     xdef _irq_enable_src
     xdef _irq_disable_src
 
@@ -85,42 +85,26 @@ irq_handler_SIZEOF          so
 
 
 ;-------------------------------------------------------------------------------
-; unsigned irq_set_mask(unsigned mask)
-; Sets the CPU's interrupt priority mask to 'mask' and returns the previous mask.
-; Calls to irq_set_mask() may be nested by pairing them with irq_restore_mask():
-; first call sets the new mask and returns the previous mask and the second call
-; in a pair restores the previously saved mask. This function only establishes
-; the new mask if it is more restrictive than the currently active mask. It
-; returns the currently active mask if any case. 
-_irq_set_mask:
-    cargs ism_saved_d2.l, ism_mask.l
-
-    move.l  d2, -(sp)
-    move.l  ism_mask(sp), d2
-
+; unsigned irq_disable(void)
+; Disables all interrupts and returns the previous interrupt priority mask. Calls
+; to irq_disable() may be nested by pairing them with irq_restore(). We always
+; disable all interrupts because any interrupt may trigger a context switch and
+; this would replace our mask with the mask of the vcpu that we switch to.
+_irq_disable:
     move.w  sr, d0
-    move.w  d0, d1
+    or.w    #$0700, sr
     and.l   #$0700, d0
-    cmp.w   d2, d0
-    bge.s   .1          ; skip SR update if old mask [d0] >= new mask [d2]
-
-    and.w   #$f8ff, d1
-    or.w    d2, d1
-    move.w  d1, sr
-
-.1:
-    move.l  (sp)+, d2
     rts
 
 
 ;-------------------------------------------------------------------------------
-; void irq_restore_mask(unsigned mask)
-; Restores the CPU IRQ mask to 'mask'. 
-_irq_restore_mask:
-    cargs irm_mask.l
+; void irq_restore(unsigned state)
+; Restores the CPU interrupt priority mask to 'state'.
+_irq_restore:
+    cargs ir_state.l
 
-    move.l  irm_mask(sp), d1
-    and.w   #$0700, d1          ; only the IPL bits of 'mask' may change the SR
+    move.l  ir_state(sp), d1
+    and.w   #$0700, d1          ; only the IPL bits of 'state' may change the SR
     move.w  sr, d0
     and.w   #$f8ff, d0
     or.w    d1, d0

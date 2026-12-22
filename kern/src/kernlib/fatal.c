@@ -18,7 +18,7 @@ _Noreturn void vfatal(const char* _Nonnull format, va_list ap)
     // We may have been called from an interrupt handler, the scheduler or while
     // holding some lock. So we mask all IRQs to prevent any further context
     // switches and we don't take any locks from here on.
-    irq_set_mask(IRQ_MASK_ALL);
+    irq_disable();
 
     if (log_panic()) {
         log_panic_vprintf(format, ap);
@@ -91,7 +91,7 @@ _Noreturn void _Try_bang_failed0(void)
 _Noreturn void _fatalException(void* _Nonnull ksp)
 {
     // Mask IRQs while we collect information about the crashed vcpu (see vfatal())
-    irq_set_mask(IRQ_MASK_ALL);
+    irq_disable();
 
     vcpu_t vp = vcpu_current();
     const cpu_full_state_t* sa = vp->excpt_sa;

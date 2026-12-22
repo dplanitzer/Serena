@@ -43,7 +43,7 @@ void irq_add_handler(irq_handler_t* _Nonnull h)
     irq_handler_t** listp = irq_handlers_for_id(h->id);
     assert(listp != NULL);
 
-    const unsigned sim = irq_set_mask(IRQ_MASK_ALL);
+    const unsigned sim = irq_disable();
     register irq_handler_t* ph = NULL;
     register irq_handler_t* ch = *listp;
 
@@ -65,7 +65,7 @@ void irq_add_handler(irq_handler_t* _Nonnull h)
         *listp = h;
     }
 
-    irq_restore_mask(sim);
+    irq_restore(sim);
 }
 
 void irq_remove_handler(irq_handler_t* _Nullable h)
@@ -79,7 +79,7 @@ void irq_remove_handler(irq_handler_t* _Nullable h)
         return;
     }
 
-    const unsigned sim = irq_set_mask(IRQ_MASK_ALL);
+    const unsigned sim = irq_disable();
     irq_handler_t* ph = NULL;
     irq_handler_t* ch = *listp;
     bool found = false;
@@ -104,15 +104,15 @@ void irq_remove_handler(irq_handler_t* _Nullable h)
         h->next = NULL;
     }
 
-    irq_restore_mask(sim);
+    irq_restore(sim);
 }
 
 void irq_set_handler_enabled(irq_handler_t* _Nonnull h, bool enabled)
 {
-    const unsigned sim = irq_set_mask(IRQ_MASK_ALL);
+    const unsigned sim = irq_disable();
 
     h->enabled = enabled;
-    irq_restore_mask(sim);
+    irq_restore(sim);
 }
 
 #if 0
@@ -134,7 +134,7 @@ void _irq_run_handlers(irq_handler_t* _Nullable irq_list)
 
 void irq_set_direct_handler(int irq_id, irq_direct_func_t _Nonnull f, void* _Nullable arg)
 {
-    const unsigned sim = irq_set_mask(IRQ_MASK_ALL);
+    const unsigned sim = irq_disable();
 
     switch (irq_id) {
         case IRQ_ID_DISK_BLOCK:
@@ -156,7 +156,7 @@ void irq_set_direct_handler(int irq_id, irq_direct_func_t _Nonnull f, void* _Nul
             abort();
             break;
     }
-    irq_restore_mask(sim);
+    irq_restore(sim);
 }
 
 

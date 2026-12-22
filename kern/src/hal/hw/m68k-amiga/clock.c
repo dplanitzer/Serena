@@ -102,7 +102,7 @@ void clock_irq(clock_ref_t _Nonnull self, excpt_frame_t* _Nonnull efp)
 
 void clock_deadline(clock_ref_t _Nonnull self, clock_deadline_t* _Nonnull deadline)
 {
-    const unsigned sim = irq_set_mask(IRQ_MASK_CIA_A);
+    const unsigned sim = irq_disable();
     register clock_deadline_t* pp = NULL;
     register clock_deadline_t* cp = self->deadline_queue;
 
@@ -123,12 +123,12 @@ void clock_deadline(clock_ref_t _Nonnull self, clock_deadline_t* _Nonnull deadli
     }
     deadline->isArmed = true;
 
-    irq_restore_mask(sim);
+    irq_restore(sim);
 }
 
 bool clock_cancel_deadline(clock_ref_t _Nonnull self, clock_deadline_t* _Nonnull deadline)
 {
-    const unsigned sim = irq_set_mask(IRQ_MASK_CIA_A);
+    const unsigned sim = irq_disable();
     bool r = false;
 
     if (deadline->isArmed) {
@@ -155,7 +155,7 @@ bool clock_cancel_deadline(clock_ref_t _Nonnull self, clock_deadline_t* _Nonnull
         r = true;
     }
 
-    irq_restore_mask(sim);
+    irq_restore(sim);
 
     return r;
 }
@@ -177,7 +177,7 @@ void clock_gettime_hires(clock_ref_t _Nonnull self, nanotime_t* _Nonnull ts)
     static struct ticks_ns last_ticks_ns;
     struct ticks_ns ticks_ns;
 
-    const unsigned sim = irq_set_mask(IRQ_MASK_ALL);
+    const unsigned sim = irq_disable();
     _clock_getticks_ns(self, &ticks_ns);
 
     // The CIA timer may have underflowed and been reloaded while the clock IRQ
@@ -193,7 +193,7 @@ void clock_gettime_hires(clock_ref_t _Nonnull self, nanotime_t* _Nonnull ts)
         }
     }
     last_ticks_ns = ticks_ns;
-    irq_restore_mask(sim);
+    irq_restore(sim);
 
     clock_ticks2time(self, ticks_ns.ticks, ts);
     ts->tv_nsec += ticks_ns.ns;
