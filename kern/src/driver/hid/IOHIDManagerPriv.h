@@ -25,8 +25,10 @@
 #define SIGSCR  SIG_USER_2
 
 
-// Should be somewhere between 16 and 20.
-#define REPORT_QUEUE_MAX_EVENTS 16
+// Size of the event queue. Must be a power of 2. Every key press takes up two
+// events (key down and key up). The queue should be big enough to hold the text
+// that a user types ahead while no application is reading events.
+#define REPORT_QUEUE_MAX_EVENTS 128
 #define MAX_GAME_PADS           2
 #define MAX_POINTING_DEVICES    2
 #define KEY_MAP_INTS_COUNT      (256/32)

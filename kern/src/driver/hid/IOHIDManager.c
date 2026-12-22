@@ -388,6 +388,9 @@ void IOHIDManager_FlushEvents(IOHIDManagerRef _Nonnull self)
 
 // Queues the given event. The event is dropped if the queue is full. Note that
 // this may drop the key up event of a key whose key down event is in the queue.
+// We drop the new event rather than the oldest one because dropping the oldest
+// one would cut off the beginning of a command that the user has typed ahead:
+// 'echo delete foo' could turn into 'delete foo' and the shell would execute it.
 // NOTE: this function does not do a cnd_broadcast() the caller must do this
 // before dropping the lock.
 static void _queue_event(IOHIDManagerRef _Nonnull _Locked self, int type, did_t driverId, const hid_event_data_t* _Nonnull pEventData)
