@@ -7,6 +7,7 @@
 #define diskimage_h
 
 #include <stdbool.h>
+#include <stdint.h>
 #include <dd/dd_types.h>
 #include <kpi/types.h>
 #include <clap.h>
@@ -66,6 +67,14 @@ extern int cmd_makedir(const char* _Nonnull dmgPath, bool shouldCreateParents, f
 extern int cmd_pull(const char* _Nonnull dmgPath, const clap_string_array_t* _Nonnull paths, bool bRecursive);
 extern int cmd_push(const char* _Nonnull dmgPath, fs_perms_t fsperms, uid_t uid, gid_t gid, const clap_string_array_t* _Nonnull paths, bool bRecursive);
 extern int cmd_delete(const char* _Nonnull dmgPath, bool bRecursive, const clap_string_array_t* _Nonnull paths);
+extern int cmd_type(const char* _Nonnull dmgPath, const char* _Nonnull path, bool isHex);
+
+// Number of bytes per line in a hex dump
+#define DI_HEX_COLUMNS  16
+
+// Prints the contents of 'buf' to stdout as a hex dump. 'baseAddr' is the
+// address of the first byte of 'buf' in the hex dump.
+extern void di_print_hex_buffer(const uint8_t* _Nonnull buf, size_t bufSize, size_t baseAddr);
 
 // Records the path of the file that caused a command to fail. Only the first
 // recorded path is kept, so the innermost (most specific) path wins. main()

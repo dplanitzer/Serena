@@ -43,10 +43,9 @@ static void print_hex_line(size_t addr, const uint8_t* buf, size_t nbytes, size_
     }
 }
 
-// 'baseAddr' is the address of the first byte of 'buf' in the hex dump
-static void print_hex_buffer(const uint8_t* _Nonnull buf, size_t bufSize, size_t baseAddr)
+void di_print_hex_buffer(const uint8_t* _Nonnull buf, size_t bufSize, size_t baseAddr)
 {
-    const size_t ncolumns = 16;
+    const size_t ncolumns = DI_HEX_COLUMNS;
     size_t addr = 0;
     
     while (addr < bufSize) {
@@ -75,7 +74,7 @@ static int print_disk_slice(dd_disk_t disk, const dd_disk_info_t* _Nonnull info,
         }
 
         if (isHex) {
-            print_hex_buffer(blk.data, info->bytesPerSector, i * info->bytesPerSector);
+            di_print_hex_buffer(blk.data, info->bytesPerSector, i * info->bytesPerSector);
         }
         else {
             print_binary_buffer(blk.data, info->bytesPerSector);

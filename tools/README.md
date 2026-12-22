@@ -140,6 +140,12 @@ diskimage -d <dmg_path> push <src_path>... <dst_path>
 ```
 The <src_path> argument specifies the locations of the files and directories that should be copied from the local filesystem to the disk image. The <dst_path> path argument specifies the location inside the disk image where the copied files and directories should be placed. Use the `-r` or `--recursive` switch to recursively copy a directory tree. Use the `-o` option to specify the file user and group id and the `-m` option to specify the file permissions.
 
+Use the `type` command to print the contents of a file in a disk image:
+```
+diskimage -d <dmg_path> type [-h/--hex] <path>
+```
+The file contents is printed as plain text by default. Use the `-h` or `--hex` switch to print it as a hex dump instead.
+
 Use the `delete` command to deletes a file or directory in a disk image:
 ```
 diskimage -d <dmg_path> delete <path>...

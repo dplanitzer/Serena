@@ -442,7 +442,7 @@ static bool should_override_existing = false;
 // diskimage diff
 static char* dmg_path2 = "";
 
-// diskimage get
+// diskimage get, type
 static di_slice_t disk_slice = {0};
 static bool is_hex = false;
 
@@ -453,6 +453,9 @@ static char* vol_label = "";
 
 // diskimage makedir
 static bool should_create_parents = false;
+
+// diskimage type
+static char* type_path = "";
 
 
 CLAP_DECL(params,
@@ -520,7 +523,11 @@ CLAP_DECL(params,
         CLAP_VALUE('m', "permissions", &permissions, parsePermissions, "Specify file/directory permissions as an octal number or a combination of 'rwx' characters"),
         CLAP_VALUE('o', "owner", &owner, parseOwnerId, "Specify the file/directory owner user and group id"),
         CLAP_BOOL('r', "recursive", &should_recurse, "Recursively push a file hierarchy"),
-        CLAP_VARARG(&paths)
+        CLAP_VARARG(&paths),
+
+    CLAP_REQUIRED_COMMAND("type", &cmd_id, "<path>", "Prints the contents of the file at 'path'."),
+        CLAP_BOOL('x', "hex", &is_hex, "Print the file contents as a hex dump instead of text"),
+        CLAP_REQUIRED_POSITIONAL_STRING(&type_path, "expected a file to type")
 );
 
 
@@ -647,6 +654,10 @@ int main(int argc, const char* argv[])
             owner.isValid = true;
         }
         r = cmd_push(dmg_path, permissions.p, owner.uid, owner.gid, &paths, should_recurse);
+    }
+    else if (!strcmp(cmd_id, "type")) {
+        // diskimage type
+        r = cmd_type(dmg_path, type_path, is_hex);
     }
     else {
         errno = EINVAL;
