@@ -77,6 +77,7 @@ final_class_ivars(AFDDevice, DiskDriver,
 
 extern errno_t AFDDevice_Create(int drive, DriveState ds, const DriveParams* _Nonnull params, AFDDeviceRef _Nullable * _Nonnull pOutDisk);
 static void AFDDevice_EstablishInitialDriveState(AFDDeviceRef _Nonnull self);
+static void AFDDevice_Reset(AFDDeviceRef _Nonnull self);
 static errno_t AFDDevice_SetParams(AFDDeviceRef _Nonnull self, const DriveParams* _Nonnull params);
 static void AFDDevice_OnMediaChanged(AFDDeviceRef _Nonnull self);
 static void AFDDevice_OnHardwareLost(AFDDeviceRef _Nonnull self);

@@ -142,6 +142,16 @@ static void _AFDDevice_doSenseDisk(AFDDeviceRef _Nonnull self)
         const uint8_t status = AFDBus_GetStatus(IODriver_GetProvider(self), self->driveState);
         const unsigned int hasDisk = ((status & kDriveStatus_DiskChanged) == 0) ? 1 : 0;
 
+        // Find track 0 again before we use the new disk. The drive may have been
+        // disconnected and reconnected in the meantime and it then missed all the
+        // steps that we did while it was gone. Note that a disconnected drive
+        // looks like a drive with a disk in it because it doesn't assert the disk
+        // change line. We won't find track 0 in this case.
+        if (hasDisk && AFDDevice_SeekToTrack_0(self) != EOK) {
+            AFDDevice_OnHardwareLost(self);
+            return;
+        }
+
         // Treat the drive as empty if there's not enough memory for the buffers
         // that a HD disk needs. We can't access the disk in this case
         if (hasDisk && AFDDevice_DetectDensity(self) == EOK) {
@@ -167,9 +177,15 @@ static void _AFDDevice_doSenseDisk(AFDDeviceRef _Nonnull self)
 
 void AFDDevice_doSenseDisk(AFDDeviceRef _Nonnull self, IOSenseDiskCommand* _Nonnull req)
 {
-    // An offline drive doesn't respond and has no disk
+    // Give an offline drive another chance. It may have been connected in the
+    // meantime. We don't know what state the drive is in, so turn its motor off
+    // first. We also have to mark the disk as changed because looking for track 0
+    // may clear the disk change line of the drive and we would then not notice
+    // that there is a disk in the drive.
     if (!self->flags.isOnline) {
-        DiskDriver_NoteSensedDisk((DiskDriverRef)self, NULL);
+        self->driveState = AFDBus_ResetDrive(IODriver_GetProvider(self), self->drive);
+        DiskDriver_NoteDiskChanged((DiskDriverRef)self);
+        AFDDevice_Reset(self);
         return;
     }
 
@@ -199,7 +215,11 @@ static void AFDDevice_Reset(AFDDeviceRef _Nonnull self)
     if (err == EOK) {
         self->flags.isOnline = 1;
         _AFDDevice_doSenseDisk(self);
-        kdispatch_repeating(DiskDriver_GetDispatchQueue(self), 0, &NANOTIME_ZERO, &interval, (kdispatch_async_func_t)AFDDevice_CheckDiskChange, self);
+
+        // Sensing the disk takes the drive offline if the drive is gone
+        if (self->flags.isOnline) {
+            kdispatch_repeating(DiskDriver_GetDispatchQueue(self), 0, &NANOTIME_ZERO, &interval, (kdispatch_async_func_t)AFDDevice_CheckDiskChange, self);
+        }
     }
     else {
         self->flags.isOnline = 0;
@@ -567,7 +587,8 @@ static errno_t AFDDevice_FinalizeIO(AFDDeviceRef _Nonnull self, errno_t err)
             // electro-mechanical problem. AFDDevice_WaitForDiskReady() has
             // already turned the motor off. Keep the drive online so that the
             // next I/O request tries to spin the motor up again. Only a failed
-            // seek to track #0 in AFDDevice_Reset() takes the drive offline.
+            // seek to track #0 while resetting the drive or sensing a new disk
+            // takes the drive offline.
             AFDDevice_MotorOff(self);
             err = EIO;
             break;
