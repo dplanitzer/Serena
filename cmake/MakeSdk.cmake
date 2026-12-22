@@ -12,6 +12,7 @@
 #
 # SDK_DIR           the SDK directory (deleted and created from scratch)
 # SDK_HOST_NAME     name of the host folder in 'bin', e.g. x86_64-windows
+# SDK_DOC_FILES     files that go into the SDK directory itself (README, license)
 # SDK_HOST_TOOLS    host tool executables that go into bin/<host>
 # SDK_CONF_FILES    linker scripts and vbcc config files that go into 'conf'
 # SDK_CMAKE_FILES   CMake toolchain and helper files that go into 'cmake'
@@ -30,6 +31,9 @@ endif()
 include("${SERENA_SDK_CONFIG}")
 
 file(REMOVE_RECURSE "${SDK_DIR}")
+
+# README and license
+file(COPY ${SDK_DOC_FILES} DESTINATION "${SDK_DIR}")
 
 # bin
 file(MAKE_DIRECTORY "${SDK_DIR}/bin/${SDK_HOST_NAME}")
