@@ -423,6 +423,10 @@ extern errno_t Filesystem_Stop(FilesystemRef _Nonnull self, bool forced);
 extern void Filesystem_Disconnect(FilesystemRef _Nonnull self);
 
 
+// Returns true if 'pNode' is the only inode of the filesystem that is currently
+// acquired and if there is exactly one reference to it.
+extern bool Filesystem_IsOnlyNodeInUse(FilesystemRef _Nonnull self, InodeRef _Nonnull pNode);
+
 // Returns true if the filesystem is stopped and no more inodes or FS channels
 // are outstanding/open.
 extern bool Filesystem_CanDestroy(FilesystemRef _Nonnull self);

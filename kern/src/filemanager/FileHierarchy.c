@@ -32,13 +32,17 @@ typedef struct FsNode {
 
 // Represents a single attachment point in a filesystem. Names the directory and
 // its filesystem that are attached at a directory in the parent filesystem.
+// We hold on to the root directory of the attached filesystem for as long as it is
+// attached. This guarantees that the attachment point can always be crossed and
+// that the filesystem can be detached, even if its disk is gone and the root
+// directory could not be read from the disk anymore.
 typedef struct AtNode {
     deque_node_t            sibling;
 
     InodeRef _Nonnull       attachingDirectory;     // Owning
     FsNode* _Nonnull _Weak  attachingFsNode;
 
-    ino_t                   attachedDirectoryId;    // Owning
+    InodeRef _Nullable      attachedDirectory;      // Owning. Only NULL while the filesystem is being detached
     FsNode* _Nonnull        attachedFsNode;         // Owning
 } AtNode;
 
@@ -124,6 +128,7 @@ static void destroy_atnode(AtNode* _Nullable self)
 {
     if (self) {
         Inode_Relinquish(self->attachingDirectory);
+        Inode_Relinquish(self->attachedDirectory);
         destroy_fsnode(self->attachedFsNode);
         FSDeallocate(self);
     }
@@ -141,9 +146,8 @@ static errno_t create_atnode(FsNode* _Nonnull atFsNode, InodeRef _Nonnull atDir,
     try(FSAllocateCleared(sizeof(AtNode), (void**)&self));
     self->attachingDirectory = Inode_Reacquire(atDir);
     self->attachingFsNode = atFsNode;
-    self->attachedDirectoryId = Inode_GetId(rootDir);
+    self->attachedDirectory = rootDir;
     self->attachedFsNode = fsNode;
-    Inode_Relinquish(rootDir);
     *pOutSelf = self;
     return EOK;
 
@@ -159,7 +163,7 @@ static void print_atnode(AtNode* _Nonnull self)
 {
     printf("AtNode {\n");
     printf("  attaching-dir id: %u, i-node: %p\n", Inode_GetId(self->attachingDirectory), (void*)self->attachingDirectory);
-    printf("  attached-dir  id: %u\n", self->attachedDirectoryId);
+    printf("  attached-dir  id: %u\n", Inode_GetId(self->attachedDirectory));
     printf("}\n");
 }
 #endif
@@ -356,7 +360,7 @@ errno_t FileHierarchy_AttachFilesystem(FileHierarchyRef _Nonnull self, Filesyste
     }
 
     try(create_atnode(atFsNode, atDir, fs, &atNode));
-    try(create_key(Filesystem_GetId(fs), atNode->attachedDirectoryId, kKeyType_Uplink, atNode, &upKey));
+    try(create_key(Filesystem_GetId(fs), Inode_GetId(atNode->attachedDirectory), kKeyType_Uplink, atNode, &upKey));
     try(create_key(Inode_GetFilesystemId(atDir), Inode_GetId(atDir), kKeyType_Downlink, atNode, &downKey));
 
     _FileHierarchy_InsertKey(self, upKey);
@@ -441,16 +445,29 @@ errno_t FileHierarchy_DetachFilesystemAt(FileHierarchyRef _Nonnull self, InodeRe
     }
 
 
-    // Drop what should be the last inode reference on the filesystem and then
-    // try to stop it. This fails with an EBUSY if someone else still has
-    // inodes acquired. The filesystem stays attached and usable in this case.
+    // Drop our references to the root directory of the filesystem and then try to
+    // stop it. This fails with an EBUSY if someone else still has inodes
+    // acquired. The filesystem stays attached and usable in this case. So we only
+    // let go of the root directory of the attachment if no one else is using the
+    // filesystem: we may not be able to get it back if the disk is gone.
     // Note that the FS manager never stops catalog filesystems.
     Inode_Relinquish(dir);
     dir = NULL;
 #ifndef __DISKIMAGE__
     if (!instanceof(fs, KernFS)) {
-        if (Filesystem_Stop(fs, false) == EBUSY) {
+        if (!Filesystem_IsOnlyNodeInUse(fs, atNode->attachedDirectory)) {
             throw(EBUSY);
+        }
+        Inode_Relinquish(atNode->attachedDirectory);
+        atNode->attachedDirectory = NULL;
+
+        while (Filesystem_Stop(fs, false) == EBUSY) {
+            // The periodic sync took out a reference on the root directory right
+            // before we dropped ours. Stay attached. If we can't get the root
+            // directory back then no one is using it anymore. Try again then.
+            if (Filesystem_AcquireRootDirectory(fs, &atNode->attachedDirectory) == EOK) {
+                throw(EBUSY);
+            }
         }
     }
 #endif
@@ -527,18 +544,15 @@ static errno_t _FileHierarchy_AcquireDirectoryMountingDirectory(FileHierarchyRef
     }
 }
 
-// Checks whether the given directory is a mount point and returns the attachment
+// Checks whether the given directory is a mount point and returns the root
 // directory of the filesystem mounted at that directory, if it is. Otherwise
-// returns NULL.
+// returns NULL. This can not fail for a mount point because we hold on to the root
+// directory of an attached filesystem.
 static InodeRef _Nullable _FileHierarchy_AcquireDirectoryMountedAtDirectory(FileHierarchyRef _Nonnull _Locked self, InodeRef _Nonnull dir)
 {
     AtNode* node = _FileHierarchy_GetAtNode(self, dir, kKeyType_Downlink);
-    InodeRef ip = NULL;
 
-    if (node) {
-        Filesystem_AcquireRootDirectory(node->attachedFsNode->filesystem, &ip);
-    }
-    return ip;
+    return (node) ? Inode_Reacquire(node->attachedDirectory) : NULL;
 }
 
 

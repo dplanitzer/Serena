@@ -76,6 +76,10 @@ typedef struct SensedDisk {
 // DiskDriver_NoteSensedDisk() with the information about the sensed disk. This
 // will clear disk-change-mode and queued and future disk read/write/format calls
 // will execute on the new disk as expected.
+//
+// A client that caches disk data must not hand out this data anymore once the
+// disk is gone. It can detect this by comparing the id of the disk that it started
+// out with (see DiskDriver_GetDiskInfo()) to DiskDriver_GetCurrentDiskId().
 open_class(DiskDriver, IODriver,
     kdispatch_t _Nullable       dq;
     drive_info_t                driveInfo;
@@ -87,7 +91,8 @@ open_class(DiskDriver, IODriver,
     size_t                      sectorSize;         // Size of a sector in bytes. Usually power-of-2, but may not be. If not, then one sector maps to one logical block with 0 padding at the end
     scnt_t                      sectorsPerRdwr;
     uint32_t                    diskFlags;
-    uint32_t                    diskId;
+    uint32_t                    diskId;             // Id of the most recently sensed disk
+    uint32_t                    currentDiskId;      // Same as 'diskId' while the sensed disk is in the drive; 0 if the drive is empty or a disk change is pending
     struct __DiskDriverFlags {
         unsigned int    isChsLinear:1;
         unsigned int    isDiskChangeActive:1;
@@ -252,6 +257,14 @@ extern void DiskDriver_NoteDiskChanged(DiskDriverRef _Nonnull self);
 // the insertion of the second disk.
 #define DiskDriver_IsDiskChangePending(__self) \
 ((((DiskDriverRef)__self)->flags.isDiskChangeActive) ? true : false)
+
+
+// Returns the id of the disk that is currently in the drive. Returns 0, which is
+// never a valid disk id, if the drive is empty or a disk change is pending. This
+// is a cheap check that may be done from any execution context: it doesn't
+// involve the dispatch queue and thus it doesn't wait for ongoing disk I/O.
+#define DiskDriver_GetCurrentDiskId(__self) \
+(((DiskDriverRef)__self)->currentDiskId)
 
 
 #define DiskDriver_DoCommand(__self, __req) \

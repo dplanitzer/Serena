@@ -17,6 +17,7 @@
 typedef struct DiskSession {
     DiskDriverRef _Nullable disk;
     int                     sessionId;
+    uint32_t                diskId;             // Id of the disk that was in the drive when the session was opened
     size_t                  sectorSize;
     size_t                  s2bFactor;
     size_t                  trailPadSize;
@@ -25,6 +26,7 @@ typedef struct DiskSession {
     queue_t/*<DiskOp>*/     dopsCache;
     queue_t/*<DiskOp>*/     dopsInUse;
     bool                    isOpen;
+    bool                    isDiskLost;         // The disk was removed or changed. Never reset
     bool                    wantsDop;
 } DiskSession;
 
@@ -47,6 +49,11 @@ extern size_t DiskCache_GetBlockSize(DiskCacheRef _Nonnull self);
 // filled with zeros on read.  
 // Returns ENOTSUP if the sector size of the disk is not supported. This is the
 // case if the sector size is 0 or bigger than the block size.
+// A session is bound to the disk that 'info' describes. It is permanently lost once
+// this disk has been removed from the drive or replaced with another one: cached
+// blocks are discarded, including dirty ones, and all calls that access blocks
+// return ENOMEDIUM or EDISKCHANGE. This is the case even if the same disk is
+// inserted again since we can't tell whether it was modified in the meantime.
 extern errno_t DiskCache_OpenSession(DiskCacheRef _Nonnull self, DiskDriverRef _Nonnull disk, const disk_info_t* _Nonnull info, DiskSession* _Nonnull s);
 extern void DiskCache_CloseSession(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s);
 

@@ -68,6 +68,7 @@ errno_t DiskCache_OpenSession(DiskCacheRef _Nonnull self, DiskDriverRef _Nonnull
 
     s->disk = Object_Retain(disk);
     s->sessionId = self->nextAvailSessionId;
+    s->diskId = info->diskId;
     s->sectorSize = info->sectorSize;
     s->s2bFactor = s2bFactor;
     s->trailPadSize = trailPadSize;
@@ -76,6 +77,7 @@ errno_t DiskCache_OpenSession(DiskCacheRef _Nonnull self, DiskDriverRef _Nonnull
     s->dopsCache = QUEUE_INIT;
     s->dopsInUse = QUEUE_INIT;
     s->isOpen = true;
+    s->isDiskLost = false;
     s->wantsDop = false;
 
     assert(self->nextAvailSessionId < INT_MAX);  // no wrap around
@@ -86,6 +88,53 @@ errno_t DiskCache_OpenSession(DiskCacheRef _Nonnull self, DiskDriverRef _Nonnull
     mtx_unlock(&self->interlock);
 
 catch:
+    return err;
+}
+
+// Returns EOK if the disk for which the session 's' was opened is still in the
+// drive. Otherwise returns ENOMEDIUM if the drive is empty and EDISKCHANGE if it
+// contains another disk. Note that a session never recovers from the loss of its
+// disk.
+errno_t _DiskCache_GetDiskError(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s)
+{
+    if (!s->isDiskLost) {
+        if (DiskDriver_GetCurrentDiskId(s->disk) == s->diskId) {
+            return EOK;
+        }
+        s->isDiskLost = true;
+    }
+
+    return (DiskDriver_HasDisk(s->disk) || DiskDriver_IsDiskChangePending(s->disk)) ? EDISKCHANGE : ENOMEDIUM;
+}
+
+// Same as _DiskCache_GetDiskError() but additionally frees all blocks of the
+// session if its disk is gone. Dirty blocks are dropped too since there's no disk
+// anymore to which we could write them. This is important because a dirty block
+// is never reused and would take away space from other sessions. Blocks that are
+// still in use are skipped. They are freed by a later call or when the session
+// is closed. Must not be called while iterating the LRU chain.
+static errno_t _DiskCache_CheckDisk(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s)
+{
+    const errno_t err = _DiskCache_GetDiskError(self, s);
+
+    if (err != EOK) {
+        bool didFree = false;
+
+        deque_for_each(&self->lruChain, deque_node_t, it,
+            DiskBlockRef pb = DiskBlockFromLruChainPointer(it);
+
+            if (pb->sessionId == s->sessionId && pb->useCount == 0 && !DiskBlock_IsContentLocked(pb)) {
+                _DiskCache_DestroyBlock(self, pb);
+                didFree = true;
+            }
+        )
+
+        if (didFree) {
+            // Wake up _DiskCache_GetBlock() since there's room for new blocks now
+            cnd_broadcast(&self->condition);
+        }
+    }
+
     return err;
 }
 
@@ -274,7 +323,10 @@ errno_t DiskCache_PrefetchBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnul
 
     mtx_lock(&self->interlock);
     if (s->isOpen) {
-        err = _DiskCache_PrefetchBlock(self, s, lba);
+        err = _DiskCache_CheckDisk(self, s);
+        if (err == EOK) {
+            err = _DiskCache_PrefetchBlock(self, s, lba);
+        }
     }
     else {
         err = ENODEV;
@@ -322,7 +374,10 @@ errno_t DiskCache_SyncBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s,
         // Find the block and sync it. Waits if someone is currently modifying
         // the block. A block that isn't cached has nothing to sync. Note that
         // the caller must not have the block mapped since this would deadlock.
-        err = _DiskCache_GetBlock(self, s, lba, 0, &pBlock);
+        err = _DiskCache_CheckDisk(self, s);
+        if (err == EOK) {
+            err = _DiskCache_GetBlock(self, s, lba, 0, &pBlock);
+        }
         if (err == EOK) {
             err = _DiskCache_SyncBlock(self, s, pBlock);
             _DiskCache_PutBlock(self, pBlock);
@@ -350,7 +405,8 @@ errno_t DiskCache_PinBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s, 
     if (s->isOpen) {
         // Allocate the block if it isn't cached yet to ensure that the pin
         // isn't lost
-        if ((err = _DiskCache_GetBlock(self, s, lba, kGetBlock_Allocate, &pBlock)) == EOK) {
+        err = _DiskCache_CheckDisk(self, s);
+        if (err == EOK && (err = _DiskCache_GetBlock(self, s, lba, kGetBlock_Allocate, &pBlock)) == EOK) {
             pBlock->flags.isPinned = 1;
             _DiskCache_PutBlock(self, pBlock);
         }
@@ -404,6 +460,10 @@ errno_t DiskCache_MapBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s, 
     }
 
 
+    // Do not hand out cached data if the disk is gone
+    try(_DiskCache_CheckDisk(self, s));
+
+
     // Get and lock the block. Only time we can lock the block content shared is
     // when the caller asks for read-only and the block content already exists.
     // Lock for exclusive mode in all other cases.
@@ -413,12 +473,23 @@ errno_t DiskCache_MapBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s, 
         return err;
     }
 
-    const LockMode lockMode = (mode == kMapBlock_ReadOnly && pBlock->flags.hasData) ? kLockMode_Shared : kLockMode_Exclusive;
-    err = _DiskCache_LockBlockContent(self, pBlock, lockMode);
-    if (err != EOK) {
-        _DiskCache_PutBlock(self, pBlock);
-        mtx_unlock(&self->interlock);
-        return err;
+    // Note that locking may wait and that the previous lock holder may drop the
+    // block data before it unlocks the block. A shared lock is useless in this
+    // case because loading the data requires an exclusive lock. Try again then.
+    LockMode lockMode;
+    for (;;) {
+        lockMode = (mode == kMapBlock_ReadOnly && pBlock->flags.hasData) ? kLockMode_Shared : kLockMode_Exclusive;
+        err = _DiskCache_LockBlockContent(self, pBlock, lockMode);
+        if (err != EOK) {
+            _DiskCache_PutBlock(self, pBlock);
+            mtx_unlock(&self->interlock);
+            return err;
+        }
+
+        if (lockMode == kLockMode_Exclusive || pBlock->flags.hasData) {
+            break;
+        }
+        _DiskCache_UnlockBlockContent(self, pBlock);
     }
 
 
@@ -458,7 +529,11 @@ errno_t DiskCache_MapBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s, 
                 if (err == EOK && pBlock->flags.ioError != EOK) {
                     err = pBlock->flags.ioError;
                 }
+            }
 
+            // We also hold the exclusive lock if someone else has loaded the data
+            // while we were waiting for the lock
+            if (lockMode == kLockMode_Exclusive) {
                 _DiskCache_DowngradeBlockContentLock(self, pBlock);
             }
             break;
@@ -504,6 +579,18 @@ errno_t DiskCache_UnmapBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s
 
     if (!s->isOpen) {
         throw(ENODEV);
+    }
+
+    if (mode != kWriteBlock_None && (err = _DiskCache_GetDiskError(self, s)) != EOK) {
+        // The disk disappeared while the block was mapped. The modified data has
+        // nowhere to go. The block is freed by the next _DiskCache_CheckDisk()
+        ASSERT_LOCKED_EXCLUSIVE(pBlock);
+        if (pBlock->flags.isDirty) {
+            pBlock->flags.isDirty = 0;
+            self->dirtyBlockCount--;
+        }
+        mode = kWriteBlock_None;
+        pBlock->flags.isReplaced = 0;
     }
 
     switch (mode) {
@@ -575,6 +662,7 @@ errno_t DiskCache_Sync(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s)
     if (!s->isOpen) {
         throw(ENODEV);
     }
+    try(_DiskCache_CheckDisk(self, s));
 
     if (self->dirtyBlockCount > 0) {
         bool done = false;

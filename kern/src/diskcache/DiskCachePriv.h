@@ -185,6 +185,8 @@ extern void _DiskCache_PutBlock(DiskCacheRef _Nonnull _Locked self, DiskBlockRef
 extern void _DiskCache_DestroyBlock(DiskCacheRef _Nonnull _Locked self, DiskBlockRef _Nonnull pBlock);
 extern void _DiskCache_UnlockContentAndPutBlock(DiskCacheRef _Nonnull _Locked self, DiskBlockRef _Nonnull pBlock);
 
+extern errno_t _DiskCache_GetDiskError(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s);
+
 extern errno_t _DiskCache_SyncBlock(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s, DiskBlockRef pBlock);
 
 extern errno_t _DiskCache_DoIO(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s, DiskBlockRef _Nonnull pBlock, DiskBlockOp op, bool isSync);

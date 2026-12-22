@@ -285,6 +285,14 @@ errno_t _DiskCache_DoIO(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnul
         }
     }
     else {
+        // Never start a disk request if the disk of this session is gone. The
+        // drive may contain a different disk now
+        err = _DiskCache_GetDiskError(self, s);
+        if (err != EOK) {
+            return err;
+        }
+
+
         // Start a new disk request
         switch (op) {
             case kDiskBlockOp_Read:

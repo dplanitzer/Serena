@@ -491,6 +491,15 @@ void Filesystem_onDisconnect(FilesystemRef _Nonnull self)
     }
 }
 
+bool Filesystem_IsOnlyNodeInUse(FilesystemRef _Nonnull self, InodeRef _Nonnull pNode)
+{
+    mtx_lock(&self->inLock);
+    const bool ok = (self->inCachedCount == 1 && self->inReadingCount == 0 && pNode->useCount == 1) ? true : false;
+    mtx_unlock(&self->inLock);
+
+    return ok;
+}
+
 bool Filesystem_CanDestroy(FilesystemRef _Nonnull self)
 {
     bool ok;

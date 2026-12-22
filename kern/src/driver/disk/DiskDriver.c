@@ -140,6 +140,7 @@ void DiskDriver_NoteSensedDisk(DiskDriverRef _Nonnull self, const SensedDisk* _N
             // wrap around
             self->diskId++;
         }
+        self->currentDiskId = self->diskId;
     }
     else {
         self->sectorsPerTrack = 0;
@@ -155,6 +156,7 @@ void DiskDriver_NoteSensedDisk(DiskDriverRef _Nonnull self, const SensedDisk* _N
         self->diskFlags = DISK_FLAG_READ_ONLY;
         self->flags.hasDisk = 0;
         self->flags.isDiskChangeActive = 0;
+        self->currentDiskId = 0;
     }
 }
 
@@ -174,6 +176,7 @@ errno_t DiskDriver_SenseDisk(DiskDriverRef _Nonnull self)
 void DiskDriver_NoteDiskChanged(DiskDriverRef _Nonnull self)
 {
     self->flags.isDiskChangeActive = 1;
+    self->currentDiskId = 0;
 }
 
 
