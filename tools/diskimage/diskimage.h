@@ -56,7 +56,7 @@ typedef struct di_owner_spec {
 
 
 extern int cmd_create(const char* _Nonnull dmgPath, const dd_disk_params_t* _Nonnull diskImageFormat, bool bOverrideExisting);
-extern int cmd_describe(const char* _Nonnull dmgPath);
+extern int cmd_geometry(const char* _Nonnull dmgPath);
 extern int cmd_diff(const char* _Nonnull dmgPath1, const char* _Nonnull dmgPath2);
 extern int cmd_get(const char* _Nonnull dmgPath, di_slice_t* _Nonnull slice, bool isHex);
 extern int cmd_put(const char* _Nonnull dmgPath, di_slice_t* _Nonnull slice);

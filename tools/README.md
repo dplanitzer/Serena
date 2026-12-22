@@ -78,9 +78,9 @@ diskimage -d <dmg_path> create [-f/--force] <disk_type>
 ```
 The required `-d` (or `--disk`) option tells diskimage where in the host file system the new disk image should be placed. The `create` sub-command instructs diskimage to create a new disk image and the <disk_type> argument specifies the type of the disk image. Currently supported disk image formats are `adf-dd` (Amiga DD), `adf-hd` (Amiga HD) and `smg` (Serena Disk Image). Note that the created disk image is empty and not formatted. You must format the disk with the `format` command before it is possible to store files on it. By default the `create` command fails if a file already exists at <dmg_path>. Use the `-f` (or `--force`) flag to force the creation of the disk image file by overriding an existing file if necessary.
 
-Use the `describe` command to print the geometry information of a disk image:
+Use the `geometry` command to print the geometry information of a disk image:
 ```
-diskimage -d <dmg_path> describe
+diskimage -d <dmg_path> geometry
 ```
 This prints the type and geometry information of a disk image to the console.
 
@@ -120,7 +120,7 @@ Use the `list` command to list the contents of a disk image directory:
 ```
 diskimage -d <dmg_path> list <path>...
 ```
-Lists the contents of the directories named by the list of paths. Entries whose names begin with a dot (.) are only listed if the `-a` (or `--all`) switch is given.
+Lists the contents of one or more directories stored on a disk image. Note that all paths have to be absolute paths. Entries with names beginning with a dot (.) are only listed if the `-a` (or `--all`) switch is also given.
 
 Create an empty directory with the `makedir` command:
 ```
@@ -142,9 +142,9 @@ The <src_path> argument specifies the locations of the files and directories tha
 
 Use the `type` command to print the contents of a file in a disk image:
 ```
-diskimage -d <dmg_path> type [-h/--hex] <path>
+diskimage -d <dmg_path> type [-x/--hex] <path>
 ```
-The file contents is printed as plain text by default. Use the `-h` or `--hex` switch to print it as a hex dump instead.
+The file contents is printed as plain text by default. Use the `-x` or `--hex` switch to print it as a hex dump instead.
 
 Use the `delete` command to deletes a file or directory in a disk image:
 ```

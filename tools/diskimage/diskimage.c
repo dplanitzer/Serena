@@ -402,7 +402,7 @@ CLAP_DECL(params,
         CLAP_VALUE('s', "size", &disk_size, parseDiskSize, "Set the size of the disk image (default: depends on the disk image format)"),
         CLAP_POSITIONAL_STRING(&disk_type),
 
-    CLAP_REQUIRED_COMMAND("describe", &cmd_id, "", "Print information about a disk image."),
+    CLAP_REQUIRED_COMMAND("geometry", &cmd_id, "", "Print geometry information about a disk image."),
 
     CLAP_REQUIRED_COMMAND("diff", &cmd_id, "<dmg2_path>", "Compares two disk images and prints a list of the sectors with differing contents."),
         CLAP_POSITIONAL_STRING(&dmg_path2),
@@ -507,9 +507,9 @@ int main(int argc, const char* argv[])
 
         r = cmd_create(dmg_path, &fmt, should_override_existing);
     }
-    else if (!strcmp(cmd_id, "describe")) {
-        // diskimage describe
-        r = cmd_describe(dmg_path);
+    else if (!strcmp(cmd_id, "geometry")) {
+        // diskimage geometry
+        r = cmd_geometry(dmg_path);
     }
     else if (!strcmp(cmd_id, "diff")) {
         // diskimage diff

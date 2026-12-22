@@ -8,7 +8,7 @@
 #include <stdio.h>
 
 
-int cmd_describe(const char* _Nonnull dmgPath)
+int cmd_geometry(const char* _Nonnull dmgPath)
 {
     char fmt_buf[DI_BYTE_SIZE_BUFFER_SIZE];
     dd_disk_info_t info;
