@@ -15,6 +15,8 @@
 #include <kern/log.h>
 #include <kpi/fd.h>
 #include <kpi/file.h>
+#include <kpi/uid.h>
+#include <process/kerneld.h>
 #include <sched/vcpu.h>
 #include "boot.h"
 #include "boot_screen.h"
@@ -52,7 +54,31 @@ static int comp_by_boot_pri(const void* _Nonnull p0, const void* _Nonnull p1)
     return 0;
 }
 
-// SerenaFS is the only FS we support at this time for booting.
+// Checks whether we can boot from the filesystem 'fs'. This is the case if it
+// contains systemd. Returns EOK if so and a suitable error otherwise (e.g. ENOENT
+// if the disk is just a data disk).
+static errno_t check_bootable(FilesystemRef _Nonnull fs)
+{
+    decl_try_err();
+    FileHierarchyRef fh = NULL;
+    ResolvedPath rp;
+
+    err = FileHierarchy_Create(fs, &fh);
+    if (err != EOK) {
+        return err;
+    }
+
+    InodeRef rootDir = FileHierarchy_AcquireRootDirectory(fh);
+    err = FileHierarchy_AcquireNodeForPath(fh, kPathResolution_Target, SYSTEMD_PATH, rootDir, rootDir, UID_ROOT, GID_ROOT, &rp);
+    ResolvedPath_Deinit(&rp);
+    Inode_Relinquish(rootDir);
+    Object_Release(fh);
+
+    return err;
+}
+
+// Starts the filesystem on 'disk' if we can boot from it. SerenaFS is the only FS
+// we support at this time for booting.
 static errno_t start_boot_fs(DiskDriverRef _Nonnull disk, FilesystemRef _Nullable * _Nonnull pOutFs)
 {
     decl_try_err();
@@ -67,6 +93,7 @@ static errno_t start_boot_fs(DiskDriverRef _Nonnull disk, FilesystemRef _Nullabl
     try(FilesystemManager_RegisterFilesystem(gFilesystemManager, fs));
     isRegistered = true;
     try(Filesystem_Start(fs, ""));
+    try(check_bootable(fs));
 
     Object_Release(fsContainer);
     *pOutFs = fs;
@@ -76,6 +103,8 @@ catch:
     Object_Release(fsContainer);
 
     if (isRegistered) {
+        // Fails with ENXIO if the filesystem was never started, which is fine
+        (void)Filesystem_Stop(fs, false);
         FilesystemManager_DeregisterFilesystem(gFilesystemManager, fs);
     }
     else {
@@ -96,8 +125,8 @@ static bool has_new_disk(DiskDriverRef _Nonnull disk, uint32_t* _Nonnull diskId)
     bool r = false;
 
     if (IODriver_Open(disk, O_RDWR) == EOK) {
-        if (DiskDriver_SenseDisk(disk) == EOK
-            && DiskDriver_GetDiskInfo(disk, &info) == EOK
+        // Opening the drive has sensed the disk
+        if (DiskDriver_GetDiskInfo(disk, &info) == EOK
             && info.diskId != *diskId) {
             *diskId = info.diskId;
             r = true;
@@ -130,8 +159,8 @@ static FilesystemRef _Nullable boot_from_floppies(DiskDriverRef _Nonnull * _Null
 
 // Locates the boot device and creates the boot filesystem. Returns NULL if no
 // boot device/filesystem can be found. The boot device is chosen like this:
-// 1. a floppy disk that is in a drive at boot time (drives in order of
-//    descending boot priority)
+// 1. a bootable floppy disk that is in a drive at boot time (drives in order of
+//    descending boot priority). A disk without systemd is not bootable
 // 2. the ROM/RAM disk, if one exists
 // 3. wait until a bootable floppy disk is inserted into any floppy drive. A
 //    disk that failed to mount is not tried again until it has been replaced

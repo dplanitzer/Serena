@@ -13,7 +13,7 @@
 #include <process/ProcessManager.h>
 
 
-static const char*      g_systemd_argv[2] = { "/System/Commands/systemd", NULL };
+static const char*      g_systemd_argv[2] = { SYSTEMD_PATH, NULL };
 static proc_spawnattr_t g_systemd_spawn;
 static const char*      g_kernel_argv[2] = { "kerneld", NULL };
 static const char*      g_kernel_env[1] = { NULL };

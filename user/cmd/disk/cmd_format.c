@@ -77,7 +77,7 @@ int cmd_format(bool bQuick, fs_perms_t rootDirPerms, uid_t rootDirUid, gid_t roo
     const int fd = fileno(fp);
     setbuf(fp, NULL);
 
-    if (fd_cntl(fd, IOCMD_DISK_SENSE) != 0 || fd_cntl(fd, IOCMD_DISK_MEDIA, &info) != 0) {
+    if (fd_cntl(fd, IOCMD_DISK_MEDIA, &info) != 0) {
         r = -1;
     }
 

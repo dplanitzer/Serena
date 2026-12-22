@@ -65,12 +65,17 @@ typedef struct SensedDisk {
 // this situation. This will put the disk driver into "disk changed mode". This
 // means that all still queued and future disk read/write/format requests will
 // fail with a EDISKCHANGE error. The driver remains in disk-changed-mode until
-// user space (or kernel space) calls DiskDriver_SenseDisk(). The disk driver
-// subclass should check the drive for a disk and determine the disk geometry
-// in response to this call and then call DiskDriver_NoteSensedDisk() with the
-// information about the sensed disk. This will clear disk-change-mode and queued
-// and future disk read/write/format calls will execute on the new disk as
-// expected. 
+// it is closed and opened again or until the client that has it open calls
+// DiskDriver_SenseDisk(). This ensures that a client (e.g. a mounted filesystem)
+// never accidentally accesses a different disk than the one it started out with.
+// Opening the driver implicitly senses the disk because a new client has never
+// seen the previous disk.
+//
+// The disk driver subclass should check the drive for a disk and determine the
+// disk geometry in response to a SenseDisk() call and then call
+// DiskDriver_NoteSensedDisk() with the information about the sensed disk. This
+// will clear disk-change-mode and queued and future disk read/write/format calls
+// will execute on the new disk as expected.
 open_class(DiskDriver, IODriver,
     kdispatch_t _Nullable       dq;
     drive_info_t                driveInfo;
@@ -231,7 +236,8 @@ extern void DiskDriver_NoteSensedDisk(DiskDriverRef _Nonnull self, const SensedD
 // Informs the DiskDriver base class that the subclass has detected that the
 // disk that's loaded into the drive has changed/was removed from the drive.
 // Calling this function causes the disk driver to go into 'disk-change-mode'.
-// It stays in this mode until SenseDisk() is called.
+// It stays in this mode until SenseDisk() is called or the driver is closed and
+// opened again.
 extern void DiskDriver_NoteDiskChanged(DiskDriverRef _Nonnull self);
 
 // Returns true if a disk is currently loaded in the drive; false otherwise

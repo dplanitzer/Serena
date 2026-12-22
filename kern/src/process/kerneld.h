@@ -8,6 +8,9 @@
 
 #include <process/Process.h>
 
+// Path of the first user space process
+#define SYSTEMD_PATH    "/System/Commands/systemd"
+
 extern ProcessRef _Nonnull  gKernelProcess;
 
 

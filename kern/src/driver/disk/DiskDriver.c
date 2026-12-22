@@ -102,6 +102,22 @@ bool DiskDriver_stop(DiskDriverRef _Nonnull _Locked self)
 }
 
 
+errno_t DiskDriver_doOpen(DiskDriverRef _Nonnull _Locked self, fd_flags_t flags)
+{
+    const bool isFirstOpen = !IODriver_DoIsOpen(self);
+    const errno_t err = IODriver_Super_DoOpen(DiskDriver, flags);
+
+    if (err == EOK && isFirstOpen) {
+        // The new client has never seen the previous disk. So a disk change that
+        // happened before this open is of no interest to it. An empty drive may
+        // be opened too: all disk related calls return ENOMEDIUM in this case.
+        (void)DiskDriver_SenseDisk(self);
+    }
+
+    return err;
+}
+
+
 void DiskDriver_NoteSensedDisk(DiskDriverRef _Nonnull self, const SensedDisk* _Nullable info)
 {
     if (info) {
@@ -577,6 +593,7 @@ errno_t DiskDriver_WriteAsync(DiskDriverRef _Nonnull self, const iovec_t* _Nonnu
 class_func_defs(DiskDriver, IODriver,
 override_func_def(deinit, DiskDriver, Object)
 override_func_def(stop, DiskDriver, IODriver)
+override_func_def(doOpen, DiskDriver, IODriver)
 func_def(createDispatchQueue, DiskDriver)
 func_def(getBootPriority, DiskDriver)
 func_def(read, DiskDriver)
