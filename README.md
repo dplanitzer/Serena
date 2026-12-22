@@ -29,7 +29,7 @@ The following kernel services are implemented at this time:
 * Zorro II and III expansion board detection and enumeration
 * Event driver with support for keyboard, mouse, digital Joystick, analog joystick (paddles) and light pens
 * Graphics driver with support for sprites (not taking advantage of the Blitter yet)
-* VT52 and VT100 series compatible interactive console
+* VT52 and VT100 series compatible interactive console with support for Unicode characters
 
 The following user space services are available:
 
@@ -44,7 +44,7 @@ The following user space services are available:
 
 The following user space programs are available at this time:
 
-* An [interactive shell](user/cmd/shell/README.md) with command line editing and history support
+* An [interactive shell](user/cmd/shell/README.md) with command line editing, history and Unicode support
 * Many tools to work with files, filesystems, disks, processes, etc
 
 The level of completeness and correctness of the various modules varies quite a bit at this time. Things are generically planned to improve over time :)
