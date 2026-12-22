@@ -180,9 +180,13 @@ The <src_path> argument specifies the locations of the files and directories tha
 
 Use the `type` command to print the contents of a file in a disk image:
 ```
-diskimage -d <dmg_path> type [-x/--hex] <path>
+diskimage -d <dmg_path> type [-x/--hex] [-r/--raw] <path>
 ```
 The file contents is printed as plain text by default. Use the `-x` or `--hex` switch to print it as a hex dump instead.
+
+A newline is added at the end of the text output if the file does not end with one. Use the `-r` or `--raw` switch to print the unmodified file contents. This is useful if you want to redirect the output to a file or another tool. The `--hex` and `--raw` switches can not be combined.
+
+Note that Windows PowerShell 5.1 treats the output of a tool as text and converts it when you redirect it with `>`. This damages binary data even if `--raw` is used. Use `cmd.exe`, PowerShell 7.4 or newer, or the `pull` command instead.
 
 Use the `delete` command to deletes a file or directory in a disk image:
 ```

@@ -155,7 +155,7 @@ static int type_hex(const char* _Nonnull path, bool* _Nonnull pIsWriteError)
     return close_input(s, pIsWriteError);
 }
 
-static int type_text(const char* _Nonnull path, bool* _Nonnull pIsWriteError)
+static int type_text(const char* _Nonnull path, bool isRaw, bool* _Nonnull pIsWriteError)
 {
     FILE* s = fopen(path, "r");
     char lastCh = '\n';
@@ -188,8 +188,9 @@ static int type_text(const char* _Nonnull path, bool* _Nonnull pIsWriteError)
 #endif
     }
 
-    // Make sure that the output ends with a newline
-    if (lastCh != '\n' && ferror(s) == 0 && ferror(stdout) == 0) {
+    // Make sure that the output ends with a newline unless the user wants the
+    // unmodified file contents
+    if (!isRaw && lastCh != '\n' && ferror(s) == 0 && ferror(stdout) == 0) {
         fputc('\n', stdout);
     }
 
@@ -201,18 +202,20 @@ static int type_text(const char* _Nonnull path, bool* _Nonnull pIsWriteError)
 
 static const char* path = "";
 static bool is_hex = false;
+static bool is_raw = false;
 
 CLAP_DECL(params,
     CLAP_VERSION("1.0"),
     CLAP_HELP(),
-    CLAP_USAGE("type [-x | --hex] <path>"),
+    CLAP_USAGE("type [-x | --hex] [-r | --raw] <path>"),
 
     CLAP_BOOL('x', "hex", &is_hex, "Type the file contents as columns of hexadecimal numbers"),
+    CLAP_BOOL('r', "raw", &is_raw, "Type the unmodified file contents. Do not add a newline at the end if it is missing"),
     CLAP_REQUIRED_POSITIONAL_STRING(&path, "expected a file to type")
 );
 
 
-static int do_type(const char* _Nonnull filePath, bool isHex, bool* _Nonnull pIsWriteError)
+static int do_type(const char* _Nonnull filePath, bool isHex, bool isRaw, bool* _Nonnull pIsWriteError)
 {
     // Turn off buffering on stdout because we're doing our own buffering anyway
     (void)setvbuf(stdout, NULL, _IONBF, 0);
@@ -221,7 +224,7 @@ static int do_type(const char* _Nonnull filePath, bool isHex, bool* _Nonnull pIs
         return type_hex(filePath, pIsWriteError);
     }
     else {
-        return type_text(filePath, pIsWriteError);
+        return type_text(filePath, isRaw, pIsWriteError);
     }
 }
 
@@ -230,8 +233,13 @@ int main(int argc, char* argv[])
     bool isWriteError = false;
 
     clap_parse(0, params, argc, argv);
+
+    if (is_hex && is_raw) {
+        clap_error(argv[0], "only one of --hex and --raw may be specified");
+        return EXIT_FAILURE;
+    }
     
-    if (do_type(path, is_hex, &isWriteError) == 0) {
+    if (do_type(path, is_hex, is_raw, &isWriteError) == 0) {
         return EXIT_SUCCESS;
     }
     else {

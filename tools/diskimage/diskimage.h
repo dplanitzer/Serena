@@ -67,7 +67,7 @@ extern int cmd_makedir(const char* _Nonnull dmgPath, bool shouldCreateParents, f
 extern int cmd_pull(const char* _Nonnull dmgPath, const clap_string_array_t* _Nonnull paths, bool bRecursive);
 extern int cmd_push(const char* _Nonnull dmgPath, fs_perms_t fsperms, uid_t uid, gid_t gid, const clap_string_array_t* _Nonnull paths, bool bRecursive);
 extern int cmd_delete(const char* _Nonnull dmgPath, bool bRecursive, const clap_string_array_t* _Nonnull paths);
-extern int cmd_type(const char* _Nonnull dmgPath, const char* _Nonnull path, bool isHex);
+extern int cmd_type(const char* _Nonnull dmgPath, const char* _Nonnull path, bool isHex, bool isRaw);
 
 // Number of bytes per line in a hex dump
 #define DI_HEX_COLUMNS  16

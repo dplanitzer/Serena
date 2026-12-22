@@ -383,6 +383,7 @@ static bool should_create_parents = false;
 
 // diskimage type
 static char* type_path = "";
+static bool is_raw = false;
 
 
 CLAP_DECL(params,
@@ -454,6 +455,7 @@ CLAP_DECL(params,
 
     CLAP_REQUIRED_COMMAND("type", &cmd_id, "<path>", "Prints the contents of the file at 'path'."),
         CLAP_BOOL('x', "hex", &is_hex, "Print the file contents as a hex dump instead of text"),
+        CLAP_BOOL('r', "raw", &is_raw, "Print the unmodified file contents. Do not add a newline at the end if it is missing"),
         CLAP_REQUIRED_POSITIONAL_STRING(&type_path, "expected a file to type")
 );
 
@@ -584,7 +586,11 @@ int main(int argc, const char* argv[])
     }
     else if (!strcmp(cmd_id, "type")) {
         // diskimage type
-        r = cmd_type(dmg_path, type_path, is_hex);
+        if (is_hex && is_raw) {
+            clap_error(gArgv_Zero, "only one of --hex and --raw may be specified");
+            return EXIT_FAILURE;
+        }
+        r = cmd_type(dmg_path, type_path, is_hex, is_raw);
     }
     else {
         errno = EINVAL;

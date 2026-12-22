@@ -40,7 +40,7 @@ static ssize_t fill_buffer(dd_fd_t _Nonnull fd)
     return (ssize_t)n;
 }
 
-static int type_file(dd_fd_t _Nonnull fd, bool isHex)
+static int type_file(dd_fd_t _Nonnull fd, bool isHex, bool isRaw)
 {
     size_t addr = 0;
     uint8_t lastCh = '\n';
@@ -69,8 +69,9 @@ static int type_file(dd_fd_t _Nonnull fd, bool isHex)
         addr += nread;
     }
 
-    // Make sure that the output ends with a newline
-    if (lastCh != '\n') {
+    // Make sure that the output ends with a newline unless the user wants the
+    // unmodified file contents
+    if (!isRaw && lastCh != '\n') {
         fputc('\n', stdout);
     }
 
@@ -82,7 +83,7 @@ static int type_file(dd_fd_t _Nonnull fd, bool isHex)
     return 0;
 }
 
-static int do_type(dd_disk_t _Nonnull disk, const char* _Nonnull path, bool isHex)
+static int do_type(dd_disk_t _Nonnull disk, const char* _Nonnull path, bool isHex, bool isRaw)
 {
     if (dd_validate_path(path) < 0) {
         return -1;
@@ -100,7 +101,7 @@ static int do_type(dd_disk_t _Nonnull disk, const char* _Nonnull path, bool isHe
     }
 #endif
 
-    const int r = type_file(fd, isHex);
+    const int r = type_file(fd, isHex, isRaw);
     const int saved = errno;
     dd_close(fd);
     errno = saved;
@@ -108,14 +109,14 @@ static int do_type(dd_disk_t _Nonnull disk, const char* _Nonnull path, bool isHe
     return r;
 }
 
-int cmd_type(const char* _Nonnull dmgPath, const char* _Nonnull path, bool isHex)
+int cmd_type(const char* _Nonnull dmgPath, const char* _Nonnull path, bool isHex, bool isRaw)
 {
     dd_disk_t disk = dd_open_disk(dmgPath, DDO_RDONLY|DDO_MOUNT, NULL);
     if (disk == NULL) {
         return -1;
     }
 
-    const int r = do_type(disk, path, isHex);
+    const int r = do_type(disk, path, isHex, isRaw);
     if (r < 0) {
         di_note_error_path(path);
     }
