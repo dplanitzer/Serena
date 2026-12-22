@@ -129,10 +129,15 @@ static errno_t IOGPBus_SetPortDevice_Locked(IOGPBusRef _Nonnull _Locked self, in
     switch (type) {
         case HID_PORT_NONE:
         case HID_PORT_MOUSE:
-        case HID_PORT_LIGHT_PEN:
         case HID_PORT_PADDLE:
         case HID_PORT_JOYSTICK:
             break;
+
+        case HID_PORT_LIGHT_PEN:
+            if (port != 0) {
+                // Only port #0 supports light pens on the Amiga
+                return EINVAL;
+            }
 
         default:
             return EINVAL;
