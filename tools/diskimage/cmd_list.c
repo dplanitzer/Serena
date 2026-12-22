@@ -19,25 +19,27 @@
 
 
 typedef struct list_ctx {
-    dd_disk_t _Nonnull          disk;
+    dd_disk_t _Nonnull  disk;
 
-    int                         linkCountWidth;
-    int                         uidWidth;
-    int                         gidWidth;
-    int                         sizeWidth;
-    int                         inodeIdWidth;
+    int                 linkCountWidth;
+    int                 uidWidth;
+    int                 gidWidth;
+    int                 sizeWidth;
 
     struct Flags {
         unsigned int printAll:1;
         unsigned int reserved:31;
-    }                           flags;
+    }                   flags;
 
-    char                        buf[BUF_SIZE];
-    char                        pathbuf[DD_PATH_MAX];
+    char                buf[BUF_SIZE];
+    char                pathbuf[DD_PATH_MAX];
 } list_ctx_t;
 
 
 typedef int (*dir_iter_t)(list_ctx_t* _Nonnull self, const char* _Nonnull dirPath, const char* _Nonnull entryName);
+
+static int  g_cur_year;
+static int  g_cur_month;
 
 
 static void file_permissions_to_text(fs_perms_t perms, char* _Nonnull buf)
@@ -94,9 +96,47 @@ static int format_inode(list_ctx_t* _Nonnull self, const char* _Nonnull path, co
     self->uidWidth = max_width(self->uidWidth, ull_width((unsigned long long)attr.uid));
     self->gidWidth = max_width(self->gidWidth, ull_width((unsigned long long)attr.gid));
     self->sizeWidth = max_width(self->sizeWidth, ll_width((long long)attr.size));
-    self->inodeIdWidth = max_width(self->inodeIdWidth, ull_width((unsigned long long)attr.ino));
 
     return 0;
+}
+
+// Returns true if the given date is less than 12 months old. The time is shown
+// for such a date; the year otherwise.
+static bool is_recent_date(const struct tm* _Nonnull tm)
+{
+    return (tm->tm_year == g_cur_year || (tm->tm_year == g_cur_year - 1 && tm->tm_mon > g_cur_month)) ? true : false;
+}
+
+static void print_filename(const char* _Nonnull filename, const fs_attr_t* _Nonnull attr)
+{
+    #if 0
+    if (colorize) {
+        const ft_color_t* clr;
+
+        switch (attr->file_type) {
+            case FS_FTYPE_DEV:  clr = &ft_ansi_yellow;  break;
+            case FS_FTYPE_DIR:  clr = &ft_ansi_cyan;    break;
+            case FS_FTYPE_FIFO: clr = &ft_ansi_yellow;  break;
+            case FS_FTYPE_LNK:  clr = &ft_ansi_magenta; break;
+
+            default:
+                if ((attr->permissions & FS_ANY_X) != 0) {
+                    clr = &ft_ansi_green;
+                } else {
+                    clr = &ft_ansi_white;
+                }
+                break;
+        }
+
+        ft_fgcolor(clr);
+    }
+        #endif
+
+    fputs(filename, stdout);
+    
+//    if (colorize) {
+//        ft_resetstyle();
+//    }
 }
 
 static int print_inode(list_ctx_t* _Nonnull self, const char* _Nonnull path, const char* _Nonnull entryName)
@@ -110,11 +150,11 @@ static int print_inode(list_ctx_t* _Nonnull self, const char* _Nonnull path, con
 
 
     switch (attr.file_type) {
-        case FS_FTYPE_DEV:   tc = 'h'; break;
-        case FS_FTYPE_DIR:   tc = 'd'; break;
-        case FS_FTYPE_FIFO:   tc = 'p'; break;
-        case FS_FTYPE_LNK:   tc = 'l'; break;
-        default:        tc = '-'; break;
+        case FS_FTYPE_DEV:  tc = 'h'; break;
+        case FS_FTYPE_DIR:  tc = 'd'; break;
+        case FS_FTYPE_FIFO: tc = 'p'; break;
+        case FS_FTYPE_LNK:  tc = 'l'; break;
+        default:            tc = '-'; break;
     }
     self->buf[0] = tc;
 
@@ -127,15 +167,22 @@ static int print_inode(list_ctx_t* _Nonnull self, const char* _Nonnull path, con
     file_permissions_to_text(fs_perms_get(attr.permissions, FS_CLS_OTH), &self->buf[7]);
     self->buf[PERMISSIONS_STRING_LENGTH - 1] = '\0';
 
-    printf("%s %*d  %*u %*u  %*lld %*llu %s\n",
+    struct tm *date = localtime(&attr.mod_time.tv_sec);
+        
+    printf("%s %*d  %*u %*u  %*lld  ",
         self->buf,
-        self->linkCountWidth, (int)attr.nlink,
-        self->uidWidth, (unsigned int)attr.uid,
-        self->gidWidth, (unsigned int)attr.gid,
-        self->sizeWidth, (long long)attr.size,
-        self->inodeIdWidth, (unsigned long long)attr.ino,
-        entryName
-    );
+        self->linkCountWidth, attr.nlink,
+        self->uidWidth, attr.uid,
+        self->gidWidth, attr.gid,
+        self->sizeWidth, attr.size);
+
+    // Both formats produce the same number of characters
+    const char* dateFormat = (is_recent_date(date)) ? "%b %e %H:%M" : "%b %e  %Y";
+    strftime(self->buf, sizeof(self->buf), dateFormat, date);
+    printf("%s  ", self->buf);
+
+    print_filename(entryName, &attr);
+    fputc('\n', stdout);
 
     return 0;
 }
@@ -238,6 +285,13 @@ int cmd_list(const char* _Nonnull dmgPath, bool printAll, const clap_string_arra
         errno = ERANGE;
         return -1;
     }
+
+    const time_t now = time(NULL);
+    struct tm *date = localtime(&now);
+
+    g_cur_year = date->tm_year;
+    g_cur_month = date->tm_mon;
+
 
     dd_disk_t disk = dd_open_disk(dmgPath, DDO_RDONLY|DDO_MOUNT, NULL);
     if (disk == NULL) {
