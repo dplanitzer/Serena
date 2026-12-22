@@ -29,7 +29,7 @@ Serena OS comes with a powerful shell which implements a formally defined shell 
 * In-kernel counting semaphores, condition variables and mutexes to fully support the pervasive preemptive nature of kernel code
 * Support for Zorro II and III expansion boards
 * Event driver with support for keyboard, mouse, joystick, paddles and light pens
-* Command buffer-based graphics driver with support for sprites (not taking advantage of the Blitter yet)
+* Explicit-mode graphics driver model with support for framebuffers, offscreen images and sprites (not taking advantage of the Blitter yet)
 * VT52 and VT100 series compatible console with support for Unicode characters
 
 ### Userspace Libraries
