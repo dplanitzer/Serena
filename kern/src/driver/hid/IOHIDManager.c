@@ -386,8 +386,8 @@ void IOHIDManager_FlushEvents(IOHIDManagerRef _Nonnull self)
     mtx_unlock(&self->mtx);
 }
 
-// Queues the given event. This event replaces the oldest event in the queue if
-// the queue is full. This function must be called from the interrupt context.
+// Queues the given event. The event is dropped if the queue is full. Note that
+// this may drop the key up event of a key whose key down event is in the queue.
 // NOTE: this function does not do a cnd_broadcast() the caller must do this
 // before dropping the lock.
 static void _queue_event(IOHIDManagerRef _Nonnull _Locked self, int type, did_t driverId, const hid_event_data_t* _Nonnull pEventData)
@@ -438,6 +438,16 @@ errno_t IOHIDManager_GetNextEvent(IOHIDManagerRef _Nonnull self, const nanotime_
             break;
         }
         if (t == HIDSynth_MakeRepeat) {
+            // Stop repeating if the key is no longer pressed. This happens if the
+            // key up event was dropped because the event queue was full. The key
+            // map is always up to date. However it doesn't track key codes > 255
+            const hid_key_t keyCode = self->evqSynthResult.keyCode;
+
+            if (keyCode <= 255 && !KeyMap_IsKeyDown(self->keyMap, keyCode)) {
+                hid_evs_reset(&self->evqSynth);
+                continue;
+            }
+
             evt->type = HID_EVENT_KEY_DOWN;
             evt->driverId = 0;
             evt->eventTime = self->evqSynthResult.deadline;
