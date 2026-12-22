@@ -419,6 +419,11 @@ errno_t RamContainer_Sync(RamContainerRef _Nonnull self)
     return EOK;
 }
 
+bool RamContainer_IsReadOnly(RamContainerRef _Nonnull self)
+{
+    return ((self->smgOptions & SMG_OPTION_READONLY) == SMG_OPTION_READONLY) ? true : false;
+}
+
 void RamContainer_GetDiskInfo(RamContainerRef _Nonnull self, dd_disk_info_t* _Nonnull info)
 {
     switch (self->format) {

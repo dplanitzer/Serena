@@ -433,6 +433,8 @@ CLAP_DECL(params,
         CLAP_STRING('l', "label", &vol_label, "Specify the volume label"),
         CLAP_POSITIONAL_STRING(&fs_type),
 
+    CLAP_REQUIRED_COMMAND("info", &cmd_id, "", "Print information about the filesystem on a disk image."),
+
     CLAP_REQUIRED_COMMAND("list", &cmd_id, "<path>...", "Lists the contents of the directory at 'path'."),
         CLAP_BOOL('a', "all", &should_list_all, "Include directory entries whose names begin with a dot (.)"),
         CLAP_VARARG(&paths),
@@ -551,6 +553,10 @@ int main(int argc, const char* argv[])
             owner.isValid = true;
         }
         r = cmd_format(dmg_path, fs_type, vol_label, permissions.p, owner.uid, owner.gid, should_quick_format);
+    }
+    else if (!strcmp(cmd_id, "info")) {
+        // diskimage info
+        r = cmd_info(dmg_path);
     }
     else if (!strcmp(cmd_id, "list")) {
         // diskimage list

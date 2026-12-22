@@ -6,6 +6,7 @@
 #ifndef DD_TYPES_H
 #define DD_TYPES_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -43,6 +44,19 @@ typedef struct dd_disk_info {
     size_t      physicalOffset;     // Offset from disk image file start to where the actual medium is stored
     size_t      physicalSize;       // Size in bytes, of the medium inside the disk image file
 } dd_disk_info_t;
+
+
+// Information about the filesystem on a disk image
+typedef struct dd_fs_info {
+    size_t      blockSize;          // Size of a filesystem block in bytes
+    size_t      blockCount;         // Capacity of the filesystem in terms of blocks
+    size_t      usedBlockCount;     // Number of blocks that are in use
+    bool        isReadOnly;         // The filesystem or the disk image is write protected
+    char        type[12];           // Filesystem type
+} dd_fs_info_t;
+
+// Size of a buffer that can hold every volume label including the trailing NUL
+#define DD_LABEL_BUFFER_SIZE    64
 
 
 // What a path refers to

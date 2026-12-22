@@ -38,6 +38,14 @@ extern int dd_mount(dd_disk_t disk);
 // cleanly.
 extern int dd_unmount(dd_disk_t disk);
 
+// Returns information about the mounted filesystem. Fails with ENODEV if no
+// filesystem is mounted.
+extern int dd_fs_info(dd_disk_t disk, dd_fs_info_t* info);
+
+// Returns the label of the mounted filesystem. Fails with ERANGE if the label
+// doesn't fit in 'buf' and with ENODEV if no filesystem is mounted.
+extern int dd_label(dd_disk_t disk, char* buf, size_t bufSize);
+
 extern int dd_path_kind(dd_disk_t disk, const char *path);
 
 extern int dd_makedir(dd_disk_t disk, const char *path, fs_perms_t perms);

@@ -90,8 +90,9 @@ char* di_byte_size(uint64_t msize, char* buf)
 
     for (;;) {
         if (unit_size < 1024ull || i == N_UNITS - 1) {
-            ulltoa(unit_size, buf, 10);
-            snprintf(buf, DI_BYTE_SIZE_BUFFER_SIZE, "%.*f", precision[i], unit_size);
+            // Not snprintf() because this file is compiled with _ANSI_SOURCE, which
+            // hides it on macOS. The longest possible result is "16777216.000TB"
+            sprintf(buf, "%.*f", precision[i], unit_size);
             strcat(buf, postfix[i]);
             break;
         }

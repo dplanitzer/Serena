@@ -62,6 +62,7 @@ extern int cmd_get(const char* _Nonnull dmgPath, di_slice_t* _Nonnull slice, boo
 extern int cmd_put(const char* _Nonnull dmgPath, di_slice_t* _Nonnull slice);
 
 extern int cmd_format(const char* _Nonnull path, const char* _Nonnull fsType, const char* _Nonnull label, fs_perms_t rootDirPerms, uid_t rootDirUid, gid_t rootDirGid, bool bQuick);
+extern int cmd_info(const char* _Nonnull dmgPath);
 extern int cmd_list(const char* _Nonnull dmgPath, bool printAll, const clap_string_array_t* _Nonnull paths);
 extern int cmd_makedir(const char* _Nonnull dmgPath, bool shouldCreateParents, fs_perms_t dirPerms, uid_t uid, gid_t gid, const clap_string_array_t* _Nonnull paths);
 extern int cmd_pull(const char* _Nonnull dmgPath, const clap_string_array_t* _Nonnull paths, bool bRecursive);

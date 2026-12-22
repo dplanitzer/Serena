@@ -10,6 +10,7 @@
 #include <filemanager/FileHierarchy.h>
 #include <filesystem/FSUtilities.h>
 #include <filesystem/serenafs/SerenaFS.h>
+#include <kpi/filesystem.h>
 #include <kpi/fs_perms.h>
 
 
@@ -68,4 +69,44 @@ int dd_unmount(dd_disk_t disk)
         errno = err;
         return -1;
     }
+}
+
+int dd_fs_info(dd_disk_t disk, dd_fs_info_t* info)
+{
+    fs_basic_info_t fsi;
+
+    if (disk->fs == NULL) {
+        errno = ENODEV;
+        return -1;
+    }
+
+    const errno_t err = Filesystem_GetInfo(disk->fs, FS_INFO_BASIC, &fsi);
+    if (err != EOK) {
+        errno = err;
+        return -1;
+    }
+
+    info->blockSize = fsi.blockSize;
+    info->blockCount = fsi.capacity;
+    info->usedBlockCount = fsi.count;
+    info->isReadOnly = ((fsi.flags & FS_FLAG_READ_ONLY) == FS_FLAG_READ_ONLY || RamContainer_IsReadOnly(disk->fsContainer)) ? true : false;
+    memcpy(info->type, fsi.type, sizeof(info->type));
+
+    return 0;
+}
+
+int dd_label(dd_disk_t disk, char* buf, size_t bufSize)
+{
+    if (disk->fs == NULL) {
+        errno = ENODEV;
+        return -1;
+    }
+
+    const errno_t err = Filesystem_GetProperty(disk->fs, FS_PROP_LABEL, buf, bufSize);
+    if (err != EOK) {
+        errno = err;
+        return -1;
+    }
+
+    return 0;
 }
