@@ -12,8 +12,6 @@
 #include <serena/fd.h>
 #include <serena/file.h>
 #include <serena/hid.h>
-#include <serena/hid_event.h>
-#include <serena/hid_keys.h>
 #include "asserts.h"
 
 #define PACK_U16(_15, _14, _13, _12, _11, _10, _9, _8, _7, _6, _5, _4, _3, _2, _1, _0) \
