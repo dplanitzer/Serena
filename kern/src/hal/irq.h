@@ -35,7 +35,8 @@ typedef void (*irq_handler_func_t)(void* _Nullable arg);
 // Note that there is intentionally no way to disable just some of the interrupts:
 // every interrupt may trigger a context switch when it returns. The vcpu that we
 // switch to runs with its own interrupt state and this would turn the interrupts
-// back on that the original vcpu wanted to keep off.
+// back on that the original vcpu wanted to keep off. The interrupt handler code
+// also relies on the fact that no code runs with just some interrupts disabled.
 //
 // The code between irq_disable() and irq_restore() should be as short as possible
 // and it must not block because a voluntary context switch turns interrupts back

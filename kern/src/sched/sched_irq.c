@@ -52,7 +52,9 @@ void sched_on_tick_irq(sched_t _Nonnull self, excpt_frame_t* _Nonnull efp)
 }
 
 
-// Invoked at the end of any and all interrupts. Runs in the interrupt context.
+// Invoked at the end of any and all interrupts, except if the interrupt has
+// interrupted another interrupt handler (see irq_handler_done in irq_asm.s). Runs
+// in the interrupt context.
 void sched_on_any_irq(sched_t _Nonnull self, excpt_frame_t* _Nonnull efp)
 {
     register vcpu_t run = (vcpu_t)self->running;

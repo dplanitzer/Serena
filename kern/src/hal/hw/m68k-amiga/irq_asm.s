@@ -218,6 +218,16 @@ cdi_done:
 ; register contents on the stack. Then saves registers d0, d1, d7, a0 and a1.
 ; Finally increments the IRQ nesting count in the scheduler data structure to
 ; indicate that we are executing in the interrupt context.
+;
+; NOTE: the 68000 to 68040 CPUs may interrupt an interrupt handler with a higher
+; level interrupt even before the first instruction of the handler has executed.
+; So the higher level interrupt may come in before we were able to disable all
+; IRQ levels. The 68060 implicitly protects the first instruction of a handler
+; from another interrupt. The consequences of this are:
+; - the instruction that disables all IRQ levels must be the first instruction of
+;   every handler. Nothing may be changed before it has executed
+; - irq_handler_done must not schedule or context switch if we interrupted another
+;   handler. See there
     macro ENTER_IRQ_CTX
     or.w    #$0700, sr      ; equivalent to DISABLE_INTERRUPTS
     movem.l d0 - d1 / d7 / a0 - a1, -(sp)
@@ -499,9 +509,21 @@ irq_handler_exter:
 ; IRQ done
 ; check whether we should do a context switch. If not then just do a rte.
 ; Otherwise do the context switch which will implicitly do the rte.
+;
+; Just do a rte if we interrupted another interrupt handler before it was able to
+; execute its first instruction (see ENTER_IRQ_CTX). That handler will run next
+; and it takes care of the scheduling. Doing a context switch here would leave the
+; other handler behind on the kernel stack of the vcpu that we switch away from.
+; We know that we interrupted another handler if the IRQ level in the saved SR is
+; not 0: irq_disable() and preempt_disable() always disable all IRQ levels and
+; thus no other code ever runs with just some of the IRQ levels disabled.
 irq_handler_done:
     move.l  _g_sched, a0
     subq.b  #1, sched_irq_nest_count(a0)
+
+    move.w  20(sp), d0          ; saved SR; d0 - d1 / d7 / a0 - a1
+    and.w   #$0700, d0
+    bne.s   irq_handler_done_nested
 
     pea     20(sp)              ; d0 - d1 / d7 / a0 - a1
     move.l  a0, -(sp)
@@ -512,4 +534,8 @@ irq_handler_done:
     btst    #CSWB_SIGNAL_SWITCH, sched_csw_signals(a0)
     movem.l (sp)+, d0 - d1 / d7 / a0 - a1
     bne.l   __sched_switch_context
+    rte
+
+irq_handler_done_nested:
+    movem.l (sp)+, d0 - d1 / d7 / a0 - a1
     rte
