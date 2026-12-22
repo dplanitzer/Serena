@@ -10,31 +10,32 @@ Serena OS comes with a powerful shell which implements a formally defined shell 
 
 ## Features
 
-The following kernel services are implemented at this time:
+### Kernel
 
 * Kernel and user space separation in the sense of code privilege separation (not memory space separation)
 * Dispatch queues with execution priorities
-* Virtual processors with priorities and pervasive preemptive scheduling
-* Interrupt handling with support for direct and semaphore-based interrupt handling
-* Simple memory management (no virtual memory support yet)
-* In-kernel object runtime system (used for drivers and file systems)
-* Hierarchical processes with support for command line arguments, environment variables and I/O resource descriptor inheritance
-* Hierarchical file system structure with support for mounting/unmounting file systems
-* The SerenaFS file system
-* Support for floppy disks, ROM and RAM-based disks
+* Virtual processors (vcpus) with dynamic and static priorities and pervasive preemptive scheduling
+* Interrupt handling with support for callbacks, posting semaphores or sending signals to wake a vcpu
+* Physical memory management (no virtual memory support yet)
+* In-kernel object runtime system (used to implement drivers and filesystems)
+* Hierarchical processes, process groups and user sessions with support for command line arguments, environment variables and I/O resource descriptor inheritance
+* Hierarchical filesystem structure with support for mounting/unmounting filesystems
+* SerenaFS and device filesystem
+* Support for 3.5" DD, 3.5" HD and 5.25" floppy disks, ROM and RAM-based disks
 * Support for aout/GemDOS executables
-* Support for pipes
-* Monotonic clock and repeating timers
-* Counting semaphores, condition variables and locks (mutexes)
-* Zorro II and III expansion board detection and enumeration
-* Event driver with support for keyboard, mouse, digital Joystick, analog joystick (paddles) and light pens
-* Graphics driver with support for sprites (not taking advantage of the Blitter yet)
-* VT52 and VT100 series compatible interactive console with support for Unicode characters
+* Support for bi-directional pipes with POSIX semantics
+* Monotonic clock and repeating timers with overflow protection
+* Wait-on-address primitives to support the implementation of low-latency userspace mutexes, condition variables and semaphores
+* In-kernel counting semaphores, condition variables and mutexes to fully support the pervasive preemptive nature of kernel code
+* Support for Zorro II and III expansion boards
+* Event driver with support for keyboard, mouse, joystick, paddles and light pens
+* Command buffer-based graphics driver with support for sprites (not taking advantage of the Blitter yet)
+* VT52 and VT100 series compatible console with support for Unicode characters
 
-The following user space services are available:
+### Userspace Libraries
 
 * Serena system API with support for processes, dispatch queues, time and file I/O
-* libc: C99 compatible standard library with a number of Serena specific and C11 inspired extensions
+* libc: C99 compatible standard library with a number of Serena specific, C11, C23 and POSIX inspired extensions
 * libm: implementation of the C99 standard floating-point math library
 * libclap: command line interface argument parsing library
 * libdispatch: userspace dispatch queue library with serial and concurrent work queue, work item cancellation, timer and signal monitoring support
@@ -42,12 +43,11 @@ The following user space services are available:
 * libflowterm: library to allow apps to easily print styled text and draw to terminals and to collect keyboard and mouse events
 * libreadline: interactive line reading library with history support for terminal-based applications 
 
-The following user space programs are available at this time:
+### Apps & Tools
 
-* An [interactive shell](user/cmd/shell/README.md) with command line editing, history and Unicode support
-* Many tools to work with files, filesystems, disks, processes, etc
-
-The level of completeness and correctness of the various modules varies quite a bit at this time. Things are generically planned to improve over time :)
+* A powerful [shell](user/cmd/shell/README.md) with many built-in commands, flexible line editing, history and Unicode support
+* A fun game known as snake
+* Numerous command line tools to work with files, filesystems, disks, processes, etc
 
 ## Supported Hardware
 
