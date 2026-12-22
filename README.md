@@ -13,14 +13,14 @@ Serena OS comes with a powerful shell which implements a formally defined shell 
 ### Kernel
 
 * Kernel and user space separation in the sense of code privilege separation (not memory space separation)
-* Dispatch queues with execution priorities
+* Dispatch queues with multiple scheduling classes and execution priorities
 * Virtual processors (vcpus) with dynamic and static priorities and pervasive preemptive scheduling
 * Interrupt handling with support for callbacks, posting semaphores or sending signals to wake a vcpu
 * Physical memory management (no virtual memory support yet)
-* In-kernel object runtime system (used to implement drivers and filesystems)
+* In-kernel object runtime system to enable easy, efficient and less error-prone implementation of drivers and filesystems
 * Hierarchical processes, process groups and user sessions with support for command line arguments, environment variables and I/O resource descriptor inheritance
-* Hierarchical filesystem structure with support for mounting/unmounting filesystems
-* SerenaFS and device filesystem
+* Hierarchical filesystem structure with support for mounting/unmounting multiple filesystems like in POSIX systems
+* SerenaFS with permission, user and group id support and file sizes up to 129GB on 32-bit platforms
 * Support for 3.5" DD, 3.5" HD and 5.25" floppy disks, ROM and RAM-based disks
 * Support for aout/GemDOS executables
 * Support for bi-directional pipes with POSIX semantics
