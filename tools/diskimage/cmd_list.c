@@ -107,38 +107,6 @@ static bool is_recent_date(const struct tm* _Nonnull tm)
     return (tm->tm_year == g_cur_year || (tm->tm_year == g_cur_year - 1 && tm->tm_mon > g_cur_month)) ? true : false;
 }
 
-static void print_filename(const char* _Nonnull filename, const fs_attr_t* _Nonnull attr)
-{
-    #if 0
-    if (colorize) {
-        const ft_color_t* clr;
-
-        switch (attr->file_type) {
-            case FS_FTYPE_DEV:  clr = &ft_ansi_yellow;  break;
-            case FS_FTYPE_DIR:  clr = &ft_ansi_cyan;    break;
-            case FS_FTYPE_FIFO: clr = &ft_ansi_yellow;  break;
-            case FS_FTYPE_LNK:  clr = &ft_ansi_magenta; break;
-
-            default:
-                if ((attr->permissions & FS_ANY_X) != 0) {
-                    clr = &ft_ansi_green;
-                } else {
-                    clr = &ft_ansi_white;
-                }
-                break;
-        }
-
-        ft_fgcolor(clr);
-    }
-        #endif
-
-    fputs(filename, stdout);
-    
-//    if (colorize) {
-//        ft_resetstyle();
-//    }
-}
-
 static int print_inode(list_ctx_t* _Nonnull self, const char* _Nonnull path, const char* _Nonnull entryName)
 {
     fs_attr_t attr;
@@ -181,7 +149,7 @@ static int print_inode(list_ctx_t* _Nonnull self, const char* _Nonnull path, con
     strftime(self->buf, sizeof(self->buf), dateFormat, date);
     printf("%s  ", self->buf);
 
-    print_filename(entryName, &attr);
+    fputs(entryName, stdout);
     fputc('\n', stdout);
 
     return 0;
