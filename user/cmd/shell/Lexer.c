@@ -6,11 +6,16 @@
 #include "Lexer.h"
 #include <assert.h>
 #include <ctype.h>
+#include <limits.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
+#include <uchar.h>
 
 #define INITIAL_TEXT_BUFFER_CAPACITY    128
+
+// Replaces a Unicode escape sequence that does not name a valid character
+#define UNICODE_REPLACEMENT_CHAR    0xfffd
 
 
 typedef struct Keyword {
@@ -153,13 +158,15 @@ static void Lexer_ScanOctalEscapeSequence(Lexer* _Nonnull self)
     Lexer_AddCharToTextBuffer(self, val & 0xff);
 }
 
-// Scans a single byte escape code in the form of a hexadecimal number. Expects
-// that the current input position is at the first (valid) digit.
-static void Lexer_ScanHexByteEscapeSequence(Lexer* _Nonnull self)
+// Scans a hexadecimal number with at most 'maxDigits' digits. Returns the number
+// of digits scanned. This is 0 if there is no valid digit at the current input
+// position.
+static int Lexer_ScanHexDigits(Lexer* _Nonnull self, int maxDigits, uint32_t* _Nonnull pOutVal)
 {
-    int val = 0;
+    uint32_t val = 0;
+    int i;
 
-    for (int i = 0; i < 2; i++) {
+    for (i = 0; i < maxDigits; i++) {
         char ch = self->source[self->sourceIndex];
 
         if (!isxdigit((unsigned char)ch)) {
@@ -172,7 +179,43 @@ static void Lexer_ScanHexByteEscapeSequence(Lexer* _Nonnull self)
         val = (val << 4) + d;
     }
 
+    *pOutVal = val;
+    return i;
+}
+
+// Scans a single byte escape code in the form of a hexadecimal number. Expects
+// that the current input position is at the first (valid) digit.
+static void Lexer_ScanHexByteEscapeSequence(Lexer* _Nonnull self)
+{
+    uint32_t val;
+
+    (void)Lexer_ScanHexDigits(self, 2, &val);
     Lexer_AddCharToTextBuffer(self, val & 0xff);
+}
+
+// Scans a Unicode code point in the form of a hexadecimal number with at most
+// 'maxDigits' digits and adds the UTF-8 encoded character to the text buffer.
+// Adds the Unicode replacement character if there are no digits or if the number
+// is not a valid character (a UTF-16 surrogate or greater than 10FFFF). Expects
+// that the current input position is at the first (valid) digit.
+static void Lexer_ScanUnicodeEscapeSequence(Lexer* _Nonnull self, int maxDigits)
+{
+    char buf[MB_LEN_MAX];
+    mbstate_t mbs = {0};
+    uint32_t val;
+
+    if (Lexer_ScanHexDigits(self, maxDigits, &val) == 0) {
+        val = UNICODE_REPLACEMENT_CHAR;
+    }
+
+    size_t len = c32rtomb(buf, val, &mbs);
+    if (len == (size_t)-1) {
+        len = c32rtomb(buf, UNICODE_REPLACEMENT_CHAR, &mbs);
+    }
+
+    for (size_t i = 0; i < len; i++) {
+        Lexer_AddCharToTextBuffer(self, buf[i]);
+    }
 }
 
 // Scans an escape sequence that appears inside of a " or `` string. Expects
@@ -215,7 +258,12 @@ static bool Lexer_ScanStringEscapeSequence(Lexer* _Nonnull self)
             Lexer_ScanHexByteEscapeSequence(self);
             return false;
             
-        // XXX add \uxxxx and \Uxxxxyyyy (Unicode) support
+        case 'u':
+        case 'U':
+            self->sourceIndex++;
+            self->column++;
+            Lexer_ScanUnicodeEscapeSequence(self, (ch == 'u') ? 4 : 8);
+            return false;
 
         case '\0':
             return true;

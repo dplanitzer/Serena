@@ -87,6 +87,10 @@ An escape sequence is a special sequence of characters that triggers some predet
 * \\\\ Inserts a backslash
 * \\ddd Inserts a character calculated from the provided octal value. There may be 1, 2 or 3 digits
 * \\xdd or \\Xdd Inserts a character calculated from the provided hexadecimal value. There may be one or two digits
+* \\udddd Inserts the Unicode character with the provided hexadecimal code point. There may be 1 to 4 digits
+* \\Udddddddd Inserts the Unicode character with the provided hexadecimal code point. There may be 1 to 8 digits. Use this sequence for characters beyond U+FFFF
 * \\NL This is a backslash followed by a literal newline and is used to escape a newline which allows you to continue a string on the next line
+
+A Unicode character is stored in the string as a UTF-8 byte sequence. Write all 4 (or 8) digits, with leading zeros if necessary, if the character is followed by a character that is a valid hexadecimal digit. The Unicode replacement character U+FFFD is inserted if there are no digits or if the code point is not a valid character. This includes the UTF-16 surrogates U+D800 to U+DFFF.
 
 Note that all other characters following a backslash are reserved.

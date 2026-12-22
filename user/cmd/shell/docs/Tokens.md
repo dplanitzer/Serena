@@ -53,6 +53,8 @@ STRING_SEGMENT(dbt_mode)
 
 ESCAPE_SEQUENCE(dq_mode, dbt_mode)
     : '\' [abefvrn$"'\]
+    | '\u' [0-9a-fA-F]{1,4}
+    | '\U' [0-9a-fA-F]{1,8}
     ;
 
 ESCAPED_EXPRESSION(dq_mode, dbt_mode)
