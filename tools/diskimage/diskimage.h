@@ -88,4 +88,7 @@ extern int di_lba_from_disk_addr(size_t* _Nonnull pOutLba, const dd_disk_info_t*
 extern void di_chs_from_lba(di_chs_t* _Nonnull chs, const dd_disk_info_t* _Nonnull info, size_t lba);
 extern int di_slice_extent(const dd_disk_info_t* _Nonnull info, const di_slice_t* _Nonnull slice, size_t* _Nonnull pOutLba, size_t* _Nonnull pOutSectorCount);
 
+#define DI_BYTE_SIZE_BUFFER_SIZE    24
+extern char* di_byte_size(uint64_t msize, char* buf);
+
 #endif /* diskimage_h */

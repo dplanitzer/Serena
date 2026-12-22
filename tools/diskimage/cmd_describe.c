@@ -10,6 +10,7 @@
 
 int cmd_describe(const char* _Nonnull dmgPath)
 {
+    char fmt_buf[DI_BYTE_SIZE_BUFFER_SIZE];
     dd_disk_info_t info;
     const char* formatName;
 
@@ -21,8 +22,8 @@ int cmd_describe(const char* _Nonnull dmgPath)
     dd_disk_info(disk, &info);
 
     switch (info.format) {
-        case DD_FORMAT_AMIGA_DD:    formatName = "Amiga DD Floppy"; break;
-        case DD_FORMAT_AMIGA_HD:    formatName = "Amiga HD Floppy"; break;
+        case DD_FORMAT_AMIGA_DD:    formatName = "Amiga DD Floppy Disk"; break;
+        case DD_FORMAT_AMIGA_HD:    formatName = "Amiga HD Floppy Disk"; break;
         case DD_FORMAT_SERENA:      formatName = "Serena Disk Image"; break;
         default:                    formatName = "Unknown"; break;
     }
@@ -31,19 +32,19 @@ int cmd_describe(const char* _Nonnull dmgPath)
 
     switch (info.format) {
         case DD_FORMAT_SERENA:
-            printf("Logical Size: %zu Blocks\n", info.sectorsPerTrack);
-            printf("Physical Size: %zu Blocks\n\n", info.physicalSize / info.bytesPerSector);
-            printf("Sector Size: %zuB\n", info.bytesPerSector);
-            printf("Disk Size:   %zuKB\n", info.physicalSize / 1024);
+            printf("Logical Size:   %zu Blocks\n", info.sectorsPerTrack);
+            printf("Physical Size:  %zu Blocks\n\n", info.physicalSize / info.bytesPerSector);
+            printf("Sector Size:    %zuB\n", info.bytesPerSector);
+            printf("Disk Capacity:  %s\n", di_byte_size(info.physicalSize, fmt_buf));
             break;
 
         case DD_FORMAT_AMIGA_DD:
         case DD_FORMAT_AMIGA_HD:
-            printf("Cylinders: %zu\n", info.cylindersPerDisk);
-            printf("Heads:     %zu\n", info.headsPerCylinder);
-            printf("Sectors:   %zu\n\n", info.sectorsPerTrack);
-            printf("Sector Size: %zuB\n", info.bytesPerSector);
-            printf("Disk Size:   %zuKB\n", info.physicalSize / 1024);
+            printf("Cylinders:     %zu\n", info.cylindersPerDisk);
+            printf("Heads:         %zu\n", info.headsPerCylinder);
+            printf("Sectors:       %zu\n\n", info.sectorsPerTrack);
+            printf("Sector Size:   %zuB\n", info.bytesPerSector);
+            printf("Disk Capacity: %s\n", di_byte_size(info.physicalSize, fmt_buf));
             break;
 
         default:
