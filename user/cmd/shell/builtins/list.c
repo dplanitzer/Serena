@@ -18,8 +18,6 @@
 #include <serena/file.h>
 #include <serena/process.h>
 
-extern const char* __gc_abbrev_ymon(unsigned m);
-
 
 // Buffer used for various conversions
 #define BUF_SIZE    32
@@ -152,19 +150,11 @@ static int print_inode(const char* _Nonnull path, const char* _Nonnull entryName
         uid_w, attr.uid,
         gid_w, attr.gid,
         size_w, attr.size);
-    if (!is_recent_date(&date)) {
-        iprintf("%s %d %d  ",
-            __gc_abbrev_ymon(date.tm_mon + 1),
-            date.tm_mday,
-            date.tm_year + 1900);
-    }
-    else {
-        ft_iprintf("%s %d %0.2d:%0.2d  ",
-            __gc_abbrev_ymon(date.tm_mon + 1),
-            date.tm_mday,
-            date.tm_hour,
-            date.tm_min);
-    }
+
+    // Both formats produce the same number of characters
+    const char* dateFormat = (is_recent_date(&date)) ? "%b %e %H:%M" : "%b %e  %Y";
+    strftime(buf, sizeof(buf), dateFormat, &date);
+    ft_iprintf("%s  ", buf);
 
     print_filename(entryName, &attr);
     ft_putc('\n');
