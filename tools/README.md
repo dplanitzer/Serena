@@ -41,6 +41,28 @@ Where the first argument after the "create" keyword is the path and name of the 
 
 The `create` and `add` commands also accept the option `-F <file>` (or `--files=<file>`). The option may appear before the library path or anywhere in the list of object files. Libtool then reads additional object file paths from the given file. The paths in the file are separated by whitespace and a path that contains spaces may be enclosed in double quotes. This is useful if the list of object files is too long for the command line and it is used by the CMake build on Windows.
 
+Use the `add` command to add object files to an existing static library:
+
+```
+libtool add path/to/libc.a d.o e.o ...
+```
+
+An object file replaces the library member with the same name. It is appended to the library if there is no such member. The library is created if it does not exist yet.
+
+The `update` command works like `add`, but it only replaces a member if the object file is newer than the member:
+
+```
+libtool update path/to/libc.a a.o b.o ...
+```
+
+Use the `remove` command to remove object files from a static library:
+
+```
+libtool remove path/to/libc.a a.o b.o ...
+```
+
+Only the filename of each object file path is used to find the member that should be removed. The library is left unchanged if one of the object files is not a member of the library.
+
 Use the following command to list the contents of an existing static library:
 
 ```
@@ -48,6 +70,22 @@ libtool list path/to/lib
 ```
 
 This will show the name and size of each object code file inside the static library.
+
+Use the `extract` command to copy members of a static library to the current directory:
+
+```
+libtool extract path/to/libc.a a.o b.o ...
+```
+
+All members are extracted if no member names are given. Existing files with the same names are replaced. Add the `-o` (or `--original`) switch before the library path to give the extracted files the modification times that are stored in the library instead of the current time.
+
+The `print` command writes the raw contents of members to stdout:
+
+```
+libtool print path/to/libc.a a.o b.o ...
+```
+
+The contents of all members is written if no member names are given.
 
 ## Makerom
 
