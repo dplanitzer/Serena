@@ -97,6 +97,9 @@ int sefs_init(intptr_t fd, sefs_block_write_t _Nonnull block_write, blkcnt_t blo
     vhp->lbaAllocBitmap = htobe32(1);
     vhp->labelLength = strlen(label);
     memcpy(vhp->label, label, vhp->labelLength);
+    vhp->dirType = kSFSDirectory_Distributed;
+    // XXX store a nil UUID until we're able to generate a unique id
+    memset(vhp->volumeId, 0, kSFSVolumeIdLength);
     if (block_write(fd, bp, 0, blockSize) != 0) {
         goto catch;
     }

@@ -42,6 +42,7 @@ enum {
 enum {
     kSFSMaxFilenameLength = 27,
     kSFSMaxVolumeLabelLength = 48,
+    kSFSVolumeIdLength = 16,
     kSFSDirectBlockPointersCount = 108,
     kSFSIndirectBlockPointersCount = 4,     // single, double, triple and quadruple indirect
 };
@@ -58,7 +59,7 @@ enum {
 // as a unsigned binary encoded number.
 enum {
     kSFSVersion_v0_1 = 0x00000100,              // v0.1.0
-    kSFSVersion_v0_2 = 0x00000200,              // v0.2.0: block map type + 4 level indirect block map
+    kSFSVersion_v0_2 = 0x00000200,              // v0.2.0: block map type + 4 level indirect block map + directory type + volume id
     kSFSVersion_v1_0 = 0x00010000,              // v1.0.0
     kSFSVersion_Current = kSFSVersion_v0_2,     // Version to use for formatting a new disk
 };
@@ -86,6 +87,16 @@ enum {
     kSFSVolAttrib_IsConsistent = 2,     // Start() must clear this bit on the disk and onUnmount must set it on disk as the last write operation. If this bit is cleared on mount then the FS state on disk should be considered inconsistent
 };
 
+// Defines how the directories of a volume are stored. The only type that exists
+// right now is kSFSDirectory_Distributed.
+//
+// kSFSDirectory_Distributed:
+// Every directory is stored in its own file. See 'Directory File' below. The
+// directory tree is distributed over all the directory files on the volume.
+enum {
+    kSFSDirectory_Distributed = 0,
+};
+
 typedef struct sfs_datetime {
     uint32_t    tv_sec;     // Seconds since 00:00:00 UTC Jan 1st, 1970
     uint32_t    tv_nsec;    // 0..<1billion
@@ -109,6 +120,10 @@ typedef struct sfs_vol_header {
 
     uint8_t         labelLength;
     char            label[kSFSMaxVolumeLabelLength];    // Volume label string
+
+    uint8_t         dirType;                    // kSFSDirectory_XXX
+    uint8_t         reserved[2];
+    uint8_t         volumeId[kSFSVolumeIdLength];       // Unique id of the volume. A version 4 UUID stored in RFC 9562 byte order (most significant byte first). All bytes are 0 (nil UUID) if the volume has no id
     // All bytes from here to the end of the block are reserved
 } sfs_vol_header_t;
 

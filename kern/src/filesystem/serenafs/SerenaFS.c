@@ -74,6 +74,9 @@ errno_t SerenaFS_onStart(SerenaFSRef _Nonnull self, const char* _Nonnull params,
     if (blockSize != fscBlockSize || blockSize < kSFSVolume_MinBlockSize) {
         throw(EIO);
     }
+    if (vhp->dirType != kSFSDirectory_Distributed) {
+        throw(EIO);
+    }
 
 
     // Allocate an empty read-only block for zero-fill reads
