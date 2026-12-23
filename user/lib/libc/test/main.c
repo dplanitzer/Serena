@@ -24,6 +24,10 @@ extern void ckd_test(int argc, char *argv[]);
 // console
 extern void interactive_console_test(int argc, char *argv[]);
 
+// dir
+extern void dir_test(int argc, char *argv[]);
+extern void rdir_test(int argc, char *argv[]);
+
 // env
 extern void env_test(int argc, char *argv[]);
 
@@ -171,6 +175,8 @@ static const test_t gTests[] = {
 
     {"console", interactive_console_test, false},
 
+    {"dir", dir_test, false},
+
     {"env", env_test, false},
 
     {"excpt_crash", excpt_crash_test, false},
@@ -217,6 +223,8 @@ static const test_t gTests[] = {
     {"qsort", qsort_test, false},
 
     {"rc", rc_test, false},
+
+    {"rdir", rdir_test, false},
 
     {"scanf", scanf_test, false},
     
