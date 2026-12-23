@@ -50,7 +50,7 @@ int main(int argc, char *argv[])
     if (isInteractive) {
         if (!arg_isLogin) {
             ft_fgcolor(&ft_ansi_cyan);
-            ft_puts("\nSerena Shell v0.10.0-beta\n");
+            ft_puts("\nSerena Shell v0.11.0-beta\n");
             ft_fgcolor(&ft_ansi_default);
             ft_puts("Copyright 2023 - 2026, Dietmar Planitzer.\n\n");
         }
