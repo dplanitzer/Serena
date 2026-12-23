@@ -25,6 +25,7 @@ static int delete_file_hierarchy(dd_disk_t disk, const char *path, bool bRecursi
     fs_attr_t attr, root_attr;
     dd_rdir_t it = NULL;
     const dd_rdir_entry_t *e;
+    int r;
 
     if (path == NULL) {
         errno = EINVAL;
@@ -69,8 +70,7 @@ static int delete_file_hierarchy(dd_disk_t disk, const char *path, bool bRecursi
         return -1;
     }
 
-    errno = 0;
-    while ((e = dd_rdir_next(it)) != NULL) {
+    while ((r = dd_rdir_next(it, &e)) == 0) {
         if (e->type == DD_RDIR_TYPE_BEGIN_DIRECTORY) {
             continue;   /* removed at its END entry, once its contents are gone */
         }
@@ -80,17 +80,16 @@ static int delete_file_hierarchy(dd_disk_t disk, const char *path, bool bRecursi
          * FIFOs, ...
          */
         if (dd_remove(disk, e->full_path) < 0 && errno != ENOENT) {
+            r = -1;
             break;
         }
-
-        errno = 0;
     }
 
     const int saved = errno;
     dd_rdir_close(it);
     errno = saved;
 
-    return (errno == 0) ? dd_remove(disk, path) : -1;
+    return (r < 0) ? -1 : dd_remove(disk, path);
 }
 
 int cmd_delete(const char* _Nonnull dmgPath, bool bRecursive, const clap_string_array_t* _Nonnull paths)

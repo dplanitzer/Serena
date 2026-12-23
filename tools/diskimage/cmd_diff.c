@@ -5,6 +5,7 @@
 
 #include "diskimage.h"
 #include <dd/dd.h>
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -23,7 +24,10 @@ int cmd_diff(const char* _Nonnull dmgPath1, const char* _Nonnull dmgPath2)
     }
     disk2 = dd_open_disk(dmgPath2, DDO_RDONLY, NULL);
     if (disk2 == NULL) {
+        const int saved = errno;
+
         dd_close_disk(disk1, 0);
+        errno = saved;
         return -1;
     }
 
@@ -71,8 +75,10 @@ int cmd_diff(const char* _Nonnull dmgPath1, const char* _Nonnull dmgPath2)
         isDifferent = true;
     }
 
+    const int saved = errno;
     dd_close_disk(disk2, 0);
     dd_close_disk(disk1, 0);
+    errno = saved;
 
     // Like diff(1): 0 -> same, 1 -> different, -1 -> error
     if (r < 0) {

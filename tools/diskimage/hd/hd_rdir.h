@@ -102,24 +102,25 @@ extern void hd_rdir_close(hd_rdir_t it);
 extern void hd_rdir_rewind(hd_rdir_t it);
 
 /*
- * Advances to the next entry and returns it. The entry and the strings it
- * points to belong to the iterator and stay valid until the next call to
- * hd_rdir_next() or hd_rdir_close().
+ * Advances to the next entry. The entry and the strings it points to belong
+ * to the iterator and stay valid until the next call to hd_rdir_next() or
+ * hd_rdir_close().
  *
  * HD_RDIR_TYPE_BEGIN_DIRECTORY is only returned once the directory was
  * opened successfully, so every BEGIN entry is followed by a matching END
  * entry unless an error ends the iteration first.
  *
- * Returns NULL when there are no more entries (errno is then set to 0) or
- * when an error occurred (errno is nonzero). An error ends the iteration:
- * all further calls return NULL with the same errno, until
- * hd_rdir_rewind() is called.
+ * Returns 0 and the entry in 'pOutEntry' if there is one, 1 when there are
+ * no more entries and -1 with errno set when an error occurred. 'pOutEntry'
+ * is set to NULL if no entry is returned. An error ends the iteration: all
+ * further calls return -1 with the same errno, until hd_rdir_rewind() is
+ * called.
  *   ENAMETOOLONG  a full path plus its NUL doesn't fit in HD_RDIR_PATH_MAX
  *                 bytes
  *   EILSEQ        (Windows) a name can not be represented in the narrow
  *                 encoding
  *   other         a directory could not be opened or read (e.g. EACCES)
  */
-extern const hd_rdir_entry_t *hd_rdir_next(hd_rdir_t it);
+extern int hd_rdir_next(hd_rdir_t it, const hd_rdir_entry_t **pOutEntry);
 
 #endif /* HD_RDIR_H */

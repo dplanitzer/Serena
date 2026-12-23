@@ -65,14 +65,14 @@ static void pop_frame(dd_rdir_t it)
  * Ends the iteration with 'err', releasing the open subdirectories right
  * away. The root stays open for rdir_rewind().
  */
-static const dd_rdir_entry_t *fail(dd_rdir_t it, int err)
+static int fail(dd_rdir_t it, int err)
 {
     while (it->depth > 1) {
         pop_frame(it);
     }
     it->error = err;
     errno = err;
-    return NULL;
+    return -1;
 }
 
 static const dd_rdir_entry_t *set_entry(dd_rdir_t it, size_t name_off, dd_rdir_type_t type, int depth)
@@ -99,11 +99,7 @@ static int set_root_path(dd_rdir_t it, const char *root)
     memcpy(it->path, root, len + 1);
     it->root_len = len;
 
-    errno = 0;
     if (dd_path_append(it->path, sizeof(it->path), "x") < 0) {
-        if (errno == 0) {
-            errno = ENAMETOOLONG;
-        }
         return -1;
     }
     it->rel_off = strlen(it->path) - 1;
@@ -181,19 +177,20 @@ void dd_rdir_close(dd_rdir_t it)
     free(it);
 }
 
-const dd_rdir_entry_t *dd_rdir_next(dd_rdir_t it)
+int dd_rdir_next(dd_rdir_t it, const dd_rdir_entry_t **pOutEntry)
 {
+    *pOutEntry = NULL;
+
     if (it == NULL) {
         errno = EINVAL;
-        return NULL;
+        return -1;
     }
     if (it->error != 0) {
         errno = it->error;
-        return NULL;
+        return -1;
     }
     if (it->done) {
-        errno = 0;
-        return NULL;
+        return 1;
     }
 
     while (it->depth > 0) {
@@ -216,7 +213,8 @@ const dd_rdir_entry_t *dd_rdir_next(dd_rdir_t it)
             size_t name_off = top->name_off;
             pop_frame(it);
             it->path[path_len] = '\0';
-            return set_entry(it, name_off, DD_RDIR_TYPE_END_DIRECTORY, (int)level);
+            *pOutEntry = set_entry(it, name_off, DD_RDIR_TYPE_END_DIRECTORY, (int)level);
+            return 0;
         }
 
         const char *name = it->dir_entry.name;
@@ -226,9 +224,8 @@ const dd_rdir_entry_t *dd_rdir_next(dd_rdir_t it)
 
         /* Replace the previous entry's name with this one. */
         it->path[top->path_len] = '\0';
-        errno = 0;
         if (dd_path_append(it->path, sizeof(it->path), name) < 0) {
-            return fail(it, (errno != 0) ? errno : ENAMETOOLONG);
+            return fail(it, errno);
         }
         size_t path_len = strlen(it->path);
         size_t name_off = path_len - strlen(name);
@@ -247,9 +244,9 @@ const dd_rdir_entry_t *dd_rdir_next(dd_rdir_t it)
                 return fail(it, ENOMEM);
             }
         }
-        return set_entry(it, name_off, type, level);
+        *pOutEntry = set_entry(it, name_off, type, level);
+        return 0;
     }
 
-    errno = 0;
-    return NULL;
+    return 1;
 }

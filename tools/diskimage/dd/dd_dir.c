@@ -69,27 +69,28 @@ void dd_rewinddir(dd_dir_t dir)
     dir->endOfBuffer = dir->entbuf;
 }
 
-const dir_entry_t* dd_dirnext(dd_dir_t dir)
+int dd_dirnext(dd_dir_t dir, const dir_entry_t** pOutEntry)
 {
+    *pOutEntry = NULL;
+
     if (dir->nextEntryToRead >= dir->endOfBuffer) {
         ssize_t nBytesRead;
         const errno_t err = Handler_Read(dir->hnd, dir->entbuf, sizeof(dir_entry_t) * __DIRENT_COUNT, &nBytesRead);
 
         if (err != EOK) {
             errno = err;
-            return NULL;
+            return -1;
         }
         if (nBytesRead == 0) {
-            errno = 0;
-            return NULL;
+            return 1;
         }
 
         dir->nextEntryToRead = dir->entbuf;
         dir->endOfBuffer = (dir_entry_t*) (((char*)dir->entbuf) + nBytesRead);
     }
 
-    dir_entry_t* dp = dir->nextEntryToRead;
+    *pOutEntry = dir->nextEntryToRead;
     dir->nextEntryToRead++;
 
-    return dp;
+    return 0;
 }

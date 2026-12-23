@@ -65,22 +65,22 @@ dd_rdir_t dd_rdir_open(dd_disk_t disk, const char *root_path);
 void dd_rdir_close(dd_rdir_t it);
 
 /*
- * Advances to the next entry and returns it. The entry and the strings it
- * points to belong to the iterator and stay valid until the next call to
- * rdir_next() or rdir_close().
+ * Advances to the next entry. The entry and the strings it points to belong
+ * to the iterator and stay valid until the next call to rdir_next() or
+ * rdir_close().
  *
  * RDIR_TYPE_BEGIN_DIRECTORY is only returned once the directory was
  * opened successfully, so every BEGIN entry is followed by a matching END
  * entry unless an error ends the iteration first.
  *
- * Returns NULL when there are no more entries (errno is then set to 0) or
- * when an error occurred (errno is nonzero). An error ends the iteration:
- * all further calls return NULL with the same errno, until
- * rdir_rewind() is called.
+ * Returns 0 and the entry in 'pOutEntry' if there is one, 1 when there are
+ * no more entries and -1 with errno set when an error occurred. 'pOutEntry'
+ * is set to NULL if no entry is returned. An error ends the iteration: all
+ * further calls return -1 with the same errno.
  *   ENAMETOOLONG  a full path plus its NUL doesn't fit in DD_PATH_MAX
  *                 bytes
  *   other         a directory could not be opened or read (e.g. EACCES)
  */
-const dd_rdir_entry_t *dd_rdir_next(dd_rdir_t it);
+int dd_rdir_next(dd_rdir_t it, const dd_rdir_entry_t **pOutEntry);
 
 #endif /* DD_RDIR_H */

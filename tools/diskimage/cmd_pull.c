@@ -22,8 +22,8 @@ static int copy_file(dd_disk_t _Nonnull disk, const char* _Nonnull src_path, con
 {
     dd_fd_t sp = NULL;
     FILE* dp = NULL;
+    int r = -1;
 
-    errno = 0;
     sp = dd_open(disk, src_path, DDO_RDONLY);
     if (sp == NULL) {
         return -1;
@@ -33,28 +33,34 @@ static int copy_file(dd_disk_t _Nonnull disk, const char* _Nonnull src_path, con
     if (dp) {
         for (;;) {
             const ssize_t nBytesRead = dd_read(sp, g_copy_buf, sizeof(g_copy_buf));
-        
+
             if (nBytesRead <= 0) {
+                r = (nBytesRead < 0) ? -1 : 0;
                 break;
             }
 
-            fwrite(g_copy_buf, 1, nBytesRead, dp);
-            if (ferror(dp)) {
-                if (errno == 0) {
-                    errno = EIO;
-                }
+            if (fwrite(g_copy_buf, 1, nBytesRead, dp) != (size_t)nBytesRead) {
+                r = -1;
                 break;
             }
         }
 
-        // fclose() flushes the remaining data and may fail
-        if (fclose(dp) != 0 && errno == 0) {
-            errno = EIO;
+        // fclose() flushes the remaining data and may fail. Keep the first error
+        const int saved = errno;
+        const int r2 = fclose(dp);
+        if (r < 0) {
+            errno = saved;
+        }
+        else if (r2 != 0) {
+            r = -1;
         }
     }
-    dd_close(sp);
 
-    return (errno == 0) ? 0 : -1;
+    const int saved = errno;
+    dd_close(sp);
+    errno = saved;
+
+    return r;
 }
 
 
@@ -62,6 +68,7 @@ static int copy_file_hierarchy(dd_disk_t _Nonnull disk, const char * _Nonnull sr
 {
     dd_rdir_t it;
     const dd_rdir_entry_t *e;
+    int r;
 
     if (hd_create_dir(dst_path, NULL) < 0) {
         return -1;
@@ -72,7 +79,7 @@ static int copy_file_hierarchy(dd_disk_t _Nonnull disk, const char * _Nonnull sr
         return -1;
     }
 
-    while ((e = dd_rdir_next(it)) != NULL) {
+    while ((r = dd_rdir_next(it, &e)) == 0) {
         if (e->type == DD_RDIR_TYPE_END_DIRECTORY) {
             continue;
         }
@@ -80,11 +87,11 @@ static int copy_file_hierarchy(dd_disk_t _Nonnull disk, const char * _Nonnull sr
         g_cp_tmp[0] = '\0';
         if (hd_path_append(g_cp_tmp, sizeof(g_cp_tmp), dst_path) < 0
             || hd_path_append(g_cp_tmp, sizeof(g_cp_tmp), e->rel_path) < 0) {
+            r = -1;
             break;
         }
         const char *src = e->full_path;
         const char* dst = g_cp_tmp;
-        int r = 0;
 
         switch (e->type) {
         case DD_RDIR_TYPE_BEGIN_DIRECTORY:
@@ -108,8 +115,8 @@ static int copy_file_hierarchy(dd_disk_t _Nonnull disk, const char * _Nonnull sr
     const int saved = errno;
     dd_rdir_close(it);
     errno = saved;
-    
-    return (errno == 0) ? 0 : -1;
+
+    return (r < 0) ? -1 : 0;
 }
 
 
@@ -205,7 +212,9 @@ int cmd_pull(const char* _Nonnull dmgPath, const clap_string_array_t* _Nonnull p
         }
     }
 
+    const int saved = errno;
     dd_close_disk(disk, 0);
-    
+    errno = saved;
+
     return r;
 }

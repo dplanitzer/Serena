@@ -187,23 +187,18 @@ static int print_dir_entry(list_ctx_t* _Nonnull self, const char* _Nonnull dirPa
 
 static int iterate_dir(list_ctx_t* _Nonnull self, dd_dir_t _Nonnull dir, const char* _Nonnull path, dir_iter_t _Nonnull cb)
 {
-    errno = 0;
+    const dir_entry_t* dep;
+    int r;
 
-    for (;;) {
-        const dir_entry_t* dep = dd_dirnext(dir);
-        
-        if (dep == NULL) {
-            break;
-        }
-
+    while ((r = dd_dirnext(dir, &dep)) == 0) {
         if (self->flags.printAll || dep->name[0] != '.') {
-            if (cb(self, path, dep->name) != 0) {
-                break;
+            if (cb(self, path, dep->name) < 0) {
+                return -1;
             }
         }
     }
 
-    return (errno == 0) ? 0 : -1;
+    return (r < 0) ? -1 : 0;
 }
 
 static int list_dir(list_ctx_t* _Nonnull self, const char* _Nonnull path)
@@ -219,7 +214,9 @@ static int list_dir(list_ctx_t* _Nonnull self, const char* _Nonnull path)
             r = iterate_dir(self, dir, path, print_dir_entry);
         }
     
+        const int saved = errno;
         dd_closedir(dir);
+        errno = saved;
     }
 
     return r;
@@ -228,8 +225,7 @@ static int list_dir(list_ctx_t* _Nonnull self, const char* _Nonnull path)
 static int list_file(list_ctx_t* _Nonnull self, const char* _Nonnull path)
 {
     if (!format_inode(self, path, path)) {
-        print_inode(self, path, path);
-        return 0;
+        return print_inode(self, path, path);
     }
 
     return -1;
@@ -290,7 +286,9 @@ int cmd_list(const char* _Nonnull dmgPath, bool printAll, const clap_string_arra
         }
     }
 
+    const int saved = errno;
     dd_close_disk(disk, 0);
-    
+    errno = saved;
+
     return r;
 }

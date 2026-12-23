@@ -95,7 +95,7 @@ static int parseDiskSize(const char* _Nonnull proc_name, const struct clap_param
     size = strtoll(arg, &pptr, 10);
     if (pptr != arg) {
         // Some numeric input
-        if (errno == 0) {
+        if (errno != ERANGE) {
             long long mtp = 1ll;
             long long limit = LLONG_MAX;
 
@@ -160,8 +160,7 @@ static int parse_required_ulong(const char* str, char** str_end, size_t* pOutVal
 
     errno = 0;
     *pOutVal = strtoul(str, str_end, 10);
-    if (errno != 0) {
-        errno = 0;
+    if (errno == ERANGE) {
         return -1;
     }
 
@@ -260,7 +259,7 @@ static int parsePermissions(const char* _Nonnull proc_name, const struct clap_pa
         errno = 0;
         unsigned long bits = strtoul(arg, &ep, 8);
 
-        if (*ep != '\0' || errno != 0 || bits > 0777) {
+        if (*ep != '\0' || errno == ERANGE || bits > 0777) {
             clap_param_error(proc_name, param, eo, "invalid permissions: '%s'", arg);
             return EXIT_FAILURE;
         }
@@ -488,8 +487,6 @@ int main(int argc, const char* argv[])
         }
     }
 
-    errno = 0;
-
     if (!strcmp(cmd_id, "create")) {
         // diskimage create
         dd_disk_params_t fmt;
@@ -611,7 +608,7 @@ int main(int argc, const char* argv[])
         return r;
     }
     else {
-        const char* errstr = strerror((errno != 0) ? errno : EIO);
+        const char* errstr = strerror(errno);
 
         if (gErrorPath) {
             clap_error(gArgv_Zero, "%s: %s", gErrorPath, errstr);

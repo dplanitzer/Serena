@@ -20,19 +20,19 @@ static char g_cp_tmp[DD_PATH_MAX];
 
 static dd_fd_t create_file(dd_disk_t _Nonnull disk, const char* _Nonnull path, fs_perms_t fsperms, uid_t uid, gid_t gid)
 {
-    errno = 0;
-
     dd_fd_t fd = dd_open(disk, path, DDO_WRONLY|DDO_TRUNC);
     if ((fd == NULL) && (errno == ENOENT)) {
-        errno = 0;
         fd = dd_create(disk, path, DDO_WRONLY, fsperms);
     }
 
     if (fd) {
         // Update the inode metadata
         if ((dd_chown(disk, path, uid, gid) < 0) || (dd_chperm(disk, path, fsperms) < 0)) {
+            const int saved = errno;
+
             dd_close(fd);
             dd_remove(disk, path);
+            errno = saved;
             fd = NULL;
         }
     }
@@ -44,6 +44,7 @@ static int copy_file(dd_disk_t _Nonnull disk, fs_perms_t fsperms, uid_t uid, gid
 {
     dd_fd_t dp = NULL;
     FILE* sp = NULL;
+    int r = -1;
 
     sp = hd_fopen(src_path, "rb");
     if (sp == NULL) {
@@ -55,27 +56,32 @@ static int copy_file(dd_disk_t _Nonnull disk, fs_perms_t fsperms, uid_t uid, gid
         for (;;) {
             const size_t nBytesRead = fread(g_copy_buf, 1, sizeof(g_copy_buf), sp);
 
+            // Check for an error right away: errno belongs to this fread() call
+            if (ferror(sp)) {
+                r = -1;
+                break;
+            }
             if (nBytesRead == 0) {
-                if (ferror(sp) && errno == 0) {
-                    errno = EIO;
-                }
+                r = 0;
                 break;
             }
 
             if (dd_write_all(dp, g_copy_buf, nBytesRead) < 0) {
+                r = -1;
                 break;
             }
         }
-
-        dd_close(dp);
     }
+
+    const int saved = errno;
+    dd_close(dp);
     fclose(sp);
+    errno = saved;
 
-    if (errno != 0) {
+    if (r < 0) {
         di_note_error_path(src_path);
-        return -1;
     }
-    return 0;
+    return r;
 }
 
 static int create_directory(dd_disk_t _Nonnull disk, const char *path, int *created)
@@ -110,6 +116,7 @@ static int copy_file_hierarchy(dd_disk_t _Nonnull disk, fs_perms_t fsperms, uid_
 {
     hd_rdir_t it;
     const hd_rdir_entry_t *e;
+    int r;
 
     if (create_directory(disk, dst_path, NULL) < 0) {
         return -1;
@@ -121,7 +128,7 @@ static int copy_file_hierarchy(dd_disk_t _Nonnull disk, fs_perms_t fsperms, uid_
         return -1;
     }
 
-    while ((e = hd_rdir_next(it)) != NULL) {
+    while ((r = hd_rdir_next(it, &e)) == 0) {
         if (e->type == HD_RDIR_TYPE_END_DIRECTORY) {
             continue;
         }
@@ -130,11 +137,11 @@ static int copy_file_hierarchy(dd_disk_t _Nonnull disk, fs_perms_t fsperms, uid_
         if (dd_path_append(g_cp_tmp, sizeof(g_cp_tmp), dst_path) < 0
             || dd_path_append(g_cp_tmp, sizeof(g_cp_tmp), e->rel_path) < 0) {
             di_note_error_path(e->full_path);
+            r = -1;
             break;
         }
         const char *src = e->full_path;
         const char* dst = g_cp_tmp;
-        int r = 0;
 
         switch (e->type) {
         case HD_RDIR_TYPE_BEGIN_DIRECTORY:
@@ -160,7 +167,7 @@ static int copy_file_hierarchy(dd_disk_t _Nonnull disk, fs_perms_t fsperms, uid_
     hd_rdir_close(it);
     errno = saved;
 
-    return (errno == 0) ? 0 : -1;
+    return (r < 0) ? -1 : 0;
 }
 
 

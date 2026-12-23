@@ -11,8 +11,6 @@
 
 static int create_directory(dd_disk_t _Nonnull disk, const char* _Nonnull path, fs_perms_t perms, uid_t uid, gid_t gid)
 {
-    errno = 0;
-
     if (!dd_makedir(disk, path, perms)) {
         if (!dd_chown(disk, path, uid, gid)) {
             return 0;
@@ -37,7 +35,6 @@ static int create_directory_if_needed(dd_disk_t _Nonnull disk, const char* _Nonn
 
     switch (dd_path_kind(disk, path)) {
         case DD_KIND_DIRECTORY:
-            errno = 0;
             return 0;
 
         case DD_KIND_ERROR:

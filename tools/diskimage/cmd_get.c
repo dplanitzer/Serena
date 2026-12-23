@@ -113,7 +113,10 @@ int cmd_get(const char* _Nonnull dmgPath, di_slice_t* _Nonnull slice, bool isHex
     if (di_slice_extent(&info, slice, &lba, &sectorCount) == 0) {
         r = print_disk_slice(disk, &info, lba, sectorCount, isHex);
     }
+
+    const int saved = errno;
     dd_close_disk(disk, 0);
+    errno = saved;
 
     return r;
 }
