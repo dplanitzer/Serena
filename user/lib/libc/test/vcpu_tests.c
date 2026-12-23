@@ -9,6 +9,7 @@
 #include <time.h>
 #include <ext/nanotime.h>
 #include <serena/clock.h>
+#include <serena/process.h>
 #include <serena/signal.h>
 #include <serena/vcpu.h>
 #include <serena/vcpu_acquire.h>
@@ -196,4 +197,101 @@ void vcpu_suspend_test(int argc, char *argv[])
     vcpu_attr_setqos(&attr, VCPU_QOS_INTERACTIVE, VCPU_PRI_NORMAL);
     vcpu_b = vcpu_acquire((vcpu_func_t)test_suspend_A_loop, NULL, &attr);
     assert_not_null(vcpu_b);
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// vcpu_stack_test
+
+#define STACK_ROUNDS        100
+#define STACK_CONCURRENCY   10
+
+static void assert_on_own_stack(size_t expectedSize)
+{
+    vcpu_stack_info_t info;
+    const char* p = (const char*)&info;
+
+    assert_ok(vcpu_info(vcpu_self(), VCPU_INFO_STACK, &info));
+    assert_size_eq(expectedSize, info.size);
+    assert_true(p >= (const char*)info.base_ptr && p < (const char*)info.base_ptr + info.size);
+}
+
+static void test_stack_func(void* _Nullable arg)
+{
+    assert_on_own_stack((size_t)arg);
+}
+
+static uint64_t get_vm_size(void)
+{
+    proc_basic_info_t info;
+
+    assert_ok(proc_info(PROC_SELF, PROC_INFO_BASIC, &info));
+    return info.vm_size;
+}
+
+static void wait_until_alone(void)
+{
+    proc_basic_info_t info;
+    nanotime_t delay;
+
+    nanotime_from_ms(&delay, 5);
+    for (;;) {
+        assert_ok(proc_info(PROC_SELF, PROC_INFO_BASIC, &info));
+        if (info.vcpu_count == 1) {
+            break;
+        }
+        clock_sleep(CLOCK_MONOTONIC, 0, &delay);
+    }
+}
+
+// Acquires a number of vcpus and waits until all of them have relinquished
+// themselves. Returns the size of the address space while all vcpus existed
+static uint64_t run_stack_round(size_t stackSize, size_t expectedSize)
+{
+    vcpu_t vps[STACK_CONCURRENCY];
+    vcpu_attr_t attr;
+
+    vcpu_attr_init(&attr);
+    vcpu_attr_setqos(&attr, VCPU_QOS_INTERACTIVE, VCPU_PRI_NORMAL);
+    vcpu_attr_setsuspended(&attr, true);
+    attr.stack_size = stackSize;
+
+    for (int i = 0; i < STACK_CONCURRENCY; i++) {
+        vps[i] = vcpu_acquire(test_stack_func, (void*)expectedSize, &attr);
+        assert_not_null(vps[i]);
+    }
+
+    const uint64_t vm_size = get_vm_size();
+
+    for (int i = 0; i < STACK_CONCURRENCY; i++) {
+        vcpu_resume(vps[i]);
+    }
+    wait_until_alone();
+
+    return vm_size;
+}
+
+// User stacks are part of the address space of the process. They must be freed
+// when a vcpu relinquishes itself
+void vcpu_stack_test(int argc, char *argv[])
+{
+    // The main vcpu
+    assert_on_own_stack(4096);
+
+    // The first round may expand the malloc heap
+    run_stack_round(0, 4096);
+
+    const uint64_t vm_size = get_vm_size();
+
+    for (int i = 0; i < STACK_ROUNDS; i++) {
+        // The stack size is rounded up to whole pages
+        const uint64_t small_size = run_stack_round(0, 4096);
+        const uint64_t big_size = run_stack_round(5000, 8192);
+
+        assert_true(small_size == vm_size + STACK_CONCURRENCY * 4096);
+        assert_true(big_size == vm_size + STACK_CONCURRENCY * 8192);
+        assert_true(get_vm_size() == vm_size);
+    }
+
+    printf("vm size: %lu\n", (unsigned long)vm_size);
 }

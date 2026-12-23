@@ -274,23 +274,7 @@ bool Process_GetMemoryInfoUnlocked(ProcessRef _Nonnull self, const void* _Nullab
     info->name = self->short_name;
     info->vcpuid = 0;
 
-    if (AddressSpace_FindBlockUnlocked(&self->addr_space, addr, &base, &size)) {
-        const uintptr_t txt = (uintptr_t)self->txt_base;
-
-        if (txt >= (uintptr_t)base && txt - (uintptr_t)base < size && a >= txt) {
-            info->kind = PROC_MEM_PROGRAM;
-            info->base = self->txt_base;
-        }
-        else {
-            info->kind = PROC_MEM_OTHER;
-            info->base = base;
-        }
-        info->offset = a - (uintptr_t)info->base;
-        return true;
-    }
-
-
-    // Stacks are not part of the address space
+    // Look at the stacks first because user stacks are part of the address space
     const deque_node_t* np = self->vcpu_queue.first;
 
     for (int n = 0; np && n < MAX_VCPUS_TO_SEARCH; n++) {
@@ -306,6 +290,22 @@ bool Process_GetMemoryInfoUnlocked(ProcessRef _Nonnull self, const void* _Nullab
         }
 
         np = np->next;
+    }
+
+
+    if (AddressSpace_FindBlockUnlocked(&self->addr_space, addr, &base, &size)) {
+        const uintptr_t txt = (uintptr_t)self->txt_base;
+
+        if (txt >= (uintptr_t)base && txt - (uintptr_t)base < size && a >= txt) {
+            info->kind = PROC_MEM_PROGRAM;
+            info->base = self->txt_base;
+        }
+        else {
+            info->kind = PROC_MEM_OTHER;
+            info->base = base;
+        }
+        info->offset = a - (uintptr_t)info->base;
+        return true;
     }
 
     return false;

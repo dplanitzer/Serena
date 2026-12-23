@@ -25,7 +25,30 @@ _Noreturn static void kproc_relinquish_vcpu_self(void)
     /* NOT REACHED */
 }
 
-errno_t _proc_acquire_vcpu(ProcessRef _Nonnull _Locked self, vcpu_func_t _Nonnull func, void* _Nullable arg, const vcpu_attr_t* _Nonnull attr, intptr_t udata, vcpu_t _Nullable * _Nonnull pOutVp)
+errno_t _proc_alloc_user_stack(AddressSpaceRef _Nonnull as, size_t size, stk_t* _Nonnull pOutStack)
+{
+    decl_try_err();
+    char* base = NULL;
+
+    stk_init(pOutStack);
+
+    // Rounding 'size' up to the page size must not overflow
+    if (size > SIZE_MAX - (CPU_PAGE_SIZE - 1)) {
+        return ENOMEM;
+    }
+
+    const size_t stack_size = __Ceil_PowerOf2(__max(size, PROC_DEFAULT_USER_STACK_SIZE), CPU_PAGE_SIZE);
+
+    err = AddressSpace_Allocate(as, stack_size, (void**)&base);
+    if (err == EOK) {
+        pOutStack->base = base;
+        pOutStack->size = stack_size;
+    }
+
+    return err;
+}
+
+errno_t _proc_acquire_vcpu(ProcessRef _Nonnull _Locked self, vcpu_func_t _Nonnull func, void* _Nullable arg, const vcpu_attr_t* _Nonnull attr, const stk_t* _Nullable ustk, intptr_t udata, vcpu_t _Nullable * _Nonnull pOutVp)
 {
     decl_try_err();
     const bool is_user = _proc_is_user(self);
@@ -70,11 +93,16 @@ errno_t _proc_acquire_vcpu(ProcessRef _Nonnull _Locked self, vcpu_func_t _Nonnul
     try(stk_setmaxsize(&vp->kernel_stack, min_vcpu_kernel_stack_size()));
 
 
-    // Setup user stack if this is a user process
+    // Setup user stack if this is a user process. The stack is owned by the
+    // address space of the process. The vcpu just points to it.
+    assert(vp->user_stack.base == NULL);
     if (is_user) {
-        const size_t userStackSize = __max(attr->stack_size, PROC_DEFAULT_USER_STACK_SIZE);
-
-        try(stk_setmaxsize(&vp->user_stack, userStackSize));
+        if (ustk) {
+            vp->user_stack = *ustk;
+        }
+        else {
+            try(_proc_alloc_user_stack(&self->addr_space, attr->stack_size, &vp->user_stack));
+        }
     }
 
 
@@ -116,7 +144,7 @@ errno_t Process_AcquireVirtualProcessor(ProcessRef _Nonnull self, vcpu_func_t _N
     const vcpu_attr_t attr = *pAttr;
 
     mtx_lock(&self->mtx);
-    err = _proc_acquire_vcpu(self, func, arg, &attr, udata, &vp);
+    err = _proc_acquire_vcpu(self, func, arg, &attr, NULL, udata, &vp);
     if (err == EOK) {
         // Pick up the id while the new vcpu can't run yet. Once resumed it may
         // relinquish itself and go back to the vcpu pool at any time
@@ -150,6 +178,10 @@ void _proc_detach_vcpu(ProcessRef _Nonnull _Locked self, vcpu_t _Nonnull vp)
     self->vcpu_count--;
 
 
+    // The user stack belongs to the process. A vcpu in the pool has none
+    stk_init(&vp->user_stack);
+
+
     // The process may be reaped and freed as soon as we drop the process lock.
     // The vcpu keeps running kernel code until it is suspended in the vcpu pool
     // and the scheduler and wait queues charge time to vp->proc in the meantime.
@@ -160,12 +192,6 @@ void _proc_detach_vcpu(ProcessRef _Nonnull _Locked self, vcpu_t _Nonnull vp)
 
 _Noreturn void _proc_relinquish_detached_vcpu(vcpu_t _Nonnull vp)
 {
-    // Free the user stack if we got one
-    if (vp->user_stack.size > 0) {
-        stk_setmaxsize(&vp->user_stack, 0);
-    }
-
-
     vcpu_pool_checkin(g_vcpu_pool, vp);
     /* NOT REACHED */
 }
@@ -178,13 +204,9 @@ void Process_DiscardUnstartedVirtualProcessors(ProcessRef _Nonnull self)
     while (!deque_empty(&self->vcpu_queue)) {
         vcpu_t vp = vcpu_from_owner_qe(self->vcpu_queue.first);
 
+        // The vcpu has never run since we got it from the pool and it is still
+        // suspended. Its user stack is freed together with the address space
         _proc_detach_vcpu(self, vp);
-
-        // The vcpu has never run since we got it from the pool. It is still
-        // suspended and thus it is safe to free its user stack here
-        if (vp->user_stack.size > 0) {
-            stk_setmaxsize(&vp->user_stack, 0);
-        }
         vcpu_pool_checkin(g_vcpu_pool, vp);
     }
 
@@ -205,6 +227,13 @@ _Noreturn void Process_RelinquishCurrentVirtualProcessor(ProcessRef _Nonnull sel
         mtx_unlock(&self->mtx);
         Process_Terminate(self, WAIT_REASON_EXITED, 0);
         /* NOT REACHED */
+    }
+
+    // We're running on the kernel stack and we'll never return to user space. So
+    // nobody needs the user stack anymore. Free it while the process still
+    // exists.
+    if (vp->user_stack.base) {
+        try_bang(AddressSpace_Free(&self->addr_space, vp->user_stack.base));
     }
 
     _proc_detach_vcpu(self, vp);

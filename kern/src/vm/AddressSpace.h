@@ -32,6 +32,11 @@ extern size_t AddressSpace_GetVirtualSize(AddressSpaceRef _Nonnull self);
 // is not page aligned.
 extern errno_t AddressSpace_Allocate(AddressSpaceRef _Nonnull self, size_t nbytes, void* _Nullable * _Nonnull pOutMem);
 
+// Removes the memory block 'mem' from the address space and frees it. 'mem' must
+// be a pointer that was returned by AddressSpace_Allocate(). Returns EINVAL if
+// 'mem' is not a memory block of this address space.
+extern errno_t AddressSpace_Free(AddressSpaceRef _Nonnull self, void* _Nonnull mem);
+
 // Removes and frees all mappings from the address space. The result is a
 // completely empty address space that owns no memory.
 extern void AddressSpace_UnmapAll(AddressSpaceRef _Nonnull self);

@@ -100,6 +100,33 @@ void proc_exec_test(int argc, char *argv[])
 
 
 ////////////////////////////////////////////////////////////////////////////////
+// proc_exec_vcpu_test
+
+static void exec_from_vcpu(void* _Nullable arg)
+{
+    const char* argv2[3];
+
+    argv2[0] = "ctest";
+    argv2[1] = "vcpu_stack";
+    argv2[2] = NULL;
+
+    proc_exec(NULL, argv2[0], argv2, NULL);
+    assert_true(false);
+}
+
+// A vcpu other than the main vcpu replaces the process image. It becomes the
+// new main vcpu and gets a new stack. The new image prints the final "ok"
+void proc_exec_vcpu_test(int argc, char *argv[])
+{
+    vcpu_attr_t attr;
+
+    vcpu_attr_init(&attr);
+    attr.stack_size = 16384;
+    assert_not_null(vcpu_acquire(exec_from_vcpu, NULL, &attr));
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
 // proc_wd_test
 
 #define CTEST_DIR   "/Users/admin"

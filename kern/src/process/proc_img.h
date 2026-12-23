@@ -9,6 +9,7 @@
 #include <kpi/attr.h>
 #include <kpi/process.h>
 #include <stdbool.h>
+#include <sched/stack.h>
 #include <vm/AddressSpace.h>
 
 #define PROC_IMG_PREFIX_SIZE    127
@@ -28,6 +29,7 @@ typedef struct proc_img {
     size_t                              prefix_length;  // true length of the file prefix (number of bytes actually read in)
 
     AddressSpace                        as;
+    stk_t                               main_stack;     // User stack of the main vcpu. Allocated from 'as'
     void* _Nullable                     base;
     void* _Nullable                     entry_point;
     char* _Nullable                     txt_base;       // Address at which the first byte of the text segment was loaded

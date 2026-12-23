@@ -46,6 +46,8 @@ int proc_spawnattr_settype(proc_spawnattr_t* _Nonnull attr, int type)
 
     attr->type = type;
     attr->pgrp = 0;
+
+    return 0;
 }
 
 
@@ -62,6 +64,8 @@ int proc_spawnattr_setpgrp(proc_spawnattr_t * _Nonnull attr, pid_t pgrp)
     }
 
     attr->pgrp = pgrp;
+
+    return 0;
 }
 
 

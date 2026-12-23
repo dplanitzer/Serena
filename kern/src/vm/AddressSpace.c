@@ -65,21 +65,18 @@ errno_t AddressSpace_Allocate(AddressSpaceRef _Nonnull self, size_t nbytes, void
 
     mtx_lock(&self->mtx);
 
-    // We don't need to free the MemBlocks if the allocation of the memory block
-    // below fails because we can always keep it around for the next allocation
-    // request
-    if (queue_empty(&self->mblocks)
-        || ((MemBlocks*)self->mblocks.last)->count == MEM_BLOCKS_CAPACITY) {
+    // Allocate the memory block
+    try(kalloc(nbytes, (void**) &p));
+
+
+    // Get a free entry. Only the last MemBlocks may have free entries and there
+    // is never an empty MemBlocks in the list. AddressSpace_Free() relies on this.
+    bp = (MemBlocks*)self->mblocks.last;
+    if (bp == NULL || bp->count == MEM_BLOCKS_CAPACITY) {
         try(kalloc_cleared(sizeof(MemBlocks), (void**) &bp));
         bp->node = QUEUE_NODE_INIT;
         queue_add_last(&self->mblocks, &bp->node);
-    } else {
-        bp = (MemBlocks*)self->mblocks.last;
     }
-
-
-    // Allocate the memory block
-    try(kalloc(nbytes, (void**) &p));
 
 
     // Add the memory block to our list
@@ -91,7 +88,65 @@ errno_t AddressSpace_Allocate(AddressSpaceRef _Nonnull self, size_t nbytes, void
 catch:
     mtx_unlock(&self->mtx);
 
+    if (err != EOK) {
+        kfree(p);
+        p = NULL;
+    }
+
     *pOutMem = p;
+    return err;
+}
+
+errno_t AddressSpace_Free(AddressSpaceRef _Nonnull self, void* _Nonnull mem)
+{
+    decl_try_err();
+    MemBlocks* bp;
+    MemBlocks* prev_bp = NULL;
+    MemEntry* ep = NULL;
+
+    mtx_lock(&self->mtx);
+
+    // Find the entry of the memory block. Go all the way to the last MemBlocks
+    // because we need it and its predecessor below
+    bp = (MemBlocks*)self->mblocks.first;
+    while (bp) {
+        for (size_t i = 0; ep == NULL && i < bp->count; i++) {
+            if (bp->blocks[i].mem == mem) {
+                ep = &bp->blocks[i];
+            }
+        }
+
+        if (bp->node.next == NULL) {
+            break;
+        }
+        prev_bp = bp;
+        bp = (MemBlocks*)bp->node.next;
+    }
+
+    if (ep == NULL) {
+        throw(EINVAL);
+    }
+
+    self->virt_size -= ep->size;
+    kfree(ep->mem);
+
+
+    // Move the very last entry to the entry that we've just freed. This way the
+    // list doesn't have holes and it doesn't grow if blocks are allocated and
+    // freed over and over again.
+    bp->count--;
+    *ep = bp->blocks[bp->count];
+    bp->blocks[bp->count].mem = NULL;
+    bp->blocks[bp->count].size = 0;
+
+    if (bp->count == 0) {
+        queue_remove(&self->mblocks, (prev_bp) ? &prev_bp->node : NULL, &bp->node);
+        kfree(bp);
+    }
+
+catch:
+    mtx_unlock(&self->mtx);
+
     return err;
 }
 

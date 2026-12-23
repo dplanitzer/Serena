@@ -86,6 +86,7 @@ extern void printf_test(int argc, char *argv[]);
 
 // proc
 extern void proc_exec_test(int argc, char *argv[]);
+extern void proc_exec_vcpu_test(int argc, char *argv[]);
 extern void proc_exit_test(int argc, char *argv[]);
 extern void proc_wd_test(int argc, char *argv[]);
 extern void proc_wd_child_test(int argc, char *argv[]);
@@ -152,6 +153,7 @@ extern void vcpu_acquire_test(int argc, char *argv[]);
 extern void vcpu_main_test(int argc, char *argv[]);
 extern void vcpu_scheduling_test(int argc, char *argv[]);
 extern void vcpu_sigkill_test(int argc, char *argv[]);
+extern void vcpu_stack_test(int argc, char *argv[]);
 extern void vcpu_suspend_test(int argc, char *argv[]);
 
 // wcs
@@ -223,6 +225,7 @@ static const test_t gTests[] = {
     {"printf", printf_test, false},
 
     {"proc_exec", proc_exec_test, false},
+    {"proc_exec_vcpu", proc_exec_vcpu_test, true},
     {"proc_exit", proc_exit_test, true},
     {"proc_wd", proc_wd_test, false},
     {"proc_wd_child", proc_wd_child_test, false},     // executed by proc_wd
@@ -270,6 +273,7 @@ static const test_t gTests[] = {
     {"vcpu_main", vcpu_main_test, false},
     {"vcpu_sched", vcpu_scheduling_test, true},
     {"vcpu_sigkill", vcpu_sigkill_test, true},
+    {"vcpu_stack", vcpu_stack_test, false},
     {"vcpu_suspend", vcpu_suspend_test, true},
 
     {"wcs", wcs_test, false},

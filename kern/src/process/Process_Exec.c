@@ -95,7 +95,7 @@ errno_t Process_Exec(ProcessRef _Nonnull self, InodeRef _Nullable wdir, const ch
         attr.flags = 0;
 
         self->next_avail_vcpuid = VCPUID_MAIN;
-        try(_proc_acquire_vcpu(self, (vcpu_func_t)pimg->entry_point, pimg->ctx_base, &attr, 0, &vcpu_to_resume));
+        try(_proc_acquire_vcpu(self, (vcpu_func_t)pimg->entry_point, pimg->ctx_base, &attr, &pimg->main_stack, 0, &vcpu_to_resume));
     }
     else {
         // We're replacing an existing executable image. The current vcpu will
@@ -126,8 +126,12 @@ errno_t Process_Exec(ProcessRef _Nonnull self, InodeRef _Nullable wdir, const ch
         doCloseOnExec = true;
 
 
-        // Reset our user stack so that we'll start executing the new process
-        // image once we return to user space
+        // Switch to the user stack of the new process image and reset it so that
+        // we'll start executing the new process image once we return to user
+        // space. Our old user stack is freed together with the old address space.
+        // Note that the arguments of the exec system call are stored on the old
+        // user stack.
+        me_vp->user_stack = pimg->main_stack;
         vcpu_reset_user_stack(me_vp, (vcpu_func_t)pimg->entry_point, pimg->ctx_base, (VoidFunc_0)uproc_relinquish_vcpu_self);
         
 

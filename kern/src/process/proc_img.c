@@ -4,6 +4,7 @@
 //
 
 #include "proc_img.h"
+#include "ProcessPriv.h"
 #include "ldr_gemdos.h"
 #include "ldr_script.h"
 #include <stdint.h>
@@ -379,6 +380,12 @@ errno_t proc_img_load(proc_img_t* _Nonnull pimg)
     // Create the proc context
     if (err == EOK) {
         err = _build_ctx(pimg, pimg->orig_argv, pimg->orig_env);
+    }
+
+
+    // Create the user stack of the main vcpu
+    if (err == EOK) {
+        err = _proc_alloc_user_stack(&pimg->as, PROC_DEFAULT_USER_STACK_SIZE, &pimg->main_stack);
     }
 
 catch:
