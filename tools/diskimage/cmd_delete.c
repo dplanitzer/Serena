@@ -90,11 +90,7 @@ static int delete_file_hierarchy(dd_disk_t disk, const char *path, bool bRecursi
     dd_rdir_close(it);
     errno = saved;
 
-    if (errno == 0) {
-        dd_remove(disk, path);
-    }
-
-    return (errno == 0) ? 0 : -1;
+    return (errno == 0) ? dd_remove(disk, path) : -1;
 }
 
 int cmd_delete(const char* _Nonnull dmgPath, bool bRecursive, const clap_string_array_t* _Nonnull paths)
@@ -109,18 +105,25 @@ int cmd_delete(const char* _Nonnull dmgPath, bool bRecursive, const clap_string_
         return -1;
     }
 
-    for (size_t i = 0; i < paths->count; i++) {
+    int r = 0;
+    for (size_t i = 0; r == 0 && i < paths->count; i++) {
         const char* cur_path = paths->strings[i];
 
-        if (dd_validate_path(cur_path) < 0) {
-            break;
-        }
-        if (delete_file_hierarchy(disk, cur_path, bRecursive) < 0) {
-            break;
+        r = dd_validate_path(cur_path);
+        if (r == 0) {
+            r = delete_file_hierarchy(disk, cur_path, bRecursive);
         }
     }
 
-    dd_close_disk(disk, (errno == 0) ? DDC_SYNC : 0);
+    // Only write the disk image back if everything was deleted
+    const int saved = errno;
+    const int r2 = dd_close_disk(disk, (r == 0) ? DDC_SYNC : 0);
+    if (r == 0) {
+        r = r2;
+    }
+    else {
+        errno = saved;
+    }
 
-    return (errno == 0) ? 0 : -1;
+    return r;
 }
