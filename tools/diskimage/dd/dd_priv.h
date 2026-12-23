@@ -7,7 +7,7 @@
 #define DD_PRIV_H
 
 #include "RamContainer.h"
-#include <filemanager/FileManager.h>
+#include <filemanager/FSOperation.h>
 #include <filesystem/Filesystem.h>
 #include <stdbool.h>
 
@@ -15,9 +15,9 @@
 struct dd_disk {
     RamContainerRef _Nonnull    fsContainer;
     FilesystemRef _Nonnull      fs;
-    FileManager                 fm;
+    FSOperation                 fsop;
     bool                        isFsUp;
-    bool                        isFmUp;
+    bool                        isFsopUp;
 };
 
 #endif /* DD_PRIV_H */

@@ -265,11 +265,11 @@ errno_t Process_GetProperty(ProcessRef _Nonnull self, int flavor, char* _Nonnull
     if (flavor == PROC_PROP_CWD) {
         // Turning the working directory into a path does disk I/O. Do it on a
         // snapshot of the filesystem state and without holding our lock
-        FileManager fm;
+        FSOperation fsop;
 
-        if (Process_CaptureFileManagerState(self, &fm) == EOK) {
-            err = FileManager_GetWorkingDirectoryPath(&fm, buf, bufSize);
-            FileManager_Deinit(&fm);
+        if (Process_CaptureFSOperationState(self, &fsop) == EOK) {
+            err = FSOperation_GetWorkingDirectoryPath(&fsop, buf, bufSize);
+            FSOperation_Deinit(&fsop);
         }
         else {
             // A zombie has no working directory anymore

@@ -5,7 +5,7 @@
 
 #ifndef __DISKIMAGE__
 
-#include "FileManager.h"
+#include "FSOperation.h"
 #include "FileHierarchy.h"
 #include "FilesystemManager.h"
 #include <string.h>
@@ -19,7 +19,7 @@
 #include <process/ProcessManager.h>
 
 
-static errno_t create_disk_fs(FileManagerRef _Nonnull self, InodeRef _Nonnull _Locked driverNode, unsigned int mode, FilesystemRef _Nullable * _Nonnull pOutFs)
+static errno_t create_disk_fs(FSOperationRef _Nonnull self, InodeRef _Nonnull _Locked driverNode, unsigned int mode, FilesystemRef _Nullable * _Nonnull pOutFs)
 {
     decl_try_err();
     FSContainerRef fsContainer = NULL;
@@ -27,7 +27,7 @@ static errno_t create_disk_fs(FileManagerRef _Nonnull self, InodeRef _Nonnull _L
 
     // We call open() here to ensure that the node is valid and that the user
     // has the necessary permissions to access it
-    try(_FileManager_OpenFile(self, driverNode, mode));
+    try(_FSOperation_OpenFile(self, driverNode, mode));
 
 
     // Get the disk driver that is associated with the inode
@@ -66,7 +66,7 @@ static void discard_disk_fs(FilesystemRef _Nonnull fs)
 // driver 'diskPath' and returns the filesystem object in 'pOutFs'. The
 // filesystem is registered with the filesystem manager on success and NULL is
 // returned on failure.
-static errno_t establish_and_start_disk_fs(FileManagerRef _Nonnull self, const char* _Nonnull fsName, const char* _Nonnull diskPath, const char* _Nonnull params, FilesystemRef _Nullable * _Nonnull pOutFs)
+static errno_t establish_and_start_disk_fs(FSOperationRef _Nonnull self, const char* _Nonnull fsName, const char* _Nonnull diskPath, const char* _Nonnull params, FilesystemRef _Nullable * _Nonnull pOutFs)
 {
     decl_try_err();
     const unsigned int mode = O_RDWR;
@@ -116,7 +116,7 @@ catch:
     return err;
 }
 
-static errno_t lookup_catalog(FileManagerRef _Nonnull self, const char* _Nonnull catalogName, FilesystemRef _Nullable * _Nonnull pOutFs)
+static errno_t lookup_catalog(FSOperationRef _Nonnull self, const char* _Nonnull catalogName, FilesystemRef _Nullable * _Nonnull pOutFs)
 {
     decl_try_err();
     FilesystemRef fs = NULL;
@@ -136,7 +136,7 @@ static errno_t lookup_catalog(FileManagerRef _Nonnull self, const char* _Nonnull
 // Mounts the object 'objectName' of type 'type' at the directory 'atDirPath'.
 // 'params' are optional mount parameters that are passed to the filesystem to
 // mount.
-errno_t FileManager_Mount(FileManagerRef _Nonnull self, const char* _Nonnull objectType, const char* _Nonnull objectName, const char* _Nonnull atDirPath, const char* _Nonnull params)
+errno_t FSOperation_Mount(FSOperationRef _Nonnull self, const char* _Nonnull objectType, const char* _Nonnull objectName, const char* _Nonnull atDirPath, const char* _Nonnull params)
 {
     decl_try_err();
     ResolvedPath rp_atDir;
@@ -184,7 +184,7 @@ errno_t FileManager_Mount(FileManagerRef _Nonnull self, const char* _Nonnull obj
 }
 
 // Unmounts the filesystem mounted at the directory 'atDirPath'.
-errno_t FileManager_Unmount(FileManagerRef _Nonnull self, const char* _Nonnull atDirPath, int flags)
+errno_t FSOperation_Unmount(FSOperationRef _Nonnull self, const char* _Nonnull atDirPath, int flags)
 {
     decl_try_err();
     ResolvedPath rp_atDir;
@@ -204,7 +204,7 @@ catch:
     return err;
 }
 
-errno_t FileManager_GetPathForDriver(FileManagerRef _Nonnull self, IODriverRef _Nonnull driver, char* _Nonnull buf, size_t bufSize)
+errno_t FSOperation_GetPathForDriver(FSOperationRef _Nonnull self, IODriverRef _Nonnull driver, char* _Nonnull buf, size_t bufSize)
 {
     decl_try_err();
     InodeRef ip = NULL;

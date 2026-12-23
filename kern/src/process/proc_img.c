@@ -9,7 +9,7 @@
 #include <stdint.h>
 #include <ext/math.h>
 #include <ext/string.h>
-#include <filemanager/FileManager.h>
+#include <filemanager/FSOperation.h>
 #include <handler/InodeHandler.h>
 #include <kei/kei.h>
 #include <kern/kalloc.h>
@@ -200,7 +200,7 @@ catch:
 
 // Initializes a new process image by loading the executable file and building
 // up the initial memory map.
-errno_t proc_img_create(FileManagerRef _Nonnull fm, const char* _Nonnull path, const char* _Nullable argv[], const char* _Nullable env[], proc_img_t* _Nullable * _Nonnull pOutImg)
+errno_t proc_img_create(FSOperationRef _Nonnull fsop, const char* _Nonnull path, const char* _Nullable argv[], const char* _Nullable env[], proc_img_t* _Nullable * _Nonnull pOutImg)
 {
     decl_try_err();
     proc_img_t* pimg = NULL;
@@ -225,7 +225,7 @@ errno_t proc_img_create(FileManagerRef _Nonnull fm, const char* _Nonnull path, c
     try(kalloc_cleared(img_size, (void**)&pimg));
 
     pimg->orig_path = path;
-    pimg->fm = fm;
+    pimg->fsop = fsop;
 
     AddressSpace_Init(&pimg->as);
 
@@ -283,7 +283,7 @@ errno_t proc_img_open_file(proc_img_t* _Nonnull pimg, const char* _Nonnull path)
     pimg->orig_path = path;
 
 
-    try(FileManager_OpenFile(pimg->fm, pimg->orig_path, O_RDONLY | O_EXONLY, &pimg->file));
+    try(FSOperation_OpenFile(pimg->fsop, pimg->orig_path, O_RDONLY | O_EXONLY, &pimg->file));
     try(Handler_GetAttributes(pimg->file, &pimg->file_attr));
 
     // Do some basic file validation

@@ -8,7 +8,7 @@
 
 #include "Process.h"
 #include <ext/rc.h>
-#include <filemanager/FileManager.h>
+#include <filemanager/FSOperation.h>
 #include <handler/HandlerTable.h>
 #include <kpi/signal.h>
 #include <sched/mtx.h>
@@ -109,7 +109,7 @@ typedef struct Process {
     // Filesystem state. Protected by 'fs_mtx' which is a leaf lock: nothing but
     // reference counting is done while holding it. Never do filesystem
     // operations directly on this state. Capture a snapshot of it with
-    // Process_CaptureFileManagerState() instead and use the snapshot.
+    // Process_CaptureFSOperationState() instead and use the snapshot.
     mtx_t                           fs_mtx;
     FileHierarchyRef _Nullable      fs_hierarchy;   // NULL once the process has released its filesystem state (zombie)
     InodeRef _Nullable              fs_root_dir;

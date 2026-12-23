@@ -6,7 +6,7 @@
 #include "kerneld.h"
 #include "ProcessPriv.h"
 #include <filemanager/FileHierarchy.h>
-#include <filemanager/FileManager.h>
+#include <filemanager/FSOperation.h>
 #include <filemanager/FilesystemManager.h>
 #include <filesystem/kernfs/KernFS.h>
 #include <kpi/uid.h>

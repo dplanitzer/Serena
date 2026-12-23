@@ -26,9 +26,9 @@ errno_t Process_Exec(ProcessRef _Nonnull self, const char* _Nonnull execPath, co
     proc_img_t* pimg = NULL;
     vcpu_t vcpu_to_resume = NULL;
     bool isExecing = false;
-    bool hasFmSnapshot = false;
+    bool hasFsopSnapshot = false;
     bool doCloseOnExec = false;
-    FileManager fm_snapshot;
+    FSOperation fsop_snapshot;
 
     if (execPath == NULL || *execPath == '\0') {
         return EINVAL;
@@ -63,11 +63,11 @@ errno_t Process_Exec(ProcessRef _Nonnull self, const char* _Nonnull execPath, co
     // and anyone who wants to send us a signal or look at us would have to wait
     // for it. Other vcpus may change our filesystem state meanwhile (e.g.
     // the working directory). So we load through a snapshot of it.
-    try(Process_CaptureFileManagerState(self, &fm_snapshot));
-    hasFmSnapshot = true;
+    try(Process_CaptureFSOperationState(self, &fsop_snapshot));
+    hasFsopSnapshot = true;
     mtx_unlock(&self->mtx);
 
-    err = proc_img_create(&fm_snapshot, execPath, argv, env, &pimg);
+    err = proc_img_create(&fsop_snapshot, execPath, argv, env, &pimg);
     if (err == EOK) {
         err = proc_img_load(pimg);
     }
@@ -178,8 +178,8 @@ catch:
         HandlerTable_CloseHandlersOnExec(&self->HandlerTable);
     }
     proc_img_destroy(pimg);
-    if (hasFmSnapshot) {
-        FileManager_Deinit(&fm_snapshot);
+    if (hasFsopSnapshot) {
+        FSOperation_Deinit(&fsop_snapshot);
     }
 
 

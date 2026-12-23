@@ -19,7 +19,7 @@ typedef struct proc_img {
     const char* _Nullable * _Nonnull    orig_argv;    // original argv (points initially to argv_buf[2])
     const char* _Nullable * _Nonnull    orig_env;     // original environment (points to the copy in argv_buf)
 
-    FileManagerRef _Nonnull             fm;
+    FSOperationRef _Nonnull             fsop;
     HandlerRef _Nonnull               file;
     fs_attr_t                           file_attr;
     size_t                              prefix_length;  // true length of the file prefix (number of bytes actually read in)
@@ -41,7 +41,7 @@ typedef struct proc_img {
 } proc_img_t;
 
 
-extern errno_t proc_img_create(FileManagerRef _Nonnull fm, const char* _Nonnull path, const char* _Nullable argv[], const char* _Nullable env[], proc_img_t* _Nullable * _Nonnull pOutImg);
+extern errno_t proc_img_create(FSOperationRef _Nonnull fsop, const char* _Nonnull path, const char* _Nullable argv[], const char* _Nullable env[], proc_img_t* _Nullable * _Nonnull pOutImg);
 extern void proc_img_destroy(proc_img_t* _Nullable pimg);
 
 // Replaces the current argv[0] entry with the given interpreter path, optional

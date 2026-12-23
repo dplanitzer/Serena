@@ -114,7 +114,7 @@ static int set_root_path(dd_rdir_t it, const char *root)
 static dd_rdir_type_t entry_type(dd_rdir_t it, HandlerRef parent)
 {
     fs_attr_t attr;
-    const errno_t err = FileManager_GetAttributes(&it->disk->fm, it->path, &attr);
+    const errno_t err = FSOperation_GetAttributes(&it->disk->fsop, it->path, &attr);
     if (err != 0) {
         return DD_RDIR_TYPE_OTHER;     /* vanished or inaccessible: report it, but don't descend */
     }
@@ -147,7 +147,7 @@ dd_rdir_t dd_rdir_open(dd_disk_t disk, const char *root_path)
 
     /* The root itself may be a symlink; only links inside the tree are not followed. */
     HandlerRef root = NULL;
-    const errno_t err = FileManager_OpenDirectory(&disk->fm, root_path, &root);
+    const errno_t err = FSOperation_OpenDirectory(&disk->fsop, root_path, &root);
     if (err != 0) {
         errno = err;
         goto fail;
@@ -238,7 +238,7 @@ const dd_rdir_entry_t *dd_rdir_next(dd_rdir_t it)
         if (type == DD_RDIR_TYPE_BEGIN_DIRECTORY) {
             /* Entered right away, so BEGIN is only reported for directories that can be read. */
             HandlerRef d = NULL;
-            const errno_t err = FileManager_OpenDirectory(&it->disk->fm, it->path, &d);
+            const errno_t err = FSOperation_OpenDirectory(&it->disk->fsop, it->path, &d);
             if (err != 0) {
                 return fail(it, err);
             }

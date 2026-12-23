@@ -26,8 +26,8 @@ int dd_mount(dd_disk_t disk)
 
     try(FileHierarchy_Create(disk->fs, &fh));
     rootDir = FileHierarchy_AcquireRootDirectory(fh);
-    FileManager_Init(&disk->fm, fh, UID_ROOT, GID_ROOT, rootDir, rootDir, fs_perms_from_octal(0));
-    disk->isFmUp = true;
+    FSOperation_Init(&disk->fsop, fh, UID_ROOT, GID_ROOT, rootDir, rootDir, fs_perms_from_octal(0));
+    disk->isFsopUp = true;
 
     Inode_Relinquish(rootDir);
     Object_Release(fh);
@@ -47,9 +47,9 @@ int dd_unmount(dd_disk_t disk)
 {
     errno_t err = EOK;
 
-    if (disk->isFmUp) {
-        FileManager_Deinit(&disk->fm);
-        disk->isFmUp = false;
+    if (disk->isFsopUp) {
+        FSOperation_Deinit(&disk->fsop);
+        disk->isFsopUp = false;
     }
 
     if (disk->fs) {

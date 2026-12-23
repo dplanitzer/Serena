@@ -324,7 +324,7 @@ static errno_t SerenaFS_replace(SerenaFSRef _Nonnull self, InodeRef _Nonnull _Lo
     sfs_query_t q;
     sfs_query_result_t qrSrc, qrDst;
 
-    // The FileManager guarantees this, but let's be careful since a violation
+    // The FSOperation guarantees this, but let's be careful since a violation
     // would corrupt the directory hierarchy
     if (isDir != Inode_IsDirectory(pReplacedNode)) {
         throw((isDir) ? ENOTDIR : EISDIR);

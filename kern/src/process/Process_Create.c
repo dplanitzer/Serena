@@ -69,8 +69,8 @@ errno_t Process_CreateUserChild(ProcessRef _Nonnull self, const proc_spawnattr_t
     InodeRef workDir = NULL;
     proc_spawnattr_t a;
     const proc_spawnattr_t* attr = &a;
-    FileManager pfm;
-    bool hasPfm = false;
+    FSOperation pfsop;
+    bool hasPfsop = false;
 
     mtx_lock(&self->mtx);
 
@@ -92,10 +92,10 @@ errno_t Process_CreateUserChild(ProcessRef _Nonnull self, const proc_spawnattr_t
     }
 
     // The child inherits our filesystem state. Work with a snapshot of it
-    try(Process_CaptureFileManagerState(self, &pfm));
-    hasPfm = true;
+    try(Process_CaptureFSOperationState(self, &pfsop));
+    hasPfsop = true;
 
-    if ((attr->flags & (_SPAWN_UID|_SPAWN_GID)) != 0 && FileManager_GetRealUserId(&pfm) != UID_ROOT) {
+    if ((attr->flags & (_SPAWN_UID|_SPAWN_GID)) != 0 && FSOperation_GetRealUserId(&pfsop) != UID_ROOT) {
         throw(EPERM);
     }
     if (((attr->flags & _SPAWN_UID) == _SPAWN_UID && attr->uid == (uid_t)-1)
@@ -113,12 +113,12 @@ errno_t Process_CreateUserChild(ProcessRef _Nonnull self, const proc_spawnattr_t
 
     // Create the new process and let it inherit its basic state from us (the parent)
     // and override the inherited state based on the spawn attributes
-    FileHierarchyRef fh = (ovrFh) ? ovrFh : pfm.fileHierarchy;
-    rootDir = (ovrFh) ? FileHierarchy_AcquireRootDirectory(ovrFh) : Inode_Reacquire(pfm.rootDirectory);
-    workDir = (ovrFh) ? FileHierarchy_AcquireRootDirectory(ovrFh) : Inode_Reacquire(pfm.workingDirectory);
-    const uid_t uid = ((attr->flags & _SPAWN_UID) == _SPAWN_UID) ? attr->uid : FileManager_GetRealUserId(&pfm);
-    const gid_t gid = ((attr->flags & _SPAWN_GID) == _SPAWN_GID) ? attr->gid : FileManager_GetRealGroupId(&pfm);
-    const fs_perms_t umask = ((attr->flags & _SPAWN_UMASK) == _SPAWN_UMASK) ? attr->umask : FileManager_GetUMask(&pfm);
+    FileHierarchyRef fh = (ovrFh) ? ovrFh : pfsop.fileHierarchy;
+    rootDir = (ovrFh) ? FileHierarchy_AcquireRootDirectory(ovrFh) : Inode_Reacquire(pfsop.rootDirectory);
+    workDir = (ovrFh) ? FileHierarchy_AcquireRootDirectory(ovrFh) : Inode_Reacquire(pfsop.workingDirectory);
+    const uid_t uid = ((attr->flags & _SPAWN_UID) == _SPAWN_UID) ? attr->uid : FSOperation_GetRealUserId(&pfsop);
+    const gid_t gid = ((attr->flags & _SPAWN_GID) == _SPAWN_GID) ? attr->gid : FSOperation_GetRealGroupId(&pfsop);
+    const fs_perms_t umask = ((attr->flags & _SPAWN_UMASK) == _SPAWN_UMASK) ? attr->umask : FSOperation_GetUMask(&pfsop);
 
     try(kalloc_cleared(sizeof(Process), (void**)&cp));
     Process_Init(cp, self, true, fh, rootDir, workDir, uid, gid, umask);
@@ -156,8 +156,8 @@ catch:
 
     Inode_Relinquish(workDir);
     Inode_Relinquish(rootDir);
-    if (hasPfm) {
-        FileManager_Deinit(&pfm);
+    if (hasPfsop) {
+        FSOperation_Deinit(&pfsop);
     }
 
     if (err == EOK) {

@@ -26,13 +26,13 @@ gid_t Process_GetGroupId(ProcessRef _Nonnull self)
     return gid;
 }
 
-errno_t Process_CaptureFileManagerState(ProcessRef _Nonnull self, FileManagerRef _Nonnull fm)
+errno_t Process_CaptureFSOperationState(ProcessRef _Nonnull self, FSOperationRef _Nonnull fsop)
 {
     decl_try_err();
 
     mtx_lock(&self->fs_mtx);
     if (self->fs_hierarchy) {
-        FileManager_Init(fm, self->fs_hierarchy, self->ruid, self->rgid, self->fs_root_dir, self->fs_cwd, self->fs_umask);
+        FSOperation_Init(fsop, self->fs_hierarchy, self->ruid, self->rgid, self->fs_root_dir, self->fs_cwd, self->fs_umask);
     }
     else {
         err = ESRCH;
@@ -45,13 +45,13 @@ errno_t Process_CaptureFileManagerState(ProcessRef _Nonnull self, FileManagerRef
 errno_t Process_SetWorkingDirectoryPath(ProcessRef _Nonnull self, const char* _Nonnull path)
 {
     decl_try_err();
-    FileManager fm;
+    FSOperation fsop;
     InodeRef newCwd = NULL;
     InodeRef oldCwd = NULL;
 
-    try(Process_CaptureFileManagerState(self, &fm));
-    err = FileManager_AcquireDirectoryForPath(&fm, path, &newCwd);
-    FileManager_Deinit(&fm);
+    try(Process_CaptureFSOperationState(self, &fsop));
+    err = FSOperation_AcquireDirectoryForPath(&fsop, path, &newCwd);
+    FSOperation_Deinit(&fsop);
     throw_iferr(err);
 
 
@@ -77,20 +77,20 @@ catch:
 errno_t Process_SetRootDirectoryPath(ProcessRef _Nonnull self, const char* _Nonnull path)
 {
     decl_try_err();
-    FileManager fm;
+    FSOperation fsop;
     InodeRef newRoot = NULL;
     InodeRef newCwd = NULL;
     InodeRef oldRoot = NULL;
     InodeRef oldCwd = NULL;
 
-    try(Process_CaptureFileManagerState(self, &fm));
-    err = FileManager_AcquireDirectoryForPath(&fm, path, &newRoot);
-    if (err == EOK && !FileManager_IsWorkingDirectoryInside(&fm, newRoot)) {
+    try(Process_CaptureFSOperationState(self, &fsop));
+    err = FSOperation_AcquireDirectoryForPath(&fsop, path, &newRoot);
+    if (err == EOK && !FSOperation_IsWorkingDirectoryInside(&fsop, newRoot)) {
         // The working directory would end up outside of the new root directory.
         // Move it to the new root directory
         newCwd = Inode_Reacquire(newRoot);
     }
-    FileManager_Deinit(&fm);
+    FSOperation_Deinit(&fsop);
     throw_iferr(err);
 
 
@@ -134,11 +134,11 @@ void Process_SetUMask(ProcessRef _Nonnull self, fs_perms_t umask)
 errno_t Process_GetPathForDriver(ProcessRef _Nonnull self, IODriverRef _Nonnull driver, char* _Nonnull buf, size_t bufSize)
 {
     decl_try_err();
-    FileManager fm;
+    FSOperation fsop;
 
-    if ((err = Process_CaptureFileManagerState(self, &fm)) == EOK) {
-        err = FileManager_GetPathForDriver(&fm, driver, buf, bufSize);
-        FileManager_Deinit(&fm);
+    if ((err = Process_CaptureFSOperationState(self, &fsop)) == EOK) {
+        err = FSOperation_GetPathForDriver(&fsop, driver, buf, bufSize);
+        FSOperation_Deinit(&fsop);
     }
 
     return err;

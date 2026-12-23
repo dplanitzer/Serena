@@ -36,7 +36,7 @@ dd_dir_t dd_opendir(dd_disk_t disk, const char* path)
         errno = ENOMEM;
     }
     else {
-        const errno_t err = FileManager_OpenDirectory(&disk->fm, path, &dir->hnd);
+        const errno_t err = FSOperation_OpenDirectory(&disk->fsop, path, &dir->hnd);
 
         if (err != EOK) {
             free(dir);

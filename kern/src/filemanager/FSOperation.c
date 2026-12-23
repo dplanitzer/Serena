@@ -3,12 +3,12 @@
 // Copyright (c) 2024 Dietmar Planitzer
 //
 
-#include "FileManager.h"
+#include "FSOperation.h"
 #include <filesystem/Filesystem.h>
 #include <filesystem/FSUtilities.h>
 
 
-void FileManager_Init(FileManagerRef _Nonnull self, FileHierarchyRef _Nonnull pFileHierarchy, uid_t uid, gid_t gid, InodeRef _Nonnull pRootDir, InodeRef _Nonnull pWorkingDir, fs_perms_t umask)
+void FSOperation_Init(FSOperationRef _Nonnull self, FileHierarchyRef _Nonnull pFileHierarchy, uid_t uid, gid_t gid, InodeRef _Nonnull pRootDir, InodeRef _Nonnull pWorkingDir, fs_perms_t umask)
 {
     self->fileHierarchy = Object_Retain(pFileHierarchy);
     self->rootDirectory = Inode_Reacquire(pRootDir);
@@ -18,7 +18,7 @@ void FileManager_Init(FileManagerRef _Nonnull self, FileHierarchyRef _Nonnull pF
     self->rgid = gid;
 }
 
-void FileManager_Deinit(FileManagerRef _Nonnull self)
+void FSOperation_Deinit(FSOperationRef _Nonnull self)
 {
     if (self->workingDirectory) {
         Inode_Relinquish(self->workingDirectory);
@@ -35,12 +35,12 @@ void FileManager_Deinit(FileManagerRef _Nonnull self)
     }
 }
 
-uid_t FileManager_GetRealUserId(FileManagerRef _Nonnull self)
+uid_t FSOperation_GetRealUserId(FSOperationRef _Nonnull self)
 {
     return self->ruid;
 }
 
-gid_t FileManager_GetRealGroupId(FileManagerRef _Nonnull self)
+gid_t FSOperation_GetRealGroupId(FSOperationRef _Nonnull self)
 {
     return self->rgid;
 }

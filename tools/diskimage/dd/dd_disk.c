@@ -54,7 +54,7 @@ int dd_close_disk(dd_disk_t disk, int flags)
 
     // Unmounting writes the filesystem's pending changes to the container.
     // Don't sync a disk image whose filesystem couldn't be stopped cleanly.
-    if (disk->isFmUp || disk->fs) {
+    if (disk->isFsopUp || disk->fs) {
         if (dd_unmount(disk) < 0) {
             err = errno;
         }

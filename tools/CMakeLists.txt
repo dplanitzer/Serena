@@ -139,9 +139,9 @@ set(DISKIMAGE_EXT_C_SOURCES
 
 set(DISKIMAGE_KERN_C_SOURCES
     "${KERN_SOURCES_DIR}/filemanager/FileHierarchy.c"
-    "${KERN_SOURCES_DIR}/filemanager/FileManager_Directory.c"
-    "${KERN_SOURCES_DIR}/filemanager/FileManager_File.c"
-    "${KERN_SOURCES_DIR}/filemanager/FileManager.c"
+    "${KERN_SOURCES_DIR}/filemanager/FSOperation_Directory.c"
+    "${KERN_SOURCES_DIR}/filemanager/FSOperation_File.c"
+    "${KERN_SOURCES_DIR}/filemanager/FSOperation.c"
     "${KERN_SOURCES_DIR}/filemanager/ResolvedPath.c"
     "${KERN_SOURCES_DIR}/filesystem/FSContainer.c"
     "${KERN_SOURCES_DIR}/filesystem/Filesystem.c"

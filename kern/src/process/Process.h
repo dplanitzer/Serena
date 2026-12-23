@@ -48,11 +48,11 @@ extern gid_t Process_GetGroupId(ProcessRef _Nonnull self);
 // holding any process lock and thus independently of other system calls and
 // of anyone who wants to look at the process or send it a signal.
 
-// Initializes the uninitialized file manager 'fm' with a snapshot of the
-// filesystem state of the process. The caller must call FileManager_Deinit()
-// on 'fm' once done with it. Returns ESRCH and leaves 'fm' uninitialized if the
-// process has already released its filesystem state because it is a zombie.
-extern errno_t Process_CaptureFileManagerState(ProcessRef _Nonnull self, FileManagerRef _Nonnull fm);
+// Initializes the uninitialized filesystem operation 'fsop' with a snapshot of
+// the filesystem state of the process. The caller must call FSOperation_Deinit()
+// on 'fsop' once done with it. Returns ESRCH and leaves 'fsop' uninitialized if
+// the process has already released its filesystem state because it is a zombie.
+extern errno_t Process_CaptureFSOperationState(ProcessRef _Nonnull self, FSOperationRef _Nonnull fsop);
 
 // Sets the current working directory of the process to the directory at 'path'.
 // The caller must have search permission for the directory.

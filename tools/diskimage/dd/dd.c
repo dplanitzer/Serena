@@ -44,7 +44,7 @@ void dd_init(void)
 int dd_path_kind(dd_disk_t disk, const char *path)
 {
     fs_attr_t attr;
-    errno_t err = FileManager_GetAttributes(&disk->fm, path, &attr);
+    errno_t err = FSOperation_GetAttributes(&disk->fsop, path, &attr);
 
     if (err != EOK) {
         if (err == ENOENT) {
@@ -59,7 +59,7 @@ int dd_path_kind(dd_disk_t disk, const char *path)
 
 int dd_makedir(dd_disk_t disk, const char *path, fs_perms_t perms)
 {
-    const errno_t err = FileManager_CreateDirectory(&disk->fm, path, perms);
+    const errno_t err = FSOperation_CreateDirectory(&disk->fsop, path, perms);
     
     if (err == EOK) {
         return 0;
@@ -72,7 +72,7 @@ int dd_makedir(dd_disk_t disk, const char *path, fs_perms_t perms)
 
 int dd_remove(dd_disk_t disk, const char *path)
 {
-    const errno_t err = FileManager_Unlink(&disk->fm, path, __FS_ULNK_ANY);
+    const errno_t err = FSOperation_Unlink(&disk->fsop, path, __FS_ULNK_ANY);
 
     if (err == EOK) {
         return 0;
@@ -85,7 +85,7 @@ int dd_remove(dd_disk_t disk, const char *path)
 
 int dd_chown(dd_disk_t disk, const char *path, uid_t uid, gid_t gid)
 {
-    const errno_t err = FileManager_SetFileOwner(&disk->fm, path, uid, gid);
+    const errno_t err = FSOperation_SetFileOwner(&disk->fsop, path, uid, gid);
 
     if (err == EOK) {
         return 0;
@@ -98,7 +98,7 @@ int dd_chown(dd_disk_t disk, const char *path, uid_t uid, gid_t gid)
 
 int dd_chperm(dd_disk_t disk, const char *path, fs_perms_t perms)
 {
-    const errno_t err = FileManager_SetFilePermissions(&disk->fm, path, perms);
+    const errno_t err = FSOperation_SetFilePermissions(&disk->fsop, path, perms);
 
     if (err == EOK) {
         return 0;
@@ -111,7 +111,7 @@ int dd_chperm(dd_disk_t disk, const char *path, fs_perms_t perms)
 
 int dd_attr(dd_disk_t disk, const char *path, fs_attr_t *attr)
 {
-    const errno_t err = FileManager_GetAttributes(&disk->fm, path, attr);
+    const errno_t err = FSOperation_GetAttributes(&disk->fsop, path, attr);
 
     if (err == EOK) {
         return 0;
@@ -137,7 +137,7 @@ dd_fd_t dd_open(dd_disk_t disk, const char *path, int flags)
         oflags |= O_TRUNC;
     }
 
-    const errno_t err = FileManager_OpenFile(&disk->fm, path, oflags, &hnd);
+    const errno_t err = FSOperation_OpenFile(&disk->fsop, path, oflags, &hnd);
     if (err == EOK) {
         return hnd;
     }
@@ -158,7 +158,7 @@ dd_fd_t dd_create(dd_disk_t disk, const char *path, int flags, fs_perms_t perms)
         case DDO_RDWR:      oflags |= O_RDWR; break;
     }
 
-    const errno_t err = FileManager_CreateFile(&disk->fm, path, oflags, perms, &hnd);
+    const errno_t err = FSOperation_CreateFile(&disk->fsop, path, oflags, perms, &hnd);
     if (err == EOK) {
         return hnd;
     }

@@ -3,7 +3,7 @@
 // Copyright (c) 2024 Dietmar Planitzer
 //
 
-#include "FileManager.h"
+#include "FSOperation.h"
 #include "FileHierarchy.h"
 #include <security/perm_check.h>
 #include <kpi/fd.h>
@@ -11,7 +11,7 @@
 
 // Looks up the directory at 'path' and returns it with an acquired reference
 // if the caller has search permission for it.
-errno_t FileManager_AcquireDirectoryForPath(FileManagerRef _Nonnull self, const char* _Nonnull path, InodeRef _Nullable * _Nonnull pOutDir)
+errno_t FSOperation_AcquireDirectoryForPath(FSOperationRef _Nonnull self, const char* _Nonnull path, InodeRef _Nullable * _Nonnull pOutDir)
 {
     decl_try_err();
     ResolvedPath r;
@@ -46,7 +46,7 @@ catch:
 
 // Returns true if the receiver's working directory is the directory 'dir' or
 // inside of it.
-bool FileManager_IsWorkingDirectoryInside(FileManagerRef _Nonnull self, InodeRef _Nonnull dir)
+bool FSOperation_IsWorkingDirectoryInside(FSOperationRef _Nonnull self, InodeRef _Nonnull dir)
 {
     return FileHierarchy_IsDescendantOf(self->fileHierarchy, self->workingDirectory, dir);
 }
@@ -54,7 +54,7 @@ bool FileManager_IsWorkingDirectoryInside(FileManagerRef _Nonnull self, InodeRef
 // Returns the current working directory in the form of a path. The path is
 // written to the provided buffer 'pBuffer'. The buffer size must be at least as
 // large as length(path) + 1.
-errno_t FileManager_GetWorkingDirectoryPath(FileManagerRef _Nonnull self, char* _Nonnull pBuffer, size_t bufferSize)
+errno_t FSOperation_GetWorkingDirectoryPath(FSOperationRef _Nonnull self, char* _Nonnull pBuffer, size_t bufferSize)
 {
     return FileHierarchy_GetPath(self->fileHierarchy, self->workingDirectory, self->rootDirectory, self->ruid, self->rgid, pBuffer, bufferSize);
 }
@@ -62,7 +62,7 @@ errno_t FileManager_GetWorkingDirectoryPath(FileManagerRef _Nonnull self, char* 
 
 // Creates a new directory. 'permissions' are the file permissions that should be
 // assigned to the new directory (modulo the file creation mask).
-errno_t FileManager_CreateDirectory(FileManagerRef _Nonnull self, const char* _Nonnull path, fs_perms_t fsperms)
+errno_t FSOperation_CreateDirectory(FSOperationRef _Nonnull self, const char* _Nonnull path, fs_perms_t fsperms)
 {
     decl_try_err();
     ResolvedPath r;
@@ -105,7 +105,7 @@ catch:
 
 // Opens the directory at the given path and returns an I/O channel that represents
 // the open directory.
-errno_t FileManager_OpenDirectory(FileManagerRef _Nonnull self, const char* _Nonnull path, HandlerRef _Nullable * _Nonnull pOutHandler)
+errno_t FSOperation_OpenDirectory(FSOperationRef _Nonnull self, const char* _Nonnull path, HandlerRef _Nullable * _Nonnull pOutHandler)
 {
     decl_try_err();
     ResolvedPath r;

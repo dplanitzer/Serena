@@ -3,7 +3,7 @@
 // Copyright (c) 2024 Dietmar Planitzer
 //
 
-#include "FileManager.h"
+#include "FSOperation.h"
 #include "FileHierarchy.h"
 #include <security/perm_check.h>
 #include <kpi/fd.h>
@@ -11,7 +11,7 @@
 #include <kpi/uid.h>
 
 
-errno_t _FileManager_OpenFile(FileManagerRef _Nonnull self, InodeRef _Nonnull _Locked pFile, fd_flags_t oflags)
+errno_t _FSOperation_OpenFile(FSOperationRef _Nonnull self, InodeRef _Nonnull _Locked pFile, fd_flags_t oflags)
 {
     decl_try_err();
     FilesystemRef fs = Inode_GetFilesystem(pFile);
@@ -58,7 +58,7 @@ errno_t _FileManager_OpenFile(FileManagerRef _Nonnull self, InodeRef _Nonnull _L
 }
 
 // Creates a file in the given filesystem location.
-errno_t FileManager_CreateFile(FileManagerRef _Nonnull self, const char* _Nonnull path, fd_flags_t oflags, fs_perms_t fsperms, HandlerRef _Nullable * _Nonnull pOutHandler)
+errno_t FSOperation_CreateFile(FSOperationRef _Nonnull self, const char* _Nonnull path, fd_flags_t oflags, fs_perms_t fsperms, HandlerRef _Nullable * _Nonnull pOutHandler)
 {
     decl_try_err();
     ResolvedPath r;
@@ -115,7 +115,7 @@ errno_t FileManager_CreateFile(FileManagerRef _Nonnull self, const char* _Nonnul
         }
         else {
             Inode_Lock(ip);
-            err = _FileManager_OpenFile(self, ip, oflags);
+            err = _FSOperation_OpenFile(self, ip, oflags);
             Inode_Unlock(ip);
             throw_iferr(err);
         }
@@ -160,8 +160,8 @@ catch:
 }
 
 // Opens the given file or named resource. Opening directories is handled by the
-// FileManager_OpenDirectory() function.
-errno_t FileManager_OpenFile(FileManagerRef _Nonnull self, const char* _Nonnull path, fd_flags_t oflags, HandlerRef _Nullable * _Nonnull pOutHandler)
+// FSOperation_OpenDirectory() function.
+errno_t FSOperation_OpenFile(FSOperationRef _Nonnull self, const char* _Nonnull path, fd_flags_t oflags, HandlerRef _Nullable * _Nonnull pOutHandler)
 {
     decl_try_err();
     ResolvedPath r;
@@ -171,7 +171,7 @@ errno_t FileManager_OpenFile(FileManagerRef _Nonnull self, const char* _Nonnull 
     try(FileHierarchy_AcquireNodeForPath(self->fileHierarchy, kPathResolution_Target, path, self->rootDirectory, self->workingDirectory, self->ruid, self->rgid, &r));
 
     Inode_Lock(r.inode);
-    err = _FileManager_OpenFile(self, r.inode, oflags);
+    err = _FSOperation_OpenFile(self, r.inode, oflags);
     Inode_Unlock(r.inode);
     throw_iferr(err);
 
@@ -182,7 +182,7 @@ catch:
     return err;
 }
 
-errno_t FileManager_GetAttributes(FileManagerRef _Nonnull self, const char* _Nonnull path, fs_attr_t* _Nonnull pOutInfo)
+errno_t FSOperation_GetAttributes(FSOperationRef _Nonnull self, const char* _Nonnull path, fs_attr_t* _Nonnull pOutInfo)
 {
     decl_try_err();
     ResolvedPath r;
@@ -197,7 +197,7 @@ errno_t FileManager_GetAttributes(FileManagerRef _Nonnull self, const char* _Non
     return err;
 }
 
-errno_t FileManager_SetFilePermissions(FileManagerRef _Nonnull self, const char* _Nonnull path, fs_perms_t fsperms)
+errno_t FSOperation_SetFilePermissions(FSOperationRef _Nonnull self, const char* _Nonnull path, fs_perms_t fsperms)
 {
     decl_try_err();
     ResolvedPath r;
@@ -219,7 +219,7 @@ errno_t FileManager_SetFilePermissions(FileManagerRef _Nonnull self, const char*
 }
 
 // Modifies information about the file at the given path.
-errno_t FileManager_SetFileOwner(FileManagerRef _Nonnull self, const char* _Nonnull path, uid_t uid, gid_t gid)
+errno_t FSOperation_SetFileOwner(FSOperationRef _Nonnull self, const char* _Nonnull path, uid_t uid, gid_t gid)
 {
     decl_try_err();
     ResolvedPath r;
@@ -251,7 +251,7 @@ errno_t FileManager_SetFileOwner(FileManagerRef _Nonnull self, const char* _Nonn
     return err;
 }
 
-errno_t FileManager_SetFileTimestamps(FileManagerRef _Nonnull self, const char* _Nonnull path, const nanotime_t times[_Nullable 2])
+errno_t FSOperation_SetFileTimestamps(FSOperationRef _Nonnull self, const char* _Nonnull path, const nanotime_t times[_Nullable 2])
 {
     decl_try_err();
     ResolvedPath r;
@@ -284,7 +284,7 @@ errno_t FileManager_SetFileTimestamps(FileManagerRef _Nonnull self, const char* 
 
 // Sets the length of an existing file. The file may either be reduced in size
 // or expanded.
-errno_t FileManager_TruncateFile(FileManagerRef _Nonnull self, const char* _Nonnull path, off_t length)
+errno_t FSOperation_TruncateFile(FSOperationRef _Nonnull self, const char* _Nonnull path, off_t length)
 {
     decl_try_err();
     ResolvedPath r;
@@ -318,7 +318,7 @@ errno_t FileManager_TruncateFile(FileManagerRef _Nonnull self, const char* _Nonn
 // Returns EOK if the given file is accessible assuming the given access mode;
 // returns a suitable error otherwise. If the mode is 0, then a check whether the
 // file exists at all is executed.
-errno_t FileManager_CheckAccess(FileManagerRef _Nonnull self, const char* _Nonnull path, int mode)
+errno_t FSOperation_CheckAccess(FSOperationRef _Nonnull self, const char* _Nonnull path, int mode)
 {
     decl_try_err();
     ResolvedPath r;
@@ -341,7 +341,7 @@ errno_t FileManager_CheckAccess(FileManagerRef _Nonnull self, const char* _Nonnu
 }
 
 // Unlinks the inode at the path 'path'.
-errno_t FileManager_Unlink(FileManagerRef _Nonnull self, const char* _Nonnull path, int mode)
+errno_t FSOperation_Unlink(FSOperationRef _Nonnull self, const char* _Nonnull path, int mode)
 {
     decl_try_err();
     ResolvedPath r;
@@ -498,7 +498,7 @@ static bool is_same_or_ancestor_of(InodeRef _Nonnull dir, InodeRef _Nonnull node
 // the destination node. Everything is validated before the first change. An
 // existing destination node is replaced by the filesystem's move/rename
 // operation (atomically if the filesystem supports it).
-errno_t FileManager_Rename(FileManagerRef _Nonnull self, const char* oldPath, const char* newPath)
+errno_t FSOperation_Rename(FSOperationRef _Nonnull self, const char* oldPath, const char* newPath)
 {
     decl_try_err();
     ResolvedPath or = {NULL};
