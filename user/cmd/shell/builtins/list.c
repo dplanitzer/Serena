@@ -199,51 +199,59 @@ static int print_dir_entry(const char* _Nonnull dirPath, const char* _Nonnull en
 
 static int iterate_dir(dir_t _Nonnull dir, const char* _Nonnull path, dir_iter_t _Nonnull cb)
 {
-    errno = 0;
+    const dir_entry_t* dep;
+    int r;
 
-    for (;;) {
-        const dir_entry_t* dep = dir_next(dir);
-        
-        if (dep == NULL) {
-            break;
-        }
-
+    while ((r = dir_next(dir, &dep)) == 0) {
         if (print_all || dep->name[0] != '.') {
             if (cb(path, dep->name) != 0) {
-                break;
+                return -1;
             }
         }
     }
 
-    return (errno == 0) ? 0 : -1;
+    return (r < 0) ? -1 : 0;
 }
 
-static void list_dir(const char* _Nonnull path)
+static int list_dir(const char* _Nonnull path)
 {
     dir_t dir = fs_open_directory(NULL, path);
+    int r = -1;
 
     if (dir) {
-        if (iterate_dir(dir, path, format_dir_entry) == 0) {
+        r = iterate_dir(dir, path, format_dir_entry);
+
+        if (r == 0) {
             dir_rewind(dir);
-            iterate_dir(dir, path, print_dir_entry);
+            r = iterate_dir(dir, path, print_dir_entry);
         }
-    
+
+        const int saved = errno;
         dir_close(dir);
+        errno = saved;
     }
+
+    return r;
 }
 
-static void list_file(const char* _Nonnull path)
+static int list_file(const char* _Nonnull path)
 {
-    if (format_inode(path, path) == 0) {
-        print_inode(path, path);
+    if (format_inode(path, path) != 0) {
+        return -1;
     }
+
+    return print_inode(path, path);
 }
 
-static bool is_dir(const char* _Nonnull path)
+static int list_path(const char* _Nonnull path)
 {
     fs_attr_t attr;
 
-    return (fs_attr(NULL, path, &attr) == 0 && (attr.file_type == FS_FTYPE_DIR)) ? true : false;
+    if (fs_attr(NULL, path, &attr) != 0) {
+        return -1;
+    }
+
+    return (attr.file_type == FS_FTYPE_DIR) ? list_dir(path) : list_file(path);
 }
 
 
@@ -296,19 +304,7 @@ int cmd_list(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
         gid_w = 0;
         size_w = 0;
 
-        errno = 0;
-        const bool isDir = is_dir(path);
-        
-        if (errno == 0) {
-            if (isDir) {
-                list_dir(path);
-            }
-            else {
-                list_file(path);
-            }
-        }
-
-        if (errno != 0) {
+        if (list_path(path) != 0) {
             clap_error(argv[0], "%s: %s", path, strerror(errno));
             hasError = true;
         }

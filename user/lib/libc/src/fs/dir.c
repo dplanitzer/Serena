@@ -45,22 +45,26 @@ void dir_rewind(dir_t _Nonnull dir)
     dir->endOfBuffer = dir->entbuf;
 }
 
-const dir_entry_t* _Nullable dir_next(dir_t _Nonnull dir)
+int dir_next(dir_t _Nonnull dir, const dir_entry_t* _Nullable * _Nonnull pOutEntry)
 {
+    *pOutEntry = NULL;
+
     if (dir->nextEntryToRead >= dir->endOfBuffer) {
         ssize_t nBytesRead;
-        const int r = _syscall(SC_fd_read, dir->fd, dir->entbuf, sizeof(dir_entry_t) * __DIRENT_COUNT, &nBytesRead);
 
-        if (r != 0 || nBytesRead == 0) {
-            return NULL;
+        if (_syscall(SC_fd_read, dir->fd, dir->entbuf, sizeof(dir_entry_t) * __DIRENT_COUNT, &nBytesRead) != 0) {
+            return -1;
+        }
+        if (nBytesRead == 0) {
+            return 1;
         }
 
         dir->nextEntryToRead = dir->entbuf;
         dir->endOfBuffer = (dir_entry_t*) (((char*)dir->entbuf) + nBytesRead);
     }
 
-    dir_entry_t* dp = dir->nextEntryToRead;
+    *pOutEntry = dir->nextEntryToRead;
     dir->nextEntryToRead++;
 
-    return dp;
+    return 0;
 }

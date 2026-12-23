@@ -46,12 +46,15 @@ extern dir_t _Nullable fs_open_directory(dir_t _Nullable wd, const char* _Nonnul
 // @Concurrency: Not Safe
 extern int dir_close(dir_t _Nullable dir);
 
-// Reads the next directory entry and returns a pointer to it if it exists.
-// Returns NULL if no more entry exists in the directory.
+// Reads the next directory entry. Returns 0 and a pointer to the entry in
+// 'pOutEntry' if it exists, 1 if no more entry exists in the directory and -1
+// with errno set if an error occurred. 'pOutEntry' is set to NULL if no entry is
+// returned. The entry stays valid until the next dir_next(), dir_rewind() or
+// dir_close() call.
 // Call dir_rewind() to rewind to the beginning of the directory listing and to
 // start over again with the reading process.
 // @Concurrency: Not Safe
-extern const dir_entry_t* _Nullable dir_next(dir_t _Nonnull dir);
+extern int dir_next(dir_t _Nonnull dir, const dir_entry_t* _Nullable * _Nonnull pOutEntry);
 
 // Resets the read position of the directory identified by 'dir' to the beginning.
 // The next dir_next() call will start reading directory entries from the

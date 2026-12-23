@@ -65,14 +65,14 @@ static void pop_frame(rdir_t _Nonnull it)
 
 // Ends the iteration with 'err', releasing the open subdirectories right away.
 // The root stays open for rdir_rewind().
-static const rdir_entry_t* _Nullable fail(rdir_t _Nonnull it, int err)
+static int fail(rdir_t _Nonnull it, int err)
 {
     while (it->depth > 1) {
         pop_frame(it);
     }
     it->error = err;
     errno = err;
-    return NULL;
+    return -1;
 }
 
 static const rdir_entry_t* _Nonnull set_entry(rdir_t _Nonnull it, size_t name_off, rdir_type_t type, int depth)
@@ -187,31 +187,32 @@ void rdir_rewind(rdir_t _Nonnull it)
     it->done = 0;
 }
 
-const rdir_entry_t* _Nullable rdir_next(rdir_t _Nonnull it)
+int rdir_next(rdir_t _Nonnull it, const rdir_entry_t* _Nullable * _Nonnull pOutEntry)
 {
+    *pOutEntry = NULL;
+
     if (it == NULL) {
         errno = EINVAL;
-        return NULL;
+        return -1;
     }
     if (it->error != 0) {
         errno = it->error;
-        return NULL;
+        return -1;
     }
     if (it->done) {
-        errno = 0;
-        return NULL;
+        return 1;
     }
 
     while (it->depth > 0) {
         rdir_frame* top = &it->stack[it->depth - 1];
 
-        errno = 0;
-        const dir_entry_t* ent = dir_next(top->dir);
-        if (ent == NULL) {
-            if (errno != 0) {
-                return fail(it, errno);
-            }
+        const dir_entry_t* ent;
+        const int r = dir_next(top->dir, &ent);
 
+        if (r < 0) {
+            return fail(it, errno);
+        }
+        if (r > 0) {
             // The directory is finished. The stack index is its entries' depth - 1.
             const size_t level = it->depth - 1;
             if (level == 0) {
@@ -222,7 +223,8 @@ const rdir_entry_t* _Nullable rdir_next(rdir_t _Nonnull it)
             const size_t name_off = top->name_off;
             pop_frame(it);
             it->path[path_len] = '\0';
-            return set_entry(it, name_off, RDIR_TYPE_END_DIRECTORY, (int)level);
+            *pOutEntry = set_entry(it, name_off, RDIR_TYPE_END_DIRECTORY, (int)level);
+            return 0;
         }
 
         const char* name = ent->name;
@@ -233,7 +235,7 @@ const rdir_entry_t* _Nullable rdir_next(rdir_t _Nonnull it)
         // Replace the previous entry's name with this one.
         it->path[top->path_len] = '\0';
         if (pathjoin_r(it->path, sizeof(it->path), name) < 0) {
-            return fail(it, (errno != 0) ? errno : ENAMETOOLONG);
+            return fail(it, errno);
         }
         const size_t path_len = strlen(it->path);
         const size_t name_off = path_len - strlen(name);
@@ -251,9 +253,9 @@ const rdir_entry_t* _Nullable rdir_next(rdir_t _Nonnull it)
                 return fail(it, ENOMEM);
             }
         }
-        return set_entry(it, name_off, type, level);
+        *pOutEntry = set_entry(it, name_off, type, level);
+        return 0;
     }
 
-    errno = 0;
-    return NULL;
+    return 1;
 }
