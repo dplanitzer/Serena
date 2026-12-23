@@ -7,6 +7,7 @@
 #include <dd/dd.h>
 #include <hd/hd.h>
 #include <errno.h>
+#include <string.h>
 
 
 #define COPY_BUF_SIZE   4096
@@ -111,6 +112,29 @@ static int create_directory(dd_disk_t _Nonnull disk, const char *path, int *crea
     return 0;
 }
 
+// Appends the relative host path 'hd_path' to the disk image path in 'buf'. The
+// components are appended one by one since the host may use a different path
+// separator than the disk image: "a\b" on Windows becomes "a/b".
+static int append_host_path(char* _Nonnull buf, size_t buf_size, const char* _Nonnull hd_path)
+{
+    hd_path_iter_t it = HD_PATH_ITER_INITIALIZER;
+    char name[DD_PATH_MAX];
+
+    while (!hd_path_next(&it, hd_path)) {
+        if (it.length >= sizeof(name)) {
+            errno = ENAMETOOLONG;
+            return -1;
+        }
+        memcpy(name, it.start, it.length);
+        name[it.length] = '\0';
+
+        if (dd_path_append(buf, buf_size, name) < 0) {
+            return -1;
+        }
+    }
+
+    return 0;
+}
 
 static int copy_file_hierarchy(dd_disk_t _Nonnull disk, fs_perms_t fsperms, uid_t uid, gid_t gid, const char * _Nonnull src_path, const char * _Nonnull dst_path)
 {
@@ -135,7 +159,7 @@ static int copy_file_hierarchy(dd_disk_t _Nonnull disk, fs_perms_t fsperms, uid_
 
         g_cp_tmp[0] = '\0';
         if (dd_path_append(g_cp_tmp, sizeof(g_cp_tmp), dst_path) < 0
-            || dd_path_append(g_cp_tmp, sizeof(g_cp_tmp), e->rel_path) < 0) {
+            || append_host_path(g_cp_tmp, sizeof(g_cp_tmp), e->rel_path) < 0) {
             di_note_error_path(e->full_path);
             r = -1;
             break;
