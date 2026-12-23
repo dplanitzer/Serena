@@ -137,3 +137,29 @@ void AddressSpace_AdoptMappingsFrom(AddressSpaceRef _Nonnull self, AddressSpaceR
     other->virt_size = 0;
     mtx_unlock(&self->mtx);
 }
+
+// Upper bound for the number of MemBlocks we look at. The list may be damaged
+// if the kernel has crashed and we don't want to loop forever in this case.
+#define MAX_MEM_BLOCKS_TO_SEARCH    512
+
+bool AddressSpace_FindBlockUnlocked(AddressSpaceRef _Nonnull self, const void* _Nullable addr, char* _Nullable * _Nonnull pOutBase, size_t* _Nonnull pOutSize)
+{
+    const uintptr_t a = (uintptr_t)addr;
+    const MemBlocks* bp = (const MemBlocks*)self->mblocks.first;
+
+    for (int n = 0; bp && n < MAX_MEM_BLOCKS_TO_SEARCH; n++) {
+        for (size_t i = 0; i < bp->count && i < MEM_BLOCKS_CAPACITY; i++) {
+            const MemEntry* ep = &bp->blocks[i];
+
+            if (ep->mem && a >= (uintptr_t)ep->mem && a - (uintptr_t)ep->mem < ep->size) {
+                *pOutBase = ep->mem;
+                *pOutSize = ep->size;
+                return true;
+            }
+        }
+
+        bp = (const MemBlocks*)bp->node.next;
+    }
+
+    return false;
+}

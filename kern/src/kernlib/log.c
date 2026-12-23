@@ -158,6 +158,15 @@ void log_panic_vprintf(const char* _Nonnull format, va_list ap)
     __fmt_print(&gPanicFormatter, format, ap);
 }
 
+void log_panic_printf(const char* _Nonnull format, ...)
+{
+    va_list ap;
+
+    va_start(ap, format);
+    log_panic_vprintf(format, ap);
+    va_end(ap);
+}
+
 
 void log_write(const char* _Nonnull buf, ssize_t nbytes)
 {

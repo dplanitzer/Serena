@@ -173,6 +173,7 @@ errno_t ldr_gemdos_load(proc_img_t* _Nonnull self)
     // Return the result pointers
     self->base = img_base; 
     self->entry_point = txt_base;
+    self->txt_base = (char*)txt_base;
 
 catch:
     return err;

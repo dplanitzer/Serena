@@ -30,6 +30,7 @@ typedef struct proc_img {
     AddressSpace                        as;
     void* _Nullable                     base;
     void* _Nullable                     entry_point;
+    char* _Nullable                     txt_base;       // Address at which the first byte of the text segment was loaded
     size_t                              arg_size;       // Size of arg_strings in terms of bytes. Includes the trailing '\0'
     char* _Nonnull                      arg_strings;    // Consecutive list of NUL-terminated process argument strings. End is marked by an empty string  
     size_t                              env_size;       // Size of env_strings in terms of bytes. Includes the trailing '\0'

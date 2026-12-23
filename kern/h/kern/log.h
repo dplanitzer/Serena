@@ -39,6 +39,7 @@ extern bool log_panic(void);
 // Prints a message in panic mode. Takes no locks. Must only be called after
 // log_panic().
 extern void log_panic_vprintf(const char* _Nonnull format, va_list ap);
+extern void log_panic_printf(const char* _Nonnull format, ...);
 
 // Writes the given byte sequence to the log sink
 extern void log_write(const char* _Nonnull buf, ssize_t nbytes);

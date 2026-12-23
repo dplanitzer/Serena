@@ -157,6 +157,7 @@ errno_t Process_Exec(ProcessRef _Nonnull self, InodeRef _Nullable wdir, const ch
 
     // Free the old address space and switch to the new one 
     AddressSpace_AdoptMappingsFrom(&self->addr_space, &pimg->as);
+    self->txt_base = pimg->txt_base;
     self->ctx_base = pimg->ctx_base;
     self->arg_size = pimg->arg_size;
     self->arg_strings = pimg->arg_strings;

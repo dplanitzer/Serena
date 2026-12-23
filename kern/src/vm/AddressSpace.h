@@ -10,6 +10,7 @@
 #include <kern/errno.h>
 #include <kobj/AnyRefs.h>
 #include <kpi/types.h>
+#include <stdbool.h>
 #include <sched/mtx.h>
 
 
@@ -42,5 +43,11 @@ extern void AddressSpace_UnmapAll(AddressSpaceRef _Nonnull self);
 // thus it must not be accessed concurrently (e.g. it is a private address space
 // under construction).
 extern void AddressSpace_AdoptMappingsFrom(AddressSpaceRef _Nonnull self, AddressSpaceRef _Nonnull other);
+
+// Finds the memory block that contains the address 'addr'. Returns true and the
+// base address and size of the block if there is one and false otherwise. Does
+// not take the address space lock. Only meant to be used by the fatal error path
+// where the lock may be held by the vcpu that crashed. The result is best-effort.
+extern bool AddressSpace_FindBlockUnlocked(AddressSpaceRef _Nonnull self, const void* _Nullable addr, char* _Nullable * _Nonnull pOutBase, size_t* _Nonnull pOutSize);
 
 #endif /* AddressSpace_h */

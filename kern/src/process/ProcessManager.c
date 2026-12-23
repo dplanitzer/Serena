@@ -424,6 +424,28 @@ errno_t ProcessManager_GetProcessIds(ProcessManagerRef _Nonnull self, pid_t* _No
     return err;
 }
 
+// Upper bound for the number of processes per hash chain that we look at. The
+// chain may be damaged if the kernel has crashed and we don't want to loop
+// forever in this case.
+#define MAX_CHAIN_PROCS_TO_SEARCH   64
+
+bool ProcessManager_GetMemoryInfoUnlocked(ProcessManagerRef _Nonnull self, const void* _Nullable addr, proc_mem_info_t* _Nonnull info)
+{
+    for (size_t i = 0; i < HASH_CHAIN_COUNT; i++) {
+        const queue_node_t* np = self->pid_table[i].first;
+
+        for (int n = 0; np && n < MAX_CHAIN_PROCS_TO_SEARCH; n++) {
+            if (Process_GetMemoryInfoUnlocked(proc_from_pid_qe(np), addr, info)) {
+                return true;
+            }
+
+            np = np->next;
+        }
+    }
+
+    return false;
+}
+
 // Signals are delivered without holding the process manager lock: delivering a
 // signal locks the receiving process and it may stop the process, which notifies
 // its parent through the process manager, and it may suspend the sending vcpu if

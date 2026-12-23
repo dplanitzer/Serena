@@ -168,6 +168,26 @@ extern errno_t Process_GetProperty(ProcessRef _Nonnull self, int flavor, char* _
 // crashed. The result is best-effort.
 extern errno_t Process_GetNameUnlocked(ProcessRef _Nonnull self, char* _Nonnull buf, size_t bufSize);
 
+// The kind of process memory that an address belongs to
+#define PROC_MEM_PROGRAM        0   /* text, data and BSS segments of the executable */
+#define PROC_MEM_OTHER          1   /* heap, process context or any other memory block */
+#define PROC_MEM_USER_STACK     2
+#define PROC_MEM_KERNEL_STACK   3
+
+typedef struct proc_mem_info {
+    pid_t                   pid;
+    const char* _Nonnull    name;       // short process name
+    int                     kind;
+    size_t                  offset;     // PROC_MEM_PROGRAM: offset to the start of the text segment. Other: offset to the start of the memory block or stack
+    char* _Nullable         base;       // Start of the text segment, memory block or stack
+    vcpuid_t                vcpuid;     // vcpu owning the stack; 0 if not a stack
+} proc_mem_info_t;
+
+// Returns true and information about the memory that 'addr' points to if this
+// memory belongs to the process; false otherwise. Does not take any locks. Only
+// meant to be used by the fatal error path. The result is best-effort.
+extern bool Process_GetMemoryInfoUnlocked(ProcessRef _Nonnull self, const void* _Nullable addr, proc_mem_info_t* _Nonnull info);
+
 // Returns a copy of the receiver's information.
 extern errno_t Process_GetInfo(ProcessRef _Nonnull self, int flavor, proc_info_ref _Nonnull info);
 

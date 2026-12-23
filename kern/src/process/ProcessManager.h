@@ -42,6 +42,13 @@ extern errno_t ProcessManager_GetProcessIds(ProcessManagerRef _Nonnull self, pid
 extern errno_t ProcessManager_GetStatusForProcessMatchingState(ProcessManagerRef _Nonnull self, int mstate, pid_t ppid, int match, pid_t id, proc_waitres_t* _Nonnull res);
 
 
+// Finds the process that owns the memory that 'addr' points to. Returns true and
+// information about the memory if there is such a process; false otherwise. Does
+// not take any locks. Only meant to be used by the fatal error path. The result
+// is best-effort.
+extern bool ProcessManager_GetMemoryInfoUnlocked(ProcessManagerRef _Nonnull self, const void* _Nullable addr, proc_mem_info_t* _Nonnull info);
+
+
 // Send the signal 'signo' to one or multiple process(es).
 extern errno_t ProcessManager_SendSignal(ProcessManagerRef _Nonnull self, const sig_dispatch_t* _Nonnull dp);
 

@@ -294,6 +294,14 @@ function(_serena_add_program name kind)
     # _cstart.o must be the first object file. The link options come before
     # the object files on the vlink command line.
     target_link_options(${name} PRIVATE -bataritos -T "${app_ld}" -s "${cstart_file}")
+
+    # Symbol map. Turns a program offset from the kernel panic screen into a
+    # function or variable name.
+    set(map_file "${CMAKE_BINARY_DIR}/maps/${arg_OUTPUT_NAME}.map")
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/maps")
+    target_link_options(${name} PRIVATE "-M${map_file}")
+    set_property(TARGET ${name} APPEND PROPERTY SERENA_CLEAN_FILES "${map_file}")
+    set_property(TARGET ${name} APPEND PROPERTY ADDITIONAL_CLEAN_FILES "${map_file}")
     target_link_libraries(${name} PRIVATE ${arg_LINK})
     add_dependencies(${name} libc_cstart_file)
 

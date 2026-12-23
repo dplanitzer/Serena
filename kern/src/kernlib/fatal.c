@@ -4,14 +4,39 @@
 //
 
 #include <assert.h>
+#include <console/Console.h>
 #include <hal/cpu.h>
 #include <hal/irq.h>
 #include <kern/kernlib.h>
 #include <kern/log.h>
 #include <kdispatch/kdispatch.h>
-#include <process/Process.h>
+#include <process/ProcessManager.h>
 #include <sched/vcpu.h>
 
+
+// Start and end of the kernel text segment and of the kernel data and BSS segments
+extern char _text, _etext, _data, _ebss;
+
+// True once the register dump has been printed and we're looking for the owners
+// of the PC and the fault address
+static bool gIsFindingOwners;
+
+
+// Halts the machine after the panic message has been printed. 'hasConsole' is
+// the return value of log_panic().
+_Noreturn static void halt_after_panic(bool hasConsole)
+{
+    if (hasConsole) {
+        cpu_halt();
+    }
+    else {
+        // Store a pointer to the (NUL terminated) panic message at address 0
+        // so that it can be found in a memory dump.
+        *(const char* volatile *)0 = log_buffer();
+        cpu_non_recoverable_error(0x039e);
+    }
+    /* NOT REACHED */
+}
 
 _Noreturn void vfatal(const char* _Nonnull format, va_list ap)
 {
@@ -20,18 +45,9 @@ _Noreturn void vfatal(const char* _Nonnull format, va_list ap)
     // switches and we don't take any locks from here on.
     irq_disable();
 
-    if (log_panic()) {
-        log_panic_vprintf(format, ap);
-        cpu_halt();
-    }
-    else {
-        log_panic_vprintf(format, ap);
-
-        // Store a pointer to the (NUL terminated) panic message at address 0
-        // so that it can be found in a memory dump.
-        *(const char* volatile *)0 = log_buffer();
-        cpu_non_recoverable_error(0x039e);
-    }
+    const bool hasConsole = log_panic();
+    log_panic_vprintf(format, ap);
+    halt_after_panic(hasConsole);
     /* NOT REACHED */
 }
 
@@ -88,10 +104,59 @@ _Noreturn void _Try_bang_failed0(void)
     abort();
 }
 
+// Prints what the memory at 'addr' is used for: kernel code or data, or the
+// process that it belongs to. The offset of a program address can be looked up in
+// the link map of the program.
+static void print_memory_owner(const char* _Nonnull label, const void* _Nullable addr)
+{
+    const char* p = (const char*)addr;
+    proc_mem_info_t info;
+
+    log_panic_printf("\n%s ", label);
+
+    if (p >= &_text && p < &_etext) {
+        log_panic_printf("kernel code");
+    }
+    else if (p >= &_data && p < &_ebss) {
+        log_panic_printf("kernel data");
+    }
+    else if (gProcessManager && ProcessManager_GetMemoryInfoUnlocked(gProcessManager, addr, &info)) {
+        log_panic_printf("\"%s\" id=%d ", info.name, info.pid);
+
+        switch (info.kind) {
+            case PROC_MEM_PROGRAM:
+                log_panic_printf("program + %08lx", (unsigned long)info.offset);
+                break;
+
+            case PROC_MEM_USER_STACK:
+                log_panic_printf("user stack of vcpu %u", info.vcpuid);
+                break;
+
+            case PROC_MEM_KERNEL_STACK:
+                log_panic_printf("kernel stack of vcpu %u", info.vcpuid);
+                break;
+
+            default:
+                log_panic_printf("memory %08lx + %08lx", (unsigned long)info.base, (unsigned long)info.offset);
+                break;
+        }
+    }
+    else {
+        log_panic_printf("no owner");
+    }
+}
+
 _Noreturn void _fatalException(void* _Nonnull ksp)
 {
     // Mask IRQs while we collect information about the crashed vcpu (see vfatal())
     irq_disable();
+
+    if (gIsFindingOwners) {
+        // We crashed while looking for the memory owners because some kernel data
+        // structure is damaged. Keep the information about the original exception
+        // on the screen.
+        halt_after_panic(gConsole != NULL);
+    }
 
     vcpu_t vp = vcpu_current();
     const cpu_full_state_t* sa = vp->excpt_sa;
@@ -112,7 +177,8 @@ _Noreturn void _fatalException(void* _Nonnull ksp)
     Process_GetNameUnlocked(vp->proc, proc_name, sizeof(proc_name));
 
 
-    fatal(
+    const bool hasConsole = log_panic();
+    log_panic_printf(
         "\033[?25l\nException %hx Format %hhx From %s  \n"
         "\n"
         "D0 %08lx D1 %08lx D2 %08lx D3 %08lx  \n"
@@ -144,4 +210,15 @@ _Noreturn void _fatalException(void* _Nonnull ksp)
         (unsigned long)vp->proc, Process_GetId(vp->proc), proc_name,
         (unsigned long)dq, (dq) ? dq_nam : ""
     );
+
+
+    // Do this last because it walks kernel data structures that may be damaged
+    const void* fault_addr = (const void*)vp->excpt_state.fault_addr;
+
+    gIsFindingOwners = true;
+    log_panic_printf("\n");
+    print_memory_owner("PC   :", (const void*)excpt_frame_getpc(efp));
+    print_memory_owner("FAULT:", fault_addr);
+
+    halt_after_panic(hasConsole);
 }

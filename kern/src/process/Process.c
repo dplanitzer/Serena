@@ -255,6 +255,62 @@ errno_t Process_GetNameUnlocked(ProcessRef _Nonnull self, char* _Nonnull buf, si
     return _proc_name(self, buf, bufSize);
 }
 
+// Upper bound for the number of vcpus we look at. The vcpu queue may be damaged
+// if the kernel has crashed and we don't want to loop forever in this case.
+#define MAX_VCPUS_TO_SEARCH 512
+
+static bool _is_stack_address(const stk_t* _Nonnull stk, const void* _Nullable addr)
+{
+    return (stk->base && (uintptr_t)addr >= (uintptr_t)stk->base && (uintptr_t)addr - (uintptr_t)stk->base < stk->size) ? true : false;
+}
+
+bool Process_GetMemoryInfoUnlocked(ProcessRef _Nonnull self, const void* _Nullable addr, proc_mem_info_t* _Nonnull info)
+{
+    const uintptr_t a = (uintptr_t)addr;
+    char* base;
+    size_t size;
+
+    info->pid = self->pid;
+    info->name = self->short_name;
+    info->vcpuid = 0;
+
+    if (AddressSpace_FindBlockUnlocked(&self->addr_space, addr, &base, &size)) {
+        const uintptr_t txt = (uintptr_t)self->txt_base;
+
+        if (txt >= (uintptr_t)base && txt - (uintptr_t)base < size && a >= txt) {
+            info->kind = PROC_MEM_PROGRAM;
+            info->base = self->txt_base;
+        }
+        else {
+            info->kind = PROC_MEM_OTHER;
+            info->base = base;
+        }
+        info->offset = a - (uintptr_t)info->base;
+        return true;
+    }
+
+
+    // Stacks are not part of the address space
+    const deque_node_t* np = self->vcpu_queue.first;
+
+    for (int n = 0; np && n < MAX_VCPUS_TO_SEARCH; n++) {
+        const vcpu_t vp = vcpu_from_owner_qe(np);
+        const bool is_ustk = _is_stack_address(&vp->user_stack, addr);
+
+        if (is_ustk || _is_stack_address(&vp->kernel_stack, addr)) {
+            info->kind = (is_ustk) ? PROC_MEM_USER_STACK : PROC_MEM_KERNEL_STACK;
+            info->base = (is_ustk) ? vp->user_stack.base : vp->kernel_stack.base;
+            info->offset = a - (uintptr_t)info->base;
+            info->vcpuid = vp->id;
+            return true;
+        }
+
+        np = np->next;
+    }
+
+    return false;
+}
+
 errno_t Process_GetProperty(ProcessRef _Nonnull self, int flavor, char* _Nonnull buf, size_t bufSize)
 {
     decl_try_err();
