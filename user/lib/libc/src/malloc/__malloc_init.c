@@ -11,8 +11,8 @@
 #include <serena/vm.h>
 #include "__malloc.h"
 
-#define INITIAL_HEAP_SIZE   __Ceil_PowerOf2(64*1024, CPU_PAGE_SIZE)
-#define EXPANSION_HEAP_SIZE __Ceil_PowerOf2(64*1024, CPU_PAGE_SIZE)
+#define INITIAL_HEAP_SIZE   __Ceil_PowerOf2(16*1024, CPU_PAGE_SIZE)
+#define EXPANSION_HEAP_SIZE __Ceil_PowerOf2(16*1024, CPU_PAGE_SIZE)
 
 
 lsta_t  __gMainAllocator;
