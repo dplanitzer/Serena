@@ -27,12 +27,7 @@ SYSCALL_4(fs_open, int wd, const char* _Nonnull path, fd_flags_t oflags, int* _N
     FSOperation fsop;
     HandlerRef hnd = NULL;
 
-    if (pa->wd != FD_CWD) {
-        //XXX not yet
-        return EINVAL;
-    }
-
-    if ((err = Process_CaptureFSOperationState(pp, &fsop)) == EOK) {
+    if ((err = Process_CaptureFSOperationState(pp, pa->wd, &fsop)) == EOK) {
         err = FSOperation_OpenFile(&fsop, pa->path, (pa->oflags & O_USERMASK) | O_USERSPACE, &hnd);
         FSOperation_Deinit(&fsop);
     }
@@ -54,12 +49,7 @@ SYSCALL_5(fs_create_file, int wd, const char* _Nonnull path, fd_flags_t oflags, 
     FSOperation fsop;
     HandlerRef hnd = NULL;
 
-    if (pa->wd != FD_CWD) {
-        //XXX not yet
-        return EINVAL;
-    }
-
-    if ((err = Process_CaptureFSOperationState(pp, &fsop)) == EOK) {
+    if ((err = Process_CaptureFSOperationState(pp, pa->wd, &fsop)) == EOK) {
         err = FSOperation_CreateFile(&fsop, pa->path, (pa->oflags & O_USERMASK) | O_USERSPACE, pa->fsperms, &hnd);
         FSOperation_Deinit(&fsop);
     }
@@ -81,12 +71,7 @@ SYSCALL_3(fs_open_directory, int wd, const char* _Nonnull path, int* _Nonnull pO
     FSOperation fsop;
     HandlerRef hnd = NULL;
 
-    if (pa->wd != FD_CWD) {
-        //XXX not yet
-        return EINVAL;
-    }
-
-    if ((err = Process_CaptureFSOperationState(pp, &fsop)) == EOK) {
+    if ((err = Process_CaptureFSOperationState(pp, pa->wd, &fsop)) == EOK) {
         err = FSOperation_OpenDirectory(&fsop, pa->path, &hnd);
         FSOperation_Deinit(&fsop);
     }
@@ -106,12 +91,7 @@ SYSCALL_3(fs_create_directory, int wd, const char* _Nonnull path, fs_perms_t fsp
     decl_try_err();
     FSOperation fsop;
 
-    if (pa->wd != FD_CWD) {
-        //XXX not yet
-        return EINVAL;
-    }
-
-    if ((err = Process_CaptureFSOperationState(vp->proc, &fsop)) == EOK) {
+    if ((err = Process_CaptureFSOperationState(vp->proc, pa->wd, &fsop)) == EOK) {
         err = FSOperation_CreateDirectory(&fsop, pa->path, pa->fsperms);
         FSOperation_Deinit(&fsop);
     }
@@ -123,12 +103,7 @@ SYSCALL_3(fs_attr, int wd, const char* _Nonnull path, fs_attr_t* _Nonnull attr)
     decl_try_err();
     FSOperation fsop;
 
-    if (pa->wd != FD_CWD) {
-        //XXX not yet
-        return EINVAL;
-    }
-
-    if ((err = Process_CaptureFSOperationState(vp->proc, &fsop)) == EOK) {
+    if ((err = Process_CaptureFSOperationState(vp->proc, pa->wd, &fsop)) == EOK) {
         err = FSOperation_GetAttributes(&fsop, pa->path, pa->attr);
         FSOperation_Deinit(&fsop);
     }
@@ -140,12 +115,7 @@ SYSCALL_3(fs_truncate, int wd, const char* _Nonnull path, off_t length)
     decl_try_err();
     FSOperation fsop;
 
-    if (pa->wd != FD_CWD) {
-        //XXX not yet
-        return EINVAL;
-    }
-
-    if ((err = Process_CaptureFSOperationState(vp->proc, &fsop)) == EOK) {
+    if ((err = Process_CaptureFSOperationState(vp->proc, pa->wd, &fsop)) == EOK) {
         err = FSOperation_TruncateFile(&fsop, pa->path, pa->length);
         FSOperation_Deinit(&fsop);
     }
@@ -157,12 +127,7 @@ SYSCALL_3(fs_access, int wd, const char* _Nonnull path, int mode)
     decl_try_err();
     FSOperation fsop;
 
-    if (pa->wd != FD_CWD) {
-        //XXX not yet
-        return EINVAL;
-    }
-
-    if ((err = Process_CaptureFSOperationState(vp->proc, &fsop)) == EOK) {
+    if ((err = Process_CaptureFSOperationState(vp->proc, pa->wd, &fsop)) == EOK) {
         err = FSOperation_CheckAccess(&fsop, pa->path, pa->mode);
         FSOperation_Deinit(&fsop);
     }
@@ -174,33 +139,19 @@ SYSCALL_3(fs_unlink, int wd, const char* _Nonnull path, int mode)
     decl_try_err();
     FSOperation fsop;
 
-    if (pa->wd != FD_CWD) {
-        //XXX not yet
-        return EINVAL;
-    }
-
-    if ((err = Process_CaptureFSOperationState(vp->proc, &fsop)) == EOK) {
+    if ((err = Process_CaptureFSOperationState(vp->proc, pa->wd, &fsop)) == EOK) {
         err = FSOperation_Unlink(&fsop, pa->path, pa->mode);
         FSOperation_Deinit(&fsop);
     }
     return err;
 }
 
-SYSCALL_4(fs_rename, int owd, const char* _Nonnull oldPath, int nwd,  const char* _Nonnull newPath)
+SYSCALL_3(fs_rename, int wd, const char* _Nonnull oldPath, const char* _Nonnull newPath)
 {
     decl_try_err();
     FSOperation fsop;
 
-    if (pa->owd != FD_CWD) {
-        //XXX not yet
-        return EINVAL;
-    }
-    if (pa->nwd != FD_CWD) {
-        //XXX not yet
-        return EINVAL;
-    }
-
-    if ((err = Process_CaptureFSOperationState(vp->proc, &fsop)) == EOK) {
+    if ((err = Process_CaptureFSOperationState(vp->proc, pa->wd, &fsop)) == EOK) {
         err = FSOperation_Rename(&fsop, pa->oldPath, pa->newPath);
         FSOperation_Deinit(&fsop);
     }
@@ -212,12 +163,7 @@ SYSCALL_4(fs_setowner, int wd, const char* _Nonnull path, uid_t uid, gid_t gid)
     decl_try_err();
     FSOperation fsop;
 
-    if (pa->wd != FD_CWD) {
-        //XXX not yet
-        return EINVAL;
-    }
-
-    if ((err = Process_CaptureFSOperationState(vp->proc, &fsop)) == EOK) {
+    if ((err = Process_CaptureFSOperationState(vp->proc, pa->wd, &fsop)) == EOK) {
         err = FSOperation_SetFileOwner(&fsop, pa->path, pa->uid, pa->gid);
         FSOperation_Deinit(&fsop);
     }
@@ -229,12 +175,7 @@ SYSCALL_3(fs_setperms, int wd, const char* _Nonnull path, fs_perms_t fsperms)
     decl_try_err();
     FSOperation fsop;
 
-    if (pa->wd != FD_CWD) {
-        //XXX not yet
-        return EINVAL;
-    }
-
-    if ((err = Process_CaptureFSOperationState(vp->proc, &fsop)) == EOK) {
+    if ((err = Process_CaptureFSOperationState(vp->proc, pa->wd, &fsop)) == EOK) {
         err = FSOperation_SetFilePermissions(&fsop, pa->path, pa->fsperms);
         FSOperation_Deinit(&fsop);
     }
@@ -246,12 +187,7 @@ SYSCALL_3(fs_settimes, int wd, const char* _Nonnull path, const nanotime_t* _Nul
     decl_try_err();
     FSOperation fsop;
 
-    if (pa->wd != FD_CWD) {
-        //XXX not yet
-        return EINVAL;
-    }
-
-    if ((err = Process_CaptureFSOperationState(vp->proc, &fsop)) == EOK) {
+    if ((err = Process_CaptureFSOperationState(vp->proc, pa->wd, &fsop)) == EOK) {
         err = FSOperation_SetFileTimestamps(&fsop, pa->path, pa->times);
         FSOperation_Deinit(&fsop);
     }
@@ -317,7 +253,7 @@ SYSCALL_4(fs_mount, const char* _Nonnull objectType, const char* _Nonnull object
     decl_try_err();
     FSOperation fsop;
 
-    if ((err = Process_CaptureFSOperationState(vp->proc, &fsop)) == EOK) {
+    if ((err = Process_CaptureFSOperationState(vp->proc, FD_CWD, &fsop)) == EOK) {
         err = FSOperation_Mount(&fsop, pa->objectType, pa->objectName, pa->atDirPath, pa->params);
         FSOperation_Deinit(&fsop);
     }
@@ -329,7 +265,7 @@ SYSCALL_2(fs_unmount, const char* _Nonnull atDirPath, int flags)
     decl_try_err();
     FSOperation fsop;
 
-    if ((err = Process_CaptureFSOperationState(vp->proc, &fsop)) == EOK) {
+    if ((err = Process_CaptureFSOperationState(vp->proc, FD_CWD, &fsop)) == EOK) {
         err = FSOperation_Unmount(&fsop, pa->atDirPath, pa->flags);
         FSOperation_Deinit(&fsop);
     }

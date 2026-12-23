@@ -20,4 +20,9 @@ open_class_funcs(InodeHandler, Handler,
 // Creates a file object.
 extern errno_t InodeHandler_Create(InodeRef _Nonnull pNode, fd_flags_t flags, HandlerRef _Nullable * _Nonnull pOutFile);
 
+// Returns the inode of the handler. The inode stays valid for as long as the
+// caller holds a reference to the handler.
+#define InodeHandler_GetInode(__self) \
+(((InodeHandlerRef)(__self))->ino)
+
 #endif /* InodeHandler_h */

@@ -8,6 +8,7 @@
 #include <assert.h>
 #include <ext/string.h>
 #include <kern/kalloc.h>
+#include <kpi/dir.h>
 #include <process/ProcessManager.h>
 #include <sched/vcpu.h>
 
@@ -63,7 +64,7 @@ errno_t Process_Exec(ProcessRef _Nonnull self, const char* _Nonnull execPath, co
     // and anyone who wants to send us a signal or look at us would have to wait
     // for it. Other vcpus may change our filesystem state meanwhile (e.g.
     // the working directory). So we load through a snapshot of it.
-    try(Process_CaptureFSOperationState(self, &fsop_snapshot));
+    try(Process_CaptureFSOperationState(self, FD_CWD, &fsop_snapshot));
     hasFsopSnapshot = true;
     mtx_unlock(&self->mtx);
 

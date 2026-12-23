@@ -50,9 +50,19 @@ extern gid_t Process_GetGroupId(ProcessRef _Nonnull self);
 
 // Initializes the uninitialized filesystem operation 'fsop' with a snapshot of
 // the filesystem state of the process. The caller must call FSOperation_Deinit()
-// on 'fsop' once done with it. Returns ESRCH and leaves 'fsop' uninitialized if
-// the process has already released its filesystem state because it is a zombie.
-extern errno_t Process_CaptureFSOperationState(ProcessRef _Nonnull self, FSOperationRef _Nonnull fsop);
+// on 'fsop' once done with it.
+//
+// 'wd' selects the working directory of the filesystem operation: the current
+// working directory of the process if it is FD_CWD and the directory that is
+// open on the descriptor 'wd' otherwise. The working directory of the process
+// itself does not change.
+//
+// Leaves 'fsop' uninitialized and returns an error if:
+//   EBADF     'wd' is neither FD_CWD nor an open descriptor
+//   ENOTDIR   'wd' is an open descriptor but not a directory
+//   ESRCH     the process has already released its filesystem state because it
+//             is a zombie
+extern errno_t Process_CaptureFSOperationState(ProcessRef _Nonnull self, int wd, FSOperationRef _Nonnull fsop);
 
 // Sets the current working directory of the process to the directory at 'path'.
 // The caller must have search permission for the directory.

@@ -26,6 +26,7 @@ extern void interactive_console_test(int argc, char *argv[]);
 
 // dir
 extern void dir_test(int argc, char *argv[]);
+extern void dir_wd_test(int argc, char *argv[]);
 extern void rdir_test(int argc, char *argv[]);
 
 // env
@@ -176,6 +177,7 @@ static const test_t gTests[] = {
     {"console", interactive_console_test, false},
 
     {"dir", dir_test, false},
+    {"dirwd", dir_wd_test, false},
 
     {"env", env_test, false},
 

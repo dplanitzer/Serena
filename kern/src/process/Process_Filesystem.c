@@ -6,6 +6,9 @@
 #include "ProcessPriv.h"
 #include <filemanager/FileHierarchy.h>
 #include <filesystem/Inode.h>
+#include <handler/InodeHandler.h>
+#include <kpi/dir.h>
+#include <kpi/fd.h>
 
 
 uid_t Process_GetUserId(ProcessRef _Nonnull self)
@@ -26,18 +29,44 @@ gid_t Process_GetGroupId(ProcessRef _Nonnull self)
     return gid;
 }
 
-errno_t Process_CaptureFSOperationState(ProcessRef _Nonnull self, FSOperationRef _Nonnull fsop)
+errno_t Process_CaptureFSOperationState(ProcessRef _Nonnull self, int wd, FSOperationRef _Nonnull fsop)
 {
     decl_try_err();
+    HandlerRef hnd = NULL;
+    InodeRef wdir = NULL;
+
+    // Look up the working directory override first since 'fs_mtx' is a leaf lock.
+    // Our reference to the handler keeps its inode alive.
+    if (wd != FD_CWD) {
+        try(HandlerTable_CopyHandler(&self->HandlerTable, wd, &hnd));
+
+        // Only an InodeHandler is of type FD_TYPE_INODE
+        if (Handler_GetType(hnd) != FD_TYPE_INODE) {
+            throw(ENOTDIR);
+        }
+
+        wdir = InodeHandler_GetInode(hnd);
+        if (!Inode_IsDirectory(wdir)) {
+            throw(ENOTDIR);
+        }
+    }
+
 
     mtx_lock(&self->fs_mtx);
     if (self->fs_hierarchy) {
-        FSOperation_Init(fsop, self->fs_hierarchy, self->ruid, self->rgid, self->fs_root_dir, self->fs_cwd, self->fs_umask);
+        if (wdir == NULL) {
+            wdir = self->fs_cwd;
+        }
+        FSOperation_Init(fsop, self->fs_hierarchy, self->ruid, self->rgid, self->fs_root_dir, wdir, self->fs_umask);
     }
     else {
         err = ESRCH;
     }
     mtx_unlock(&self->fs_mtx);
+
+catch:
+    // Releasing the last reference closes the handler. Do it without holding the lock
+    Object_Release(hnd);
 
     return err;
 }
@@ -49,7 +78,7 @@ errno_t Process_SetWorkingDirectoryPath(ProcessRef _Nonnull self, const char* _N
     InodeRef newCwd = NULL;
     InodeRef oldCwd = NULL;
 
-    try(Process_CaptureFSOperationState(self, &fsop));
+    try(Process_CaptureFSOperationState(self, FD_CWD, &fsop));
     err = FSOperation_AcquireDirectoryForPath(&fsop, path, &newCwd);
     FSOperation_Deinit(&fsop);
     throw_iferr(err);
@@ -83,7 +112,7 @@ errno_t Process_SetRootDirectoryPath(ProcessRef _Nonnull self, const char* _Nonn
     InodeRef oldRoot = NULL;
     InodeRef oldCwd = NULL;
 
-    try(Process_CaptureFSOperationState(self, &fsop));
+    try(Process_CaptureFSOperationState(self, FD_CWD, &fsop));
     err = FSOperation_AcquireDirectoryForPath(&fsop, path, &newRoot);
     if (err == EOK && !FSOperation_IsWorkingDirectoryInside(&fsop, newRoot)) {
         // The working directory would end up outside of the new root directory.
@@ -136,7 +165,7 @@ errno_t Process_GetPathForDriver(ProcessRef _Nonnull self, IODriverRef _Nonnull 
     decl_try_err();
     FSOperation fsop;
 
-    if ((err = Process_CaptureFSOperationState(self, &fsop)) == EOK) {
+    if ((err = Process_CaptureFSOperationState(self, FD_CWD, &fsop)) == EOK) {
         err = FSOperation_GetPathForDriver(&fsop, driver, buf, bufSize);
         FSOperation_Deinit(&fsop);
     }

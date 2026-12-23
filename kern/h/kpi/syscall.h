@@ -35,7 +35,7 @@ enum {
     SC_fs_access,           // int fs_access(int wd, const char* _Nonnull path, int mode)
     SC_fd_attr,             // int fd_attr(int fd, fs_attr_t* _Nonnull attr)
     SC_fs_unlink,           // int fs_unlink(int wd, const char* _Nonnull path, int mode)
-    SC_fs_rename,           // int fs_rename(int owd, const char* _Nonnull oldpath, int nwd, const char* _Nonnull newpath)
+    SC_fs_rename,           // int fs_rename(int wd, const char* _Nonnull oldpath, const char* _Nonnull newpath)
     SC_fd_cntl,             // int fd_cntl(int fd, int cmd, va_list _Nullable ap)
     SC_fs_truncate,         // int fs_truncate(int wd, const char* _Nonnull path, off_t length)
     SC_fd_truncate,         // int fd_truncate(int fd, off_t length)

@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <kpi/syslimits.h>
+#include <serena/_syscall.h>
 #include <serena/dir.h>
 #include <serena/fd.h>
 #include <serena/file.h>
@@ -49,6 +50,12 @@ static const char* _Nonnull numbered_file_path(int i)
 // files behind
 static void remove_tree(void)
 {
+    // Left behind by dir_wd_test()
+    (void)fs_remove(NULL, ROOT "/three");
+    (void)fs_remove(NULL, ROOT "/alpha/two");
+    (void)fs_remove(NULL, ROOT "/alpha/new/one");
+    (void)fs_remove(NULL, ROOT "/alpha/new");
+
     for (int i = 0; i < FILE_COUNT; i++) {
         (void)fs_remove(NULL, numbered_file_path(i));
     }
@@ -196,6 +203,113 @@ void dir_test(int argc, char *argv[])
     dir = fs_open_directory(NULL, test_path("missing"));
     assert_null(dir);
     assert_int_eq(ENOENT, errno);
+
+    remove_tree();
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// working directory override
+////////////////////////////////////////////////////////////////////////////////
+
+// Checks that the filesystem object at 'path' relative to 'wd' is the same one as
+// the object at the absolute path 'absPath'
+static void check_same(dir_t _Nullable wd, const char* _Nonnull path, const char* _Nonnull absPath)
+{
+    fs_attr_t a, b;
+
+    assert_ok(fs_attr(wd, path, &a));
+    assert_ok(fs_attr(NULL, absPath, &b));
+    assert_true(a.fsid == b.fsid && a.ino == b.ino);
+}
+
+static void check_missing(dir_t _Nullable wd, const char* _Nonnull path)
+{
+    fs_attr_t attr;
+
+    errno = 0;
+    assert_int_eq(-1, fs_attr(wd, path, &attr));
+    assert_int_eq(ENOENT, errno);
+}
+
+static void check_bad_wd(int expectedError, int wd)
+{
+    fs_attr_t attr;
+
+    errno = 0;
+    assert_int_eq(-1, (int)_syscall(SC_fs_attr, wd, "alpha", &attr));
+    assert_int_eq(expectedError, errno);
+}
+
+void dir_wd_test(int argc, char *argv[])
+{
+    fs_attr_t attr;
+    dir_t wd, sub;
+    int fd;
+
+    create_tree();
+
+    wd = fs_open_directory(NULL, ROOT);
+    assert_not_null(wd);
+
+    // Lookup
+    check_same(wd, "alpha", ROOT "/alpha");
+    check_same(wd, "alpha/beta/bb.txt", ROOT "/alpha/beta/bb.txt");
+    check_same(wd, ".", ROOT);
+    check_same(wd, "..", "/tmp");
+    check_same(wd, "/tmp", "/tmp");     // an absolute path doesn't depend on 'wd'
+    check_missing(wd, "missing");
+    check_missing(NULL, "alpha/beta/gamma");    // the working directory of the process is unchanged
+
+    // Open a directory relative to another one
+    sub = fs_open_directory(wd, "alpha");
+    assert_not_null(sub);
+    check_same(sub, "aa.txt", ROOT "/alpha/aa.txt");
+    check_same(sub, "../file00", ROOT "/file00");
+
+    // Create, open, change
+    assert_ok(fs_create_directory(sub, "new", fs_perms_from_octal(0755)));
+    check_same(sub, "new", ROOT "/alpha/new");
+
+    fd = fs_create_file(sub, "new/one", O_WRONLY|O_EXCL, fs_perms_from_octal(0644));
+    assert_int_ge(0, fd);
+    assert_ok(fd_close(fd));
+    check_same(sub, "new/one", ROOT "/alpha/new/one");
+
+    fd = fs_open(sub, "new/one", O_RDONLY);
+    assert_int_ge(0, fd);
+
+    // A file is not a working directory
+    check_bad_wd(ENOTDIR, fd);
+    assert_ok(fd_close(fd));
+    // Neither is a descriptor that is not open
+    check_bad_wd(EBADF, fd);
+    check_bad_wd(EBADF, -2);
+
+    assert_ok(fs_access(sub, "new/one", R_OK));
+    assert_ok(fs_truncate(sub, "new/one", 10ll));
+    assert_ok(fs_settimes(sub, "new/one", NULL));
+    assert_ok(fs_setperms(sub, "new/one", fs_perms_from_octal(0600)));
+    assert_ok(fs_attr(NULL, ROOT "/alpha/new/one", &attr));
+    assert_true(attr.size == 10ll);
+    assert_true(attr.permissions == fs_perms_from_octal(0600));
+
+    // Both names are relative to the same working directory
+    assert_ok(fs_rename(sub, "new/one", "two"));
+    check_missing(sub, "new/one");
+    check_same(sub, "two", ROOT "/alpha/two");
+    assert_ok(fs_rename(sub, "two", "../three"));
+    check_missing(sub, "two");
+    check_same(wd, "three", ROOT "/three");
+
+    // Remove
+    assert_ok(fs_remove(wd, "three"));
+    check_missing(NULL, ROOT "/three");
+    assert_ok(fs_remove(sub, "new"));
+    check_missing(NULL, ROOT "/alpha/new");
+
+    assert_ok(dir_close(sub));
+    assert_ok(dir_close(wd));
 
     remove_tree();
 }

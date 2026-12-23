@@ -8,6 +8,7 @@
 #include <assert.h>
 #include <filemanager/FileHierarchy.h>
 #include <kern/kalloc.h>
+#include <kpi/dir.h>
 #include <kpi/uid.h>
 
 
@@ -92,7 +93,7 @@ errno_t Process_CreateUserChild(ProcessRef _Nonnull self, const proc_spawnattr_t
     }
 
     // The child inherits our filesystem state. Work with a snapshot of it
-    try(Process_CaptureFSOperationState(self, &pfsop));
+    try(Process_CaptureFSOperationState(self, FD_CWD, &pfsop));
     hasPfsop = true;
 
     if ((attr->flags & (_SPAWN_UID|_SPAWN_GID)) != 0 && FSOperation_GetRealUserId(&pfsop) != UID_ROOT) {

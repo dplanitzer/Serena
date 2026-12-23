@@ -68,8 +68,11 @@ extern int fs_truncate(dir_t _Nullable wd, const char* _Nonnull path, off_t leng
 // @Concurrency: Safe
 extern int fs_remove(dir_t _Nullable wd, const char* _Nonnull path);
 
+// Renames the filesystem object at 'oldpath' to 'newpath' and moves it to
+// another directory if necessary. Both paths are relative to the working
+// directory 'wd'.
 // @Concurrency: Safe
-extern int fs_rename(dir_t _Nullable owd, const char* _Nonnull oldpath, dir_t _Nullable nwd, const char* _Nonnull newpath);
+extern int fs_rename(dir_t _Nullable wd, const char* _Nonnull oldpath, const char* _Nonnull newpath);
 
 // Checks whether the file at the filesystem location 'path' exists and whether
 // it is accessible according to 'mode'. A suitable error is returned otherwise.

@@ -9,5 +9,5 @@
 
 int rename(const char* _Nonnull oldpath, const char* _Nonnull newpath)
 {
-    return fs_rename(NULL, oldpath, NULL, newpath);
+    return fs_rename(NULL, oldpath, newpath);
 }

@@ -9,6 +9,7 @@
 #include <string.h>
 #include <filemanager/FileHierarchy.h>
 #include <kern/kalloc.h>
+#include <kpi/dir.h>
 
 
 static void _proc_deinit(ProcessRef _Nonnull self)
@@ -267,7 +268,7 @@ errno_t Process_GetProperty(ProcessRef _Nonnull self, int flavor, char* _Nonnull
         // snapshot of the filesystem state and without holding our lock
         FSOperation fsop;
 
-        if (Process_CaptureFSOperationState(self, &fsop) == EOK) {
+        if (Process_CaptureFSOperationState(self, FD_CWD, &fsop) == EOK) {
             err = FSOperation_GetWorkingDirectoryPath(&fsop, buf, bufSize);
             FSOperation_Deinit(&fsop);
         }
