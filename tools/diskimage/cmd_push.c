@@ -261,7 +261,5 @@ int cmd_push(const char* _Nonnull dmgPath, fs_perms_t fsperms, uid_t uid, gid_t 
         }
     }
 
-    dd_close_disk(disk, (!r) ? DDC_SYNC : 0);
-    
-    return r;
+    return di_commit_disk(disk, dmgPath, r);
 }

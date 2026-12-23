@@ -67,10 +67,5 @@ int cmd_put(const char* _Nonnull dmgPath, di_slice_t* _Nonnull slice)
     }
 
     // Only write the disk image back if all sectors were replaced
-    const int r2 = dd_close_disk(disk, (r == 0) ? DDC_SYNC : 0);
-    if (r == 0) {
-        r = r2;
-    }
-
-    return r;
+    return di_commit_disk(disk, dmgPath, r);
 }

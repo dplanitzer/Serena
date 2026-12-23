@@ -119,7 +119,5 @@ int cmd_makedir(const char* _Nonnull dmgPath, bool shouldCreateParents, fs_perms
         }
     }
 
-    dd_close_disk(disk, (!r) ? DDC_SYNC : 0);
-
-    return r;
+    return di_commit_disk(disk, dmgPath, r);
 }

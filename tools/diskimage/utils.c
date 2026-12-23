@@ -80,6 +80,24 @@ int di_slice_extent(const dd_disk_info_t* _Nonnull info, const di_slice_t* _Nonn
     return 0;
 }
 
+int di_commit_disk(dd_disk_t _Nonnull disk, const char* _Nonnull dmgPath, int r)
+{
+    if (r != 0) {
+        const int saved = errno;
+
+        dd_close_disk(disk, 0);
+        errno = saved;
+        return r;
+    }
+
+    if (dd_close_disk(disk, DDC_SYNC) < 0) {
+        di_note_error_path(dmgPath);
+        return -1;
+    }
+
+    return 0;
+}
+
 char* di_byte_size(uint64_t msize, char* buf)
 {
 #define N_UNITS 5

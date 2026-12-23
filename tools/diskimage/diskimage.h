@@ -8,6 +8,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <dd/dd.h>
 #include <dd/dd_types.h>
 #include <kpi/types.h>
 #include <clap.h>
@@ -81,6 +82,14 @@ extern void di_print_hex_buffer(const uint8_t* _Nonnull buf, size_t bufSize, siz
 // recorded path is kept, so the innermost (most specific) path wins. main()
 // includes it in the error message. Preserves errno.
 extern void di_note_error_path(const char* _Nonnull path);
+
+// Closes the disk image 'disk' at the end of a command that has changed it. 'r'
+// is the result of the command: 0 on success and -1 with errno set on failure.
+// The changes are written back to the disk image file 'dmgPath' only if the
+// command succeeded. Returns the result that the command should return: -1 if the
+// command or writing the disk image has failed and 0 otherwise. Keeps the errno
+// of a command that has failed.
+extern int di_commit_disk(dd_disk_t _Nonnull disk, const char* _Nonnull dmgPath, int r);
 
 // Prints an error message and terminates the process with a failure status
 _Noreturn extern void fatal(const char* _Nonnull fmt, ...);

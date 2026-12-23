@@ -17,7 +17,6 @@ int cmd_format(const char* _Nonnull path, const char* _Nonnull fsType, const cha
     }
 
     const int r = dd_format_disk(disk, fsType, label, rootDirPerms, rootDirUid, rootDirGid, flags);
-    dd_close_disk(disk, (!r) ? DDC_SYNC : 0);
 
-    return r;
+    return di_commit_disk(disk, path, r);
 }

@@ -116,14 +116,5 @@ int cmd_delete(const char* _Nonnull dmgPath, bool bRecursive, const clap_string_
     }
 
     // Only write the disk image back if everything was deleted
-    const int saved = errno;
-    const int r2 = dd_close_disk(disk, (r == 0) ? DDC_SYNC : 0);
-    if (r == 0) {
-        r = r2;
-    }
-    else {
-        errno = saved;
-    }
-
-    return r;
+    return di_commit_disk(disk, dmgPath, r);
 }
