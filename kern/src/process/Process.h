@@ -64,6 +64,19 @@ extern gid_t Process_GetGroupId(ProcessRef _Nonnull self);
 //             is a zombie
 extern errno_t Process_CaptureFSOperationState(ProcessRef _Nonnull self, int wd, FSOperationRef _Nonnull fsop);
 
+// Same as above, but the working directory of the filesystem operation is the
+// directory 'wdir'. The current working directory of the process is used if
+// 'wdir' is NULL. Use this function together with Process_AcquireWorkingDirectory()
+// if the descriptor belongs to another process than the one that does the
+// filesystem operation.
+extern errno_t Process_CaptureFSOperationStateWithDirectory(ProcessRef _Nonnull self, InodeRef _Nullable wdir, FSOperationRef _Nonnull fsop);
+
+// Returns the directory that is open on the descriptor 'wd' of the process with
+// an acquired reference. Returns EOK and NULL if 'wd' is FD_CWD, EBADF if it is
+// not an open descriptor and ENOTDIR if it is not a directory. The caller must
+// relinquish the returned directory once done with it.
+extern errno_t Process_AcquireWorkingDirectory(ProcessRef _Nonnull self, int wd, InodeRef _Nullable * _Nonnull pOutDir);
+
 // Sets the current working directory of the process to the directory at 'path'.
 // The caller must have search permission for the directory.
 extern errno_t Process_SetWorkingDirectoryPath(ProcessRef _Nonnull self, const char* _Nonnull path);
@@ -106,7 +119,10 @@ extern errno_t Process_WaitForState(ProcessRef _Nonnull self, int wstate, int ma
 // closed if this is a replacement exec. The current (calling) vcpu becomes the
 // new main vcpu in this case. If on the other hand this is the first exec() call
 // on a new process then this function acquires a new main vcpu.
-extern errno_t Process_Exec(ProcessRef _Nonnull self, const char* _Nonnull execPath, const char* _Nullable argv[], const char* _Nullable env[]);
+// A relative 'execPath' starts at the directory 'wdir' or at the current working
+// directory of the process if 'wdir' is NULL. The current working directory of
+// the process does not change.
+extern errno_t Process_Exec(ProcessRef _Nonnull self, InodeRef _Nullable wdir, const char* _Nonnull execPath, const char* _Nullable argv[], const char* _Nullable env[]);
 
 // Acquires a new vcpu for the process. Returns the vcpu in 'pOutVp' and its id
 // in 'pOutId' (optional). The vcpu is resumed if 'attr' has _VCPU_RESUMED set.

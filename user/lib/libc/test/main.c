@@ -87,6 +87,9 @@ extern void printf_test(int argc, char *argv[]);
 // proc
 extern void proc_exec_test(int argc, char *argv[]);
 extern void proc_exit_test(int argc, char *argv[]);
+extern void proc_wd_test(int argc, char *argv[]);
+extern void proc_wd_child_test(int argc, char *argv[]);
+extern void proc_wd_script_test(int argc, char *argv[]);
 
 // qsort
 extern void qsort_test(int argc, char *argv[]);
@@ -221,6 +224,9 @@ static const test_t gTests[] = {
 
     {"proc_exec", proc_exec_test, false},
     {"proc_exit", proc_exit_test, true},
+    {"proc_wd", proc_wd_test, false},
+    {"proc_wd_child", proc_wd_child_test, false},     // executed by proc_wd
+    {"proc_wd_script", proc_wd_script_test, false},   // executed by proc_wd
 
     {"qsort", qsort_test, false},
 

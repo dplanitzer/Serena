@@ -101,7 +101,7 @@ static int start_proc(const char* _Nonnull procPath, const char* _Nonnull arg1)
     proc_spawnattr_settype(&attr, SPAWN_SESSION_LEADER);
     proc_spawn_actions_init(&actions);
 
-    const int r = proc_spawn(procPath, argv, NULL, &attr, &actions, NULL);
+    const int r = proc_spawn(NULL, procPath, argv, NULL, &attr, &actions, NULL);
     
     const int saved_err = errno;
     proc_spawn_actions_destroy(&actions);

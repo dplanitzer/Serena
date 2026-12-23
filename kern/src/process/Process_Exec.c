@@ -8,7 +8,6 @@
 #include <assert.h>
 #include <ext/string.h>
 #include <kern/kalloc.h>
-#include <kpi/dir.h>
 #include <process/ProcessManager.h>
 #include <sched/vcpu.h>
 
@@ -21,7 +20,7 @@ static void _proc_main_vcpu_policy(vcpu_policy_t* _Nonnull policy)
     policy->qos.priority = VCPU_PRI_NORMAL;
 }
 
-errno_t Process_Exec(ProcessRef _Nonnull self, const char* _Nonnull execPath, const char* _Nullable argv[], const char* _Nullable env[])
+errno_t Process_Exec(ProcessRef _Nonnull self, InodeRef _Nullable wdir, const char* _Nonnull execPath, const char* _Nullable argv[], const char* _Nullable env[])
 {
     decl_try_err();
     proc_img_t* pimg = NULL;
@@ -64,11 +63,11 @@ errno_t Process_Exec(ProcessRef _Nonnull self, const char* _Nonnull execPath, co
     // and anyone who wants to send us a signal or look at us would have to wait
     // for it. Other vcpus may change our filesystem state meanwhile (e.g.
     // the working directory). So we load through a snapshot of it.
-    try(Process_CaptureFSOperationState(self, FD_CWD, &fsop_snapshot));
+    try(Process_CaptureFSOperationStateWithDirectory(self, wdir, &fsop_snapshot));
     hasFsopSnapshot = true;
     mtx_unlock(&self->mtx);
 
-    err = proc_img_create(&fsop_snapshot, execPath, argv, env, &pimg);
+    err = proc_img_create(&fsop_snapshot, wdir != NULL, execPath, argv, env, &pimg);
     if (err == EOK) {
         err = proc_img_load(pimg);
     }

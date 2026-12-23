@@ -247,7 +247,7 @@ static int Interpreter_ExecuteExternalCommand(InterpreterRef _Nonnull self, int 
     proc_spawnattr_t sa;
     proc_spawnattr_init(&sa);
 
-    const int r = proc_spawn(cmdPath, argv, envp, &sa, NULL, &sres);
+    const int r = proc_spawn(NULL, cmdPath, argv, envp, &sa, NULL, &sres);
     err = (r == 0) ? 0 : errno;
     proc_spawnattr_destroy(&sa);
     if (err != 0) {

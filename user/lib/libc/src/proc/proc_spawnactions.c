@@ -51,9 +51,9 @@ int proc_spawn_actions_destroy(proc_spawn_actions_t* _Nullable actions)
 
 static int _proc_spawn_actions_add(proc_spawn_actions_t* _Nonnull actions, const _proc_spawn_action_t* _Nonnull act, size_t act_count)
 {
-    if (actions->count == actions->capacity) {
+    if (actions->count + act_count > actions->capacity) {
         const size_t min_new_capacity = (actions->capacity > 0) ? actions->capacity * 2 : 8;
-        const size_t new_capacity = __max(min_new_capacity, actions->capacity + act_count);
+        const size_t new_capacity = __max(min_new_capacity, actions->count + act_count);
         _proc_spawn_action_t* new_act = realloc(actions->action, new_capacity * sizeof(struct _proc_spawn_action));
 
         if (new_act == NULL) {
@@ -68,6 +68,8 @@ static int _proc_spawn_actions_add(proc_spawn_actions_t* _Nonnull actions, const
         actions->action[actions->count + i] = act[i];
     }
     actions->count += act_count;
+
+    return 0;
 }
 
 static int _proc_spawn_actions_addpathaction(proc_spawn_actions_t* _Nonnull actions, int type, const char* _Nonnull path)
@@ -109,7 +111,7 @@ int proc_spawn_actions_pass_fd(proc_spawn_actions_t* _Nonnull actions, int fd, i
 
     act.type = _SPAWN_AT_PASSFD;
     act.u.fd_map.fd = fd;
-    act.u.fd_map.to_fd = fd;
+    act.u.fd_map.to_fd = to_fd;
 
     return _proc_spawn_actions_add(actions, &act, 1);
 }
@@ -120,7 +122,7 @@ int proc_spawn_actions_share_fd(proc_spawn_actions_t* _Nonnull actions, int fd, 
 
     act.type = _SPAWN_AT_SHAREFD;
     act.u.fd_map.fd = fd;
-    act.u.fd_map.to_fd = fd;
+    act.u.fd_map.to_fd = to_fd;
 
     return _proc_spawn_actions_add(actions, &act, 1);
 }

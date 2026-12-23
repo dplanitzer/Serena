@@ -200,7 +200,7 @@ catch:
 
 // Initializes a new process image by loading the executable file and building
 // up the initial memory map.
-errno_t proc_img_create(FSOperationRef _Nonnull fsop, const char* _Nonnull path, const char* _Nullable argv[], const char* _Nullable env[], proc_img_t* _Nullable * _Nonnull pOutImg)
+errno_t proc_img_create(FSOperationRef _Nonnull fsop, bool hasWdOverride, const char* _Nonnull path, const char* _Nullable argv[], const char* _Nullable env[], proc_img_t* _Nullable * _Nonnull pOutImg)
 {
     decl_try_err();
     proc_img_t* pimg = NULL;
@@ -226,6 +226,7 @@ errno_t proc_img_create(FSOperationRef _Nonnull fsop, const char* _Nonnull path,
 
     pimg->orig_path = path;
     pimg->fsop = fsop;
+    pimg->has_wd_override = hasWdOverride;
 
     AddressSpace_Init(&pimg->as);
 
@@ -249,6 +250,7 @@ void proc_img_destroy(proc_img_t* _Nullable pimg)
     if (pimg) {
         _proc_img_close_file(pimg);
         AddressSpace_Deinit(&pimg->as);
+        kfree(pimg->script_path);
         kfree(pimg);
     }
 }
@@ -273,6 +275,42 @@ errno_t proc_img_replace_arg0(proc_img_t* _Nonnull pimg, const char* _Nonnull in
     }
 
     return EOK;
+}
+
+errno_t proc_img_get_script_path(proc_img_t* _Nonnull pimg, const char* _Nullable * _Nonnull pOutPath)
+{
+    decl_try_err();
+
+    *pOutPath = NULL;
+
+    if (!pimg->has_wd_override || *pimg->orig_path == '/') {
+        *pOutPath = pimg->orig_path;
+        return EOK;
+    }
+
+
+    if (pimg->script_path == NULL) {
+        try(kalloc(PATH_MAX, (void**)&pimg->script_path));
+    }
+
+    char* buf = pimg->script_path;
+    try(FSOperation_GetWorkingDirectoryPath(pimg->fsop, buf, PATH_MAX));
+
+    size_t len = strlen(buf);
+    const size_t pathLen = strlen(pimg->orig_path);
+    if (len + 1 + pathLen + 1 > PATH_MAX) {
+        throw(ENAMETOOLONG);
+    }
+
+    // The path of the root directory already ends in a '/'
+    if (len > 0 && buf[len - 1] != '/') {
+        buf[len++] = '/';
+    }
+    memcpy(&buf[len], pimg->orig_path, pathLen + 1);
+    *pOutPath = buf;
+
+catch:
+    return err;
 }
 
 errno_t proc_img_open_file(proc_img_t* _Nonnull pimg, const char* _Nonnull path)

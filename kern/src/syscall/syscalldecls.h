@@ -103,5 +103,18 @@ struct args##__name { \
 }; \
 intptr_t _SYSCALL_##__name(vcpu_t _Nonnull vp, const struct args##__name* _Nonnull pa)
 
+#define SYSCALL_7(__name, __p1, __p2, __p3, __p4, __p5, __p6, __p7) \
+struct args##__name { \
+    syscall_args_t  h; \
+    __p1; \
+    __p2; \
+    __p3; \
+    __p4; \
+    __p5; \
+    __p6; \
+    __p7; \
+}; \
+intptr_t _SYSCALL_##__name(vcpu_t _Nonnull vp, const struct args##__name* _Nonnull pa)
+
 
 #endif /* _SYSCALLDECLS_H_ */

@@ -9,6 +9,7 @@
 #include <_cmndef.h>
 #include <stdbool.h>
 #include <kpi/proc_spawn.h>
+#include <serena/types.h>
 
 __CPP_BEGIN
 
@@ -98,7 +99,15 @@ extern int proc_spawn_actions_setrootdir(proc_spawn_actions_t* _Nonnull actions,
 
 
 
-extern int proc_spawn(const char* _Nonnull path, const char* _Nullable argv[], const char* _Nullable envp[], const proc_spawnattr_t* _Nonnull attr, const proc_spawn_actions_t* _Nullable actions, proc_spawnres_t* _Nullable result);
+// Creates a new child process which executes the executable file at 'path'.
+// A relative 'path' starts at the directory 'wd', which is a directory that is
+// open in the parent (this) process. If 'wd' is NULL then it starts at the
+// current working directory of the child process. 'wd' only applies to 'path':
+// it does not change the current working directory of the child process and it
+// has no effect on the paths of the spawn actions. Use
+// proc_spawn_actions_setcwd() to change the current working directory of the
+// child process.
+extern int proc_spawn(dir_t _Nullable wd, const char* _Nonnull path, const char* _Nullable argv[], const char* _Nullable envp[], const proc_spawnattr_t* _Nonnull attr, const proc_spawn_actions_t* _Nullable actions, proc_spawnres_t* _Nullable result);
 
 __CPP_END
 

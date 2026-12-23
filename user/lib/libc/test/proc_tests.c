@@ -3,13 +3,22 @@
 // Copyright (c) 2025 Dietmar Planitzer
 //
 
+#include <errno.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
 #include <ext/nanotime.h>
+#include <kpi/syslimits.h>
+#include <serena/_syscall.h>
 #include <serena/clock.h>
+#include <serena/dir.h>
+#include <serena/fd.h>
+#include <serena/file.h>
+#include <serena/proc_spawn.h>
+#include <serena/proc_wait.h>
 #include <serena/process.h>
+#include <serena/signal.h>
 #include <serena/vcpu.h>
 #include <serena/vcpu_acquire.h>
 #include "asserts.h"
@@ -86,5 +95,160 @@ void proc_exec_test(int argc, char *argv[])
     argv2[1] = "list";
     argv2[2] = NULL;
 
-    assert_ok(proc_exec(argv2[0], argv2, NULL));
+    assert_ok(proc_exec(NULL, argv2[0], argv2, NULL));
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// proc_wd_test
+
+#define CTEST_DIR   "/Users/admin"
+#define SCRIPT_NAME "ctest_wd_script"
+
+static void require_args(int expected, int argc)
+{
+    if (argc != expected) {
+        puts("This test is executed by proc_wd. Run 'ctest proc_wd' instead");
+        exit(1);
+    }
+}
+
+// Runs in the processes that proc_wd_test() creates. argv[2] is the expected
+// current working directory
+void proc_wd_child_test(int argc, char *argv[])
+{
+    char cwd[PATH_MAX];
+
+    require_args(3, argc);
+    assert_ok(proc_cwd(cwd, sizeof(cwd)));
+    printf("cwd: '%s', expected: '%s'\n", cwd, argv[2]);
+    assert_int_eq(0, strcmp(cwd, argv[2]));
+}
+
+// Runs as the interpreter of the script that proc_wd_test() creates. The
+// interpreter has to be able to open the script with the path in argv[2]
+void proc_wd_script_test(int argc, char *argv[])
+{
+    require_args(4, argc);
+    printf("script: '%s'\n", argv[2]);
+    assert_int_eq(0, strcmp(argv[2], "/tmp/" SCRIPT_NAME));
+    assert_int_eq(0, strcmp(argv[3], "arg"));
+
+    FILE* fp = fopen(argv[2], "r");
+    assert_not_null(fp);
+    fclose(fp);
+}
+
+static void create_script(void)
+{
+    FILE* fp = fopen("/tmp/" SCRIPT_NAME, "w");
+
+    assert_not_null(fp);
+    assert_true(fputs("#!" CTEST_DIR "/ctest proc_wd_script\n", fp) >= 0);
+    assert_ok(fclose(fp));
+    assert_ok(fs_setperms(NULL, "/tmp/" SCRIPT_NAME, fs_perms_from_octal(0755)));
+}
+
+static void wait_for_child(pid_t pid)
+{
+    proc_waitres_t ps;
+
+    assert_ok(proc_wait(WAIT_FOR_TERMINATED, WAIT_PID, pid, 0, &ps));
+    assert_int_eq(WAIT_REASON_EXITED, ps.reason);
+    assert_int_eq(0, ps.u.status);
+}
+
+void proc_wd_test(int argc, char *argv[])
+{
+    proc_spawnattr_t attr;
+    proc_spawn_actions_t actions;
+    proc_spawnres_t res;
+    const char* argv2[4];
+
+    argv2[0] = "ctest";
+    argv2[1] = "proc_wd_child";
+    argv2[2] = "/tmp";
+    argv2[3] = NULL;
+
+    // Move to a directory that doesn't contain ctest
+    dir_t wd = fs_open_directory(NULL, CTEST_DIR);
+    assert_not_null(wd);
+    assert_ok(proc_setcwd("/tmp"));
+    assert_ok(proc_spawnattr_init(&attr));
+
+    // Enable SIG_CHILD reception. proc_wait() relies on it to learn that a child
+    // has terminated
+    assert_ok(sig_route(SIG_ROUTE_ADD, SIG_CHILD, SIG_TARGET_VCPU, vcpu_id(vcpu_self())));
+
+
+    // Not found without the working directory override
+    errno = 0;
+    assert_int_eq(-1, proc_spawn(NULL, "ctest", argv2, NULL, &attr, NULL, &res));
+    assert_int_eq(ENOENT, errno);
+    assert_int_eq(SPAWN_PHASE_EXEC, res.err_phase);
+
+    errno = 0;
+    assert_int_eq(-1, proc_exec(NULL, "ctest", argv2, NULL));
+    assert_int_eq(ENOENT, errno);
+
+
+    // Found with it. The child still inherits our current working directory
+    assert_ok(proc_spawn(wd, "ctest", argv2, NULL, &attr, NULL, &res));
+    wait_for_child(res.pid);
+
+
+    // A spawn action changes the current working directory of the child but not
+    // where the executable is looked up
+    argv2[2] = "/System";
+    assert_ok(proc_spawn_actions_init(&actions));
+    assert_ok(proc_spawn_actions_share_stdio(&actions));
+    assert_ok(proc_spawn_actions_setcwd(&actions, "/System"));
+    assert_ok(proc_spawn(wd, "ctest", argv2, NULL, &attr, &actions, &res));
+    wait_for_child(res.pid);
+    assert_ok(proc_spawn_actions_destroy(&actions));
+
+
+    // The interpreter of a script gets the absolute path of the script
+    const char* argv3[3];
+    argv3[0] = SCRIPT_NAME;
+    argv3[1] = "arg";
+    argv3[2] = NULL;
+
+    create_script();
+    dir_t tmpDir = fs_open_directory(NULL, "/tmp");
+    assert_not_null(tmpDir);
+    assert_ok(proc_setcwd("/System"));
+    assert_ok(proc_spawn(tmpDir, SCRIPT_NAME, argv3, NULL, &attr, NULL, &res));
+    wait_for_child(res.pid);
+    assert_ok(proc_setcwd("/tmp"));
+    assert_ok(dir_close(tmpDir));
+    assert_ok(fs_remove(NULL, "/tmp/" SCRIPT_NAME));
+
+
+    // Bad working directories
+    const int fd = fs_open(wd, "ctest", O_RDONLY);
+    assert_int_ge(0, fd);
+    errno = 0;
+    assert_int_eq(-1, (int)_syscall(SC_proc_spawn, fd, "ctest", argv2, NULL, &attr, NULL, &res));
+    assert_int_eq(ENOTDIR, errno);
+    errno = 0;
+    assert_int_eq(-1, (int)_syscall(SC_proc_exec, fd, "ctest", argv2, NULL));
+    assert_int_eq(ENOTDIR, errno);
+    assert_ok(fd_close(fd));
+
+    errno = 0;
+    assert_int_eq(-1, (int)_syscall(SC_proc_spawn, fd, "ctest", argv2, NULL, &attr, NULL, &res));
+    assert_int_eq(EBADF, errno);
+    errno = 0;
+    assert_int_eq(-1, (int)_syscall(SC_proc_exec, fd, "ctest", argv2, NULL));
+    assert_int_eq(EBADF, errno);
+
+    assert_ok(proc_spawnattr_destroy(&attr));
+    assert_ok(sig_route(SIG_ROUTE_DEL, SIG_CHILD, SIG_TARGET_VCPU, vcpu_id(vcpu_self())));
+
+
+    // Replaces this process. The new image prints the final "ok"
+    argv2[2] = "/tmp";
+    proc_exec(wd, "ctest", argv2, NULL);
+    assert_true(false);
 }

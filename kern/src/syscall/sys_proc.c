@@ -4,6 +4,7 @@
 //
 
 #include "syscalldecls.h"
+#include <filesystem/Inode.h>
 #include <kpi/process.h>
 #include <process/ProcessManager.h>
 
@@ -13,10 +14,11 @@ SYSCALL_0(proc_self)
     return Process_GetId(vp->proc);
 }
 
-SYSCALL_6(proc_spawn, const char* _Nonnull path, const char* _Nullable * _Nullable argv, const char* _Nullable * _Nullable envp, const proc_spawnattr_t* _Nonnull attr, const proc_spawn_actions_t* _Nullable actions, proc_spawnres_t* _Nullable sres)
+SYSCALL_7(proc_spawn, int wd, const char* _Nonnull path, const char* _Nullable * _Nullable argv, const char* _Nullable * _Nullable envp, const proc_spawnattr_t* _Nonnull attr, const proc_spawn_actions_t* _Nullable actions, proc_spawnres_t* _Nullable sres)
 {
     decl_try_err();
     ProcessRef cp = NULL;
+    InodeRef wdir = NULL;
     proc_spawnattr_t attr;
     size_t failedActionIndex = 0;
     int err_phase = SPAWN_PHASE_CREATE;
@@ -34,6 +36,10 @@ SYSCALL_6(proc_spawn, const char* _Nonnull path, const char* _Nullable * _Nullab
     // Copy the spawn attributes once for the same reason
     attr = *pAttr;
 
+    // 'wd' is a descriptor of the calling process. The new process doesn't have
+    // it and thus we have to look it up on its behalf
+    try(Process_AcquireWorkingDirectory(vp->proc, pa->wd, &wdir));
+
 
     err = Process_CreateUserChild(vp->proc, &attr, NULL, &cp);
     if (err == EOK) {
@@ -44,7 +50,7 @@ SYSCALL_6(proc_spawn, const char* _Nonnull path, const char* _Nullable * _Nullab
 
         if (err == EOK) {
             err_phase = SPAWN_PHASE_EXEC;
-            err = Process_Exec(cp, path, pa->argv, pa->envp);
+            err = Process_Exec(cp, wdir, path, pa->argv, pa->envp);
 
             if (err == EOK) {
                 // Register the new process with the process manager. This assigns a
@@ -77,6 +83,8 @@ SYSCALL_6(proc_spawn, const char* _Nonnull path, const char* _Nullable * _Nullab
     Process_Release(cp);
 
 catch:
+    Inode_Relinquish(wdir);
+
     if (pa->sres) {
         if (err == EOK) {
             pa->sres->pid = cpid;
@@ -88,9 +96,18 @@ catch:
     return err;
 }
 
-SYSCALL_3(proc_exec, const char* _Nonnull path, const char* _Nullable * _Nullable argv, const char* _Nullable * _Nullable envp)
+SYSCALL_4(proc_exec, int wd, const char* _Nonnull path, const char* _Nullable * _Nullable argv, const char* _Nullable * _Nullable envp)
 {
-    return Process_Exec(vp->proc, pa->path, pa->argv, pa->envp);
+    decl_try_err();
+    InodeRef wdir = NULL;
+
+    // Note that the system call arguments are gone once the exec has succeeded
+    // because they are stored in the old address space
+    if ((err = Process_AcquireWorkingDirectory(vp->proc, pa->wd, &wdir)) == EOK) {
+        err = Process_Exec(vp->proc, wdir, pa->path, pa->argv, pa->envp);
+        Inode_Relinquish(wdir);
+    }
+    return err;
 }
 
 SYSCALL_1(proc_exit, int code)

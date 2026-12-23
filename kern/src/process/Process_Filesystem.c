@@ -29,28 +29,37 @@ gid_t Process_GetGroupId(ProcessRef _Nonnull self)
     return gid;
 }
 
-errno_t Process_CaptureFSOperationState(ProcessRef _Nonnull self, int wd, FSOperationRef _Nonnull fsop)
+errno_t Process_AcquireWorkingDirectory(ProcessRef _Nonnull self, int wd, InodeRef _Nullable * _Nonnull pOutDir)
 {
     decl_try_err();
     HandlerRef hnd = NULL;
-    InodeRef wdir = NULL;
 
-    // Look up the working directory override first since 'fs_mtx' is a leaf lock.
-    // Our reference to the handler keeps its inode alive.
-    if (wd != FD_CWD) {
-        try(HandlerTable_CopyHandler(&self->HandlerTable, wd, &hnd));
+    *pOutDir = NULL;
 
-        // Only an InodeHandler is of type FD_TYPE_INODE
-        if (Handler_GetType(hnd) != FD_TYPE_INODE) {
-            throw(ENOTDIR);
-        }
-
-        wdir = InodeHandler_GetInode(hnd);
-        if (!Inode_IsDirectory(wdir)) {
-            throw(ENOTDIR);
-        }
+    if (wd == FD_CWD) {
+        return EOK;
     }
 
+    err = HandlerTable_CopyHandler(&self->HandlerTable, wd, &hnd);
+    if (err != EOK) {
+        return err;
+    }
+
+    // Only an InodeHandler is of type FD_TYPE_INODE
+    if (Handler_GetType(hnd) == FD_TYPE_INODE && Inode_IsDirectory(InodeHandler_GetInode(hnd))) {
+        *pOutDir = Inode_Reacquire(InodeHandler_GetInode(hnd));
+    }
+    else {
+        err = ENOTDIR;
+    }
+    Object_Release(hnd);
+
+    return err;
+}
+
+errno_t Process_CaptureFSOperationStateWithDirectory(ProcessRef _Nonnull self, InodeRef _Nullable wdir, FSOperationRef _Nonnull fsop)
+{
+    decl_try_err();
 
     mtx_lock(&self->fs_mtx);
     if (self->fs_hierarchy) {
@@ -64,9 +73,20 @@ errno_t Process_CaptureFSOperationState(ProcessRef _Nonnull self, int wd, FSOper
     }
     mtx_unlock(&self->fs_mtx);
 
-catch:
-    // Releasing the last reference closes the handler. Do it without holding the lock
-    Object_Release(hnd);
+    return err;
+}
+
+errno_t Process_CaptureFSOperationState(ProcessRef _Nonnull self, int wd, FSOperationRef _Nonnull fsop)
+{
+    decl_try_err();
+    InodeRef wdir = NULL;
+
+    // Look up the working directory override first since 'fs_mtx' is a leaf lock
+    err = Process_AcquireWorkingDirectory(self, wd, &wdir);
+    if (err == EOK) {
+        err = Process_CaptureFSOperationStateWithDirectory(self, wdir, fsop);
+        Inode_Relinquish(wdir);
+    }
 
     return err;
 }

@@ -8,7 +8,7 @@
 
 #include <_noreturn.h>
 #include <kpi/process.h>
-#include <kpi/types.h>
+#include <serena/types.h>
 
 __CPP_BEGIN
 
@@ -55,7 +55,10 @@ extern int proc_vcpus(vcpuid_t* _Nonnull buf, size_t bufSize);
 
 // Replaces the currently executing process image with the executable image stored
 // at 'path'. All open I/O channels except channels 0, 1 and 2 are closed.
-extern int proc_exec(const char* _Nonnull path, const char* _Nullable argv[], const char* _Nullable envp[]);
+// A relative 'path' starts at the directory 'wd' or at the current working
+// directory of the process if 'wd' is NULL. The current working directory itself
+// does not change.
+extern int proc_exec(dir_t _Nullable wd, const char* _Nonnull path, const char* _Nullable argv[], const char* _Nullable envp[]);
 
 // Exits the current process. This call is different from exit() in the sense
 // that it does not invoke atexit() callbacks.

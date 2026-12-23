@@ -43,6 +43,7 @@ errno_t ldr_script_load(proc_img_t* _Nonnull self)
     char* p = self->prefix_buf;
     char* interp = NULL;
     char* interp_arg = NULL;
+    const char* script_path = NULL;
 
     if (self->prefix_length < 2 || p[0] != '#' || p[1] != '!') {
         return ENOEXEC;
@@ -104,7 +105,12 @@ errno_t ldr_script_load(proc_img_t* _Nonnull self)
         interp_arg = ib + interp_size;
     }
 
-    proc_img_replace_arg0(self, interp, interp_arg, self->orig_path);
+    err = proc_img_get_script_path(self, &script_path);
+    if (err != EOK) {
+        return err;
+    }
+
+    proc_img_replace_arg0(self, interp, interp_arg, script_path);
     err = proc_img_open_file(self, interp);
 
     return (err == EOK) ? ENOEXEC : err;

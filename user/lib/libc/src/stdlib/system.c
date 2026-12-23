@@ -49,7 +49,7 @@ static int __system(const char *string)
     sig_route(SIG_ROUTE_ADD, SIG_CHILD, SIG_TARGET_VCPU, vp_id);
 
 
-    r = proc_spawn(__shellPath, argv, NULL, &sa, NULL, &sres);
+    r = proc_spawn(NULL, __shellPath, argv, NULL, &sa, NULL, &sres);
     if (r == 0) {
         r = proc_wait(WAIT_FOR_TERMINATED, WAIT_PID, sres.pid, 0, &ps);
     }

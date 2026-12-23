@@ -8,6 +8,7 @@
 
 #include <kpi/attr.h>
 #include <kpi/process.h>
+#include <stdbool.h>
 #include <vm/AddressSpace.h>
 
 #define PROC_IMG_PREFIX_SIZE    127
@@ -20,6 +21,8 @@ typedef struct proc_img {
     const char* _Nullable * _Nonnull    orig_env;     // original environment (points to the copy in argv_buf)
 
     FSOperationRef _Nonnull             fsop;
+    bool                                has_wd_override;    // true if the working directory of 'fsop' is not the current working directory of the process
+    char* _Nullable                     script_path;        // Absolute script path. Only allocated if needed (see proc_img_get_script_path())
     HandlerRef _Nonnull               file;
     fs_attr_t                           file_attr;
     size_t                              prefix_length;  // true length of the file prefix (number of bytes actually read in)
@@ -41,16 +44,25 @@ typedef struct proc_img {
 } proc_img_t;
 
 
-extern errno_t proc_img_create(FSOperationRef _Nonnull fsop, const char* _Nonnull path, const char* _Nullable argv[], const char* _Nullable env[], proc_img_t* _Nullable * _Nonnull pOutImg);
+// 'hasWdOverride' should be true if the working directory of 'fsop' is not the
+// current working directory of the process that will execute the image.
+extern errno_t proc_img_create(FSOperationRef _Nonnull fsop, bool hasWdOverride, const char* _Nonnull path, const char* _Nullable argv[], const char* _Nullable env[], proc_img_t* _Nullable * _Nonnull pOutImg);
 extern void proc_img_destroy(proc_img_t* _Nullable pimg);
 
 // Replaces the current argv[0] entry with the given interpreter path, optional
 // interpreter argument and the original executable file path.
 // NOTE: the passed in string pointers have to point to either the interpreter
-// buffer contents or the original path that was passed to proc_img_create().
+// buffer contents or the path returned by proc_img_get_script_path().
 // They must not point into the prefix buffer because it is overwritten when the
 // next file is opened.
 extern errno_t proc_img_replace_arg0(proc_img_t* _Nonnull pimg, const char* _Nonnull interp, const char* _Nullable interp_arg, const char* _Nonnull script_path);
+
+// Returns the path that a script interpreter should use to open the current
+// executable file. This is the original path unless it is relative to a working
+// directory override. The interpreter doesn't know about the override and thus
+// gets an absolute path in this case. The path is valid until the image is
+// destroyed.
+extern errno_t proc_img_get_script_path(proc_img_t* _Nonnull pimg, const char* _Nullable * _Nonnull pOutPath);
 
 // Opens the executable file at 'path' and makes it the current file.
 extern errno_t proc_img_open_file(proc_img_t* _Nonnull pimg, const char* _Nonnull path);

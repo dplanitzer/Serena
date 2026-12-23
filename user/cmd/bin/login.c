@@ -92,7 +92,7 @@ static pid_t start_shell(const char* _Nonnull shellPath, const char* _Nonnull ho
         proc_spawnattr_setgid(&sa, 1000);   //XXX hardcoded for now
 
         // Spawn the shell
-        r = proc_spawn(shellPath, argv, (const char**)envp, &sa, NULL, &sres);
+        r = proc_spawn(NULL, shellPath, argv, (const char**)envp, &sa, NULL, &sres);
 
         const int saved_err = errno;
         proc_spawnattr_destroy(&sa);
