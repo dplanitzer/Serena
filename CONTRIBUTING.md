@@ -91,6 +91,7 @@ A test that passes prints `ok` at the end. There is no command that runs all of 
 
 - `console` and `hid` are interactive.
 - `excpt_crash` crashes on purpose.
+- `panic` crashes the kernel on purpose. Restart the emulator when you are done.
 - `mtx`, `sem`, `pipe2`, `proc_exit` and most of the `vcpu_` tests keep running and don't print `ok`. Restart the emulator when you are done.
 
 ### Running the other library tests

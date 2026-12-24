@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (c) 2026 Dietmar Planitzer
+//
+
+#ifndef Terminal_h
+#define Terminal_h
+
+#include <stdbool.h>
+#include <ext/nanotime.h>
+#include <kern/errno.h>
+#include <kobj/Object.h>
+#include <kpi/console.h>
+#include <kpi/types.h>
+
+
+// A terminal connects applications with the program that implements the terminal
+// user interface (the controller. E.g. consoled):
+//
+//  controller -> WriteInput()  -> [hot keys] -> input buffer  -> Read()  -> app
+//  controller <- ReadOutput()  <-               output buffer <- Write() <- app
+//
+// The kernel doesn't interpret the bytes that go through a terminal with one
+// exception: hot keys (see Terminal_WriteInput()). There is no line editing and
+// no echo.
+//
+// A terminal exists until its controller goes away. At this point the terminal
+// is hung up: applications can still read the pending input and receive an EOF
+// after that. Writes fail with EIO.
+final_class(Terminal, Object);
+
+
+extern errno_t Terminal_Create(int num, TerminalRef _Nullable * _Nonnull pOutSelf);
+
+// Returns the number that identifies the terminal.
+extern int Terminal_GetNumber(TerminalRef _Nonnull self);
+
+// Hangs up the terminal. Wakes everyone who is waiting for the terminal.
+extern void Terminal_Hangup(TerminalRef _Nonnull self);
+extern bool Terminal_IsHungUp(TerminalRef _Nonnull self);
+
+extern void Terminal_GetScreenSize(TerminalRef _Nonnull self, con_screen_t* _Nonnull scr);
+extern errno_t Terminal_SetScreenSize(TerminalRef _Nonnull self, const con_screen_t* _Nonnull scr);
+
+
+//
+// Application end
+//
+
+// Reads up to 'nBytesToRead' bytes of input. Blocks while no input is available
+// and returns as soon as some is available.
+extern errno_t Terminal_Read(TerminalRef _Nonnull self, void* _Nonnull buf, ssize_t nBytesToRead, bool allowBlocking, ssize_t* _Nonnull nOutBytesRead);
+
+// Writes 'nBytesToWrite' bytes of output. Blocks while the output buffer is
+// full. The data of a write is never mixed with the data of other writes. This
+// makes sure that an escape sequence stays intact.
+extern errno_t Terminal_Write(TerminalRef _Nonnull self, const void* _Nonnull buf, ssize_t nBytesToWrite, bool allowBlocking, ssize_t* _Nonnull nOutBytesWritten);
+
+// Returns the foreground process group and 0 if there is none.
+extern pid_t Terminal_GetForegroundGroup(TerminalRef _Nonnull self);
+
+// Makes 'pgrp' the foreground process group. The group must belong to the
+// session 'sid'. There is no foreground process group if 'pgrp' is 0.
+extern errno_t Terminal_SetForegroundGroup(TerminalRef _Nonnull self, pid_t pgrp, pid_t sid);
+
+
+//
+// Controller end
+//
+
+// Reads up to 'nBytesToRead' bytes of output. Blocks while no output is
+// available and until the absolute time 'deadline' has been reached at most.
+// Returns EAGAIN if no output is available and 'deadline' is 0 and ETIMEDOUT if
+// the deadline has been reached.
+extern errno_t Terminal_ReadOutput(TerminalRef _Nonnull self, void* _Nonnull buf, ssize_t nBytesToRead, const nanotime_t* _Nonnull deadline, ssize_t* _Nonnull nOutBytesRead);
+
+// Writes input (key presses, terminal reports). Never blocks: input that doesn't
+// fit in the input buffer is dropped. This way a hot key always gets through,
+// even if the application doesn't read its input.
+//
+// Hot keys, if there is a foreground process group:
+// Ctrl-C: drops all pending input and sends SIG_INTERRUPT to the group
+//
+// Hot keys are ordinary input if there is no foreground process group.
+extern void Terminal_WriteInput(TerminalRef _Nonnull self, const void* _Nonnull buf, ssize_t nBytesToWrite);
+
+#endif /* Terminal_h */

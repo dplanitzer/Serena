@@ -1,0 +1,377 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (c) 2026 Dietmar Planitzer
+//
+
+#include "Terminal.h"
+#include <hal/clock.h>
+#include <kern/cbuf.h>
+#include <kern/kernlib.h>
+#include <kern/signal.h>
+#include <kpi/process.h>
+#include <kpi/signal.h>
+#include <kpi/uid.h>
+#include <process/ProcessManager.h>
+#include <sched/cnd.h>
+#include <sched/mtx.h>
+
+// Must be powers of 2
+#define INPUT_BUFFER_SIZE   512
+#define OUTPUT_BUFFER_SIZE  2048
+
+#define DEFAULT_COLUMNS     80
+#define DEFAULT_ROWS        25
+
+#define HOT_KEY_INTERRUPT   3   /* Ctrl-C */
+
+#define ASCII_CAN           24  /* Cancels an incomplete escape sequence */
+
+
+final_class_ivars(Terminal, Object,
+    mtx_t           mtx;
+    cnd_t           inputCnd;       // Input is available
+    cnd_t           outputCnd;      // Output is available
+    cnd_t           writerCnd;      // Space is available in the output buffer or the active writer is done
+    cbuf_t          input;
+    cbuf_t          output;
+    int             num;            // Constant
+    pid_t           foregroundGroup;    // 0 -> none
+    con_screen_t    screen;
+    bool            isWriterActive; // Writes are serialized since a write drops 'mtx' while it waits for space
+    bool            isHungUp;
+);
+
+
+errno_t Terminal_Create(int num, TerminalRef _Nullable * _Nonnull pOutSelf)
+{
+    decl_try_err();
+    TerminalRef self;
+
+    try(Object_Create(class(Terminal), 0, (void**)&self));
+
+    mtx_init(&self->mtx);
+    cnd_init(&self->inputCnd);
+    cnd_init(&self->outputCnd);
+    cnd_init(&self->writerCnd);
+    self->num = num;
+    self->screen.columns = DEFAULT_COLUMNS;
+    self->screen.rows = DEFAULT_ROWS;
+    try(cbuf_init(&self->input, INPUT_BUFFER_SIZE));
+    try(cbuf_init(&self->output, OUTPUT_BUFFER_SIZE));
+
+    *pOutSelf = self;
+    return EOK;
+
+catch:
+    Object_Release(self);
+    *pOutSelf = NULL;
+    return err;
+}
+
+void Terminal_deinit(TerminalRef _Nonnull self)
+{
+    cbuf_deinit(&self->output);
+    cbuf_deinit(&self->input);
+    cnd_deinit(&self->writerCnd);
+    cnd_deinit(&self->outputCnd);
+    cnd_deinit(&self->inputCnd);
+    mtx_deinit(&self->mtx);
+}
+
+int Terminal_GetNumber(TerminalRef _Nonnull self)
+{
+    return self->num;
+}
+
+void Terminal_Hangup(TerminalRef _Nonnull self)
+{
+    mtx_lock(&self->mtx);
+    self->isHungUp = true;
+    cnd_broadcast(&self->inputCnd);
+    cnd_broadcast(&self->outputCnd);
+    cnd_broadcast(&self->writerCnd);
+    mtx_unlock(&self->mtx);
+}
+
+bool Terminal_IsHungUp(TerminalRef _Nonnull self)
+{
+    mtx_lock(&self->mtx);
+    const bool r = self->isHungUp;
+    mtx_unlock(&self->mtx);
+
+    return r;
+}
+
+void Terminal_GetScreenSize(TerminalRef _Nonnull self, con_screen_t* _Nonnull scr)
+{
+    mtx_lock(&self->mtx);
+    *scr = self->screen;
+    mtx_unlock(&self->mtx);
+}
+
+errno_t Terminal_SetScreenSize(TerminalRef _Nonnull self, const con_screen_t* _Nonnull scr)
+{
+    const con_screen_t new_scr = *scr;
+
+    if (new_scr.columns <= 0 || new_scr.rows <= 0) {
+        return EINVAL;
+    }
+
+    mtx_lock(&self->mtx);
+    self->screen = new_scr;
+    mtx_unlock(&self->mtx);
+
+    return EOK;
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// MARK: -
+// MARK: Application End
+
+errno_t Terminal_Read(TerminalRef _Nonnull self, void* _Nonnull buf, ssize_t nBytesToRead, bool allowBlocking, ssize_t* _Nonnull nOutBytesRead)
+{
+    decl_try_err();
+    ssize_t nBytesRead = 0;
+
+    if (nBytesToRead > 0) {
+        mtx_lock(&self->mtx);
+
+        for (;;) {
+            nBytesRead = (ssize_t)cbuf_gets(&self->input, buf, nBytesToRead);
+            if (nBytesRead > 0 || self->isHungUp) {
+                break;
+            }
+
+            if (!allowBlocking) {
+                err = EAGAIN;
+                break;
+            }
+
+            if ((err = cnd_wait_abortable(&self->inputCnd, &self->mtx)) != EOK) {
+                break;
+            }
+        }
+
+        mtx_unlock(&self->mtx);
+    }
+
+    *nOutBytesRead = nBytesRead;
+    return err;
+}
+
+errno_t Terminal_Write(TerminalRef _Nonnull self, const void* _Nonnull buf, ssize_t nBytesToWrite, bool allowBlocking, ssize_t* _Nonnull nOutBytesWritten)
+{
+    decl_try_err();
+    ssize_t nBytesWritten = 0;
+    bool amWriter = false;
+
+    if (nBytesToWrite > 0) {
+        mtx_lock(&self->mtx);
+
+        for (;;) {
+            if (self->isHungUp) {
+                err = EIO;
+                break;
+            }
+
+            // Wait for our turn before we write the first byte
+            if (!amWriter && !self->isWriterActive) {
+                self->isWriterActive = true;
+                amWriter = true;
+            }
+
+            if (amWriter) {
+                const size_t nChunkSize = cbuf_puts(&self->output, &((const char*)buf)[nBytesWritten], nBytesToWrite - nBytesWritten);
+
+                if (nChunkSize > 0) {
+                    nBytesWritten += nChunkSize;
+                    cnd_broadcast(&self->outputCnd);
+
+                    if (nBytesWritten == nBytesToWrite) {
+                        break;
+                    }
+                }
+            }
+
+            if (!allowBlocking) {
+                err = EAGAIN;
+                break;
+            }
+
+            if ((err = cnd_wait_abortable(&self->writerCnd, &self->mtx)) != EOK) {
+                break;
+            }
+        }
+
+        if (amWriter) {
+            self->isWriterActive = false;
+            // Broadcast: a single woken waiter could be aborted and leave the
+            // others waiting
+            cnd_broadcast(&self->writerCnd);
+        }
+        mtx_unlock(&self->mtx);
+    }
+
+    *nOutBytesWritten = nBytesWritten;
+    return (nBytesWritten > 0) ? EOK : err;
+}
+
+pid_t Terminal_GetForegroundGroup(TerminalRef _Nonnull self)
+{
+    mtx_lock(&self->mtx);
+    const pid_t pgrp = self->foregroundGroup;
+    mtx_unlock(&self->mtx);
+
+    return pgrp;
+}
+
+errno_t Terminal_SetForegroundGroup(TerminalRef _Nonnull self, pid_t pgrp, pid_t sid)
+{
+    decl_try_err();
+
+    if (pgrp < 0) {
+        return EINVAL;
+    }
+    if (pgrp > 0) {
+        err = ProcessManager_ValidateProcessGroup(gProcessManager, pgrp, sid);
+    }
+
+    if (err == EOK) {
+        mtx_lock(&self->mtx);
+        self->foregroundGroup = pgrp;
+        mtx_unlock(&self->mtx);
+    }
+
+    return err;
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// MARK: -
+// MARK: Controller End
+
+errno_t Terminal_ReadOutput(TerminalRef _Nonnull self, void* _Nonnull buf, ssize_t nBytesToRead, const nanotime_t* _Nonnull deadline, ssize_t* _Nonnull nOutBytesRead)
+{
+    decl_try_err();
+    const nanotime_t dl = *deadline;
+    ssize_t nBytesRead = 0;
+    nanotime_t now;
+
+    if (nBytesToRead > 0) {
+        mtx_lock(&self->mtx);
+
+        for (;;) {
+            nBytesRead = (ssize_t)cbuf_gets(&self->output, buf, nBytesToRead);
+            if (nBytesRead > 0) {
+                cnd_broadcast(&self->writerCnd);
+                break;
+            }
+
+            clock_gettime(g_mono_clock, &now);
+            if (nanotime_ge(&now, &dl)) {
+                err = (nanotime_isset(&dl)) ? ETIMEDOUT : EAGAIN;
+                break;
+            }
+
+            err = cnd_timedwait_abortable(&self->outputCnd, &self->mtx, &dl);
+            if (err != EOK && err != ETIMEDOUT) {
+                break;
+            }
+            // Output may have arrived at the same time as the timeout. Check
+            // the buffer one more time
+            err = EOK;
+        }
+
+        mtx_unlock(&self->mtx);
+    }
+
+    *nOutBytesRead = nBytesRead;
+    return err;
+}
+
+static errno_t _interrupt_group(pid_t pgrp)
+{
+    sig_dispatch_t dp;
+
+    // Send the signal on behalf of kerneld so that it reaches the group no
+    // matter which user it runs as
+    dp.sndr.pid = PID_KERNELD;
+    dp.sndr.uid = UID_ROOT;
+    dp.rcvr.target = SIG_TARGET_PROC_GROUP;
+    dp.rcvr.id = pgrp;
+    dp.rcvr.vid = 0;
+    dp.signo = SIG_INTERRUPT;
+
+    return ProcessManager_SendSignal(gProcessManager, &dp);
+}
+
+// Throws away the output that the controller hasn't read yet. Otherwise the user
+// would have to wait until all of it has been drawn. This may cut an escape
+// sequence in half and thus we tell the controller to cancel it. Does not wake up
+// blocked writers.
+static void _discard_output(TerminalRef _Nonnull _Locked self)
+{
+    cbuf_clear(&self->output);
+    cbuf_put(&self->output, ASCII_CAN);
+    cnd_broadcast(&self->outputCnd);
+}
+
+// Adds all of 'buf' to the input buffer or nothing at all. This way a key that
+// produces an escape sequence is never cut in half.
+static void _put_input(TerminalRef _Nonnull _Locked self, const char* _Nonnull buf, size_t nbytes)
+{
+    if (nbytes > 0 && cbuf_writable(&self->input) >= nbytes) {
+        cbuf_puts(&self->input, buf, nbytes);
+        cnd_broadcast_with_boost(&self->inputCnd, VCPU_PRI_HIGHEST);
+    }
+}
+
+void Terminal_WriteInput(TerminalRef _Nonnull self, const void* _Nonnull buf, ssize_t nBytesToWrite)
+{
+    const char* p = buf;
+    ssize_t start = 0;
+
+    mtx_lock(&self->mtx);
+
+    for (ssize_t i = 0; i < nBytesToWrite; i++) {
+        const pid_t pgrp = self->foregroundGroup;
+
+        if (p[i] != HOT_KEY_INTERRUPT || pgrp == 0) {
+            continue;
+        }
+
+        // Discard the output before we send the signal. Someone who reacts to the
+        // termination of the group (e.g. the shell) may write to the terminal as
+        // soon as the signal has been sent and this output must not get lost
+        _discard_output(self);
+
+        // Don't hold our lock while sending the signal. The receivers may be
+        // about to close the terminal. Blocked writers wake up after the signal
+        // so that they don't fill up the output buffer again
+        mtx_unlock(&self->mtx);
+        const errno_t err = _interrupt_group(pgrp);
+        mtx_lock(&self->mtx);
+        cnd_broadcast(&self->writerCnd);
+
+        if (err == ESRCH) {
+            // The group is gone, which makes the hot key ordinary input
+            if (self->foregroundGroup == pgrp) {
+                self->foregroundGroup = 0;
+            }
+        }
+        else {
+            cbuf_clear(&self->input);
+            start = i + 1;
+        }
+    }
+
+    _put_input(self, &p[start], nBytesToWrite - start);
+
+    mtx_unlock(&self->mtx);
+}
+
+
+class_func_defs(Terminal, Object,
+override_func_def(deinit, Terminal, Object)
+);

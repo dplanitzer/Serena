@@ -37,6 +37,7 @@ extern void excpt_crash_test(int argc, char *argv[]);
 extern void excpt_handler_test(int argc, char *argv[]);
 extern void excpt_return_test(int argc, char *argv[]);
 extern void excpt_raise_test(int argc, char *argv[]);
+extern void panic_test(int argc, char *argv[]);
 
 // float32
 extern void float32_test(int argc, char *argv[]);
@@ -48,6 +49,7 @@ extern void float64_test(int argc, char *argv[]);
 extern void overwrite_file_test(int argc, char *argv[]);
 
 // hid
+extern void hid_last_test(int argc, char *argv[]);
 extern void hid_test(int argc, char *argv[]);
 
 // int32
@@ -137,6 +139,9 @@ extern void strtol_test(int argc, char *argv[]);
 extern void synch_test(int argc, char *argv[]);
 
 // time
+extern void term_child_test(int argc, char *argv[]);
+extern void term_int_test(int argc, char *argv[]);
+extern void term_test(int argc, char *argv[]);
 extern void time_test(int argc, char *argv[]);
 
 // tgmath
@@ -199,6 +204,7 @@ static const test_t gTests[] = {
     {"float64", float64_test, false},
 
     {"hid", hid_test, false},
+    {"hid_last", hid_last_test, false},
 
     {"int32", int32_test, false},
 
@@ -218,6 +224,8 @@ static const test_t gTests[] = {
     {"mtx", mtx_test, true},
 
     {"nanotime", nanotime_test, false},
+
+    {"panic", panic_test, false},     // halts the machine
 
     {"pipe", pipe_test, false},
     {"pipe2", pipe2_test, true},
@@ -262,6 +270,9 @@ static const test_t gTests[] = {
 
     {"synch", synch_test, false},
 
+    {"term", term_test, false},
+    {"term_child", term_child_test, true},
+    {"term_int", term_int_test, false},
     {"time", time_test, false},
 
     {"tgmath", tgmath_test, false},

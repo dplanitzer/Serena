@@ -97,11 +97,9 @@ static sprite_channel_t* _Nullable _sprite_channel_for_id(pid_t pid, int id)
     if (id >= 0 && id < SPRITE_COUNT) {
         sprite_channel_t* p = &g_sprite[id];
 
-        //XXX owner check disabled for now since the console is still in the kernel.
-        //XXX enable the check once the console has been moved to user space 
-        //if (p->ownerPid == pid) {
+        if (p->ownerPid == pid) {
             return p;
-        //}
+        }
     }
 
     return NULL;
@@ -184,16 +182,19 @@ errno_t gdcReleaseSprites(pid_t pid, const int* _Nullable spriteIds, size_t coun
         }
     }
     else {
-        for (size_t i = 0; i < SPRITE_COUNT; i++) {
-            sprite_channel_t* scp = _sprite_channel_for_id(pid, i);
-
-            if (scp) {
-                _release_sprite(scp);
-            }
-        }
+        gdcReleaseSpritesOwnedBy(pid);
     }
 
     return EOK;
+}
+
+void gdcReleaseSpritesOwnedBy(pid_t pid)
+{
+    for (int i = 0; i < SPRITE_COUNT; i++) {
+        if (g_sprite[i].ownerPid == pid) {
+            _release_sprite(&g_sprite[i]);
+        }
+    }
 }
 
 errno_t _gdcBindSpriteImage(pid_t pid, int spriteId, image_t* _Nullable img)

@@ -6,17 +6,13 @@
 #ifndef ConsolePriv_h
 #define ConsolePriv_h
 
-#include "Console.h"
-#include <kdispatch/kdispatch.h>
+#include <stdint.h>
 #include <ext/__utf8.h>
-#include <kern/cbuf.h>
-#include <kpi/gd_core.h>
-#include <sched/cnd.h>
-#include <sched/mtx.h>
+#include <gd/gd.h>
+#include "Console.h"
 #include "Color.h"
 #include "Font.h"
 #include "Geometry.h"
-#include "KeyMap.h"
 #include "TabStops.h"
 #include "vtparser.h"
 
@@ -143,54 +139,31 @@ typedef struct SavedState {
 } SavedState;
 
 
-typedef struct CursorTimer {
-    struct kdispatch_item   item;
-    ConsoleRef _Nonnull     console;
-    nanotime_t              blinkInterval;
-} CursorTimer;
-
-
 // Printed in place of an invalid UTF-8 byte sequence
 #define UNICODE_REPLACEMENT_CHAR    0xfffd
 
 
-// Big enough to hold the result of a key mapping and the longest possible
-// terminal report message.
-#define MAX_MESSAGE_LENGTH kKeyMap_MaxByteSequenceLength
-
-// Takes care of mapping a USB key scan code to a character or character sequence.
-// We may leave partial character sequences in the buffer if a Console_Read() didn't
-// read all bytes of a sequence. The next Console_Read() will first receive the
-// remaining buffered bytes before it receives bytes from new events.
-typedef struct CharBuffer {
-    char    buffer[MAX_MESSAGE_LENGTH]; // Holds a full or partial byte sequence produced by a key down event
-    int8_t  count;                      // Number of bytes stored in the buffer
-    int8_t  index;                      // Index of first byte in the buffer where a partial byte sequence begins
-} CharBuffer;
+// Big enough to hold the longest possible terminal report message and the
+// trailing NUL.
+#define MAX_MESSAGE_LENGTH 32
 
 
-// The console object.
-final_class_ivars(Console, Object,
-    mtx_t                       mtx;
-    cnd_t                       readerCnd;  // Signaled when the active reader is done (see isReaderActive)
-    kdispatch_t _Nonnull        dq;
-
+// The console object. It is only used by the vcpu that draws the output and thus
+// it doesn't need a lock.
+struct Console {
     vtparser_t                  vtparser;
     __utf8_state_t              utf8;       // UTF-8 decoder state of the output stream
 
-    IOHIDManagerRef _Nonnull    hid;
-    const KeyMap* _Nonnull      keyMap;
-    CharBuffer                  chb;
-    cbuf_t                      reportsQueue;
+    int                         term_fd;    // Controller end of the terminal. Not owned by the console
 
-    AGADriverRef _Nonnull       drv;
-    gd_cmdbuf_desc_t            cmdbuf;
+    gd_device_t _Nullable       dev;
+    gd_cmdbuf_t _Nullable       cmdbuf;
+    gd_image_t _Nullable        framebuffer;
     gd_image_data_t             pixels;
     int                         pixelsWidth;
     int                         pixelsHeight;
-    int                         textCursorBufferId;
-    int                         textCursorSpriteId;
-    CursorTimer                 textCursorTimer;
+    gd_image_t _Nullable        textCursorImage;
+    gd_sprite_t _Nullable       textCursorSprite;
     
     Color                       backgroundColor;
     Color                       foregroundColor;
@@ -213,69 +186,55 @@ final_class_ivars(Console, Object,
         unsigned int    isTextCursorBlinkerEnabled:1;   // true if the text cursor should blink. Visibility is a separate state
         unsigned int    isTextCursorVisible:1;          // global text cursor visibility switch
         unsigned int    isTextCursorOn:1;               // true if text cursor blinking mode is/was enabled and the cursor is currently turned on
-        unsigned int    isTextCursorBlinkerActive:1;    // true if the text cursor blink timer is armed. It stays armed until Console_DeinitVideo()
-        unsigned int    isTextCursorBlinkSkip:1;        // true if the next blink timer tick should not toggle the cursor because a write happened
-
-        unsigned int    isReaderActive:1;       // true while a Console_Read() is in progress. Readers are serialized since a read drops 'mtx' while it waits for input
-
-        unsigned int    hasCommandBuffer:1;     // graphics driver resources acquired by Console_InitVideo()
-        unsigned int    hasFramebufferMapping:1;
-        unsigned int    hasTextCursorSprite:1;
-        unsigned int    hasTextCursorImage:1;
     }                           flags;
-);
+};
 
 
 
-extern errno_t Console_InitVideo(ConsoleRef _Nonnull self);
+// Returns 0 on success and -1 with errno set on failure.
+extern int Console_InitVideo(ConsoleRef _Nonnull self);
 extern void Console_DeinitVideo(ConsoleRef _Nonnull self);
 
-extern void Console_SetForegroundColor_Locked(ConsoleRef _Nonnull self, Color color);
-extern void Console_SetBackgroundColor_Locked(ConsoleRef _Nonnull self, Color color);
+extern void Console_SetForegroundColor(ConsoleRef _Nonnull self, Color color);
+extern void Console_SetBackgroundColor(ConsoleRef _Nonnull self, Color color);
 
-#define Console_SetDefaultForegroundColor_Locked(__self) \
-    Console_SetForegroundColor_Locked(__self, Color_MakeIndex(2)); /* Green */
+#define Console_SetDefaultForegroundColor(__self) \
+    Console_SetForegroundColor(__self, Color_MakeIndex(2)); /* Green */
 
-#define Console_SetDefaultBackgroundColor_Locked(__self) \
-    Console_SetBackgroundColor_Locked(__self, Color_MakeIndex(0)); /* Black */
+#define Console_SetDefaultBackgroundColor(__self) \
+    Console_SetBackgroundColor(__self, Color_MakeIndex(0)); /* Black */
 
-extern void Console_UpdateCursorVisuals_Locked(ConsoleRef _Nonnull self);
+extern void Console_UpdateCursorVisuals(ConsoleRef _Nonnull self);
 
-extern void Console_DrawChar_Locked(ConsoleRef _Nonnull self, uint32_t ch, int x, int y);
-extern void Console_CopyRect_Locked(ConsoleRef _Nonnull self, Rect srcRect, Point dstLoc);
-extern void Console_FillRect_Locked(ConsoleRef _Nonnull self, Rect rect, char ch);
-
-
-extern errno_t Console_ResetState_Locked(ConsoleRef _Nonnull self);
-extern void Console_ResetCharacterAttributes_Locked(ConsoleRef _Nonnull self);
-
-extern void Console_ClearScreen_Locked(ConsoleRef _Nonnull self, ClearScreenMode mode);
-extern void Console_ClearLine_Locked(ConsoleRef _Nonnull self, int y, ClearLineMode mode);
-extern void Console_SaveCursorState_Locked(ConsoleRef _Nonnull self);
-extern void Console_RestoreCursorState_Locked(ConsoleRef _Nonnull self);
-extern void Console_MoveCursorTo_Locked(ConsoleRef _Nonnull self, int x, int y);
-extern void Console_MoveCursor_Locked(ConsoleRef _Nonnull self, CursorMovement mode, int dx, int dy);
-extern void Console_SetCompatibilityMode_Locked(ConsoleRef _Nonnull self, CompatibilityMode mode);
-extern void Console_VT52_ParseByte_Locked(ConsoleRef _Nonnull self, vt52parse_action_t action, unsigned char b);
-extern void Console_VT100_ParseByte_Locked(ConsoleRef _Nonnull self, vt500parse_action_t action, unsigned char b);
-
-extern void Console_PostReport_Locked(ConsoleRef _Nonnull self, const char* msg);
-
-extern void Console_PrintChar_Locked(ConsoleRef _Nonnull self, uint32_t ch);
-extern void Console_Execute_BEL_Locked(ConsoleRef _Nonnull self);
-extern void Console_Execute_HT_Locked(ConsoleRef _Nonnull self);
-extern void Console_Execute_LF_Locked(ConsoleRef _Nonnull self);
-extern void Console_Execute_BS_Locked(ConsoleRef _Nonnull self);
-extern void Console_Execute_DEL_Locked(ConsoleRef _Nonnull self);
-extern void Console_Execute_DCH_Locked(ConsoleRef _Nonnull self, int nChars);
-extern void Console_Execute_IL_Locked(ConsoleRef _Nonnull self, int nLines);
-extern void Console_Execute_DL_Locked(ConsoleRef _Nonnull self, int nLines);
+extern void Console_DrawChar(ConsoleRef _Nonnull self, uint32_t ch, int x, int y);
+extern void Console_CopyRect(ConsoleRef _Nonnull self, Rect srcRect, Point dstLoc);
+extern void Console_FillRect(ConsoleRef _Nonnull self, Rect rect, char ch);
 
 
-//
-// Keymaps
-//
-extern const unsigned char gKeyMap_usa[];
+extern int Console_ResetState(ConsoleRef _Nonnull self);
+extern void Console_ResetCharacterAttributes(ConsoleRef _Nonnull self);
+
+extern void Console_ClearScreen(ConsoleRef _Nonnull self, ClearScreenMode mode);
+extern void Console_ClearLine(ConsoleRef _Nonnull self, int y, ClearLineMode mode);
+extern void Console_SaveCursorState(ConsoleRef _Nonnull self);
+extern void Console_RestoreCursorState(ConsoleRef _Nonnull self);
+extern void Console_MoveCursorTo(ConsoleRef _Nonnull self, int x, int y);
+extern void Console_MoveCursor(ConsoleRef _Nonnull self, CursorMovement mode, int dx, int dy);
+extern void Console_SetCompatibilityMode(ConsoleRef _Nonnull self, CompatibilityMode mode);
+extern void Console_VT52_ParseByte(ConsoleRef _Nonnull self, vt52parse_action_t action, unsigned char b);
+extern void Console_VT100_ParseByte(ConsoleRef _Nonnull self, vt500parse_action_t action, unsigned char b);
+
+extern void Console_PostReport(ConsoleRef _Nonnull self, const char* msg);
+
+extern void Console_PrintChar(ConsoleRef _Nonnull self, uint32_t ch);
+extern void Console_Execute_BEL(ConsoleRef _Nonnull self);
+extern void Console_Execute_HT(ConsoleRef _Nonnull self);
+extern void Console_Execute_LF(ConsoleRef _Nonnull self);
+extern void Console_Execute_BS(ConsoleRef _Nonnull self);
+extern void Console_Execute_DEL(ConsoleRef _Nonnull self);
+extern void Console_Execute_DCH(ConsoleRef _Nonnull self, int nChars);
+extern void Console_Execute_IL(ConsoleRef _Nonnull self, int nLines);
+extern void Console_Execute_DL(ConsoleRef _Nonnull self, int nLines);
 
 
 //

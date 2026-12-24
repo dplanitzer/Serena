@@ -9,6 +9,13 @@
 #include <gd/types.h>
 
 extern gd_image_t _Nullable gdCreateImage(gd_device_t _Nonnull device, int width, int height, gd_pixfmt_t format);
+
+// Returns an image object that represents the front buffer of the display. The
+// front buffer can be mapped by one process at a time (EBUSY otherwise). Use
+// gdDestroyImage() to free the image object. This does not affect the front
+// buffer itself.
+extern gd_image_t _Nullable gdCreateFrontBufferImage(gd_device_t _Nonnull device);
+
 extern void gdDestroyImage(gd_image_t _Nullable image);
 
 // Returns 0 on success and -1 with errno set on failure.

@@ -493,6 +493,8 @@ const char* _Nonnull rl_readline(rl_t _Nonnull self)
     };
 
 
+    self->status = RL_STATUS_OK;
+
     // Recalculate the layout if needed
     if (!self->flags.isLayoutValid) {
         if (rl_layout(self) < 0) {
@@ -532,7 +534,16 @@ const char* _Nonnull rl_readline(rl_t _Nonnull self)
         switch (ch) {
             case '\n':
             case FT_CHAR_KEYPAD_ENTER:
+                done = true;
+                break;
+
             case EOF:
+                self->status = RL_STATUS_EOF;
+                done = true;
+                break;
+
+            case 3:     // Ctrl-c
+                self->status = RL_STATUS_CANCELLED;
                 done = true;
                 break;
 
@@ -620,8 +631,17 @@ const char* _Nonnull rl_readline(rl_t _Nonnull self)
     ft_resetstyle();
     ft_flush();
 
+    if (self->status == RL_STATUS_CANCELLED) {
+        return "";
+    }
+
     self->line[self->textLastCol + 1] = '\0';
     rl_push_history(self, self->line);
 
     return (const char*)self->line;
+}
+
+int rl_status(rl_t _Nonnull self)
+{
+    return self->status;
 }

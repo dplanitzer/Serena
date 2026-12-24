@@ -49,6 +49,12 @@ extern errno_t ProcessManager_GetStatusForProcessMatchingState(ProcessManagerRef
 extern bool ProcessManager_GetMemoryInfoUnlocked(ProcessManagerRef _Nonnull self, const void* _Nullable addr, proc_mem_info_t* _Nonnull info);
 
 
+// Returns EOK if the process group 'pgrp' exists and belongs to the session
+// 'sid'. Returns ESRCH if the group doesn't exist and EPERM if it belongs to a
+// different session.
+extern errno_t ProcessManager_ValidateProcessGroup(ProcessManagerRef _Nonnull self, pid_t pgrp, pid_t sid);
+
+
 // Send the signal 'signo' to one or multiple process(es).
 extern errno_t ProcessManager_SendSignal(ProcessManagerRef _Nonnull self, const sig_dispatch_t* _Nonnull dp);
 

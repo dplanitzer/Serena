@@ -27,7 +27,8 @@ typedef struct bt_icon {
 
 
 extern errno_t bt_open(bt_screen_t* _Nonnull bscr);
-// Removes the boot screen. Safe to call more than once.
+// Gives up the display. The content of the boot screen stays visible until someone
+// else draws something. Safe to call more than once.
 extern void bt_close(bt_screen_t* _Nonnull bscr);
 
 extern void bt_drawicon(const bt_screen_t* _Restrict _Nonnull bscr, const bt_icon_t* _Restrict _Nonnull icp);

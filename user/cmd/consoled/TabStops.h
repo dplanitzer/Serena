@@ -6,7 +6,7 @@
 #ifndef TabStops_h
 #define TabStops_h
 
-#include <kern/errno.h>
+#include <_cmndef.h>
 #include <stdint.h>
 
 
@@ -19,9 +19,9 @@ typedef struct TabStops {
 } TabStops;
 
 
-errno_t TabStops_Init(TabStops* _Nonnull self, int nStops, int tabWidth);
+int TabStops_Init(TabStops* _Nonnull self, int nStops, int tabWidth);
 void TabStops_Deinit(TabStops* _Nonnull self);
-errno_t TabStops_InsertStop(TabStops* _Nonnull self, int xLoc);
+int TabStops_InsertStop(TabStops* _Nonnull self, int xLoc);
 void TabStops_RemoveStop(TabStops* _Nonnull self, int xLoc);
 void TabStops_RemoveAllStops(TabStops* _Nonnull self);
 int TabStops_GetNextStop(TabStops* self, int xLoc, int xWidth);

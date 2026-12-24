@@ -26,12 +26,27 @@ gd_image_t _Nullable gdCreateImage(gd_device_t _Nonnull device, int width, int h
     return ip;
 }
 
+gd_image_t _Nullable gdCreateFrontBufferImage(gd_device_t _Nonnull device)
+{
+    struct gd_device* dp = device;
+    struct gd_image* ip = calloc(1, sizeof(struct gd_image));
+
+    if (ip) {
+        ip->dev_d = dp->fd;
+        ip->img_d = GD_FRONT_BUFFER;
+    }
+
+    return ip;
+}
+
 void gdDestroyImage(gd_image_t _Nullable image)
 {
     struct gd_image* ip = image;
 
     if (ip) {
-        fd_cntl(ip->dev_d, GDC_DESTROY_IMAGE, ip->img_d);
+        if (ip->img_d != GD_FRONT_BUFFER) {
+            fd_cntl(ip->dev_d, GDC_DESTROY_IMAGE, ip->img_d);
+        }
         free(ip);
     }
 }

@@ -3,6 +3,7 @@
 // Copyright (c) 2024 Dietmar Planitzer
 //
 
+#include "Foreground.h"
 #include "Interpreter.h"
 #include "Utilities.h"
 #include <readline.h>
@@ -35,7 +36,13 @@ static void do_input(InterpreterRef _Nonnull ip)
 
     rl_t lineReader = rl_create(&info); 
     
+    // Ctrl-C has to reach the line reader since a signal wouldn't wake it up
+    Foreground_Suspend();
     OpStack_PushCString(ip->opStack, rl_readline(lineReader));
+    if (rl_status(lineReader) == RL_STATUS_CANCELLED) {
+        Foreground_Interrupt();
+    }
+    Foreground_Resume();
         
     if (ip->isInteractive) {
         putchar('\n');

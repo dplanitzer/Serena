@@ -196,6 +196,20 @@ bool gdcIsInterlaced(void)
     return (vc && (vc->flags & VCFLAG_LACE) != 0);
 }
 
+bool gdcGetFrontBuffer(gd_image_data_t* _Nonnull pOutData, int* _Nonnull pOutWidth, int* _Nonnull pOutHeight)
+{
+    const image_t* fb = g_cur_front_buffer;
+
+    if (fb == NULL) {
+        return false;
+    }
+
+    _gdcGetImageData(fb, pOutData);
+    *pOutWidth = _gdcGetImageWidth(fb);
+    *pOutHeight = _gdcGetImageHeight(fb);
+    return true;
+}
+
 void gdcSetDisplayChangeSignal(vcpu_t _Nullable vp, int signo)
 {
     g_display_change_vp = vp;

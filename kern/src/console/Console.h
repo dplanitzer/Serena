@@ -6,35 +6,31 @@
 #ifndef Console_h
 #define Console_h
 
-#include <kobj/Object.h>
-#include <kpi/console.h>
+#include <stdbool.h>
 #include <kpi/types.h>
 
 //
-// The console implements support for the following standards:
-// DEC VT52                                         <https://vt100.net/dec/ek-vt5x-op-001.pdf>
-// DEC VT52 Atari Extensions                        <https://en.wikipedia.org/wiki/VT52#GEMDOS/TOS_extensions>
-// DEC VT100                                        <https://vt100.net/docs/vt100-ug/contents.html>
-// DEC VT102 (ANSI X3.41-1977 & ANSI X3.64-1979)    <https://vt100.net/docs/vt102-ug/contents.html>
+// The kernel console. It prints the messages of the fatal error path. Nothing
+// else uses it: printf() writes to the kernel log and applications use the
+// terminals of the /term catalog, which consoled displays.
 //
-final_class(Console, Object);
+// It is about as capable as a DEC VT05 without cursor addressing:
+// - prints ASCII characters. Everything else shows up as a '?'
+// - supports BS, HT, LF (includes a CR) and CR. Ignores all other control
+//   characters. There are no escape sequences
+// - wraps long lines and scrolls the screen
+//
+// These functions take no locks. They must only be called by the fatal error path
+// with IRQs masked.
+//
 
-extern ConsoleRef gConsole;
+// Takes over the display, no matter who it belongs to, and moves the cursor to the
+// top left corner of the screen. The lines that are not printed on keep their
+// content. Returns false if there is no display.
+extern bool Console_Open(void);
 
-extern errno_t Console_Create(ConsoleRef _Nullable * _Nonnull pOutSelf);
-
-extern void Console_Start(ConsoleRef _Nonnull self);
-
-extern void Console_GetScreenSize(ConsoleRef _Nonnull self, con_screen_t* _Nonnull scr);
-extern void Console_GetCursorPosition(ConsoleRef _Nonnull self, con_cursor_t* _Nonnull crsr);
-
-extern errno_t Console_Read(ConsoleRef _Nonnull self, fd_flags_t flags, void* _Nonnull pBuffer, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead);
-extern errno_t Console_Write(ConsoleRef _Nonnull self, fd_flags_t flags, const void* _Nonnull pBuffer, ssize_t nBytesToWrite, ssize_t* _Nonnull nOutBytesWritten);
-
-// Writes the given bytes to the console without taking the console lock and
-// without updating the text cursor visuals. Only meant to be used by the fatal
-// error path, where the lock may be held by the vcpu that crashed, with IRQs
-// masked.
-extern void Console_WriteUnlocked(ConsoleRef _Nonnull self, const void* _Nonnull pBuffer, ssize_t nBytesToWrite);
+// Prints the given characters. Must only be called after Console_Open() has
+// returned true.
+extern void Console_Write(const char* _Nonnull buf, ssize_t nbytes);
 
 #endif /* Console_h */

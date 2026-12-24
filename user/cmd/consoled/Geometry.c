@@ -5,7 +5,7 @@
 
 #include "Geometry.h"
 #include <limits.h>
-#include <kern/kernlib.h>
+#include <ext/math.h>
 
 
 const Point Point_Zero = {0, 0};

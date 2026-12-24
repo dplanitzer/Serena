@@ -16,8 +16,6 @@ class_ref(Any);
 class_ref(Object);
 
 class_ref(AddressSpace);
-class_ref(Console);
-class_ref(ConsoleHandler);
 class_ref(DiskBlock);
 class_ref(DiskCache);
 class_ref(DiskContainer);
@@ -65,6 +63,9 @@ class_ref(SerenaFS);
 class_ref(SfsDirectory);
 class_ref(SfsFile);
 class_ref(SfsRegularFile);
+class_ref(Terminal);
+class_ref(TerminalControllerHandler);
+class_ref(TerminalHandler);
 class_ref(VirtualDiskManager);
 
 // Amiga

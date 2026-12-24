@@ -17,6 +17,12 @@
 //
 // HID Manager
 //
+// The events go to the descriptor that was opened last for reading. The other
+// descriptors receive no events until it is closed. Then the events go to the
+// descriptor that was opened before it. Pending events are dropped whenever the
+// receiver changes. Open the HID manager with O_WRONLY if you want to e.g. change
+// the mouse cursor and you don't want to receive events.
+//
 
 // Dequeues and returns the next pending event from the event queue. Waits until
 // an event arrives if none is pending and timeout is > 0. Returns ETIMEDOUT if
@@ -27,7 +33,8 @@
 #define HID_CMD_GET_EVENT \
 IOCMD_MAKE(IOPROTO_HID, 1, _IOCMD_ACC_RD, 0)
 
-// Removes all queued events from the event queue.
+// Removes all queued events from the event queue. Does nothing if the events
+// currently go to another descriptor.
 // flush_events(void)
 #define HID_CMD_FLUSH_EVENTS \
 IOCMD_MAKE(IOPROTO_HID, 2, _IOCMD_ACC_WR, 0)

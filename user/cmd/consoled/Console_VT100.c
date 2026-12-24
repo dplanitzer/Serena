@@ -4,7 +4,7 @@
 //
 
 #include "ConsolePriv.h"
-#include <kern/kernlib.h>
+#include <stdio.h>
 
 
 static bool has_private_use_char(ConsoleRef _Nonnull self, char ch)
@@ -53,34 +53,34 @@ static int get_nth_csi_parameter(ConsoleRef _Nonnull self, int idx, int defValue
 // Interprets the given byte as a C0/C1 control character and either executes it or ignores it.
 // \param self the console
 // \param ch the character
-static void Console_VT100_Execute_C0_Locked(ConsoleRef _Nonnull self, unsigned char ch)
+static void Console_VT100_Execute_C0(ConsoleRef _Nonnull self, unsigned char ch)
 {
     switch (ch) {
         case 0x05:  // ENQ (Transmit answerback message)
-            Console_PostReport_Locked(self, "");
+            Console_PostReport(self, "");
             // XXX allow the user to set an answerback message
             break;
 
         case 0x07:  // BEL (Bell)
-            Console_Execute_BEL_Locked(self);
+            Console_Execute_BEL(self);
             break;
 
         case 0x08:  // BS (Backspace)
-            Console_Execute_BS_Locked(self);
+            Console_Execute_BS(self);
             break;
 
         case 0x09:  // HT (Tab)
-            Console_Execute_HT_Locked(self);
+            Console_Execute_HT(self);
             break;
 
         case 0x0a:  // LF (Line Feed)
         case 0x0b:  // VT (Vertical Tab)
         case 0x0c:  // FF (Form Feed)
-            Console_Execute_LF_Locked(self);
+            Console_Execute_LF(self);
             break;
 
         case 0x0d:  // CR (Carriage Return)
-            Console_MoveCursorTo_Locked(self, 0, self->y);
+            Console_MoveCursorTo(self, 0, self->y);
             break;
             
         case 0x0e:  // SO (Shift Out)
@@ -93,11 +93,11 @@ static void Console_VT100_Execute_C0_Locked(ConsoleRef _Nonnull self, unsigned c
 #if 0            
         // XXX Not supported by VT100 (VT200 thing)
         case 0x84:  // IND (Index)
-            Console_MoveCursor_Locked(self, kCursorMovement_AutoScroll, 0, 1);
+            Console_MoveCursor(self, kCursorMovement_AutoScroll, 0, 1);
             break;
 
         case 0x85:  // NEL (Next Line)
-            Console_MoveCursor_Locked(self, kCursorMovement_AutoScroll, -self->x, 1);
+            Console_MoveCursor(self, kCursorMovement_AutoScroll, -self->x, 1);
             break;
 
         case 0x88:  // HTS (Horizontal Tabulation Set)
@@ -105,11 +105,11 @@ static void Console_VT100_Execute_C0_Locked(ConsoleRef _Nonnull self, unsigned c
             break;
 
         case 0x8d:  // RI (Reverse Line Feed)
-            Console_MoveCursor_Locked(self, kCursorMovement_AutoScroll, 0, -1);
+            Console_MoveCursor(self, kCursorMovement_AutoScroll, 0, -1);
             break;
 
         case 0x94:  // CCH (Cancel char)
-            Console_Execute_BS_Locked(self);
+            Console_Execute_BS(self);
 #endif            
         default:
             // Ignore it
@@ -117,7 +117,7 @@ static void Console_VT100_Execute_C0_Locked(ConsoleRef _Nonnull self, unsigned c
     }
 }
 
-static void Console_VT100_CSI_TBC_Locked(ConsoleRef _Nonnull self, int op)
+static void Console_VT100_CSI_TBC(ConsoleRef _Nonnull self, int op)
 {
     switch (op) {
         case 0:
@@ -134,13 +134,13 @@ static void Console_VT100_CSI_TBC_Locked(ConsoleRef _Nonnull self, int op)
     }
 }
 
-static void Console_VT100_CSI_c_Locked(ConsoleRef _Nonnull self)
+static void Console_VT100_CSI_c(ConsoleRef _Nonnull self)
 {
     const int p = get_nth_csi_parameter(self, 0, 0);
 
     switch (p) {
         case 0:
-            Console_PostReport_Locked(self, "\033[?6c");   // VT100
+            Console_PostReport(self, "\033[?6c");   // VT100
             break;
 
         default:
@@ -148,7 +148,7 @@ static void Console_VT100_CSI_c_Locked(ConsoleRef _Nonnull self)
     }
 }
 
-static void Console_VT100_CSI_h_Locked(ConsoleRef _Nonnull self)
+static void Console_VT100_CSI_h(ConsoleRef _Nonnull self)
 {
     const bool isPrivateMode = has_private_use_char(self, '?');
 
@@ -182,7 +182,7 @@ static void Console_VT100_CSI_h_Locked(ConsoleRef _Nonnull self)
     }
 }
 
-static void Console_VT100_CSI_l_Locked(ConsoleRef _Nonnull self)
+static void Console_VT100_CSI_l(ConsoleRef _Nonnull self)
 {
     const bool isPrivateMode = has_private_use_char(self, '?');
 
@@ -202,7 +202,7 @@ static void Console_VT100_CSI_l_Locked(ConsoleRef _Nonnull self)
         else {
             switch (p) {
                 case 2: // VT52ANM
-                    Console_SetCompatibilityMode_Locked(self, kCompatibilityMode_VT52);
+                    Console_SetCompatibilityMode(self, kCompatibilityMode_VT52);
                     break;
 
                 case 7: // DECAWM
@@ -220,11 +220,11 @@ static void Console_VT100_CSI_l_Locked(ConsoleRef _Nonnull self)
     }
 }
 
-static void Console_VT100_CSI_m_Locked(ConsoleRef _Nonnull self)
+static void Console_VT100_CSI_m(ConsoleRef _Nonnull self)
 {
     // No parameter means 0 (reset)
     if (self->vtparser.vt500.num_params == 0) {
-        Console_ResetCharacterAttributes_Locked(self);
+        Console_ResetCharacterAttributes(self);
         return;
     }
 
@@ -233,7 +233,7 @@ static void Console_VT100_CSI_m_Locked(ConsoleRef _Nonnull self)
 
         switch (p) {
             case 0:     // Reset Character Attributes
-                Console_ResetCharacterAttributes_Locked(self);
+                Console_ResetCharacterAttributes(self);
                 break;
 
             case 1:     // Bold or increased intensity
@@ -304,11 +304,11 @@ static void Console_VT100_CSI_m_Locked(ConsoleRef _Nonnull self)
             case 35:
             case 36:
             case 37:
-                Console_SetForegroundColor_Locked(self, Color_MakeIndex(p - 30));
+                Console_SetForegroundColor(self, Color_MakeIndex(p - 30));
                 break;
 
             case 39:    // Default Foreground color
-                Console_SetDefaultForegroundColor_Locked(self);
+                Console_SetDefaultForegroundColor(self);
                 break;
 
             case 40:    // Background color
@@ -319,11 +319,11 @@ static void Console_VT100_CSI_m_Locked(ConsoleRef _Nonnull self)
             case 45:
             case 46:
             case 47:
-                Console_SetBackgroundColor_Locked(self, Color_MakeIndex(p - 40));
+                Console_SetBackgroundColor(self, Color_MakeIndex(p - 40));
                 break;
 
             case 49:    // Default Background color
-                Console_SetDefaultBackgroundColor_Locked(self);
+                Console_SetDefaultBackgroundColor(self);
                 break;
 
             default:
@@ -332,7 +332,7 @@ static void Console_VT100_CSI_m_Locked(ConsoleRef _Nonnull self)
     }
 }
 
-static void Console_VT100_CSI_n_Locked(ConsoleRef _Nonnull self)
+static void Console_VT100_CSI_n(ConsoleRef _Nonnull self)
 {
     const bool isPrivateMode = has_private_use_char(self, '?');
 
@@ -342,27 +342,14 @@ static void Console_VT100_CSI_n_Locked(ConsoleRef _Nonnull self)
         if (!isPrivateMode) {
             switch (p) {
                 case 5: // Request status of terminal
-                    Console_PostReport_Locked(self, "\033[0n");   // OK
+                    Console_PostReport(self, "\033[0n");   // OK
                     break;
 
                 case 6: { // Request cursor position
-                    char numbuf[DIGIT_BUFFER_CAPACITY];
-                    char buf[MAX_MESSAGE_LENGTH + 1];
-                    char* ptr = &buf[0];
-                    *ptr++ = '\033';
-                    *ptr++ = '[';
-                    const char* lb = itoa(self->y + 1, numbuf, 10);
-                    while (*lb != '\0') {
-                        *ptr++ = *lb++;
-                    }
-                    *ptr++ = ';';
-                    const char* cb = itoa(self->x + 1, numbuf, 10);
-                    while (*cb != '\0') {
-                        *ptr++ = *cb++;
-                    }
-                    *ptr++ = 'R';
-                    *ptr = '\0';
-                    Console_PostReport_Locked(self, buf);
+                    char buf[MAX_MESSAGE_LENGTH];
+
+                    sprintf(buf, "\033[%d;%dR", self->y + 1, self->x + 1);
+                    Console_PostReport(self, buf);
                     break;
                 }
 
@@ -373,7 +360,7 @@ static void Console_VT100_CSI_n_Locked(ConsoleRef _Nonnull self)
         else {
             switch (p) {
                 case 15: // Request status of printer
-                    Console_PostReport_Locked(self, "\033[?13n");  // None
+                    Console_PostReport(self, "\033[?13n");  // None
                     break;
 
                 default:
@@ -383,7 +370,7 @@ static void Console_VT100_CSI_n_Locked(ConsoleRef _Nonnull self)
     }
 }
 
-static void Console_VT100_CSI_y_Locked(ConsoleRef _Nonnull self)
+static void Console_VT100_CSI_y(ConsoleRef _Nonnull self)
 {
     if (get_nth_csi_parameter(self, 0, 0) != 2) {
         return;
@@ -398,7 +385,7 @@ static void Console_VT100_CSI_y_Locked(ConsoleRef _Nonnull self)
         case 12:
         case 16:
         case 24:
-            Console_PostReport_Locked(self, "\033[0n");   // OK
+            Console_PostReport(self, "\033[0n");   // OK
             break;
 
         default:
@@ -406,7 +393,7 @@ static void Console_VT100_CSI_y_Locked(ConsoleRef _Nonnull self)
     }
 }
 
-static void Console_VT100_CSI_Locked(ConsoleRef _Nonnull self, unsigned char ch)
+static void Console_VT100_CSI(ConsoleRef _Nonnull self, unsigned char ch)
 {
     const int marker = get_csi_private_marker(self);
 
@@ -422,75 +409,75 @@ static void Console_VT100_CSI_Locked(ConsoleRef _Nonnull self, unsigned char ch)
 
     switch (ch) {
         case 'c':   // DA
-            Console_VT100_CSI_c_Locked(self);
+            Console_VT100_CSI_c(self);
             break;
 
         case 'f':   // HVP
-            Console_MoveCursorTo_Locked(self, get_nth_csi_parameter(self, 1, 1) - 1, get_nth_csi_parameter(self, 0, 1) - 1);
+            Console_MoveCursorTo(self, get_nth_csi_parameter(self, 1, 1) - 1, get_nth_csi_parameter(self, 0, 1) - 1);
             break;
 
         case 'g':   // TBC
-            Console_VT100_CSI_TBC_Locked(self, get_csi_parameter(self, 0));
+            Console_VT100_CSI_TBC(self, get_csi_parameter(self, 0));
             break;
 
         case 'h':
-            Console_VT100_CSI_h_Locked(self);
+            Console_VT100_CSI_h(self);
             break;
 
         case 'l':
-            Console_VT100_CSI_l_Locked(self);
+            Console_VT100_CSI_l(self);
             break;
 
         case 'm':   // SGR
-            Console_VT100_CSI_m_Locked(self);
+            Console_VT100_CSI_m(self);
             break;
 
         case 'n':   // DSR
-            Console_VT100_CSI_n_Locked(self);
+            Console_VT100_CSI_n(self);
             break;
 
         case 'y':   // DECTST
-            Console_VT100_CSI_y_Locked(self);
+            Console_VT100_CSI_y(self);
             break;
 
         case 'A':   // CUU
-            Console_MoveCursor_Locked(self, kCursorMovement_Clamp, 0, -get_csi_parameter(self, 1));
+            Console_MoveCursor(self, kCursorMovement_Clamp, 0, -get_csi_parameter(self, 1));
             break;
 
         case 'B':   // CUD
-            Console_MoveCursor_Locked(self, kCursorMovement_Clamp, 0, get_csi_parameter(self, 1));
+            Console_MoveCursor(self, kCursorMovement_Clamp, 0, get_csi_parameter(self, 1));
             break;
 
         case 'C':   // CUF
-            Console_MoveCursor_Locked(self, kCursorMovement_Clamp, get_csi_parameter(self, 1), 0);
+            Console_MoveCursor(self, kCursorMovement_Clamp, get_csi_parameter(self, 1), 0);
             break;
 
         case 'D':   // CUB
-            Console_MoveCursor_Locked(self, kCursorMovement_Clamp, -get_csi_parameter(self, 1), 0);
+            Console_MoveCursor(self, kCursorMovement_Clamp, -get_csi_parameter(self, 1), 0);
             break;
 
         case 'H':   // CUP
-            Console_MoveCursorTo_Locked(self, get_nth_csi_parameter(self, 1, 1) - 1, get_nth_csi_parameter(self, 0, 1) - 1);
+            Console_MoveCursorTo(self, get_nth_csi_parameter(self, 1, 1) - 1, get_nth_csi_parameter(self, 0, 1) - 1);
             break;
 
         case 'K':   // EL
-            Console_ClearLine_Locked(self, self->y, (ClearLineMode) get_csi_parameter(self, 0));
+            Console_ClearLine(self, self->y, (ClearLineMode) get_csi_parameter(self, 0));
             break;
 
         case 'J':   // ED
-            Console_ClearScreen_Locked(self, (ClearScreenMode) get_csi_parameter(self, 0));
+            Console_ClearScreen(self, (ClearScreenMode) get_csi_parameter(self, 0));
             break;
 
         case 'P':   // DCH
-            Console_Execute_DCH_Locked(self, get_csi_parameter(self, 1));
+            Console_Execute_DCH(self, get_csi_parameter(self, 1));
             break;
 
         case 'L':   // IL
-            Console_Execute_IL_Locked(self, get_csi_parameter(self, 1));
+            Console_Execute_IL(self, get_csi_parameter(self, 1));
             break;
 
         case 'M':   // DL
-            Console_Execute_DL_Locked(self, get_csi_parameter(self, 1));
+            Console_Execute_DL(self, get_csi_parameter(self, 1));
             break;
 
         default:
@@ -500,7 +487,7 @@ static void Console_VT100_CSI_Locked(ConsoleRef _Nonnull self, unsigned char ch)
 }
 
 // Designates a character set (SCS): ESC ( F selects G0 and ESC ) F selects G1
-static void Console_VT100_DECSCS_Locked(ConsoleRef _Nonnull _Locked self, int cset, unsigned char ch)
+static void Console_VT100_DECSCS(ConsoleRef _Nonnull  self, int cset, unsigned char ch)
 {
     switch (ch) {
         case 'A':   self->g[cset] = &kFont_VT100_UK; break;
@@ -512,7 +499,7 @@ static void Console_VT100_DECSCS_Locked(ConsoleRef _Nonnull _Locked self, int cs
     }
 }
 
-static void Console_VT100_ESC_Locked(ConsoleRef _Nonnull self, unsigned char ch)
+static void Console_VT100_ESC(ConsoleRef _Nonnull self, unsigned char ch)
 {
     const vt500parse_t* p = &self->vtparser.vt500;
 
@@ -522,11 +509,11 @@ static void Console_VT100_ESC_Locked(ConsoleRef _Nonnull self, unsigned char ch)
         if (p->num_intermediate_chars == 1) {
             switch (p->intermediate_chars[0]) {
                 case '(':   // SCS: G0
-                    Console_VT100_DECSCS_Locked(self, kCharacterSet_G0, ch);
+                    Console_VT100_DECSCS(self, kCharacterSet_G0, ch);
                     break;
 
                 case ')':   // SCS: G1
-                    Console_VT100_DECSCS_Locked(self, kCharacterSet_G1, ch);
+                    Console_VT100_DECSCS(self, kCharacterSet_G1, ch);
                     break;
 
                 default:
@@ -539,23 +526,23 @@ static void Console_VT100_ESC_Locked(ConsoleRef _Nonnull self, unsigned char ch)
 
     switch (ch) {
         case '7':   // ANSI: DECSC
-            Console_SaveCursorState_Locked(self);
+            Console_SaveCursorState(self);
             break;
 
         case '8':   // ANSI: DECRC
-            Console_RestoreCursorState_Locked(self);
+            Console_RestoreCursorState(self);
             break;
 
         case 'D':   // ANSI: IND
-            Console_MoveCursor_Locked(self, kCursorMovement_AutoScroll, 0, 1);
+            Console_MoveCursor(self, kCursorMovement_AutoScroll, 0, 1);
             break;
 
         case 'M':   // ANSI: RI
-            Console_MoveCursor_Locked(self, kCursorMovement_AutoScroll, 0, -1);
+            Console_MoveCursor(self, kCursorMovement_AutoScroll, 0, -1);
             break;
 
         case 'E':   // ANSI: NEL
-            Console_MoveCursor_Locked(self, kCursorMovement_AutoScroll, -self->x, 1);
+            Console_MoveCursor(self, kCursorMovement_AutoScroll, -self->x, 1);
             break;
 
         case 'H':   // ANSI: HTS
@@ -571,14 +558,14 @@ static void Console_VT100_ESC_Locked(ConsoleRef _Nonnull self, unsigned char ch)
             break;
 
         case 'Z':   // ANSI: DECID
-            Console_PostReport_Locked(self, "\033[?6c");  // VT100
+            Console_PostReport(self, "\033[?6c");  // VT100
             break;
 
         case 'c':   // ANSI: RIS
             // Resets the modes, attributes, character sets and tab stops, then
             // clears the screen and homes the cursor
-            Console_ResetState_Locked(self);
-            Console_ClearScreen_Locked(self, kClearScreenMode_WholeAndScrollback);
+            Console_ResetState(self);
+            Console_ClearScreen(self, kClearScreenMode_WholeAndScrollback);
             break;
 
         default:
@@ -587,23 +574,23 @@ static void Console_VT100_ESC_Locked(ConsoleRef _Nonnull self, unsigned char ch)
     }
 }
 
-void Console_VT100_ParseByte_Locked(ConsoleRef _Nonnull self, vt500parse_action_t action, unsigned char b)
+void Console_VT100_ParseByte(ConsoleRef _Nonnull self, vt500parse_action_t action, unsigned char b)
 {
     switch (action) {
         case VT500PARSE_ACTION_CSI_DISPATCH:
-            Console_VT100_CSI_Locked(self, b);
+            Console_VT100_CSI(self, b);
             break;
 
         case VT500PARSE_ACTION_ESC_DISPATCH:
-            Console_VT100_ESC_Locked(self, b);
+            Console_VT100_ESC(self, b);
             break;
 
         case VT500PARSE_ACTION_EXECUTE:
-            Console_VT100_Execute_C0_Locked(self, b);
+            Console_VT100_Execute_C0(self, b);
             break;
 
         case VT500PARSE_ACTION_PRINT:
-            Console_PrintChar_Locked(self, b);
+            Console_PrintChar(self, b);
             break;
 
         default:

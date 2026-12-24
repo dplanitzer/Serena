@@ -6,15 +6,13 @@
 #include "ConsolePriv.h"
 #include <assert.h>
 #include <string.h>
-#include <driver/IOGraphicsDriver.h>
 #include <ext/math.h>
-#include <ext/nanotime.h>
-#include <hal/hw/m68k-amiga/chipset.h>
+#include <gd/display.h>
+
+// The display is interlaced if it has more lines than this
+#define MAX_PAL_HEIGHT      283
 
 #define ANSI_COLOR_COUNT    8
-
-static void Console_OnTextCursorBlink(CursorTimer* _Nonnull timer);
-
 
 static const gd_rgb32_t gANSIColors[ANSI_COLOR_COUNT] = {
     0xff000000,     // Black
@@ -28,116 +26,99 @@ static const gd_rgb32_t gANSIColors[ANSI_COLOR_COUNT] = {
 };
 
 
-// Initializes the video subsystem
-errno_t Console_InitVideo(ConsoleRef _Nonnull self)
+// Initializes the video subsystem. The caller releases the resources acquired so
+// far with Console_DeinitVideo() if this fails.
+int Console_InitVideo(ConsoleRef _Nonnull self)
 {
-    decl_try_err();
     gd_display_mode_t dpy_mode;
 
-    // Initialize the text cursor timer first, so that Console_DeinitVideo()
-    // can always cancel it
-    self->textCursorTimer.item = KDISPATCH_ITEM_INIT((kdispatch_item_func_t)Console_OnTextCursorBlink, NULL);
-    self->textCursorTimer.console = self;
-    nanotime_from_ms(&self->textCursorTimer.blinkInterval, 500);
+    self->dev = gdCreateMainDevice();
+    if (self->dev == NULL) {
+        return -1;
+    }
 
-
-    try(IOGraphicsDriver_CreateCommandBuffer(self->drv, 128, &self->cmdbuf));
-    self->flags.hasCommandBuffer = true;
+    self->cmdbuf = gdCreateCommandBuffer(self->dev, 128);
+    if (self->cmdbuf == NULL) {
+        return -1;
+    }
 
 
     // Get the screen buffer information
-    IOGraphicsDriver_GetDisplayInfo(self->drv, GD_DISPLAY_MODE, &dpy_mode);
+    if (gdGetDisplayInfo(self->dev, GD_DISPLAY_MODE, &dpy_mode) != 0) {
+        return -1;
+    }
     self->pixelsWidth = dpy_mode.width;
     self->pixelsHeight = dpy_mode.height;
 
 
-    // Clear the framebuffer
-    void* ip = self->cmdbuf.addr;
-    ip = gdCmdClearPixels(ip, GD_FRONT_BUFFER);
-    ip = gdCmdEnd(ip);
+    // Map the framebuffer
+    self->framebuffer = gdCreateFrontBufferImage(self->dev);
+    if (self->framebuffer == NULL || gdMapImage(self->framebuffer, GD_MAP_RW, &self->pixels) != 0) {
+        return -1;
+    }
 
-    try(IOGraphicsDriver_SubmitCommandBuffer(self->drv, GD_BLIT_QUEUE, self->cmdbuf.id));
 
-
-    // Map the console framebuffer
-    try(IOGraphicsDriver_MapImage(self->drv, GD_FRONT_BUFFER, GD_MAP_RW, &self->pixels));
-    self->flags.hasFramebufferMapping = true;
+    // Set up the colors. Someone else may have changed them
+    if (gdClut(self->dev, 0, ANSI_COLOR_COUNT, gANSIColors) != 0) {
+        return -1;
+    }
 
 
     // Allocate the text cursor (sprite)
-    try(IOGraphicsDriver_AcquireSprites(self->drv, 2, 1, &self->textCursorSpriteId));
-    self->flags.hasTextCursorSprite = true;
-    self->flags.isTextCursorVisible = false;
+    self->textCursorSprite = gdAcquireSprite(self->dev, 2);
+    if (self->textCursorSprite == NULL) {
+        return -1;
+    }
+
     const bool isLace = (self->pixelsHeight > MAX_PAL_HEIGHT) ? true : false;
-    const uint16_t* textCursorPlanes[2];
+    const void* textCursorPlanes[2];
     textCursorPlanes[0] = (isLace) ? &gBlock4x4_Plane0[0] : &gBlock4x8_Plane0[0];
     textCursorPlanes[1] = (isLace) ? &gBlock4x4_Plane0[1] : &gBlock4x8_Plane0[1];
     const int textCursorWidth = (isLace) ? gBlock4x4_Width : gBlock4x8_Width;
     const int textCursorHeight = (isLace) ? gBlock4x4_Height : gBlock4x8_Height;
-    try(IOGraphicsDriver_CreateImage(self->drv, textCursorWidth, textCursorHeight, GD_RGB_SPRITE_2, &self->textCursorBufferId));
-    self->flags.hasTextCursorImage = true;
+    self->textCursorImage = gdCreateImage(self->dev, textCursorWidth, textCursorHeight, GD_RGB_SPRITE_2);
+    if (self->textCursorImage == NULL) {
+        return -1;
+    }
 
-    ip = self->cmdbuf.addr;
-    ip = gdCmdWritePixels(ip, self->textCursorBufferId, (void**)textCursorPlanes, 2, GD_COLOR_INDEX2);
-    ip = gdCmdEnd(ip);
+    gdCmdBegin(self->cmdbuf);
+    gdCmdWritePixels(self->cmdbuf, self->textCursorImage, textCursorPlanes, 2, GD_COLOR_INDEX2);
+    gdCmdEnd(self->cmdbuf);
+    if (gdSubmitCommandBuffer(self->cmdbuf, GD_TRANSFER_QUEUE) != 0) {
+        return -1;
+    }
 
-    try(IOGraphicsDriver_SubmitCommandBuffer(self->drv, GD_TRANSFER_QUEUE, self->cmdbuf.id));
+    gdCmdBegin(self->cmdbuf);
+    gdCmdShowSprite(self->cmdbuf, self->textCursorSprite, false);
+    gdCmdBindSpriteImage(self->cmdbuf, self->textCursorSprite, self->textCursorImage);
+    gdCmdEnd(self->cmdbuf);
 
-    ip = self->cmdbuf.addr;
-    ip = gdCmdShowSprite(ip, self->textCursorSpriteId, 0);
-    ip = gdCmdBindSpriteImage(ip, self->textCursorSpriteId, self->textCursorBufferId);
-    ip = gdCmdEnd(ip);
-
-    try(IOGraphicsDriver_SubmitCommandBuffer(self->drv, GD_SPRITE_QUEUE, self->cmdbuf.id));
-
-catch:
-    // The caller releases the resources acquired so far with Console_DeinitVideo()
-    return err;
+    return gdSubmitCommandBuffer(self->cmdbuf, GD_SPRITE_QUEUE);
 }
 
-// Deinitializes the video output subsystem. Releases only the graphics driver
-// resources that Console_InitVideo() was able to acquire. The dispatch queue
-// must still exist if the text cursor timer may be armed.
+// Deinitializes the video output subsystem. Releases only the resources that
+// Console_InitVideo() was able to acquire.
 void Console_DeinitVideo(ConsoleRef _Nonnull self)
 {
-    if (self->dq) {
-        kdispatch_cancel_item(self->dq, &self->textCursorTimer.item);
-        self->flags.isTextCursorBlinkerActive = false;
+    gdReleaseSprite(self->textCursorSprite);
+    gdDestroyImage(self->textCursorImage);
+    if (self->framebuffer) {
+        gdUnmapImage(self->framebuffer);
+        gdDestroyImage(self->framebuffer);
     }
+    gdDestroyCommandBuffer(self->cmdbuf);
+    gdDestroyDevice(self->dev);
 
-    if (self->drv == NULL) {
-        return;
-    }
-
-    //XXX just close the driver fd once the console is in user space. Will automatically free all driver resources
-    if (self->flags.hasTextCursorSprite) {
-        if (self->flags.hasCommandBuffer) {
-            void* ip = self->cmdbuf.addr;
-            ip = gdCmdShowSprite(ip, self->textCursorSpriteId, false);
-            ip = gdCmdEnd(ip);
-            IOGraphicsDriver_SubmitCommandBuffer(self->drv, GD_SPRITE_QUEUE, self->cmdbuf.id);
-        }
-        IOGraphicsDriver_ReleaseSprites(self->drv, &self->textCursorSpriteId, 1);
-        self->flags.hasTextCursorSprite = false;
-        self->flags.isTextCursorOn = false;
-    }
-    if (self->flags.hasTextCursorImage) {
-        IOGraphicsDriver_DestroyImage(self->drv, self->textCursorBufferId);
-        self->flags.hasTextCursorImage = false;
-    }
-    if (self->flags.hasFramebufferMapping) {
-        IOGraphicsDriver_UnmapImage(self->drv, GD_FRONT_BUFFER);
-        self->flags.hasFramebufferMapping = false;
-    }
-    if (self->flags.hasCommandBuffer) {
-        IOGraphicsDriver_DestroyCommandBuffer(self->drv, self->cmdbuf.id);
-        self->flags.hasCommandBuffer = false;
-    }
+    self->textCursorSprite = NULL;
+    self->textCursorImage = NULL;
+    self->framebuffer = NULL;
+    self->cmdbuf = NULL;
+    self->dev = NULL;
 }
 
 
 // Sets the console's foreground color to the given color
-void Console_SetForegroundColor_Locked(ConsoleRef _Nonnull self, Color color)
+void Console_SetForegroundColor(ConsoleRef _Nonnull self, Color color)
 {
     assert(color.tag == kColorType_Index);
     self->foregroundColor = color;
@@ -154,85 +135,59 @@ void Console_SetForegroundColor_Locked(ConsoleRef _Nonnull self, Color color)
     clr[6] = clr[5];
     clr[7] = clr[5];
 
-    IOGraphicsDriver_Clut(self->drv, 16, 8, clr);
+    (void)gdClut(self->dev, 16, 8, clr);
 }
 
 // Sets the console's background color to the given color
-void Console_SetBackgroundColor_Locked(ConsoleRef _Nonnull self, Color color)
+void Console_SetBackgroundColor(ConsoleRef _Nonnull self, Color color)
 {
     assert(color.tag == kColorType_Index);
     self->backgroundColor = color;
 }
 
 
-// Runs on the console dispatch queue every blink interval once the blink timer
-// is armed. Only blinks the cursor if it is visible and blinking is enabled.
-// Visibility changes are handled by Console_UpdateCursorVisuals_Locked().
-static void Console_OnTextCursorBlink(CursorTimer* _Nonnull timer)
+bool Console_IsTextCursorBlinking(ConsoleRef _Nonnull self)
 {
-    ConsoleRef self = timer->console;
-
-    mtx_lock(&self->mtx);
-    if (self->flags.isTextCursorVisible && self->flags.isTextCursorBlinkerEnabled) {
-        if (self->flags.isTextCursorBlinkSkip) {
-            // A write happened since the last tick: keep the cursor on
-            self->flags.isTextCursorBlinkSkip = false;
-        }
-        else {
-            self->flags.isTextCursorOn = !self->flags.isTextCursorOn;
-
-            void* ip = self->cmdbuf.addr;
-            ip = gdCmdShowSprite(ip, self->textCursorSpriteId, self->flags.isTextCursorOn);
-            ip = gdCmdEnd(ip);
-
-            IOGraphicsDriver_SubmitCommandBuffer(self->drv, GD_SPRITE_QUEUE, self->cmdbuf.id);
-        }
-    }
-    mtx_unlock(&self->mtx);
+    return (self->flags.isTextCursorVisible && self->flags.isTextCursorBlinkerEnabled) ? true : false;
 }
 
+void Console_BlinkTextCursor(ConsoleRef _Nonnull self)
+{
+    if (Console_IsTextCursorBlinking(self)) {
+        self->flags.isTextCursorOn = !self->flags.isTextCursorOn;
+
+        gdCmdBegin(self->cmdbuf);
+        gdCmdShowSprite(self->cmdbuf, self->textCursorSprite, self->flags.isTextCursorOn);
+        gdCmdEnd(self->cmdbuf);
+        (void)gdSubmitCommandBuffer(self->cmdbuf, GD_SPRITE_QUEUE);
+    }
+}
 
 // Invoked at the end of a write():
 // - show/hide text cursor based on current visibility state
-// - make sure the text cursor is on (and stays on for at least one blink
-//   interval) if it is supposed to be visible
-// - arm the text cursor blink timer if it isn't armed yet
-// Note that the blink timer is never cancelled and re-armed here: a cancel
-// while the blink callback waits for the console lock would make the re-arm
-// fail with EBUSY and the cursor would stop blinking.
-void Console_UpdateCursorVisuals_Locked(ConsoleRef _Nonnull self)
+// - move the text cursor to the current position and make sure that it is on if
+//   it is supposed to be visible
+void Console_UpdateCursorVisuals(ConsoleRef _Nonnull self)
 {
-    void* ip = NULL;
+    const bool isOn = self->flags.isTextCursorVisible;
 
-    if (self->flags.isTextCursorVisible) {
-        ip = gdCmdMoveSprite(self->cmdbuf.addr, self->textCursorSpriteId, self->x * self->characterWidth, self->y * self->lineHeight);
-
-        if (!self->flags.isTextCursorOn) {
-            self->flags.isTextCursorOn = true;
-            ip = gdCmdShowSprite(ip, self->textCursorSpriteId, true);
-        }
-        self->flags.isTextCursorBlinkSkip = true;
-
-
-        if (self->flags.isTextCursorBlinkerEnabled && !self->flags.isTextCursorBlinkerActive) {
-            // Tried again on the next write if this fails
-            if (kdispatch_item_repeating(self->dq, 0, &self->textCursorTimer.blinkInterval, &self->textCursorTimer.blinkInterval, &self->textCursorTimer.item) == EOK) {
-                self->flags.isTextCursorBlinkerActive = true;
-            }
-        }
-    }
-    else if (self->flags.isTextCursorOn) {
-        self->flags.isTextCursorOn = false;
-        ip = gdCmdShowSprite(self->cmdbuf.addr, self->textCursorSpriteId, false);
+    if (!isOn && !self->flags.isTextCursorOn) {
+        return;
     }
 
-    if (ip) {
-        gdCmdEnd(ip);
-        IOGraphicsDriver_SubmitCommandBuffer(self->drv, GD_SPRITE_QUEUE, self->cmdbuf.id);
+    gdCmdBegin(self->cmdbuf);
+    if (isOn) {
+        gdCmdMoveSprite(self->cmdbuf, self->textCursorSprite, self->x * self->characterWidth, self->y * self->lineHeight);
     }
+    if (isOn != self->flags.isTextCursorOn) {
+        self->flags.isTextCursorOn = isOn;
+        gdCmdShowSprite(self->cmdbuf, self->textCursorSprite, isOn);
+    }
+    gdCmdEnd(self->cmdbuf);
+    (void)gdSubmitCommandBuffer(self->cmdbuf, GD_SPRITE_QUEUE);
 }
 
-static void Console_DrawGlyph_Locked(ConsoleRef _Nonnull self, const char* _Nonnull gp, int xc, int yc, const Color* _Nonnull fgColor, const Color* _Nonnull bgColor)
+static void Console_DrawGlyph(ConsoleRef _Nonnull self, const char* _Nonnull gp, int xc, int yc, const Color* _Nonnull fgColor, const Color* _Nonnull bgColor)
 {
     for (size_t p = 0; p < self->pixels.planeCount; p++) {
         const int_fast8_t fgOne = fgColor->u.index & (1 << p);
@@ -284,7 +239,7 @@ static void Console_DrawGlyph_Locked(ConsoleRef _Nonnull self, const char* _Nonn
     }
 }
 
-void Console_DrawChar_Locked(ConsoleRef _Nonnull self, uint32_t ch, int xc, int yc)
+void Console_DrawChar(ConsoleRef _Nonnull self, uint32_t ch, int xc, int yc)
 {
     const int maxX = self->pixelsWidth >> 3;
     const int maxY = self->pixelsHeight >> 3;
@@ -298,13 +253,13 @@ void Console_DrawChar_Locked(ConsoleRef _Nonnull self, uint32_t ch, int xc, int 
         const Color* bgColor = (self->characterRendition.isReverse) ? &self->foregroundColor : &self->backgroundColor;
         const char* gp = Font_GetGlyph(self->g[self->gl], ch);
 
-        Console_DrawGlyph_Locked(self, gp, xc, yc, fgColor, bgColor);
+        Console_DrawGlyph(self, gp, xc, yc, fgColor, bgColor);
     }
 }
 
 // Copies the content of 'srcRect' to 'dstLoc'. Does not change the cursor
 // position.
-void Console_CopyRect_Locked(ConsoleRef _Nonnull self, Rect srcRect, Point dstLoc)
+void Console_CopyRect(ConsoleRef _Nonnull self, Rect srcRect, Point dstLoc)
 {
     Rect src_r = Rect_Intersection(srcRect, self->bounds);
     Rect dst_r = Rect_Intersection(Rect_Make(dstLoc.x, dstLoc.y, dstLoc.x + Rect_GetWidth(srcRect), dstLoc.y + Rect_GetHeight(srcRect)), self->bounds);
@@ -363,7 +318,7 @@ void Console_CopyRect_Locked(ConsoleRef _Nonnull self, Rect srcRect, Point dstLo
 
 // Fills the content of 'rect' with the character 'ch'. Does not change the
 // cursor position.
-void Console_FillRect_Locked(ConsoleRef _Nonnull self, Rect rect, char ch)
+void Console_FillRect(ConsoleRef _Nonnull self, Rect rect, char ch)
 {
     if (ch < 32 || ch == 127) {
         return;
@@ -408,7 +363,7 @@ void Console_FillRect_Locked(ConsoleRef _Nonnull self, Rect rect, char ch)
 
     for (int y = r.top; y < r.bottom; y++) {
         for (int x = r.left; x < r.right; x++) {
-            Console_DrawGlyph_Locked(self, gp, x, y, fgColor, bgColor);
+            Console_DrawGlyph(self, gp, x, y, fgColor, bgColor);
         }
     }
 }

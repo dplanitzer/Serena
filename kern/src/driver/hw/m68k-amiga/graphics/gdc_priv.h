@@ -37,6 +37,7 @@ typedef struct image {
     deque_node_t        chain;
     int                 id;
     pid_t               ownerPid;
+    pid_t               mapperPid;  // Process that has the image mapped. Only valid if GD_IMAGE_MAPPED is set
     int                 refCount;
     uint8_t* _Nullable  plane[8];   // plane[0] is the buffer base pointer used for kfree(); plane[1..] are internal pointers into this buffer
     int                 width;
@@ -84,6 +85,9 @@ extern errno_t _gdcWritePixels(struct image* self, const void* _Nonnull planes[]
 // Returns the n-th plane of the surface.
 #define _gdcGetImagePlane(__self, __idx) \
 ((__self)->plane[__idx])
+
+// Returns the plane pointers and the layout of the surface
+extern void _gdcGetImageData(const image_t* _Nonnull self, gd_image_data_t* _Nonnull pOutData);
 
 // Returns true if the surface is currently mapped
 #define _gdcIsImageMapped(__self) \

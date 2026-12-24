@@ -8,6 +8,7 @@
 #include <ext/math.h>
 #include <string.h>
 #include <handler/IOGraphicsHandler.h>
+#include <kpi/process.h>
 #include <process/Process.h>
 
 IOCATS_DEF(g_cats, IOVID_FB);
@@ -40,16 +41,21 @@ errno_t AGADriver_start(AGADriverRef _Nonnull self)
 
 void AGADriver_doClose(AGADriverRef _Nonnull _Locked self)
 {
-//    const pid_t pid = Process_GetCurrentId();
+    const pid_t pid = Process_GetCurrentId();
 
     IODriver_Super_DoClose(AGADriver);
 
-    gdcLock();
-    //XXX temp disabled until the console has been moved to user space
-//    gdcReleaseSprites(pid, NULL, 0);
-//    gdcDestroyImagesOwnedBy(pid);
-//    gdcDestroyCommandBuffersOwnedBy(pid);
-    gdcUnlock();
+    // Free everything that the process has left behind. This matters if the
+    // process crashed or was terminated. Note that the resources belong to the
+    // process and not to the descriptor.
+    if (pid != PID_KERNELD) {
+        gdcLock();
+        gdcUnmapImagesMappedBy(pid);
+        gdcReleaseSpritesOwnedBy(pid);
+        gdcDestroyImagesOwnedBy(pid);
+        gdcDestroyCommandBuffersOwnedBy(pid);
+        gdcUnlock();
+    }
 }
 
 errno_t AGADriver_getDFSInfo(AGADriverRef _Nonnull self, IODFSInfo* _Nonnull info)

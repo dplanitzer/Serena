@@ -4,13 +4,31 @@
 //
 
 #include "IOHIDHandler.h"
-#include <driver/hid/IOHIDManager.h>
 #include <ext/nanotime.h>
 
 
 errno_t IOHIDHandler_Create(InodeRef _Nonnull ip, fd_flags_t flags, HandlerRef _Nullable * _Nonnull pOutHandler)
 {
-    return PseudoHandler_Create(class(IOHIDHandler), FD_TYPE_DEVICE, ip, flags, pOutHandler);
+    decl_try_err();
+    struct IOHIDHandler* self;
+
+    err = PseudoHandler_Create(class(IOHIDHandler), FD_TYPE_DEVICE, ip, flags, (HandlerRef*)&self);
+    if (err == EOK) {
+        // Opening the HID manager for reading redirects the events to us
+        if ((flags & O_RDONLY) == O_RDONLY) {
+            IOHIDManager_AddReader(gIOHIDManager, &self->reader);
+        }
+        *pOutHandler = (HandlerRef)self;
+    }
+
+    return err;
+}
+
+void IOHIDHandler_deinit(struct IOHIDHandler* _Nonnull self)
+{
+    if ((Handler_GetFlags(self) & O_RDONLY) == O_RDONLY) {
+        IOHIDManager_RemoveReader(gIOHIDManager, &self->reader);
+    }
 }
 
 // Returns events in the order oldest to newest. As many events are returned as
@@ -36,7 +54,7 @@ errno_t IOHIDHandler_read(struct IOHIDHandler* _Nonnull self, void* _Nonnull buf
     while ((nBytesRead + sizeof(hid_event_t)) <= nBytesToRead) {
         // Only block waiting for the first event. For all other events we do not
         // wait.
-        const errno_t e1 = IOHIDManager_GetNextEvent(gIOHIDManager, (pe == buf) ? timp : &NANOTIME_ZERO, pe);
+        const errno_t e1 = IOHIDManager_GetNextEvent(gIOHIDManager, &self->reader, (pe == buf) ? timp : &NANOTIME_ZERO, pe);
 
         if (e1 != EOK) {
             // Return with an error if we were not able to read any event data at
@@ -68,7 +86,7 @@ errno_t IOHIDHandler_control(struct IOHIDHandler* _Nonnull self, int cmd, va_lis
                 return EINVAL;
             }
 
-            return IOHIDManager_GetNextEvent(gIOHIDManager, timeoutp, evt);
+            return IOHIDManager_GetNextEvent(gIOHIDManager, &self->reader, timeoutp, evt);
         }
 
         case HID_CMD_FLUSH_EVENTS:
@@ -76,7 +94,7 @@ errno_t IOHIDHandler_control(struct IOHIDHandler* _Nonnull self, int cmd, va_lis
                 return EBADF;
             }
 
-            IOHIDManager_FlushEvents(gIOHIDManager);
+            IOHIDManager_FlushEvents(gIOHIDManager, &self->reader);
             return EOK;
             
         case HID_CMD_KEY_REPEAT_DELAYS: {
@@ -207,6 +225,7 @@ errno_t IOHIDHandler_control(struct IOHIDHandler* _Nonnull self, int cmd, va_lis
 
 
 class_func_defs(IOHIDHandler, PseudoHandler,
+override_func_def(deinit, IOHIDHandler, Object)
 override_func_def(read, IOHIDHandler, Handler)
 override_func_def(control, IOHIDHandler, Handler)
 );

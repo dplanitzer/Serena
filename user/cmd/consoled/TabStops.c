@@ -3,37 +3,36 @@
 // Copyright (c) 2021 Dietmar Planitzer
 //
 
-#include "ConsolePriv.h"
+#include "TabStops.h"
 #include <assert.h>
+#include <errno.h>
+#include <stdlib.h>
 #include <string.h>
 #include <ext/math.h>
-#include <kern/kalloc.h>
 
 
 // Creates a tab stops object with 'nStops' (initial) tab stops assuming a tab with
 // of 'tabWidth' characters.
-errno_t TabStops_Init(TabStops* _Nonnull self, int nStops, int tabWidth)
+int TabStops_Init(TabStops* _Nonnull self, int nStops, int tabWidth)
 {
-    decl_try_err();
-
     assert(nStops >= 0 && tabWidth >= 0 && (nStops == 0 || (nStops - 1) <= INT16_MAX / __max(tabWidth, 1)));
 
-    try(kalloc(sizeof(int16_t) * nStops, (void**) &self->stops));
+    self->stops = malloc(sizeof(int16_t) * __max(nStops, 1));
+    if (self->stops == NULL) {
+        return -1;
+    }
     self->capacity = nStops;
     self->count = nStops;
 
     for (int i = 0; i < nStops; i++) {
         self->stops[i] = i * tabWidth;
     }
-    return EOK;
-
-catch:
-    return err;
+    return 0;
 }
 
 void TabStops_Deinit(TabStops* _Nonnull self)
 {
-    kfree(self->stops);
+    free(self->stops);
     self->stops = NULL;
     self->count = 0;
     self->capacity = 0;
@@ -41,12 +40,11 @@ void TabStops_Deinit(TabStops* _Nonnull self)
 
 // Inserts a new tab stop at the absolute X location 'xLoc'. Does nothing if a
 // tab stop already exists at this location.
-errno_t TabStops_InsertStop(TabStops* _Nonnull self, int xLoc)
+int TabStops_InsertStop(TabStops* _Nonnull self, int xLoc)
 {
-    decl_try_err();
-
     if (xLoc < 0 || xLoc > INT16_MAX) {
-        return EINVAL;
+        errno = EINVAL;
+        return -1;
     }
 
     // Find the insertion position. A stop past the last one is appended
@@ -59,7 +57,7 @@ errno_t TabStops_InsertStop(TabStops* _Nonnull self, int xLoc)
     }
 
     if (idx < self->count && self->stops[idx] == xLoc) {
-        return EOK;
+        return 0;
     }
 
 
@@ -68,9 +66,10 @@ errno_t TabStops_InsertStop(TabStops* _Nonnull self, int xLoc)
         const int newCapacity = (self->capacity > 0) ? self->capacity * 2 : 8;
         int16_t* pNewStops;
 
-        try(kalloc(sizeof(int16_t) * newCapacity, (void**) &pNewStops));
-        memcpy(pNewStops, self->stops, sizeof(int16_t) * self->count);
-        kfree(self->stops);
+        pNewStops = realloc(self->stops, sizeof(int16_t) * newCapacity);
+        if (pNewStops == NULL) {
+            return -1;
+        }
         self->stops = pNewStops;
         self->capacity = newCapacity;
     }
@@ -81,8 +80,7 @@ errno_t TabStops_InsertStop(TabStops* _Nonnull self, int xLoc)
     self->stops[idx] = xLoc;
     self->count++;
 
-catch:
-    return err;
+    return 0;
 }
 
 // Removes the tab stop at the given position. Does nothing if the position is

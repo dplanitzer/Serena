@@ -5,7 +5,10 @@
 
 #include <stdlib.h>
 #include <stdio.h>
+#include <ext/nanotime.h>
+#include <serena/clock.h>
 #include <serena/exception.h>
+#include <serena/process.h>
 #include <serena/vcpu.h>
 #include "asserts.h"
 
@@ -131,6 +134,40 @@ void excpt_raise_test(int argc, char *argv[])
     excpt_raise(EXCPT_PAGE_ERROR, (void*)0x1234);
     
     // -> process should have exited with (regular) status 0
+    // -> should not print
+    printf("bad\n");
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// panic_test
+
+// Address of the CPU vector for 'trap #15'. Nobody uses this trap.
+#define TRAP_15_VECTOR  0xbc
+
+// 68k ILLEGAL instructions
+static const unsigned short panic_code[2] = {0x4afc, 0x4afc};
+
+void trap15(void) = "\ttrap\t#15\n";
+
+// Makes the CPU execute an illegal instruction in supervisor mode. This works
+// because nothing protects the CPU vectors from user space as long as the OS
+// doesn't use the MMU.
+void panic_test(int argc, char *argv[])
+{
+    nanotime_t dly;
+
+    printf("panic_code: %p, pid: %d\n", (const void*)panic_code, (int)proc_self());
+    fflush(stdout);
+
+    // Give consoled time to show the message
+    nanotime_from_ms(&dly, 1000);
+    clock_sleep(CLOCK_MONOTONIC, 0, &dly);
+
+    *(const void* volatile *)TRAP_15_VECTOR = panic_code;
+    trap15();
+    // -> kernel should have halted the machine with exception 4 from KERN
+    // -> PC and FAULT should be inside of the program "ctest"
     // -> should not print
     printf("bad\n");
 }

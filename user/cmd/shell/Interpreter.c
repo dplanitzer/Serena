@@ -5,8 +5,10 @@
 
 #include "Interpreter.h"
 #include "Errors.h"
+#include "Foreground.h"
 #include "builtins/Builtins.h"
 #include <assert.h>
+#include <flowterm.h>
 #include <limits.h>
 #include <stdbool.h>
 #include <string.h>
@@ -15,6 +17,7 @@
 #include <serena/exception.h>
 #include <serena/proc_wait.h>
 #include <serena/proc_spawn.h>
+#include <serena/signal.h>
 
 //
 // Notes:
@@ -246,6 +249,10 @@ static int Interpreter_ExecuteExternalCommand(InterpreterRef _Nonnull self, int 
     proc_spawnres_t sres;
     proc_spawnattr_t sa;
     proc_spawnattr_init(&sa);
+    if (Foreground_IsEnabled()) {
+        // Ctrl-C should reach the command but not us
+        proc_spawnattr_settype(&sa, SPAWN_GROUP_LEADER);
+    }
 
     const int r = proc_spawn(NULL, cmdPath, argv, envp, &sa, NULL, &sres);
     err = (r == 0) ? 0 : errno;
@@ -257,8 +264,20 @@ static int Interpreter_ExecuteExternalCommand(InterpreterRef _Nonnull self, int 
 
     // Wait for the command to complete its task
     proc_waitres_t ps;
-    if (proc_wait(WAIT_FOR_TERMINATED, WAIT_PID, sres.pid, 0, &ps) != 0) {
-        err = errno;
+    Foreground_SetCommand(sres.pid);
+    err = (proc_wait(WAIT_FOR_TERMINATED, WAIT_PID, sres.pid, 0, &ps) == 0) ? 0 : errno;
+    Foreground_SetCommand(0);
+    if (err != 0) {
+        goto catch;
+    }
+
+    if (ps.reason != WAIT_REASON_EXITED) {
+        // The command had no chance to clean up the terminal (colors, cursor,
+        // non-blocking input, etc)
+        ft_cleanup();
+    }
+    if (ps.reason == WAIT_REASON_SIGNALED && ps.u.signo == SIG_INTERRUPT) {
+        err = EINTERRUPTED;
         goto catch;
     }
     if (ps.reason == WAIT_REASON_EXCEPTION) {
@@ -620,6 +639,12 @@ static int Interpreter_While(InterpreterRef _Nonnull self, WhileArithmetic* _Non
 
     self->loopNestingCount++;
     while (true) {        
+        // The loop body may be empty
+        if (Foreground_IsInterrupted()) {
+            err = EINTERRUPTED;
+            break;
+        }
+
         err = Interpreter_BoolExpression(self, expr->cond, &cond_r);
         if (err != 0) {
             break;
@@ -851,6 +876,9 @@ static int Interpreter_ExpressionList(InterpreterRef _Nonnull self, ExpressionLi
     if (expr) {
         while (expr) {
             err = Interpreter_Expression(self, expr);
+            if (err == 0 && Foreground_IsInterrupted()) {
+                err = EINTERRUPTED;
+            }
             if (err != 0) {
                 break;
             }

@@ -56,6 +56,12 @@ extern void cbuf_deinit(cbuf_t* _Nonnull self);
 do { (__self)->readIdx = 0; (__self)->writeIdx = 0; } while (0)
 
 
+// Removes the 'count' oldest bytes from the ring buffer. The ring buffer must
+// contain at least this many bytes.
+#define cbuf_drop(__self, __count) \
+(__self)->readIdx += (__count)
+
+
 #define __cbuf_mask_index(__self, __val) \
 ((__val) & ((__self)->capacity - 1))
 

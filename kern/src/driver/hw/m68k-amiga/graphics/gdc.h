@@ -31,6 +31,7 @@ mtx_unlock(&gdc_mtx)
 extern errno_t gdcCreateImage(pid_t pid, int width, int height, gd_pixfmt_t pixelFormat, int* _Nonnull pOutId);
 extern errno_t gdcDestroyImage(pid_t pid, int id);
 extern void gdcDestroyImagesOwnedBy(pid_t pid);
+extern void gdcUnmapImagesMappedBy(pid_t pid);
 extern errno_t gdcGetImageInfo(pid_t pid, int id, gd_image_info_t* _Nonnull pOutInfo);
 extern errno_t gdcMapImage(pid_t pid, int id, int mode, gd_image_data_t* _Nonnull pOutMapping);
 extern errno_t gdcUnmapImage(pid_t pid, int id);
@@ -45,6 +46,7 @@ extern void _gdcClearPixels(struct image* _Nonnull self);
 // Sprites
 extern errno_t gdcAcquireSprites(pid_t pid, int basePriority, size_t count, int* _Nonnull pOutSpriteIds);
 extern errno_t gdcReleaseSprites(pid_t pid, const int* _Nullable spriteIds, size_t count);
+extern void gdcReleaseSpritesOwnedBy(pid_t pid);
 extern errno_t gdcBindSpriteImage(pid_t pid, int target, int id);    //XXX
 extern errno_t gdcMoveSprite(pid_t pid, int spriteId, int16_t x, int16_t y);
 extern errno_t gdcShowSprite(pid_t pid, int spriteId, bool isVisible);
@@ -73,6 +75,11 @@ extern errno_t gdcEnumDisplayModes(int index, gd_display_mode_t* _Nonnull pOutMo
 extern void gdcSetDisplayChangeSignal(vcpu_t _Nullable vp, int signo);
 extern void gdcSetLightPenEnabled(bool enabled);
 extern bool gdcIsInterlaced(void);
+
+// Provides direct access to the front buffer. Returns false if there is none. Only
+// meant to be used by the fatal error path. It takes the front buffer away from
+// whoever has mapped it.
+extern bool gdcGetFrontBuffer(gd_image_data_t* _Nonnull pOutData, int* _Nonnull pOutWidth, int* _Nonnull pOutHeight);
 
 
 // Cursor

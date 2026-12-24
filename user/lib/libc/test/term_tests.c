@@ -1,0 +1,309 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (c) 2026 Dietmar Planitzer
+//
+
+#include <errno.h>
+#include <stdio.h>
+#include <string.h>
+#include <ext/nanotime.h>
+#include <serena/clock.h>
+#include <serena/console.h>
+#include <serena/fd.h>
+#include <serena/file.h>
+#include <serena/proc_spawn.h>
+#include <serena/proc_wait.h>
+#include <serena/process.h>
+#include <serena/signal.h>
+#include <serena/vcpu.h>
+#include <serena/vcpu_acquire.h>
+#include "asserts.h"
+
+#define CTEST_PATH  "/Users/admin/ctest"
+#define CTRL_C      "\003"
+
+
+// These tests play the role of the terminal controller (consoled).
+
+// Creates a new terminal and returns its controller end. 'path' receives the
+// path to the application end.
+static int create_terminal(char* _Nonnull path)
+{
+    int num = -1;
+
+    const int ctl = fs_open(NULL, "/term/new", O_RDWR);
+    assert_int_ge(0, ctl);
+    assert_ok(fd_cntl(ctl, IOCMD_TTY_NUMBER, &num));
+    assert_int_ge(0, num);
+    sprintf(path, "/term/%d", num);
+
+    return ctl;
+}
+
+static void expect_input(int app, const char* _Nonnull str)
+{
+    char buf[32];
+    const ssize_t len = strlen(str);
+
+    assert_ssize_eq(len, fd_read(app, buf, sizeof(buf)));
+    assert_int_eq(0, memcmp(buf, str, len));
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// term_test
+
+#define BIG_WRITE_SIZE  5000
+
+static char gBigBuf[BIG_WRITE_SIZE];
+static volatile ssize_t gBigResult;
+static volatile int gEofResult;
+
+// Writes more than what fits in the output buffer
+static void big_writer(void* _Nullable arg)
+{
+    gBigResult = fd_write((int)arg, gBigBuf, BIG_WRITE_SIZE);
+}
+
+// Waits for input until the terminal is hung up
+static void eof_reader(void* _Nullable arg)
+{
+    char b;
+
+    gEofResult = (int)fd_read((int)arg, &b, 1);
+}
+
+void term_test(int argc, char *argv[])
+{
+    char path[16], path2[16], buf[600];
+    con_screen_t scr;
+    nanotime_t now, delay, deadline;
+    ssize_t nread;
+    vcpu_attr_t attr;
+    pid_t pgrp;
+
+
+    // A controller needs read and write access
+    errno = 0;
+    assert_int_eq(-1, fs_open(NULL, "/term/new", O_RDONLY));
+    assert_int_eq(EACCESS, errno);
+
+
+    // Every open creates another terminal
+    const int ctl = create_terminal(path);
+    const int ctl2 = create_terminal(path2);
+    assert_true(strcmp(path, path2) != 0);
+    assert_ok(fd_close(ctl2));
+    errno = 0;
+    assert_int_eq(-1, fs_open(NULL, path2, O_RDWR));
+    assert_int_eq(ENOENT, errno);
+
+    const int app = fs_open(NULL, path, O_RDWR);
+    assert_int_ge(0, app);
+    assert_int_eq(FD_TYPE_TERMINAL, fd_type(app));
+    assert_int_eq(FD_TYPE_DEVICE, fd_type(ctl));
+
+
+    // Output
+    assert_ssize_eq(5, fd_write(app, "hello", 5));
+    assert_ssize_eq(5, fd_read(ctl, buf, sizeof(buf)));
+    assert_int_eq(0, memcmp(buf, "hello", 5));
+
+    errno = 0;
+    assert_int_eq(-1, fd_cntl(ctl, IOCMD_TTY_READ_OUTPUT, &NANOTIME_ZERO, buf, sizeof(buf), &nread));
+    assert_int_eq(EAGAIN, errno);
+
+    nanotime_from_ms(&delay, 50);
+    assert_ok(clock_time(CLOCK_MONOTONIC, &now));
+    nanotime_add(&deadline, &now, &delay);
+    errno = 0;
+    assert_int_eq(-1, fd_cntl(ctl, IOCMD_TTY_READ_OUTPUT, &deadline, buf, sizeof(buf), &nread));
+    assert_int_eq(ETIMEDOUT, errno);
+    assert_ok(clock_time(CLOCK_MONOTONIC, &now));
+    assert_true(nanotime_ge(&now, &deadline));
+
+    assert_ssize_eq(2, fd_write(app, "ab", 2));
+    assert_ok(fd_cntl(ctl, IOCMD_TTY_READ_OUTPUT, &NANOTIME_INF, buf, sizeof(buf), &nread));
+    assert_ssize_eq(2, nread);
+
+
+    // Input
+    assert_ssize_eq(3, fd_write(ctl, "\033[A", 3));
+    expect_input(app, "\033[A");
+
+    assert_int_eq(0, fd_setflags(app, FD_FOP_ADD, O_NONBLOCK));
+    errno = 0;
+    assert_ssize_eq(-1, fd_read(app, buf, 1));
+    assert_int_eq(EAGAIN, errno);
+
+
+    // Input that doesn't fit is dropped as a whole and the controller doesn't
+    // block
+    memset(buf, 'x', sizeof(buf));
+    assert_ssize_eq(510, fd_write(ctl, buf, 510));
+    assert_ssize_eq(3, fd_write(ctl, "\033[A", 3));
+    assert_ssize_eq(1, fd_write(ctl, "y", 1));
+    assert_ssize_eq(511, fd_read(app, buf, sizeof(buf)));
+    assert_char_eq('x', buf[509]);
+    assert_char_eq('y', buf[510]);
+
+
+    // Ctrl-C is ordinary input if there is no foreground process group
+    pgrp = -1;
+    assert_ok(fd_cntl(app, IOCMD_TTY_FOREGROUND, &pgrp));
+    assert_int_eq(0, pgrp);
+    assert_ssize_eq(3, fd_write(ctl, "a" CTRL_C "b", 3));
+    expect_input(app, "a" CTRL_C "b");
+
+
+    // Screen size
+    scr.columns = 0;
+    scr.rows = 10;
+    errno = 0;
+    assert_int_eq(-1, fd_cntl(ctl, IOCMD_TTY_SET_SCREEN, &scr));
+    assert_int_eq(EINVAL, errno);
+    scr.columns = 77;
+    assert_ok(fd_cntl(ctl, IOCMD_TTY_SET_SCREEN, &scr));
+    scr.columns = 0;
+    scr.rows = 0;
+    assert_ok(fd_cntl(app, IOCMD_TTY_SCREEN, &scr));
+    assert_int_eq(77, scr.columns);
+    assert_int_eq(10, scr.rows);
+
+
+    // A big write blocks until the controller has read enough
+    assert_int_eq(O_NONBLOCK, fd_setflags(app, FD_FOP_REMOVE, O_NONBLOCK));
+    for (int i = 0; i < BIG_WRITE_SIZE; i++) {
+        gBigBuf[i] = (char)i;
+    }
+    vcpu_attr_init(&attr);
+    assert_not_null(vcpu_acquire(big_writer, (void*)app, &attr));
+
+    int count = 0;
+    while (count < BIG_WRITE_SIZE) {
+        nread = fd_read(ctl, buf, sizeof(buf));
+        assert_true(nread > 0);
+
+        for (ssize_t i = 0; i < nread; i++) {
+            assert_char_eq((char)count, buf[i]);
+            count++;
+        }
+    }
+    clock_sleep(CLOCK_MONOTONIC, 0, &delay);
+    assert_ssize_eq(BIG_WRITE_SIZE, gBigResult);
+
+
+    // Closing the controller hangs up the terminal and wakes the readers
+    gEofResult = -2;
+    assert_not_null(vcpu_acquire(eof_reader, (void*)app, &attr));
+    clock_sleep(CLOCK_MONOTONIC, 0, &delay);
+    assert_int_eq(-2, gEofResult);
+    assert_ok(fd_close(ctl));
+    clock_sleep(CLOCK_MONOTONIC, 0, &delay);
+    assert_int_eq(0, gEofResult);
+
+    errno = 0;
+    assert_ssize_eq(-1, fd_write(app, "x", 1));
+    assert_int_eq(EIO, errno);
+    errno = 0;
+    assert_int_eq(-1, fs_open(NULL, path, O_RDWR));
+    assert_int_eq(ENOENT, errno);
+    assert_ok(fd_close(app));
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// term_int_test
+
+// Doesn't read its input and never returns to the kernel on its own
+void term_child_test(int argc, char *argv[])
+{
+    puts("ready");
+
+    for (;;) {
+    }
+}
+
+void term_int_test(int argc, char *argv[])
+{
+    char path[16], buf[64];
+    size_t len = 0;
+    proc_spawnattr_t attr;
+    proc_spawn_actions_t actions;
+    proc_spawnres_t res;
+    proc_waitres_t ps;
+    pid_t pgrp;
+    const char* argv2[3];
+
+    argv2[0] = "ctest";
+    argv2[1] = "term_child";
+    argv2[2] = NULL;
+
+    const int ctl = create_terminal(path);
+    const int app = fs_open(NULL, path, O_RDWR);
+    assert_int_ge(0, app);
+
+    // Enable SIG_CHILD reception. proc_wait() relies on it to learn that a child
+    // has terminated
+    assert_ok(sig_route(SIG_ROUTE_ADD, SIG_CHILD, SIG_TARGET_VCPU, vcpu_id(vcpu_self())));
+
+
+    // Start the child in a process group of its own. It is suspended until its
+    // group is the foreground process group
+    assert_ok(proc_spawnattr_init(&attr));
+    assert_ok(proc_spawnattr_settype(&attr, SPAWN_GROUP_LEADER));
+    proc_spawnattr_setsuspended(&attr, true);
+    assert_ok(proc_spawn_actions_init(&actions));
+    assert_ok(proc_spawn_actions_share_fd(&actions, app, FD_STDIN));
+    assert_ok(proc_spawn_actions_share_fd(&actions, app, FD_STDOUT));
+    assert_ok(proc_spawn_actions_share_fd(&actions, app, FD_STDERR));
+    assert_ok(proc_spawn(NULL, CTEST_PATH, argv2, NULL, &attr, &actions, &res));
+    assert_ok(proc_spawn_actions_destroy(&actions));
+    assert_ok(proc_spawnattr_destroy(&attr));
+
+    assert_ok(fd_cntl(app, IOCMD_TTY_SET_FOREGROUND, res.pid));
+    assert_ok(fd_cntl(app, IOCMD_TTY_FOREGROUND, &pgrp));
+    assert_int_eq(res.pid, pgrp);
+    assert_ok(proc_resume(res.pid));
+
+
+    // Wait until the child is running
+    buf[0] = '\0';
+    while (strstr(buf, "ready") == NULL) {
+        assert_true(len < sizeof(buf) - 1);
+        const ssize_t nread = fd_read(ctl, &buf[len], sizeof(buf) - 1 - len);
+        assert_true(nread > 0);
+        len += nread;
+        buf[len] = '\0';
+    }
+
+
+    // Ctrl-C terminates the child but not us. It drops the input that came
+    // before it and keeps the input that comes after it. It also replaces the
+    // output that wasn't read yet with a CAN character
+    assert_ssize_eq(4, fd_write(app, "junk", 4));
+    assert_ssize_eq(3, fd_write(ctl, "abc", 3));
+    assert_ssize_eq(3, fd_write(ctl, "d" CTRL_C "e", 3));
+    assert_ok(proc_wait(WAIT_FOR_TERMINATED, WAIT_PID, res.pid, 0, &ps));
+    assert_int_eq(WAIT_REASON_SIGNALED, ps.reason);
+    assert_int_eq(SIG_INTERRUPT, ps.u.signo);
+    expect_input(app, "e");
+    assert_ssize_eq(1, fd_read(ctl, buf, sizeof(buf)));
+    assert_char_eq(24, buf[0]);
+
+
+    // Ctrl-C is ordinary input again since the group is gone
+    assert_ssize_eq(1, fd_write(ctl, CTRL_C, 1));
+    expect_input(app, CTRL_C);
+    assert_ok(fd_cntl(app, IOCMD_TTY_FOREGROUND, &pgrp));
+    assert_int_eq(0, pgrp);
+
+    errno = 0;
+    assert_int_eq(-1, fd_cntl(app, IOCMD_TTY_SET_FOREGROUND, res.pid));
+    assert_int_eq(ESRCH, errno);
+    assert_ok(fd_cntl(app, IOCMD_TTY_SET_FOREGROUND, 0));
+
+    assert_ok(sig_route(SIG_ROUTE_DEL, SIG_CHILD, SIG_TARGET_VCPU, vcpu_id(vcpu_self())));
+    assert_ok(fd_close(app));
+    assert_ok(fd_close(ctl));
+}

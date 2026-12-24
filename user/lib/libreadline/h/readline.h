@@ -16,6 +16,11 @@
 // Line reader input line should be as wide as the terminal screen
 #define RL_SCREEN_WIDTH -1
 
+// Tells why rl_readline() has returned
+#define RL_STATUS_OK        0   // The user has entered a line
+#define RL_STATUS_CANCELLED 1   // The user has pressed Ctrl-C
+#define RL_STATUS_EOF       2   // The input has reached its end or can not be read anymore
+
 // Flags to indicate what has changed when doing a rl_notify() call
 #define RL_NOTIFY_SCREEN_CHANGED    1   // Screen width or height has changed
 
@@ -48,8 +53,14 @@ extern void rl_destroy(rl_t _Nullable self);
 // Shows the prompt in the line in which the cursor currently resides and then
 // blocks the caller until the user has entered a line and pressed the return
 // or enter key. This function returns a pointer to the string that the user
-// has entered. The caller should copy the string and not manipulate it.
+// has entered. The caller should copy the string and not manipulate it. Ctrl-C
+// cancels the input. An empty string is returned in this case. Note that this
+// only works if the terminal passes Ctrl-C through as an ordinary character. Use
+// rl_status() to find out why the function has returned.
 extern const char* _Nonnull rl_readline(rl_t _Nonnull self);
+
+// Returns why the last call to rl_readline() has returned (RL_STATUS_XXX).
+extern int rl_status(rl_t _Nonnull self);
 
 
 // Sets the prompt to the string 'str'. The string is copied. Note that the
