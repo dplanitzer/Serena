@@ -4,11 +4,10 @@
 //
 
 #include "__flowterm.h"
-#include <ext/math.h>
 
 void ft_movetox(int x)
 {
-    if (!__ft_termout_do_esc) {
+    if (__ft_term_type == _FT_TERM_NONE) {
         return;
     }
     if (x <= 0) {
@@ -16,19 +15,6 @@ void ft_movetox(int x)
         return;
     }
 
-    
-    char* p = __ft_outbuf;
-
-    *p++ = '\r';
-    if (x > 1) {
-        *p++ = '\033';
-        *p++ = '[';
-        if (x > 2) {
-            p = __ft_itoa(x - 1, p);
-        }
-        *p++ = 'C';
-    }
-    *p = '\0';
-
-    fputs(__ft_outbuf, termout);
+    putc('\r', termout);
+    ft_move(x - 1, 0);
 }

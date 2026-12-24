@@ -22,6 +22,9 @@
 // Halt the machine if the shell fails this many times in a row
 #define MAX_SHELL_FAILURES  2
 
+// Terminal type. Must match the emulator that consoled uses.
+#define TERM_NAME           "vt100"
+
 
 _Noreturn static void halt_machine(const char* _Nullable msg, const char* _Nullable param)
 {
@@ -75,7 +78,7 @@ static pid_t start_shell(const char* _Nonnull shellPath, const char* _Nonnull ho
 
     envp[0] = env_alloc("HOME", homePath);
     envp[1] = env_alloc("SHELL", shellPath);
-    envp[2] = env_alloc("TERM", "vt100");
+    envp[2] = env_alloc("TERM", TERM_NAME);
     envp[3] = env_alloc("TMPDIR", "/tmp");
     envp[4] = NULL;
 
@@ -201,7 +204,8 @@ int main(int argc, char *argv[])
     }
     
 
-    if (ft_init(0) != 0) {
+    // flowterm needs to know the terminal type
+    if (setenv("TERM", TERM_NAME, 1) != 0 || ft_init(0) != 0) {
         halt_machine("Error: ", strerror(errno));
         /* NOT REACHED */
     }

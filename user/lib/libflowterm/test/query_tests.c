@@ -12,8 +12,8 @@ void curpos_test(int argc, char *argv[])
 {
     int x, y;
 
-    ft_curpos(&x, &y);
-    printf("x: %d, y: %d\n", x, y);
+    const int r = ft_curpos(&x, &y);
+    printf("r: %d, x: %d, y: %d\n", r, x, y);
 }
 
 void screensize_test(int argc, char *argv[])

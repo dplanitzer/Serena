@@ -7,7 +7,20 @@
 
 void ft_home(void)
 {
-    if (__ft_termout_do_esc) {
-        fputs("\033[H", termout);
+    switch (__ft_term_type) {
+        case _FT_TERM_NONE:
+            break;
+
+        case _FT_TERM_VT05:
+            putc('\035', termout);
+            break;
+
+        case _FT_TERM_VT52:
+            fputs("\033H", termout);
+            break;
+
+        default:
+            fputs("\033[H", termout);
+            break;
     }
 }

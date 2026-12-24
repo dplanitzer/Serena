@@ -143,7 +143,19 @@ void lines_test(int argc, char *argv[])
     ft_drawrect(&ft_rectstyle_plus, 5, 1);
     ft_putc('<');
 
-    ft_moveto(1, 16);
+    // Narrowest possible rectangle with left and right edges
+    ft_moveto(41, 10);
+    ft_drawrect(&ft_rectstyle_plus, 2, 4);
+
+    // Expected: 'abc' in a single line, starting in column 3
+    ft_moveto(4, 16);
+    ft_putc('b');
+    ft_move(-2, 0);
+    ft_putc('a');
+    ft_movetox(5);
+    ft_putc('c');
+
+    ft_moveto(1, 17);
     wait_key();
 }
 

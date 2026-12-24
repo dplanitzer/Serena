@@ -13,7 +13,7 @@ unsigned int ft_mousecntl(unsigned int mask)
     const unsigned int old_mask = g_mouse_cntl;
     const char* esc_seq;
 
-    if (!__ft_termout_do_esc) {
+    if (!__ft_hascap(_FT_CAP_MOUSE)) {
         return old_mask;
     }
 

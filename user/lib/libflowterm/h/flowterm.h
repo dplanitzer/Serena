@@ -279,6 +279,14 @@ typedef struct rectstyle {
 //
 // Coordinates: all coordinates are 1-based.
 //
+// Terminal types: the TERM environment variable tells flowterm what kind of terminal
+// it is talking to: vt05, vt52, vt52-atari or vt100. flowterm only outputs plain
+// text if TERM isn't set, if it doesn't know the terminal or if the output isn't
+// connected to a terminal. Cursor movement, clearing the screen and the drawing
+// functions work with all terminals. The functions for styles, colors, cursor
+// visibility, auto-wrap, save/restore, insert mode, keypad mode and mouse events do
+// nothing if the terminal doesn't support them.
+//
 
 
 // Initializes flowterm. Call this function before you call any other flowterm
@@ -325,7 +333,8 @@ fflush(termout)
 // the terminal works and there is actually a terminal on the other side.
 // Otherwise a suitable code is returned. A code < 0 indicates a connection
 // problem (see errno for more detailed error info) and a code > FT_OK indicates
-// a problem with the terminal itself.
+// a problem with the terminal itself. Returns -1 with errno set to ENOTSUP if the
+// terminal isn't able to report its status.
 extern int ft_status(void);
 
 
@@ -361,8 +370,10 @@ extern int ft_getevent(unsigned int mask, unsigned int flags, ft_event_t* _Nonnu
 extern int ft_getchar(unsigned int flags);
 
 
-// Returns the current cursor position.
-extern void ft_curpos(int* _Nonnull x, int* _Nonnull y);
+// Returns the current cursor position. Returns 0 on success and -1 if the terminal
+// didn't report the position. errno is ENOTSUP if the terminal isn't able to do
+// this. The position is set to (1, 1) in this case.
+extern int ft_curpos(int* _Nonnull x, int* _Nonnull y);
 
 // Returns the size of the terminal screen.
 extern void ft_screensize(int* _Nonnull width, int* _Nonnull height);

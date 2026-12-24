@@ -127,8 +127,12 @@ static char* _Nonnull __add_color(const ft_color_t* _Nonnull clr, bool isFg, cha
 
 void ft_style(ft_textstyle_t style, const ft_color_t* _Nullable fg, const ft_color_t* _Nullable bg)
 {
-    if (!__ft_termout_do_esc) {
-        return;
+    if (!__ft_hascap(_FT_CAP_STYLE)) {
+        style = FT_IGNORE;
+    }
+    if (!__ft_hascap(_FT_CAP_COLOR)) {
+        fg = NULL;
+        bg = NULL;
     }
     if (style == FT_IGNORE && fg == NULL && bg == NULL) {
         // Nothing to do. Note that an empty "ESC [ m" would reset everything

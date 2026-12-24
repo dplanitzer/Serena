@@ -22,79 +22,33 @@ const ft_rectstyle ft_rectstyle_plus = {'+', '-', '+', '|', '+', '-', '+', '|'};
 void ft_drawrect(const ft_rectstyle* _Nonnull style, int width, int height)
 {
     // A rectangle outline needs at least 2 columns and 2 rows
-    if (!__ft_termout_do_esc || width < 2 || height < 2) {
+    if (__ft_term_type == _FT_TERM_NONE || width < 2 || height < 2) {
         return;
     }
-
-
-    // escape sequence to move the cursor back 'width' characters and down one line
-    char* r_to_l = __ft_outbuf_alt;
-    const char* r_to_l0 = r_to_l;
-    *r_to_l++ = '\033';
-    *r_to_l++ = '[';
-    *r_to_l++ = 'B';
-    *r_to_l++ = '\033';
-    *r_to_l++ = '[';
-    *r_to_l++ = 'D';
-    *r_to_l++ = style->right;
-    *r_to_l++ = '\033';
-    *r_to_l++ = '[';
-     r_to_l = __ft_itoa(width, r_to_l);
-    *r_to_l++ = 'D';
-    *r_to_l++ = style->left;
-    *r_to_l++ = '\0';
-
-    char* l_to_r = r_to_l;
-    const char* l_to_r0 = l_to_r;
-    *l_to_r++ = '\033';
-    *l_to_r++ = '[';
-    *l_to_r++ = 'B';
-    *l_to_r++ = '\033';
-    *l_to_r++ = '[';
-    *l_to_r++ = 'D';
-    *l_to_r++ = style->left;
-    *l_to_r++ = '\033';
-    *l_to_r++ = '[';
-     l_to_r = __ft_itoa(width - 2, l_to_r);
-    *l_to_r++ = 'C';
-    *l_to_r++ = style->right;
-    *l_to_r   = '\0';
-
 
     putc(style->top_left, termout);
     ft_hline(style->top, width - 2);
     putc(style->top_right, termout);
 
+    // Go back and forth between the left and right edges
     for (int y = 0; y < height - 2; y++) {
-        const char* p = (y & 1) ? l_to_r0 : r_to_l0;
+        ft_move(-1, 1);
 
-        fputs(p, termout);
+        if (y & 1) {
+            putc(style->left, termout);
+            ft_move(width - 2, 0);
+            putc(style->right, termout);
+        }
+        else {
+            putc(style->right, termout);
+            ft_move(-width, 0);
+            putc(style->left, termout);
+        }
     }
 
-    if ((height - 3) & 1) {
-        char* p = __ft_outbuf_alt;
-
-        *p++ = '\033';
-        *p++ = '[';
-        *p++ = 'B';
-        *p++ = '\033';
-        *p++ = '[';
-         p = __ft_itoa(width, p);
-        *p++ = 'D';
-        *p++ = '\0';
-    }
-    else {
-        char* p = __ft_outbuf_alt;
-
-        *p++ = '\033';
-        *p++ = '[';
-        *p++ = 'B';
-        *p++ = '\033';
-        *p++ = '[';
-        *p++ = 'D';
-        *p = '\0';
-    }
-    fputs(__ft_outbuf_alt, termout);
+    // The cursor is behind the left edge if the number of rows between the top and
+    // bottom edges is odd and behind the right edge otherwise
+    ft_move((height & 1) ? -1 : -width, 1);
 
     putc(style->bottom_left, termout);
     ft_hline(style->bottom, width - 2);

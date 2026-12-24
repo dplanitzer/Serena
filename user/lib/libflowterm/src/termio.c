@@ -10,7 +10,6 @@ FILE* _Nonnull  termin;
 FILE* _Nonnull  termout;
 
 int     __ft_termin_fd = -1;    // >= 0 if valid; -1 if not valid
-bool    __ft_termout_do_esc;    // true if escape sequence capable; false otherwise
 
 
 int ft_settermin(FILE* _Nonnull stream)
@@ -33,7 +32,7 @@ int ft_settermin(FILE* _Nonnull stream)
 int ft_settermout(FILE* _Nonnull stream)
 {
     termout = stream;
-    __ft_termout_do_esc = __ft_isterm(stream);
+    __ft_config_term();
 
     return 0;
 }

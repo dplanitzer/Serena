@@ -7,26 +7,13 @@
 
 void ft_fillrect(unsigned int ch, int width, int height)
 {
-    if (!__ft_termout_do_esc || width <= 0 || height <= 0) {
+    if (__ft_term_type == _FT_TERM_NONE || width <= 0 || height <= 0) {
         return;
     }
 
-
-    // escape sequence to move the cursor back 'width' characters and down one line
-    char* p = __ft_outbuf_alt;
-    *p++ = '\033';
-    *p++ = '[';
-     p = __ft_itoa(width, p);
-    *p++ = 'D';
-    *p++ = '\033';
-    *p++ = '[';
-    *p++ = 'B';
-    *p   = '\0';
-
-
     for (int y = 0; y < height - 1; y++) {
         ft_hline(ch, width);
-        fputs(__ft_outbuf_alt, termout);
+        ft_move(-width, 1);
     }
 
     ft_hline(ch, width);

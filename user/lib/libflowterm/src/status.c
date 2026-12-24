@@ -8,7 +8,7 @@
 
 int ft_status(void)
 {
-    if (__ft_termout_do_esc) {
+    if (__ft_hascap(_FT_CAP_REPORT)) {
         ft_event_t evt;
 
         fputs("\033[5n", termout);
@@ -18,6 +18,9 @@ int ft_status(void)
         if (ft_getevent(_FT_MSK_STATUS, 0, &evt) == 0 && evt.type == _FT_EVT_STATUS) {
             return evt.data.report.param[0];
         }
+    }
+    else {
+        errno = ENOTSUP;
     }
 
     return -1;

@@ -12,13 +12,6 @@ void ft_screensize(int* _Nonnull width, int* _Nonnull height)
     tty_bounds_t scr;
     ft_event_t evt;
 
-    if (!__ft_termout_do_esc) {
-        *width = 40;
-        *height = 25;
-        return;
-    }
-
-
     // Ask the terminal driver first. It answers right away and this works with
     // terminals that aren't able to report the cursor position.
     const int saved_err = errno;
@@ -28,6 +21,14 @@ void ft_screensize(int* _Nonnull width, int* _Nonnull height)
         return;
     }
     errno = saved_err;
+
+
+    *width = __ft_term_columns;
+    *height = __ft_term_rows;
+
+    if (!__ft_hascap(_FT_CAP_REPORT)) {
+        return;
+    }
 
 
     // The driver doesn't know the size, e.g. because this is a serial terminal.
@@ -42,9 +43,5 @@ void ft_screensize(int* _Nonnull width, int* _Nonnull height)
         && evt.data.report.param[0] > 0 && evt.data.report.param[1] > 0) {
         *width = evt.data.report.param[1];
         *height = evt.data.report.param[0];
-    }
-    else {
-        *width = 40;
-        *height = 25;
     }
 }

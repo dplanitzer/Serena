@@ -6,14 +6,16 @@
 #include "__flowterm.h"
 
 
-void ft_curpos(int* _Nonnull x, int* _Nonnull y)
+int ft_curpos(int* _Nonnull x, int* _Nonnull y)
 {
     ft_event_t evt;
 
-    if (!__ft_termout_do_esc) {
-        *x = 1;
-        *y = 1;
-        return;
+    *x = 1;
+    *y = 1;
+
+    if (!__ft_hascap(_FT_CAP_REPORT)) {
+        errno = ENOTSUP;
+        return -1;
     }
 
     
@@ -26,9 +28,8 @@ void ft_curpos(int* _Nonnull x, int* _Nonnull y)
         && evt.data.report.param[0] > 0 && evt.data.report.param[1] > 0) {
         *x = evt.data.report.param[1];
         *y = evt.data.report.param[0];
+        return 0;
     }
-    else {
-        *x = 1;
-        *y = 1;
-    }
+
+    return -1;
 }
