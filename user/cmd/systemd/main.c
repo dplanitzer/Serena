@@ -26,7 +26,7 @@
 // The kernel shows the exit code of systemd in its fatal error message
 enum {
     EXIT_MOUNT_DEV = 1,     // unable to mount /dev
-    EXIT_MOUNT_TERM,        // unable to mount /term
+    EXIT_MOUNT_TTY,         // unable to mount /tty
     EXIT_SIGNALS,           // unable to route SIG_CHILD
     EXIT_TERMINAL,          // unable to create a terminal
     EXIT_CONSOLED_START,    // unable to start consoled
@@ -159,7 +159,7 @@ static int create_terminal(void)
 {
     int num;
 
-    gTermFd = fs_open(NULL, "/term/new", O_RDWR);
+    gTermFd = fs_open(NULL, "/tty/new", O_RDWR);
     if (gTermFd < 0) {
         return -1;
     }
@@ -167,7 +167,7 @@ static int create_terminal(void)
         return -1;
     }
 
-    sprintf(gTermPath, "/term/%d", num);
+    sprintf(gTermPath, "/tty/%d", num);
     return 0;
 }
 
@@ -242,8 +242,8 @@ int main(int argc, char *argv[])
         halt_machine(EXIT_MOUNT_DEV, "unable to mount /dev", strerror(errno));
         /* NOT REACHED */
     }
-    if (fs_mount(FS_MOUNT_CATALOG, FS_CATALOG_TERM, "/term", "") != 0) {
-        halt_machine(EXIT_MOUNT_TERM, "unable to mount /term", strerror(errno));
+    if (fs_mount(FS_MOUNT_CATALOG, FS_CATALOG_TTY, "/tty", "") != 0) {
+        halt_machine(EXIT_MOUNT_TTY, "unable to mount /tty", strerror(errno));
         /* NOT REACHED */
     }
 

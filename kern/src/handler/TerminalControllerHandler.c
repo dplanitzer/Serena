@@ -16,7 +16,7 @@ errno_t TerminalControllerHandler_Create(InodeRef _Nonnull ip, fd_flags_t flags,
     TerminalControllerHandlerRef self;
 
     // A controller has to handle the input and the output. This also makes sure
-    // that e.g. 'type /term/new' doesn't create a terminal
+    // that e.g. 'type /tty/new' doesn't create a terminal
     if ((flags & O_RDWR) != O_RDWR) {
         return EACCESS;
     }

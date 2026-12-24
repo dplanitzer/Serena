@@ -31,11 +31,11 @@ IOCMD_MAKE(IOPROTO_TTY, 2, _IOCMD_ACC_RDWR, 0)
 
 
 //
-// Terminals (/term)
+// Terminals (/tty)
 //
-// Opening /term/new with O_RDWR creates a new terminal and returns its
+// Opening /tty/new with O_RDWR creates a new terminal and returns its
 // controller end. Read from it to get the output of the applications and write
-// key presses to it. The application end of the terminal is /term/<number>. The
+// key presses to it. The application end of the terminal is /tty/<number>. The
 // terminal goes away when the last descriptor for its controller end is closed.
 //
 

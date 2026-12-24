@@ -125,7 +125,7 @@ static errno_t lookup_catalog(FSOperationRef _Nonnull self, const char* _Nonnull
     if (!strcmp(catalogName, FS_CATALOG_DEV)) {
         fs = devfs_get_fs();
     }
-    else if (!strcmp(catalogName, FS_CATALOG_TERM)) {
+    else if (!strcmp(catalogName, FS_CATALOG_TTY)) {
         fs = termfs_get_fs();
     }
     else {

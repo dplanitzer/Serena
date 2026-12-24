@@ -12,7 +12,7 @@
 //
 // The kernel console. It prints the messages of the fatal error path. Nothing
 // else uses it: printf() writes to the kernel log and applications use the
-// terminals of the /term catalog, which consoled displays.
+// terminals of the /tty catalog, which consoled displays.
 //
 // It is about as capable as a DEC VT05 without cursor addressing:
 // - prints ASCII characters. Everything else shows up as a '?'

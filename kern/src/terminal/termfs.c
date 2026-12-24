@@ -81,7 +81,7 @@ errno_t termfs_init(void)
 
     mtx_init(&g_mtx);
 
-    try(KernFS_Create(FS_CATALOG_TERM, (KernFSRef*)&g_fs));
+    try(KernFS_Create(FS_CATALOG_TTY, (KernFSRef*)&g_fs));
     try(FilesystemManager_RegisterFilesystem(gFilesystemManager, g_fs));
     try(Filesystem_Start(g_fs, ""));
     try(_add_node("new", TerminalControllerHandler_Create, NULL, &id));

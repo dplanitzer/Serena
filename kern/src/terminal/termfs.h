@@ -14,7 +14,7 @@
 #define TERMFS_MAX_TERMINALS    16
 
 
-// The terminal catalog. User space mounts it at /term. It contains:
+// The terminal catalog. User space mounts it at /tty. It contains:
 // - new        opening this file creates a new terminal and returns its
 //              controller end
 // - 0, 1, ...  the application end of every existing terminal

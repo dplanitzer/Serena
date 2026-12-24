@@ -31,11 +31,11 @@ static int create_terminal(char* _Nonnull path)
 {
     int num = -1;
 
-    const int ctl = fs_open(NULL, "/term/new", O_RDWR);
+    const int ctl = fs_open(NULL, "/tty/new", O_RDWR);
     assert_int_ge(0, ctl);
     assert_ok(fd_cntl(ctl, IOCMD_TTY_NUMBER, &num));
     assert_int_ge(0, num);
-    sprintf(path, "/term/%d", num);
+    sprintf(path, "/tty/%d", num);
 
     return ctl;
 }
@@ -85,7 +85,7 @@ void term_test(int argc, char *argv[])
 
     // A controller needs read and write access
     errno = 0;
-    assert_int_eq(-1, fs_open(NULL, "/term/new", O_RDONLY));
+    assert_int_eq(-1, fs_open(NULL, "/tty/new", O_RDONLY));
     assert_int_eq(EACCESS, errno);
 
 
