@@ -88,6 +88,15 @@ static errno_t _validate_group(ProcessManagerRef _Nonnull _Locked self, pid_t pg
     return ESRCH;
 }
 
+errno_t ProcessManager_ValidateProcessGroup(ProcessManagerRef _Nonnull self, pid_t pgrp, pid_t sid)
+{
+    mtx_lock(&self->mtx);
+    const errno_t err = _validate_group(self, pgrp, sid);
+    mtx_unlock(&self->mtx);
+
+    return err;
+}
+
 // Returns true if at least one member of the session 'sid' is registered.
 static bool _has_session_member(ProcessManagerRef _Nonnull _Locked self, pid_t sid)
 {

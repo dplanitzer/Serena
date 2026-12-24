@@ -25,6 +25,7 @@
 #include <sched/mtx.h>
 #include <sched/sched.h>
 #include <sched/vcpu_pool.h>
+#include <terminal/termfs.h>
 #include <kern/kalloc.h>
 #include "BootAllocator.h"
 #include "boot.h"
@@ -179,6 +180,10 @@ _Noreturn static void OnStartup(const sys_desc_t* _Nonnull pSysDesc)
 
     // Create pseudo devices
     try(init_pseudo_devices());
+
+
+    // Create the terminal catalog
+    try(termfs_init());
 
     
     // Open the boot screen and show the boot logo

@@ -120,6 +120,10 @@ int main(int argc, char *argv[])
         halt_machine("unable to mount /dev", strerror(errno));
         /* NOT REACHED */
     }
+    if (fs_mount(FS_MOUNT_CATALOG, FS_CATALOG_TERM, "/term", "") != 0) {
+        halt_machine("unable to mount /term", strerror(errno));
+        /* NOT REACHED */
+    }
 
 
     // Enable SIG_CHILD reception. proc_wait() relies on it to learn that login

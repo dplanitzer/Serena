@@ -17,6 +17,7 @@
 #include <kpi/file.h>
 #include <kpi/filesystem.h>
 #include <process/ProcessManager.h>
+#include <terminal/termfs.h>
 
 
 static errno_t create_disk_fs(FSOperationRef _Nonnull self, InodeRef _Nonnull _Locked driverNode, unsigned int mode, FilesystemRef _Nullable * _Nonnull pOutFs)
@@ -123,6 +124,9 @@ static errno_t lookup_catalog(FSOperationRef _Nonnull self, const char* _Nonnull
 
     if (!strcmp(catalogName, FS_CATALOG_DEV)) {
         fs = devfs_get_fs();
+    }
+    else if (!strcmp(catalogName, FS_CATALOG_TERM)) {
+        fs = termfs_get_fs();
     }
     else {
         *pOutFs = NULL;

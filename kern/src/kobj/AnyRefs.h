@@ -65,6 +65,9 @@ class_ref(SerenaFS);
 class_ref(SfsDirectory);
 class_ref(SfsFile);
 class_ref(SfsRegularFile);
+class_ref(Terminal);
+class_ref(TerminalControllerHandler);
+class_ref(TerminalHandler);
 class_ref(VirtualDiskManager);
 
 // Amiga

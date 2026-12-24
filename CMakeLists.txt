@@ -120,6 +120,7 @@ add_subdirectory(user/lib/libm/test)
 
 serena_boot_disk_makedir(/System/Commands)
 serena_boot_disk_makedir(/dev MODE rwxr-xr-x)
+serena_boot_disk_makedir(/term MODE rwxr-xr-x)
 serena_boot_disk_makedir(/tmp MODE rwxrwxrwx)
 serena_boot_disk_makedir(/Users MODE rwxr-xr-x)
 serena_boot_disk_makedir(/Volumes MODE rwxrwxrwx)

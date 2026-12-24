@@ -137,6 +137,9 @@ extern void strtol_test(int argc, char *argv[]);
 extern void synch_test(int argc, char *argv[]);
 
 // time
+extern void term_child_test(int argc, char *argv[]);
+extern void term_int_test(int argc, char *argv[]);
+extern void term_test(int argc, char *argv[]);
 extern void time_test(int argc, char *argv[]);
 
 // tgmath
@@ -262,6 +265,9 @@ static const test_t gTests[] = {
 
     {"synch", synch_test, false},
 
+    {"term", term_test, false},
+    {"term_child", term_child_test, true},
+    {"term_int", term_int_test, false},
     {"time", time_test, false},
 
     {"tgmath", tgmath_test, false},
