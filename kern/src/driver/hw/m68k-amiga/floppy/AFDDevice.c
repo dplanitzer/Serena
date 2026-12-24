@@ -827,6 +827,45 @@ static void AFDDevice_EncodeTrack(AFDDeviceRef _Nonnull self)
     }
 }
 
+// Sets the track buffer up for a write that replaces all sectors of the track
+// 'targetTrack'. The data of the sectors is left as is.
+static void AFDDevice_InitTrackBuffer(AFDDeviceRef _Nonnull self, uint8_t targetTrack)
+{
+    const int sectorCount = self->sectorsPerTrack;
+    ADF_Sector* ps = self->trackBuffer;
+    int8_t* pst = self->tbSectorState;
+
+    for (int i = 0; i < sectorCount; i++) {
+        *pst = kSectorState_Ok;
+
+        ps->info.format = ADF_FORMAT_V1;
+        ps->info.track = targetTrack;
+        ps->info.sector = i;
+        ps->info.sectors_until_gap = sectorCount - i;
+        ps->label[0] = 0;
+        ps->label[1] = 0;
+        ps->label[2] = 0;
+        ps->label[3] = 0;
+
+        ps++;
+        pst++;
+    }
+    self->tbTrackNo = targetTrack;
+}
+
+// Encodes the track buffer and writes it to the track 'chs'.
+static errno_t AFDDevice_WriteTrackBuffer(AFDDeviceRef _Nonnull self, const chs_t* _Nonnull chs)
+{
+    AFDDevice_EncodeTrack(self);
+
+    errno_t err = AFDDevice_PrepareIO(self, chs);
+    if (err == EOK) {
+        err = AFDDevice_DoSyncIO(self, true);
+    }
+
+    return err;
+}
+
 static errno_t AFDDevice_EnsureTrackBuffered(AFDDeviceRef _Nonnull self, const chs_t* _Nonnull chs)
 {
     decl_try_err();
@@ -867,27 +906,41 @@ errno_t AFDDevice_getSector(AFDDeviceRef _Nonnull self, const chs_t* _Nonnull ch
     return AFDDevice_FinalizeIO(self, err);
 }
 
-errno_t AFDDevice_putSector(AFDDeviceRef _Nonnull self, const chs_t* _Nonnull chs, const uint8_t* _Nonnull data, size_t secSize)
+// The drive can only write whole tracks. So we collect the sectors in the track
+// buffer and write the track once all sectors are there. The track has to be read
+// first unless all of its sectors are going to be replaced.
+errno_t AFDDevice_beginTrackWrite(AFDDeviceRef _Nonnull self, const chs_t* _Nonnull chs, scnt_t count)
 {
     decl_try_err();
     const uint8_t targetTrack = AFDDevice_TrackFromCylinderAndHead(chs);
 
-    try(AFDDevice_EnsureTrackBuffered(self, chs));
-
-
-    memcpy(self->trackBuffer[chs->s].data, data, ADF_SECTOR_DATA_SIZE);
-
-
-    AFDDevice_EncodeTrack(self);
-
-
-    err = AFDDevice_PrepareIO(self, chs);
-    if (err == EOK) {
-        err = AFDDevice_DoSyncIO(self, true);
+    if (chs->s == 0 && count == self->sectorsPerTrack) {
+        if (!self->flags.isOnline) {
+            // The track buffer may not exist
+            err = ENODEV;
+        }
+        else if (self->tbTrackNo != targetTrack) {
+            AFDDevice_InitTrackBuffer(self, targetTrack);
+        }
+    }
+    else {
+        err = AFDDevice_EnsureTrackBuffered(self, chs);
     }
 
-catch:
     return AFDDevice_FinalizeIO(self, err);
+}
+
+errno_t AFDDevice_putSector(AFDDeviceRef _Nonnull self, const chs_t* _Nonnull chs, const uint8_t* _Nonnull data, size_t secSize)
+{
+    memcpy(self->trackBuffer[chs->s].data, data, ADF_SECTOR_DATA_SIZE);
+
+    return EOK;
+}
+
+errno_t AFDDevice_endTrackWrite(AFDDeviceRef _Nonnull self, const chs_t* _Nonnull chs)
+{
+    // Drops the track buffer if the write fails
+    return AFDDevice_FinalizeIO(self, AFDDevice_WriteTrackBuffer(self, chs));
 }
 
 
@@ -897,41 +950,13 @@ catch:
 
 errno_t AFDDevice_doFormatTrack(AFDDeviceRef _Nonnull self, const chs_t* chs, char fillByte, size_t secSize)
 {
-    decl_try_err();
-    const uint8_t targetTrack = AFDDevice_TrackFromCylinderAndHead(chs);
-    const int sectorCount = self->sectorsPerTrack;
-    ADF_Sector* ps = self->trackBuffer;
-    int8_t* pst = self->tbSectorState;
+    AFDDevice_InitTrackBuffer(self, AFDDevice_TrackFromCylinderAndHead(chs));
 
-    for (int i = 0; i < sectorCount; i++) {
-        *pst = kSectorState_Ok;
-
-        ps->info.format = ADF_FORMAT_V1;
-        ps->info.track = targetTrack;
-        ps->info.sector = i;
-        ps->info.sectors_until_gap = sectorCount - i;
-        ps->label[0] = 0;
-        ps->label[1] = 0;
-        ps->label[2] = 0;
-        ps->label[3] = 0;
-
-        memset(ps->data, fillByte, ADF_SECTOR_DATA_SIZE);
-
-        ps++;
-        pst++;
-    }
-    self->tbTrackNo = targetTrack;
-
-
-    AFDDevice_EncodeTrack(self);
-
-
-    err = AFDDevice_PrepareIO(self, chs);
-    if (err == EOK) {
-        err = AFDDevice_DoSyncIO(self, true);
+    for (int i = 0; i < self->sectorsPerTrack; i++) {
+        memset(self->trackBuffer[i].data, fillByte, ADF_SECTOR_DATA_SIZE);
     }
 
-    return AFDDevice_FinalizeIO(self, err);
+    return AFDDevice_FinalizeIO(self, AFDDevice_WriteTrackBuffer(self, chs));
 }
 
 
@@ -941,6 +966,8 @@ override_func_def(getBootPriority, AFDDevice, DiskDriver)
 override_func_def(start, AFDDevice, IODriver)
 override_func_def(getDFSInfo, AFDDevice, IODriver)
 override_func_def(getSector, AFDDevice, DiskDriver)
+override_func_def(beginTrackWrite, AFDDevice, DiskDriver)
+override_func_def(endTrackWrite, AFDDevice, DiskDriver)
 override_func_def(putSector, AFDDevice, DiskDriver)
 override_func_def(doFormatTrack, AFDDevice, DiskDriver)
 override_func_def(doSenseDisk, AFDDevice, DiskDriver)

@@ -4,6 +4,7 @@
 //
 
 #include "DiskDriver.h"
+#include <ext/math.h>
 
 
 errno_t DiskDriver_Create(Class* _Nonnull pClass, unsigned options, const iocat_t* _Nonnull cats, const drive_info_t* _Nonnull driveInfo, IODriverRef _Nullable * _Nonnull pOutSelf)
@@ -210,14 +211,49 @@ errno_t DiskDriver_getSector(DiskDriverRef _Nonnull self, const chs_t* _Nonnull 
     return EIO;
 }
 
+errno_t DiskDriver_beginTrackWrite(DiskDriverRef _Nonnull self, const chs_t* _Nonnull chs, scnt_t count)
+{
+    return EOK;
+}
+
+errno_t DiskDriver_endTrackWrite(DiskDriverRef _Nonnull self, const chs_t* _Nonnull chs)
+{
+    return EOK;
+}
+
 errno_t DiskDriver_putSector(DiskDriverRef _Nonnull self, const chs_t* _Nonnull chs, const uint8_t* _Nonnull data, size_t mbSize)
 {
     return EIO;
 }
 
-// Reads/writes whole sectors. The byte offset must be a multiple of the sector
-// size. A transfer stops early (short read/write) at the first iovec whose
-// length is not a multiple of the sector size. The result is:
+// Returns the number of sectors that the given write request will write. Stops
+// at the same iovec at which _do_rw() stops.
+static scnt_t _count_sectors_to_write(DiskDriverRef _Nonnull self, const IORWCommand* _Nonnull iop)
+{
+    scnt_t count = 0;
+
+    for (size_t i = 0; i < iop->iovcnt; i++) {
+        const ssize_t size = iop->iov[i].iov_len;
+
+        if (size < 0) {
+            break;
+        }
+
+        count += (scnt_t)size / self->sectorSize;
+        if (((scnt_t)size % self->sectorSize) != 0) {
+            break;
+        }
+    }
+
+    return count;
+}
+
+// Reads/writes whole sectors. Consecutive sectors of a write that are on the
+// same track are bracketed by beginTrackWrite() and endTrackWrite() and only
+// count as transferred once endTrackWrite() has succeeded. The byte offset must
+// be a multiple of the sector size. A transfer stops early (short read/write) at
+// the first iovec whose length is not a multiple of the sector size. The result
+// is:
 // - synchronous: EOK and the number of bytes transferred if at least one sector
 //   was transferred; the error and 0 otherwise. A read at or past the end of
 //   the disk returns EOK and 0 (end of file)
@@ -231,6 +267,12 @@ static void _do_rw(DiskDriverRef _Nonnull self, IORWCommand* _Nonnull iop, bool 
     ssize_t rlen = 0;
     sno_t lsa = 0;
     bool isShort = false;
+    const bool isRead = (iop->s.type == kIODiskCommand_Read || iop->s.type == kIODiskCommand_ReadAsync);
+    const bool isWrite = (iop->s.type == kIODiskCommand_Write || iop->s.type == kIODiskCommand_WriteAsync);
+    scnt_t nSectorsToWrite = 0;     // sectors that still have to be written
+    scnt_t nSectorsInTrack = 0;     // sectors that still have to be written to the current track
+    ssize_t trackLen = 0;           // bytes accepted by putSector() since beginTrackWrite()
+    chs_t trackChs;
 
     // Check the disk state first because the sector size is 0 if there is no disk
     if (self->flags.isDiskChangeActive) {
@@ -255,6 +297,9 @@ static void _do_rw(DiskDriverRef _Nonnull self, IORWCommand* _Nonnull iop, bool 
             iop->u.res.rlen = 0;
             return;
         }
+        if (isWrite) {
+            nSectorsToWrite = _count_sectors_to_write(self, iop);
+        }
     }
 
 
@@ -274,11 +319,34 @@ static void _do_rw(DiskDriverRef _Nonnull self, IORWCommand* _Nonnull iop, bool 
             if (lsa >= self->sectorCount) {
                 err = ENXIO;
             }
-            else if (iop->s.type == kIODiskCommand_Read || iop->s.type == kIODiskCommand_ReadAsync) {
+            else if (isRead) {
                 err = DiskDriver_GetSector(self, &chs, data, self->sectorSize);
+                if (err == EOK) {
+                    rlen += self->sectorSize;
+                }
             }
-            else if (iop->s.type == kIODiskCommand_Write || iop->s.type == kIODiskCommand_WriteAsync) {
-                err = DiskDriver_PutSector(self, &chs, data, self->sectorSize);
+            else if (isWrite) {
+                if (nSectorsInTrack == 0) {
+                    nSectorsInTrack = __min(self->sectorsPerTrack - chs.s, nSectorsToWrite);
+                    trackChs = chs;
+                    err = DiskDriver_BeginTrackWrite(self, &trackChs, nSectorsInTrack);
+                }
+                if (err == EOK) {
+                    err = DiskDriver_PutSector(self, &chs, data, self->sectorSize);
+                }
+                if (err == EOK) {
+                    trackLen += self->sectorSize;
+                    nSectorsToWrite--;
+                    nSectorsInTrack--;
+
+                    if (nSectorsInTrack == 0) {
+                        err = DiskDriver_EndTrackWrite(self, &trackChs);
+                        if (err == EOK) {
+                            rlen += trackLen;
+                        }
+                        trackLen = 0;
+                    }
+                }
             }
             else {
                 err = EIO;
@@ -291,7 +359,6 @@ static void _do_rw(DiskDriverRef _Nonnull self, IORWCommand* _Nonnull iop, bool 
 
             data += self->sectorSize;
             size -= self->sectorSize;
-            rlen += self->sectorSize;
             lsa++;
         }
 
@@ -299,6 +366,13 @@ static void _do_rw(DiskDriverRef _Nonnull self, IORWCommand* _Nonnull iop, bool 
             // Not a multiple of the sector size -> short read/write
             isShort = true;
         }
+    }
+
+
+    // A sector in the middle of a track could not be written. Finish the write of
+    // the sectors before it
+    if (trackLen > 0 && DiskDriver_EndTrackWrite(self, &trackChs) == EOK) {
+        rlen += trackLen;
     }
 
 
@@ -604,6 +678,8 @@ func_def(write, DiskDriver)
 func_def(getSeekableSize, DiskDriver)
 func_def(doCommand, DiskDriver)
 func_def(getSector, DiskDriver)
+func_def(beginTrackWrite, DiskDriver)
+func_def(endTrackWrite, DiskDriver)
 func_def(putSector, DiskDriver)
 func_def(doFormatDisk, DiskDriver)
 func_def(doFormatTrack, DiskDriver)

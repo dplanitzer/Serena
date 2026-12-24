@@ -134,7 +134,7 @@ static bool _DiskCache_AcquireClusterNeighbor(DiskCacheRef _Nonnull _Locked self
 // Undoes a disk op that could not be submitted to the disk driver. The disk
 // driver never calls the completion of an op that it didn't accept. Resets the
 // I/O state of all blocks in the op, unlocks and puts all blocks except
-// 'pBlock' (cluster read neighbors), and relinquishes the op. The caller of
+// 'pBlock' (cluster neighbors), and relinquishes the op. The caller of
 // _DiskCache_DoIO() remains responsible for unlocking and putting 'pBlock'.
 static void _DiskCache_AbortDiskOp(DiskCacheRef _Nonnull _Locked self, DiskOp* _Nonnull dop, DiskBlockRef _Nonnull pBlock, errno_t err)
 {
@@ -226,21 +226,87 @@ static errno_t _DiskCache_StartReadOp(DiskCacheRef _Nonnull _Locked self, DiskSe
     return err;
 }
 
+// Returns the cluster neighbor block at 'lba' if it may be written together with
+// other blocks of the cluster and NULL otherwise. The block must be cached and
+// have data, it must not be pinned and no one may be holding its content lock.
+static DiskBlockRef _Nullable _DiskCache_FindWritableNeighbor(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s, blkno_t lba)
+{
+    DiskBlockRef pb = _DiskCache_FindBlock(self, s, lba);
+
+    if (pb && pb->flags.hasData && !pb->flags.isPinned && pb->flags.op == kDiskBlockOp_Idle && !DiskBlock_IsContentLocked(pb)) {
+        return pb;
+    }
+
+    return NULL;
+}
+
 static errno_t _DiskCache_StartWriteOp(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s, DiskBlockRef _Nonnull pBlock, bool isSync)
 {
+    // Note that the interlock isn't dropped anymore once we've got the disk op
     DiskOp* p = _DiskCache_AcquireDiskOp(self, s);
-    const off_t offset = (off_t)pBlock->lba * (off_t)s->s2bFactor * (off_t)s->sectorSize;
+
+    // Write all dirty blocks in the R/W cluster of 'pBlock' in one go. A track
+    // orientated disk drive like the Amiga disk drive always writes a whole
+    // track. So this turns up to a track worth of block writes into a single
+    // track write.
+    // The driver writes the iovecs to consecutive sectors. Thus we can only
+    // write a contiguous run of blocks. Clean blocks between dirty blocks are
+    // written too to keep the run going: their data is the same as on the disk.
+    // The run always begins and ends with a dirty block or 'pBlock'.
+    const blkcnt_t nBlocksToCluster = s->blocksPerCluster;
+    const blkno_t lbaClusterStart = (nBlocksToCluster > 1) ? pBlock->lba / nBlocksToCluster * nBlocksToCluster : pBlock->lba;
+    const blkno_t lbaClusterEnd = lbaClusterStart + nBlocksToCluster;
+    blkno_t lbaRunStart = pBlock->lba;
+    blkno_t lbaRunEnd = pBlock->lba + 1;
+    DiskBlockRef pOther;
+
+    for (blkno_t lba = pBlock->lba; lba > lbaClusterStart; lba--) {
+        pOther = _DiskCache_FindWritableNeighbor(self, s, lba - 1);
+        if (pOther == NULL) {
+            break;
+        }
+        if (pOther->flags.isDirty) {
+            lbaRunStart = lba - 1;
+        }
+    }
+
+    for (blkno_t lba = pBlock->lba + 1; lba < lbaClusterEnd; lba++) {
+        pOther = _DiskCache_FindWritableNeighbor(self, s, lba);
+        if (pOther == NULL) {
+            break;
+        }
+        if (pOther->flags.isDirty) {
+            lbaRunEnd = lba + 1;
+        }
+    }
+
 
     p->type = kIODiskCommand_Write;
-    p->cnt = 1;
-    p->iov[0].iov_base = pBlock->data;
-    p->iov[0].iov_len = self->blockSize - s->trailPadSize;
-    p->blk[0] = pBlock;
+    p->cnt = 0;
 
-    pBlock->flags.op = kDiskBlockOp_Write;
-    pBlock->flags.async = (isSync) ? 0 : 1;
-    pBlock->flags.ioError = EOK;
+    for (blkno_t lba = lbaRunStart; lba < lbaRunEnd; lba++) {
+        DiskBlockRef pb = pBlock;
 
+        if (lba != pBlock->lba) {
+            // Note that endIO() will unlock-and-put the block for us. Taking the
+            // lock never waits since we know that the block isn't locked.
+            pb = _DiskCache_FindBlock(self, s, lba);
+            pb->useCount++;
+            pb->shareCount++;
+        }
+        ASSERT_LOCKED_SHARED(pb);
+
+        pb->flags.op = kDiskBlockOp_Write;
+        pb->flags.async = (pb == pBlock && isSync) ? 0 : 1;
+        pb->flags.ioError = EOK;
+
+        p->iov[p->cnt].iov_base = pb->data;
+        p->iov[p->cnt].iov_len = self->blockSize - s->trailPadSize;
+        p->blk[p->cnt] = pb;
+        p->cnt++;
+    }
+
+    const off_t offset = (off_t)lbaRunStart * (off_t)s->s2bFactor * (off_t)s->sectorSize;
     const errno_t err = DiskDriver_WriteAsync(s->disk, p->iov, p->cnt, offset, &p->completion);
     if (err != EOK) {
         _DiskCache_AbortDiskOp(self, p, pBlock, err);

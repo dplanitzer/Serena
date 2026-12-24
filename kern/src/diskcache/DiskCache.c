@@ -277,6 +277,22 @@ static DiskBlockRef _DiskCache_ReuseCachedBlock(DiskCacheRef _Nonnull _Locked se
     return pBlock;
 }
 
+// Returns the cached block with the disk address (sessionId, lba) and NULL if
+// there is no such block. Does not take out a use reference on the block.
+DiskBlockRef _Nullable _DiskCache_FindBlock(DiskCacheRef _Nonnull _Locked self, const DiskSession* _Nonnull s, blkno_t lba)
+{
+    const size_t idx = DiskBlock_HashKey(s->sessionId, lba) & DISK_BLOCK_HASH_CHAIN_MASK;
+    deque_t* chain = &self->diskAddrHash[idx];
+
+    deque_for_each(chain, DiskBlock, it,
+        if (DiskBlock_IsEqualKey(it, s->sessionId, lba)) {
+            return it;
+        }
+    )
+
+    return NULL;
+}
+
 // Returns the block that corresponds to the disk address (sessionId, lba).
 // A new block is created if needed or an existing block is retrieved from the
 // cached list of blocks. The caller must lock the content of the block before
@@ -297,18 +313,7 @@ errno_t _DiskCache_GetBlock(DiskCacheRef _Nonnull _Locked self, const DiskSessio
 
     for (;;) {
         // Look up the block based on (sessionId, lba)
-        const size_t idx = DiskBlock_HashKey(s->sessionId, lba) & DISK_BLOCK_HASH_CHAIN_MASK;
-        deque_t* chain = &self->diskAddrHash[idx];
-    
-        pBlock = NULL;
-        deque_for_each(chain, DiskBlock, it,
-            if (DiskBlock_IsEqualKey(it, s->sessionId, lba)) {
-                pBlock = it;
-                break;
-            }
-        )
-
-
+        pBlock = _DiskCache_FindBlock(self, s, lba);
         if (pBlock) {
             break;
         }

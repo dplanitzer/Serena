@@ -158,8 +158,27 @@ open_class_funcs(DiskDriver, IODriver,
     // Default: returns EIO
     errno_t (*getSector)(void* _Nonnull self, const chs_t* _Nonnull chs, uint8_t* _Nonnull data, size_t secSize);
 
-    // Writes the contents of 'data' to the sector 'chs'. Blocks the caller
-    // until the write has completed. The contents of the sector on disk is left
+    // Called before one or more consecutive sectors of a track are written with
+    // putSector(). 'chs' is the address of the first sector and 'count' is the
+    // number of sectors that will be written. All sectors are on the same track
+    // and all of them will be written unless a putSector() fails.
+    // Default: does nothing and returns EOK
+    errno_t (*beginTrackWrite)(void* _Nonnull self, const chs_t* _Nonnull chs, scnt_t count);
+
+    // Called after the last putSector() of a track write that was started with
+    // beginTrackWrite(). 'chs' is the address that was passed to
+    // beginTrackWrite(). A driver that can only write whole tracks may collect
+    // the sectors in putSector() and write them to the disk here. Must return an
+    // error if any sector that was passed to putSector() didn't make it to the
+    // disk. Also called if a putSector() has failed after at least one sector
+    // was accepted. Not called if beginTrackWrite() has failed.
+    // Default: does nothing and returns EOK
+    errno_t (*endTrackWrite)(void* _Nonnull self, const chs_t* _Nonnull chs);
+
+    // Writes the contents of 'data' to the sector 'chs'. Always called between
+    // beginTrackWrite() and endTrackWrite(). Blocks the caller until the write
+    // has completed or until the driver has saved a copy of the data that
+    // endTrackWrite() will write. The contents of the sector on disk is left
     // in an indeterminate state if the write fails in the middle of the write.
     // The sector may contain a mix of old and new data in this case.
     // The sector address 'chs' is guaranteed to be valid.
@@ -273,6 +292,12 @@ invoke_n(doCommand, DiskDriver, __self, __req)
 
 #define DiskDriver_GetSector(__self, __chs, __data, __secSize) \
 invoke_n(getSector, DiskDriver, __self, __chs, __data, __secSize)
+
+#define DiskDriver_BeginTrackWrite(__self, __chs, __count) \
+invoke_n(beginTrackWrite, DiskDriver, __self, __chs, __count)
+
+#define DiskDriver_EndTrackWrite(__self, __chs) \
+invoke_n(endTrackWrite, DiskDriver, __self, __chs)
 
 #define DiskDriver_PutSector(__self, __chs, __data, __secSize) \
 invoke_n(putSector, DiskDriver, __self, __chs, __data, __secSize)
