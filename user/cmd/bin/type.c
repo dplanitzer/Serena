@@ -11,6 +11,8 @@
 #include <string.h>
 #include <ext/limits.h>
 #include <ext/stdlib.h>
+#include <serena/fd.h>
+#include <serena/file.h>
 #include <serena/types.h>
 
 #if SIZE_WIDTH == 32
@@ -155,25 +157,32 @@ static int type_hex(const char* _Nonnull path, bool* _Nonnull pIsWriteError)
     return close_input(s, pIsWriteError);
 }
 
+// Reads with fd_read() instead of fread() because fread() doesn't return until it
+// has read as many bytes as we've asked for. fd_read() returns what is available
+// and thus we print input from e.g. a terminal as soon as it arrives.
 static int type_text(const char* _Nonnull path, bool isRaw, bool* _Nonnull pIsWriteError)
 {
-    FILE* s = fopen(path, "r");
+    const int fd = fs_open(NULL, path, O_RDONLY);
     char lastCh = '\n';
-    
-    if (s == NULL) {
+    int err = 0;
+
+    if (fd < 0) {
         return -1;
     }
 
-    // Turn off buffering because we're doing our own buffering anyway
-    (void)setvbuf(s, NULL, _IONBF, 0);
-
     for (;;) {
-        const size_t nread = fread(text_buf, 1, sizeof(text_buf), s);
+        const ssize_t nread = fd_read(fd, text_buf, sizeof(text_buf));
+        if (nread < 0) {
+            err = errno;
+            break;
+        }
         if (nread == 0) {
             break;
         }
 
         if (fwrite(text_buf, nread, 1, stdout) != 1) {
+            err = errno;
+            *pIsWriteError = true;
             break;
         }
         lastCh = text_buf[nread - 1];
@@ -190,11 +199,20 @@ static int type_text(const char* _Nonnull path, bool isRaw, bool* _Nonnull pIsWr
 
     // Make sure that the output ends with a newline unless the user wants the
     // unmodified file contents
-    if (!isRaw && lastCh != '\n' && ferror(s) == 0 && ferror(stdout) == 0) {
-        fputc('\n', stdout);
+    if (!isRaw && lastCh != '\n' && err == 0) {
+        if (fputc('\n', stdout) == EOF) {
+            err = errno;
+            *pIsWriteError = true;
+        }
     }
 
-    return close_input(s, pIsWriteError);
+    (void)fd_close(fd);
+
+    if (err != 0) {
+        errno = err;
+        return -1;
+    }
+    return 0;
 }
 
 
