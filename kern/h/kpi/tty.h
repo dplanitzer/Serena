@@ -53,7 +53,7 @@ IOCMD_MAKE(IOPROTO_TTY, 4, _IOCMD_ACC_RD, 0)
 // waits until the absolute time 'deadline' (CLOCK_MONOTONIC) at most. Fails with
 // ETIMEDOUT if no output has arrived by then and with EAGAIN if no output is
 // available and 'deadline' is 0.
-// tty_read_output(const nanotime_t* _Nonnull deadline, void* _Nonnull buf, size_t nbytes, ssize_t* _Nonnull nBytesRead)
+// __tty_read_output(const nanotime_t* _Nonnull deadline, void* _Nonnull buf, size_t nbytes, ssize_t* _Nonnull nBytesRead)
 #define IOCMD_TTY_READ_OUTPUT \
 IOCMD_MAKE(IOPROTO_TTY, 5, _IOCMD_ACC_RD, 0)
 

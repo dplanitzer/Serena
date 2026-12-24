@@ -16,13 +16,9 @@ static bool     gIsEnabled;
 static bool     gIsInterrupted;
 static pid_t    gShellGroup;
 
+// NOTE: we ignore the errors of tty_setforeground(). It fails if the terminal was hung
+// up or the group is already gone. There's nothing that we could do about it.
 
-static void set_foreground_group(pid_t pgrp)
-{
-    // Fails if the terminal was hung up or the group is already gone. There's
-    // nothing that we could do about it
-    (void)fd_cntl(FD_STDIN, IOCMD_TTY_SET_FOREGROUND, pgrp);
-}
 
 static bool is_interrupt_pending(void)
 {
@@ -49,7 +45,7 @@ void Foreground_Init(void)
     proc_basic_info_t info;
     pid_t pgrp;
 
-    if (fd_cntl(FD_STDIN, IOCMD_TTY_FOREGROUND, &pgrp) != 0
+    if (tty_foreground(FD_STDIN, &pgrp) != 0
         || proc_info(proc_self(), PROC_INFO_BASIC, &info) != 0
         || sig_route(SIG_ROUTE_ADD, SIG_INTERRUPT, SIG_TARGET_VCPU, VCPUID_MAIN) != 0) {
         return;
@@ -72,14 +68,14 @@ void Foreground_Begin(void)
         // A signal that was sent just before the previous line ended may have
         // arrived late
         discard_interrupt();
-        set_foreground_group(gShellGroup);
+        (void)tty_setforeground(FD_STDIN, gShellGroup);
     }
 }
 
 void Foreground_End(void)
 {
     if (gIsEnabled) {
-        set_foreground_group(0);
+        (void)tty_setforeground(FD_STDIN, 0);
         discard_interrupt();
     }
 }
@@ -87,7 +83,7 @@ void Foreground_End(void)
 void Foreground_SetCommand(pid_t pgrp)
 {
     if (gIsEnabled) {
-        set_foreground_group((pgrp > 0) ? pgrp : gShellGroup);
+        (void)tty_setforeground(FD_STDIN, (pgrp > 0) ? pgrp : gShellGroup);
 
         if (pgrp > 0 && Foreground_IsInterrupted()) {
             (void)sig_send(SIG_TARGET_PROC_GROUP, pgrp, SIG_INTERRUPT);
@@ -98,14 +94,14 @@ void Foreground_SetCommand(pid_t pgrp)
 void Foreground_Suspend(void)
 {
     if (gIsEnabled) {
-        set_foreground_group(0);
+        (void)tty_setforeground(FD_STDIN, 0);
     }
 }
 
 void Foreground_Resume(void)
 {
     if (gIsEnabled) {
-        set_foreground_group(gShellGroup);
+        (void)tty_setforeground(FD_STDIN, gShellGroup);
     }
 }
 

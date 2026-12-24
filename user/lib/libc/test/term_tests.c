@@ -25,21 +25,6 @@
 
 // These tests play the role of the terminal controller (consoled).
 
-// Creates a new terminal and returns its controller end. 'path' receives the
-// path to the application end.
-static int create_terminal(char* _Nonnull path)
-{
-    int num = -1;
-
-    const int ctl = fs_open(NULL, "/tty/new", O_RDWR);
-    assert_int_ge(0, ctl);
-    assert_ok(fd_cntl(ctl, IOCMD_TTY_NUMBER, &num));
-    assert_int_ge(0, num);
-    sprintf(path, "/tty/%d", num);
-
-    return ctl;
-}
-
 static void expect_input(int app, const char* _Nonnull str)
 {
     char buf[32];
@@ -90,8 +75,10 @@ void term_test(int argc, char *argv[])
 
 
     // Every open creates another terminal
-    const int ctl = create_terminal(path);
-    const int ctl2 = create_terminal(path2);
+    const int ctl = tty_create(path, sizeof(path));
+    assert_int_ge(0, ctl);
+    const int ctl2 = tty_create(path2, sizeof(path2));
+    assert_int_ge(0, ctl2);
     assert_true(strcmp(path, path2) != 0);
     assert_ok(fd_close(ctl2));
     errno = 0;
@@ -102,6 +89,20 @@ void term_test(int argc, char *argv[])
     assert_int_ge(0, app);
     assert_int_eq(FD_TYPE_TERMINAL, fd_type(app));
     assert_int_eq(FD_TYPE_DEVICE, fd_type(ctl));
+    assert_int_eq(1, tty_iscntl(ctl));
+    assert_int_eq(0, tty_iscntl(app));
+    assert_int_eq(0, strncmp(path, "/tty/", 5));
+
+
+    // The path must fit in the buffer including the trailing '\0'
+    errno = 0;
+    assert_int_eq(-1, tty_create(path2, 0));
+    assert_int_eq(ERANGE, errno);
+    path2[0] = 'x';
+    errno = 0;
+    assert_int_eq(-1, tty_create(path2, 6));
+    assert_int_eq(ERANGE, errno);
+    assert_char_eq('\0', path2[0]);
 
 
     // Output
@@ -110,21 +111,21 @@ void term_test(int argc, char *argv[])
     assert_int_eq(0, memcmp(buf, "hello", 5));
 
     errno = 0;
-    assert_int_eq(-1, fd_cntl(ctl, IOCMD_TTY_READ_OUTPUT, &NANOTIME_ZERO, buf, sizeof(buf), &nread));
+    assert_ssize_eq(-1, tty_read_output(ctl, &NANOTIME_ZERO, buf, sizeof(buf)));
     assert_int_eq(EAGAIN, errno);
 
     nanotime_from_ms(&delay, 50);
     assert_ok(clock_time(CLOCK_MONOTONIC, &now));
     nanotime_add(&deadline, &now, &delay);
     errno = 0;
-    assert_int_eq(-1, fd_cntl(ctl, IOCMD_TTY_READ_OUTPUT, &deadline, buf, sizeof(buf), &nread));
+    assert_ssize_eq(-1, tty_read_output(ctl, &deadline, buf, sizeof(buf)));
     assert_int_eq(ETIMEDOUT, errno);
     assert_ok(clock_time(CLOCK_MONOTONIC, &now));
     assert_true(nanotime_ge(&now, &deadline));
 
     assert_ssize_eq(2, fd_write(app, "ab", 2));
-    assert_ok(fd_cntl(ctl, IOCMD_TTY_READ_OUTPUT, &NANOTIME_INF, buf, sizeof(buf), &nread));
-    assert_ssize_eq(2, nread);
+    assert_ssize_eq(2, tty_read_output(ctl, &NANOTIME_INF, buf, sizeof(buf)));
+    assert_int_eq(0, memcmp(buf, "ab", 2));
 
 
     // Input
@@ -150,7 +151,7 @@ void term_test(int argc, char *argv[])
 
     // Ctrl-C is ordinary input if there is no foreground process group
     pgrp = -1;
-    assert_ok(fd_cntl(app, IOCMD_TTY_FOREGROUND, &pgrp));
+    assert_ok(tty_foreground(app, &pgrp));
     assert_int_eq(0, pgrp);
     assert_ssize_eq(3, fd_write(ctl, "a" CTRL_C "b", 3));
     expect_input(app, "a" CTRL_C "b");
@@ -160,13 +161,13 @@ void term_test(int argc, char *argv[])
     scr.columns = 0;
     scr.rows = 10;
     errno = 0;
-    assert_int_eq(-1, fd_cntl(ctl, IOCMD_TTY_SET_BOUNDS, &scr));
+    assert_int_eq(-1, tty_setbounds(ctl, &scr));
     assert_int_eq(EINVAL, errno);
     scr.columns = 77;
-    assert_ok(fd_cntl(ctl, IOCMD_TTY_SET_BOUNDS, &scr));
+    assert_ok(tty_setbounds(ctl, &scr));
     scr.columns = 0;
     scr.rows = 0;
-    assert_ok(fd_cntl(app, IOCMD_TTY_BOUNDS, &scr));
+    assert_ok(tty_bounds(app, &scr));
     assert_int_eq(77, scr.columns);
     assert_int_eq(10, scr.rows);
 
@@ -239,7 +240,8 @@ void term_int_test(int argc, char *argv[])
     argv2[1] = "term_child";
     argv2[2] = NULL;
 
-    const int ctl = create_terminal(path);
+    const int ctl = tty_create(path, sizeof(path));
+    assert_int_ge(0, ctl);
     const int app = fs_open(NULL, path, O_RDWR);
     assert_int_ge(0, app);
 
@@ -261,8 +263,8 @@ void term_int_test(int argc, char *argv[])
     assert_ok(proc_spawn_actions_destroy(&actions));
     assert_ok(proc_spawnattr_destroy(&attr));
 
-    assert_ok(fd_cntl(app, IOCMD_TTY_SET_FOREGROUND, res.pid));
-    assert_ok(fd_cntl(app, IOCMD_TTY_FOREGROUND, &pgrp));
+    assert_ok(tty_setforeground(app, res.pid));
+    assert_ok(tty_foreground(app, &pgrp));
     assert_int_eq(res.pid, pgrp);
     assert_ok(proc_resume(res.pid));
 
@@ -295,13 +297,13 @@ void term_int_test(int argc, char *argv[])
     // Ctrl-C is ordinary input again since the group is gone
     assert_ssize_eq(1, fd_write(ctl, CTRL_C, 1));
     expect_input(app, CTRL_C);
-    assert_ok(fd_cntl(app, IOCMD_TTY_FOREGROUND, &pgrp));
+    assert_ok(tty_foreground(app, &pgrp));
     assert_int_eq(0, pgrp);
 
     errno = 0;
-    assert_int_eq(-1, fd_cntl(app, IOCMD_TTY_SET_FOREGROUND, res.pid));
+    assert_int_eq(-1, tty_setforeground(app, res.pid));
     assert_int_eq(ESRCH, errno);
-    assert_ok(fd_cntl(app, IOCMD_TTY_SET_FOREGROUND, 0));
+    assert_ok(tty_setforeground(app, 0));
 
     assert_ok(sig_route(SIG_ROUTE_DEL, SIG_CHILD, SIG_TARGET_VCPU, vcpu_id(vcpu_self())));
     assert_ok(fd_close(app));

@@ -9,7 +9,7 @@
 #include <_cmndef.h>
 #include <stdbool.h>
 #include <stddef.h>
-#include <kpi/tty.h>
+#include <serena/tty.h>
 
 
 // The console implements support for the following standards:

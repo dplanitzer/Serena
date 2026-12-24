@@ -87,7 +87,6 @@ static void input_loop(void* _Nullable arg)
 static void output_loop(void)
 {
     nanotime_t interval, now, deadline;
-    ssize_t nread;
 
     nanotime_from_ms(&interval, CURSOR_BLINK_MS);
 
@@ -100,7 +99,8 @@ static void output_loop(void)
             deadline = NANOTIME_INF;
         }
 
-        if (fd_cntl(TERM_FD, IOCMD_TTY_READ_OUTPUT, &deadline, gOutputBuffer, sizeof(gOutputBuffer), &nread) == 0) {
+        const ssize_t nread = tty_read_output(TERM_FD, &deadline, gOutputBuffer, sizeof(gOutputBuffer));
+        if (nread >= 0) {
             Console_Write(gConsole, gOutputBuffer, nread);
         }
         else if (errno == ETIMEDOUT) {
@@ -127,9 +127,8 @@ static int start_vcpu(vcpu_func_t _Nonnull func, int qos)
 int main(int argc, char *argv[])
 {
     tty_bounds_t scr;
-    int num;
 
-    if (fd_cntl(TERM_FD, IOCMD_TTY_NUMBER, &num) != 0) {
+    if (!tty_iscntl(TERM_FD)) {
         fail("stdin is not the controller end of a terminal");
     }
 
@@ -141,7 +140,7 @@ int main(int argc, char *argv[])
         fail("unable to initialize the display");
     }
     Console_GetScreenSize(gConsole, &scr);
-    if (fd_cntl(TERM_FD, IOCMD_TTY_SET_BOUNDS, &scr) != 0) {
+    if (tty_setbounds(TERM_FD, &scr) != 0) {
         fail("unable to set the terminal size");
     }
 

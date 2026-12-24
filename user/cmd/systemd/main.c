@@ -4,7 +4,6 @@
 //
 
 #include <errno.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <ext/nanotime.h>
@@ -154,23 +153,6 @@ static pid_t start_proc(const char* _Nonnull procPath, const char* _Nullable arg
     return (r == 0) ? res.pid : -1;
 }
 
-// Creates the terminal for the console.
-static int create_terminal(void)
-{
-    int num;
-
-    gTermFd = fs_open(NULL, "/tty/new", O_RDWR);
-    if (gTermFd < 0) {
-        return -1;
-    }
-    if (fd_cntl(gTermFd, IOCMD_TTY_NUMBER, &num) != 0) {
-        return -1;
-    }
-
-    sprintf(gTermPath, "/tty/%d", num);
-    return 0;
-}
-
 // Starts consoled. Its error messages go to the terminal that it displays. Thus they
 // show up once consoled has been restarted successfully. They are dropped if the
 // terminal is full because nobody else would make room for them.
@@ -256,7 +238,9 @@ int main(int argc, char *argv[])
     }
 
 
-    if (create_terminal() != 0) {
+    // Create the terminal for the console
+    gTermFd = tty_create(gTermPath, sizeof(gTermPath));
+    if (gTermFd < 0) {
         halt_machine(EXIT_TERMINAL, "unable to create a terminal", strerror(errno));
         /* NOT REACHED */
     }
