@@ -10,7 +10,6 @@
 #include <kpi/syscall.h>
 
 
-SYSCALL_REF(coninit);
 SYSCALL_REF(nosys);
 SYSCALL_REF(nullsys);
 
@@ -141,7 +140,7 @@ static const syscall_entry_t g_syscall_table[] = {
     SYSCALL_ENTRY(fs_unmount, SC_ERRNO),
     SYSCALL_ENTRY(host_info, SC_ERRNO),
     SYSCALL_ENTRY(fs_sync, SC_ERRNO),
-    SYSCALL_ENTRY(coninit, SC_ERRNO),
+    SYSCALL_ENTRY(nosys, SC_ERRNO),             // UNUSED
     SYSCALL_ENTRY(fs_property, SC_ERRNO),
     SYSCALL_ENTRY(vcpu_errno, SC_PTR),
     SYSCALL_ENTRY(fs_setowner, SC_ERRNO),

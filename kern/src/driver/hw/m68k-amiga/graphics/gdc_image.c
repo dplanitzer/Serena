@@ -292,6 +292,15 @@ errno_t gdcGetImageInfo(pid_t pid, int id, gd_image_info_t* _Nonnull pOutInfo)
     return EOK;
 }
 
+void _gdcGetImageData(const image_t* _Nonnull self, gd_image_data_t* _Nonnull pOutData)
+{
+    pOutData->planeCount = _gdcGetImagePlaneCount(self);
+    pOutData->bytesPerRow = _gdcGetImageBytesPerRow(self);
+    for (size_t i = 0; i < pOutData->planeCount; i++) {
+        pOutData->plane[i] = _gdcGetImagePlane(self, i);
+    }
+}
+
 errno_t gdcMapImage(pid_t pid, int id, int mode, gd_image_data_t* _Nonnull pOutMapping)
 {
     image_t* self = _gdcGetImageById(pid, id);
@@ -307,14 +316,13 @@ errno_t gdcMapImage(pid_t pid, int id, int mode, gd_image_data_t* _Nonnull pOutM
         return ENOTSUP;
     }
 
-    pOutMapping->planeCount = _gdcGetImagePlaneCount(self);
-    pOutMapping->bytesPerRow = _gdcGetImageBytesPerRow(self);
-    for (size_t i = 0; i < pOutMapping->planeCount; i++) {
-        pOutMapping->plane[i] = _gdcGetImagePlane(self, i);
-    }
+    _gdcGetImageData(self, pOutMapping);
 
     self->flags |= GD_IMAGE_MAPPED;
     self->mapperPid = pid;
+    if (self == g_cur_front_buffer) {
+        g_front_buffer_use_count++;
+    }
 
     return EOK;
 }
@@ -328,12 +336,12 @@ errno_t gdcUnmapImage(pid_t pid, int id)
     }
 
 
-    if (_gdcIsImageMapped(self)) {
+    if (_gdcIsImageMapped(self) && self->mapperPid == pid) {
         self->flags &= ~GD_IMAGE_MAPPED;
         return EOK;
     }
     else {
-        // Not mapped
+        // Not mapped or mapped by someone else
         return EINVAL;
     }
 }

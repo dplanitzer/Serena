@@ -97,11 +97,9 @@ static sprite_channel_t* _Nullable _sprite_channel_for_id(pid_t pid, int id)
     if (id >= 0 && id < SPRITE_COUNT) {
         sprite_channel_t* p = &g_sprite[id];
 
-        //XXX owner check disabled for now since the console is still in the kernel.
-        //XXX enable the check once the console has been moved to user space 
-        //if (p->ownerPid == pid) {
+        if (p->ownerPid == pid) {
             return p;
-        //}
+        }
     }
 
     return NULL;

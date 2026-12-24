@@ -86,7 +86,7 @@ void bt_drawicon(const bt_screen_t* _Restrict _Nonnull bscr, const bt_icon_t* _R
 
 void bt_close(bt_screen_t* _Nonnull bscr)
 {
-    // Remove the screen and turn video off again
+    // The content of the screen stays visible
     if (bscr->drv) {
         IOGraphicsDriver_UnmapImage(bscr->drv, GD_FRONT_BUFFER);
 

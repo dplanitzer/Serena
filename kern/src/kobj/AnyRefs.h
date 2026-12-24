@@ -16,7 +16,6 @@ class_ref(Any);
 class_ref(Object);
 
 class_ref(AddressSpace);
-class_ref(Console);
 class_ref(ConsoleHandler);
 class_ref(DiskBlock);
 class_ref(DiskCache);

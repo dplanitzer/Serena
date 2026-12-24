@@ -23,7 +23,7 @@
 // None of this applies to a non-interactive shell. It lives in the same process
 // group as the commands that it runs and Ctrl-C terminates all of them. An
 // interactive shell on a terminal that doesn't support foreground process groups
-// (the kernel console) works like this too, except that Ctrl-C does nothing.
+// works like this too, except that Ctrl-C does nothing.
 
 
 // Enables foreground control if the terminal supports it. Only an interactive

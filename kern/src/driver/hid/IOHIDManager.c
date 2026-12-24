@@ -376,7 +376,7 @@ errno_t IOHIDManager_GetPortForDeviceId(IOHIDManagerRef _Nonnull self, did_t id,
 // MARK: Event Queue
 ////////////////////////////////////////////////////////////////////////////////
 
-static bool _is_active_reader(IOHIDManagerRef _Nonnull _Locked self, const hid_reader_t* _Nullable reader)
+static bool _is_active_reader(IOHIDManagerRef _Nonnull _Locked self, const hid_reader_t* _Nonnull reader)
 {
     return ((const hid_reader_t*)self->readers.last == reader) ? true : false;
 }
@@ -412,7 +412,7 @@ void IOHIDManager_RemoveReader(IOHIDManagerRef _Nonnull self, hid_reader_t* _Non
 
 // Removes all events from the queue. Does nothing if 'reader' is not the active
 // reader since the events belong to someone else in this case.
-void IOHIDManager_FlushEvents(IOHIDManagerRef _Nonnull self, const hid_reader_t* _Nullable reader)
+void IOHIDManager_FlushEvents(IOHIDManagerRef _Nonnull self, const hid_reader_t* _Nonnull reader)
 {
     mtx_lock(&self->mtx);
     if (_is_active_reader(self, reader)) {
@@ -456,7 +456,7 @@ void IOHIDManager_PostEvent(IOHIDManagerRef _Nonnull self, int type, did_t drive
 // available and a timeout > 0 was specified. Returns EAGAIN if no event is
 // available and the timeout is 0. Returns EABORTED if the wait was aborted.
 // No event is ever available to a reader that isn't the active reader.
-errno_t IOHIDManager_GetNextEvent(IOHIDManagerRef _Nonnull self, const hid_reader_t* _Nullable reader, const nanotime_t* _Nonnull timeout, hid_event_t* _Nonnull evt)
+errno_t IOHIDManager_GetNextEvent(IOHIDManagerRef _Nonnull self, const hid_reader_t* _Nonnull reader, const nanotime_t* _Nonnull timeout, hid_event_t* _Nonnull evt)
 {
     decl_try_err();
     nanotime_t deadline;

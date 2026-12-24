@@ -86,6 +86,9 @@ extern errno_t _gdcWritePixels(struct image* self, const void* _Nonnull planes[]
 #define _gdcGetImagePlane(__self, __idx) \
 ((__self)->plane[__idx])
 
+// Returns the plane pointers and the layout of the surface
+extern void _gdcGetImageData(const image_t* _Nonnull self, gd_image_data_t* _Nonnull pOutData);
+
 // Returns true if the surface is currently mapped
 #define _gdcIsImageMapped(__self) \
 (((__self)->flags & GD_IMAGE_MAPPED) == GD_IMAGE_MAPPED)
@@ -219,6 +222,7 @@ extern bool                     g_light_pen_enabled;
 extern uint16_t                 g_clut[CLUT_SIZE];
 extern uint8_t                  g_clut_size;
 extern image_t*                 g_cur_front_buffer;
+extern unsigned int             g_front_buffer_use_count;   // Number of times the front buffer has been mapped or replaced
 extern const video_conf_t*      g_cur_video_config;
 
 extern errno_t _gdcInitCopper(void);

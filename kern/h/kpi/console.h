@@ -29,15 +29,6 @@ typedef struct con_cursor {
 #define IOCMD_TTY_CURSOR \
 IOCMD_MAKE(IOPROTO_TTY, 2, _IOCMD_ACC_RDWR, 0)
 
-// Takes the display away from the kernel console so that the caller can use it.
-// The kernel console discards its output until the descriptor on which this
-// command was issued is closed. It then takes the display back with the next
-// write and starts out with an empty screen. Fails with EBUSY if someone else has
-// already taken the display. Only supported by /dev/console.
-// take_display(void)
-#define IOCMD_TTY_TAKE_DISPLAY \
-IOCMD_MAKE(IOPROTO_TTY, 8, _IOCMD_ACC_WR, 0)
-
 
 //
 // Terminals (/term)

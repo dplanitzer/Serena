@@ -6,7 +6,6 @@
 #include <assert.h>
 #include <string.h>
 #include <ext/math.h>
-#include <console/Console.h>
 #include <diskcache/DiskCache.h>
 #include <driver/IOLib.h>
 #include <filemanager/FilesystemManager.h>
@@ -22,7 +21,6 @@
 #include <kpi/sefs_format.h>
 #include <process/kerneld.h>
 #include <process/ProcessManager.h>
-#include <sched/mtx.h>
 #include <sched/sched.h>
 #include <sched/vcpu_pool.h>
 #include <terminal/termfs.h>
@@ -193,6 +191,11 @@ _Noreturn static void OnStartup(const sys_desc_t* _Nonnull pSysDesc)
     // Create the root file hierarchy
     FileHierarchyRef pRootFh = create_root_file_hierarchy(&gBootScreen);
 
+
+    // We're done with the boot screen. The boot logo stays visible until consoled
+    // takes over the display
+    bt_close(&gBootScreen);
+
     
     // Start the filesystem management services
     try(FilesystemManager_Start(gFilesystemManager));
@@ -208,35 +211,8 @@ _Noreturn static void OnStartup(const sys_desc_t* _Nonnull pSysDesc)
     vcpu_pool_reaper_main(g_vcpu_pool);
 
 catch:
-    // Note that printf() would only write to the log buffer at this point since
-    // the console doesn't exist yet. fatal() halts the machine with the fatal
-    // error screen and makes the message available in memory dumps.
+    // Note that printf() only writes to the log buffer, which nobody can read at
+    // this point. fatal() prints the message on the screen if there is one.
     fatal("Error: unable to complete startup: %d", err);
     /* NOT REACHED */
-}
-
-// Invoked via system call by login. Shut down the boot screen and initialize
-// the VT100 console. Only the first successful call does anything; later calls
-// return EOK, so that e.g. a login that systemd restarted finds the console in
-// place.
-// XXX This is a temporary solution until the VT100 console has been moved to
-// XXX user space.
-errno_t SwitchToFullConsole(void)
-{
-    static mtx_t gConsoleSwitchLock;    // BSS which gives us effectively MTX_INIT
-    static bool gIsFullConsole;
-    decl_try_err();
-
-    mtx_lock(&gConsoleSwitchLock);
-    if (!gIsFullConsole) {
-        bt_close(&gBootScreen);
-        err = init_console();
-        if (err == EOK) {
-            log_switch_to_console();
-            gIsFullConsole = true;
-        }
-    }
-    mtx_unlock(&gConsoleSwitchLock);
-
-    return err;
 }

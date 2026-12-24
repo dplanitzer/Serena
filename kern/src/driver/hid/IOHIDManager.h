@@ -19,8 +19,7 @@ final_class(IOHIDManager, Object);
 
 // Someone who wants to receive events. The most recently added reader is the
 // active reader and receives all events. The other readers receive nothing until
-// they become the active reader again. The kernel console is the NULL reader: it
-// is the active reader while there is no other one.
+// they become the active reader again.
 typedef struct hid_reader {
     deque_node_t    qe;
 } hid_reader_t;
@@ -59,9 +58,9 @@ extern uint32_t IOHIDManager_GetMouseDeviceButtonsDown(IOHIDManagerRef _Nonnull 
 // Event queue
 extern void IOHIDManager_AddReader(IOHIDManagerRef _Nonnull self, hid_reader_t* _Nonnull reader);
 extern void IOHIDManager_RemoveReader(IOHIDManagerRef _Nonnull self, hid_reader_t* _Nonnull reader);
-extern errno_t IOHIDManager_GetNextEvent(IOHIDManagerRef _Nonnull self, const hid_reader_t* _Nullable reader, const nanotime_t* _Nonnull timeout, hid_event_t* _Nonnull evt);
+extern errno_t IOHIDManager_GetNextEvent(IOHIDManagerRef _Nonnull self, const hid_reader_t* _Nonnull reader, const nanotime_t* _Nonnull timeout, hid_event_t* _Nonnull evt);
 extern void IOHIDManager_PostEvent(IOHIDManagerRef _Nonnull self, int type, did_t driverId, const hid_event_data_t* _Nonnull pEventData);
-extern void IOHIDManager_FlushEvents(IOHIDManagerRef _Nonnull self, const hid_reader_t* _Nullable reader);
+extern void IOHIDManager_FlushEvents(IOHIDManagerRef _Nonnull self, const hid_reader_t* _Nonnull reader);
 
 
 // Game port bus control

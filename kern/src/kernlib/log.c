@@ -8,26 +8,19 @@
 #include <ext/__fmt.h>
 #include <ext/math.h>
 #include <kern/cbuf.h>
-#include <kpi/fd.h>
-#include <kpi/file.h>
 #include <sched/mtx.h>
 #include <string.h>
 
 
-enum {
-    kSink_RingBuffer,
-    kSink_Console
-};
-
-#define LOG_BUFFER_SIZE 256
+#define LOG_BUFFER_SIZE 4096   /* Must be a power of 2 */
 
 static mtx_t        gLock;
 static fmt_t        gFormatter;
 static fmt_t        gPanicFormatter;    // Separate formatter for the fatal error path, so that we don't depend on the state of gFormatter
 static cbuf_t       gRingBuffer;
 static char         gLogBuffer[LOG_BUFFER_SIZE];
-static int          gCurrentSink;
 static bool         gIsPanicking;
+static bool         gHasPanicConsole;   // true if the panic message goes to the kernel console instead of the ring buffer
 static bool         gIsLocking;         // false until the scheduler is up; the kernel is single-threaded with IRQs off until then
 
 
@@ -51,38 +44,34 @@ static void _log_unlock(void)
 
 static ssize_t _lwrite(void* _Nullable _Restrict s, const void * _Restrict buffer, ssize_t nbytes)
 {
-    ssize_t nBytesWritten;
-
     if (nbytes <= 0) {
         return 0;
     }
 
-    switch (gCurrentSink) {
-        case kSink_Console:
-            if (gIsPanicking) {
-                Console_WriteUnlocked(gConsole, buffer, nbytes);
-                nBytesWritten = nbytes;
-            }
-            else {
-                Console_Write(gConsole, O_WRONLY, buffer, nbytes, &nBytesWritten);
-            }
-            break;
-
-        default:
-            if (gIsPanicking) {
-                // Keep the last byte of the log buffer free so that the panic
-                // message stays NUL terminated (see log_panic())
-                const size_t room = (LOG_BUFFER_SIZE - 1) - cbuf_readable(&gRingBuffer);
-
-                nBytesWritten = cbuf_puts(&gRingBuffer, buffer, __min((size_t)nbytes, room));
-            }
-            else {
-                nBytesWritten = cbuf_puts(&gRingBuffer, buffer, nbytes);
-            }
-            break;
+    if (gHasPanicConsole) {
+        Console_PanicWrite(buffer, nbytes);
+        return nbytes;
     }
 
-    return nBytesWritten;
+    if (gIsPanicking) {
+        // Keep the last byte of the log buffer free so that the panic message
+        // stays NUL terminated (see log_panic())
+        const size_t room = (LOG_BUFFER_SIZE - 1) - cbuf_readable(&gRingBuffer);
+
+        return cbuf_puts(&gRingBuffer, buffer, __min((size_t)nbytes, room));
+    }
+
+
+    // Make room by dropping the oldest bytes. The newest ones are the most
+    // interesting ones
+    const size_t count = __min((size_t)nbytes, LOG_BUFFER_SIZE);
+
+    if (count > cbuf_writable(&gRingBuffer)) {
+        cbuf_drop(&gRingBuffer, count - cbuf_writable(&gRingBuffer));
+    }
+    cbuf_puts(&gRingBuffer, (const char*)buffer + (nbytes - count), count);
+
+    return nbytes;
 }
 
 static ssize_t _lputc(char ch, void* _Nullable s)
@@ -95,7 +84,6 @@ void log_init(void)
 {
     mtx_init(&gLock);
     gIsLocking = false;
-    gCurrentSink = kSink_RingBuffer;
     cbuf_init_extbuf(&gRingBuffer, gLogBuffer, LOG_BUFFER_SIZE);
     __fmt_init_i(&gFormatter, NULL, _lputc, _lwrite, false);
     __fmt_init_i(&gPanicFormatter, NULL, _lputc, _lwrite, false);
@@ -106,47 +94,23 @@ void log_start_locking(void)
     gIsLocking = true;
 }
 
-static errno_t log_open_console(void)
-{
-    return (gConsole) ? EOK : ENODEV;
-}
-
-bool log_switch_to_console(void)
-{
-    decl_try_err();
-    bool r = false;
-
-    _log_lock();
-
-    if (gCurrentSink != kSink_Console) {
-        err = log_open_console();
-        if (err == EOK) {
-            gCurrentSink = kSink_Console;
-            r = true;
-        }
-    }
-    else {
-        r = true;
-    }
-
-    _log_unlock();
-    return r;
-}
-
-
 bool log_panic(void)
 {
+    // We may crash again while we are printing the panic message. Continue the
+    // message in this case
+    if (gIsPanicking) {
+        return gHasPanicConsole;
+    }
     gIsPanicking = true;
 
-    if (gConsole) {
-        gCurrentSink = kSink_Console;
+    if (Console_BeginPanic()) {
+        gHasPanicConsole = true;
         return true;
     }
 
     // Drop whatever is stored in the ring buffer to make room for the panic
     // message. The message is stored contiguously starting at log_buffer()[0]
     // and it is NUL terminated because _lwrite() never fills the last byte.
-    gCurrentSink = kSink_RingBuffer;
     cbuf_clear(&gRingBuffer);
     memset(gLogBuffer, 0, LOG_BUFFER_SIZE);
 
@@ -180,12 +144,7 @@ ssize_t log_read(void* _Nonnull buf, ssize_t nBytesToRead)
     ssize_t nbytes;
 
     _log_lock();
-    if (gCurrentSink == kSink_RingBuffer) {
-        nbytes = cbuf_gets(&gRingBuffer, buf, nBytesToRead);
-    }
-    else {
-        nbytes = 0;
-    }
+    nbytes = cbuf_gets(&gRingBuffer, buf, nBytesToRead);
     _log_unlock();
     return nbytes;
 }

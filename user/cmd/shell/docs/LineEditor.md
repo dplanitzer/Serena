@@ -32,4 +32,4 @@ Not all key combinations are supported on all platforms. Eg the Home and End key
 
 ## Stopping a Command
 
-Press Ctrl-c while a command is running to terminate it. This also stops the rest of the line that you have entered, including any loop or script that has started the command. Built-in commands which don't take long, like `list`, complete first. This requires the regular console. The kernel console, which is used if `consoled` can not be started, does not support it.
+Press Ctrl-c while a command is running to terminate it. This also stops the rest of the line that you have entered, including any loop or script that has started the command. Built-in commands which don't take long, like `list`, complete first.

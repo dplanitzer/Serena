@@ -47,7 +47,7 @@ enum {
     SC_fs_unmount,          // int fs_unmount(const char* _Nonnull atDirPath, int flags)
     SC_host_info,           // int host_info(int flavor, host_info_ref _Nonnull info)
     SC_fs_sync,             // int fs_sync(void)
-    SC_coninit,             // int __coninit(void)
+    SC_unused_2,            // UNUSED
     SC_fs_property,         // int fs_property(fsid_t fsid, int flavor, char* _Nonnull buf, size_t bufSize)
     SC_vcpu_errno,          // int* _Nonnull __vcpu_errno(void)
     SC_fs_setowner,         // int fs_setowner(int wd, const char* _Nonnull path, uid_t uid, gid_t gid)

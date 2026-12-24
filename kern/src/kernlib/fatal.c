@@ -4,7 +4,6 @@
 //
 
 #include <assert.h>
-#include <console/Console.h>
 #include <hal/cpu.h>
 #include <hal/irq.h>
 #include <kern/kernlib.h>
@@ -155,7 +154,7 @@ _Noreturn void _fatalException(void* _Nonnull ksp)
         // We crashed while looking for the memory owners because some kernel data
         // structure is damaged. Keep the information about the original exception
         // on the screen.
-        halt_after_panic(gConsole != NULL);
+        halt_after_panic(log_panic());
     }
 
     vcpu_t vp = vcpu_current();
@@ -179,7 +178,7 @@ _Noreturn void _fatalException(void* _Nonnull ksp)
 
     const bool hasConsole = log_panic();
     log_panic_printf(
-        "\033[?25l\nException %hx Format %hhx From %s  \n"
+        "Exception %hx Format %hhx From %s  \n"
         "\n"
         "D0 %08lx D1 %08lx D2 %08lx D3 %08lx  \n"
         "D4 %08lx D5 %08lx D6 %08lx D7 %08lx  \n"

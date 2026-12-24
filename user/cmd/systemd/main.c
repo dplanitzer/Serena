@@ -20,11 +20,6 @@
 #include <serena/vcpu.h>
 
 
-// Shuts down the boot screen and initializes the kernel console
-// XXX for now. Don't use outside of systemd.
-extern int __coninit(void);
-
-
 #define CONSOLED_PATH       "/System/Commands/consoled"
 #define LOGIN_PATH          "/System/Commands/login"
 #define CONSOLE_PATH        "/dev/console"
@@ -34,14 +29,14 @@ extern int __coninit(void);
 #define MAX_LOGIN_FAILURES  5
 #define LOGIN_MIN_RUN_SECS  10
 
-// Give up on consoled and use the kernel console if consoled terminates this many
-// times in a row without ever running for at least CONSOLED_MIN_RUN_SECS seconds
+// Halt the machine if consoled terminates this many times in a row without ever
+// running for at least CONSOLED_MIN_RUN_SECS seconds
 #define MAX_CONSOLED_FAILURES   3
 #define CONSOLED_MIN_RUN_SECS   10
 
 
-static int      gTermFd = -1;   // Controller end of the terminal; -1 if the kernel console is used
-static char     gTermPath[16];  // Path of what login should use as its terminal
+static int      gTermFd = -1;   // Controller end of the terminal
+static char     gTermPath[16];  // Path of the application end of the terminal
 static pid_t    gConsoledPid;   // 0 -> not running
 static time_t   gConsoledStartTime;
 static int      gConsoledFailCount;
@@ -59,25 +54,22 @@ static void write_str(int fd, const char* _Nullable str)
     }
 }
 
-// Prints the given message to the terminal and halts the machine. Note that the
-// kernel starts systemd without stdin, stdout and stderr and thus we have to
-// open the terminal ourselves. The kernel console discards its output while
-// consoled is running. Thus we only use it if there is no terminal.
-_Noreturn static void halt_machine(const char* _Nullable msg, const char* _Nullable param)
+// Prints the given message and halts the machine. Note that the kernel starts
+// systemd without stdin, stdout and stderr and thus we have to open the terminal
+// ourselves. The message goes to the kernel console if consoled isn't running. The
+// kernel console is output only. Thus it can't replace consoled.
+_Noreturn static void halt_machine(const char* _Nonnull msg, const char* _Nullable param)
 {
-    const int fd = fs_open(NULL, (gTermFd >= 0) ? gTermPath : CONSOLE_PATH, O_WRONLY);
+    const int fd = fs_open(NULL, (gConsoledPid > 0) ? gTermPath : CONSOLE_PATH, O_WRONLY);
 
     if (fd >= 0) {
-        if (msg) {
-            write_str(fd, "Error: ");
-            write_str(fd, msg);
-            if (param) {
-                write_str(fd, ": ");
-                write_str(fd, param);
-            }
-            write_str(fd, "\n");
+        write_str(fd, "Error: ");
+        write_str(fd, msg);
+        if (param) {
+            write_str(fd, ": ");
+            write_str(fd, param);
         }
-        write_str(fd, "Halting...\n");
+        write_str(fd, "\nHalting...\n");
         (void)fd_close(fd);
     }
 
@@ -190,29 +182,17 @@ static int start_consoled(void)
     return 0;
 }
 
-// Switches over to the kernel console because consoled doesn't work. This ends
-// the login session since the applications would otherwise be stuck in a terminal
-// that nobody can see. The main loop restarts login on the kernel console.
-static void use_kernel_console(const char* _Nonnull reason)
+// Ends the login session and halts the machine because consoled doesn't work. The
+// applications would otherwise go on in a terminal that nobody can see.
+_Noreturn static void halt_without_consoled(const char* _Nonnull reason)
 {
-    const int fd = fs_open(NULL, CONSOLE_PATH, O_WRONLY);
-
-    if (fd >= 0) {
-        write_str(fd, "Error: consoled: ");
-        write_str(fd, reason);
-        write_str(fd, "\nUsing the kernel console...\n\n");
-        (void)fd_close(fd);
-    }
-
     // login is the leader of its session
     if (gLoginPid > 0) {
         (void)sig_send(SIG_TARGET_SESSION, gLoginPid, SIG_FORCE_QUIT);
     }
-    if (gTermFd >= 0) {
-        (void)fd_close(gTermFd);
-        gTermFd = -1;
-    }
-    strcpy(gTermPath, CONSOLE_PATH);
+
+    halt_machine("unable to run " CONSOLED_PATH, reason);
+    /* NOT REACHED */
 }
 
 static void on_consoled_terminated(void)
@@ -226,7 +206,8 @@ static void on_consoled_terminated(void)
         gConsoledFailCount = 0;
     }
     if (gConsoledFailCount >= MAX_CONSOLED_FAILURES) {
-        use_kernel_console("terminated repeatedly");
+        halt_without_consoled("terminated repeatedly");
+        /* NOT REACHED */
     }
 }
 
@@ -270,14 +251,9 @@ int main(int argc, char *argv[])
     }
 
 
-    // XXX Temp. Fire up the kernel console. Creates /dev/console. We can't tell
-    // the user about it if this fails
-    if (__coninit() != 0) {
-        halt_machine(NULL, NULL);
-        /* NOT REACHED */
-    }
     if (create_terminal() != 0) {
-        use_kernel_console(strerror(errno));
+        halt_machine("unable to create a terminal", strerror(errno));
+        /* NOT REACHED */
     }
 
 
@@ -287,8 +263,9 @@ int main(int argc, char *argv[])
     for (;;) {
         proc_waitres_t res;
 
-        if (gTermFd >= 0 && gConsoledPid == 0 && start_consoled() != 0) {
-            use_kernel_console(strerror(errno));
+        if (gConsoledPid == 0 && start_consoled() != 0) {
+            halt_without_consoled(strerror(errno));
+            /* NOT REACHED */
         }
         if (gLoginPid == 0) {
             gLoginStartTime = now_secs();

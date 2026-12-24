@@ -19,10 +19,9 @@
 //
 // The events go to the descriptor that was opened last for reading. The other
 // descriptors receive no events until it is closed. Then the events go to the
-// descriptor that was opened before it, or to the kernel console if there is
-// none. Pending events are dropped whenever the receiver changes. Open the HID
-// manager with O_WRONLY if you want to e.g. change the mouse cursor and you don't
-// want to receive events.
+// descriptor that was opened before it. Pending events are dropped whenever the
+// receiver changes. Open the HID manager with O_WRONLY if you want to e.g. change
+// the mouse cursor and you don't want to receive events.
 //
 
 // Dequeues and returns the next pending event from the event queue. Waits until

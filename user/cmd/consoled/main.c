@@ -32,8 +32,6 @@
 // writes its terminal reports directly to the terminal. The terminal ensures that
 // a report and a key press don't mix.
 
-#define KERNEL_CONSOLE_PATH "/dev/console"
-
 // Controller end of the terminal
 #define TERM_FD             FD_STDIN
 
@@ -47,7 +45,6 @@
 extern const unsigned char gKeyMap_usa[];
 
 static ConsoleRef   gConsole;
-static int          gKernelConsoleFd = -1;  // The display is ours while this is open
 static int          gHidFd = -1;
 static char         gOutputBuffer[OUTPUT_BUFFER_SIZE];
 
@@ -61,9 +58,6 @@ _Noreturn static void fail(const char* _Nonnull what)
     Console_Destroy(gConsole);
     if (gHidFd >= 0) {
         fd_close(gHidFd);
-    }
-    if (gKernelConsoleFd >= 0) {
-        fd_close(gKernelConsoleFd);
     }
 
     fprintf(stderr, "consoled: %s: %s\n", what, strerror(err));
@@ -140,13 +134,8 @@ int main(int argc, char *argv[])
     }
 
 
-    // Take over the display. We get it for as long as 'gKernelConsoleFd' is open.
-    // The kernel frees our graphics resources and gives the display back when we
-    // terminate, no matter how
-    gKernelConsoleFd = fs_open(NULL, KERNEL_CONSOLE_PATH, O_WRONLY);
-    if (gKernelConsoleFd < 0 || fd_cntl(gKernelConsoleFd, IOCMD_TTY_TAKE_DISPLAY) != 0) {
-        fail("unable to take over the display");
-    }
+    // Take over the display. It is ours while we have the front buffer mapped. The
+    // kernel frees our graphics resources when we terminate, no matter how
     gConsole = Console_Create(TERM_FD);
     if (gConsole == NULL) {
         fail("unable to initialize the display");

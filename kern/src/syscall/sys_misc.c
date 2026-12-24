@@ -4,14 +4,8 @@
 //
 
 #include "syscalldecls.h"
-#include <boot/boot.h>
 #include <kpi/exception.h>
 
-
-SYSCALL_0(coninit)
-{
-    return SwitchToFullConsole();
-}
 
 SYSCALL_3(excpt_sethandler, int flags, const excpt_handler_t* _Nullable handler, excpt_handler_t* _Nullable old_handler)
 {

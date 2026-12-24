@@ -28,18 +28,7 @@ static deque_t  g_cmdbuf_list;
 static cmdbuf_t* _Nullable _cmdbuf_for_id(pid_t pid, int id)
 {
     deque_for_each(&g_cmdbuf_list, struct cmdbuf, it,
-        //XXX can not currently do the check for 'ownerPid == pid' because the
-        // console is still inside the kernel and it is initialized through a
-        // user space system call. So what happens is that the first user space
-        // process kicks off the initialization of the console which then
-        // allocates a command buffer. That buffer is tagged with the pid of the
-        // user space process which then breaks cursor management because the
-        // cursor management is done from a kernel vcpu. Thus the pid doesn't
-        // match...
-        // However we want to move the console out into user space anyway. Bring
-        // back the strict check once the console is in user space
-        //if ((it->id == id) && (it->ownerPid == pid)) {
-        if (it->id == id) {
+        if ((it->id == id) && (it->ownerPid == pid)) {
             return it;
         }
     )
