@@ -158,6 +158,27 @@ enum {
 #define DISK_BLOCK_HASH_CHAIN_MASK          (DISK_BLOCK_HASH_CHAIN_COUNT - 1)
 
 
+typedef struct DiskSession {
+    deque_node_t            qe;                 // Protected by Interlock. Links the open sessions of a disk cache
+    DiskDriverRef _Nullable disk;
+    int                     sessionId;
+    uint32_t                diskId;             // Id of the disk that was in the drive when the session was opened
+    blkcnt_t                blockCount;         // Number of blocks on the disk
+    size_t                  sectorSize;
+    size_t                  s2bFactor;
+    size_t                  trailPadSize;
+    blkcnt_t                blocksPerCluster;   // Number of consecutive blocks read in a single cluster read (>= 1)
+    int                     activeMappingsCount;
+    queue_t/*<DiskOp>*/     dopsCache;
+    queue_t/*<DiskOp>*/     dopsInUse;
+    bool                    isOpen;
+    bool                    isDiskLost;         // The disk was removed or changed. Never reset
+    bool                    isReadOnly;         // The disk is write-protected. Set when the session is opened or once a write fails with EROFS. Never reset
+    bool                    wantsDop;
+    errno_t                 writeErr;           // Error of the first write whose data was lost; EOK if no data was lost
+} DiskSession;
+
+
 typedef struct DiskCache {
     mtx_t                       interlock;
     cnd_t                       condition;
@@ -181,25 +202,25 @@ extern errno_t _DiskCache_LockBlockContent(DiskCacheRef _Nonnull _Locked self, D
 extern void _DiskCache_UnlockBlockContent(DiskCacheRef _Nonnull _Locked self, DiskBlockRef _Nonnull pBlock);
 extern void _DiskCache_DowngradeBlockContentLock(DiskCacheRef _Nonnull _Locked self, DiskBlockRef _Nonnull pBlock);
 
-extern DiskBlockRef _Nullable _DiskCache_FindBlock(DiskCacheRef _Nonnull _Locked self, const DiskSession* _Nonnull s, blkno_t lba);
-extern errno_t _DiskCache_GetBlock(DiskCacheRef _Nonnull _Locked self, const DiskSession* _Nonnull s, blkno_t lba, unsigned int options, DiskBlockRef _Nullable * _Nonnull pOutBlock);
+extern DiskBlockRef _Nullable _DiskCache_FindBlock(DiskCacheRef _Nonnull _Locked self, DiskSessionRef _Nonnull s, blkno_t lba);
+extern errno_t _DiskCache_GetBlock(DiskCacheRef _Nonnull _Locked self, DiskSessionRef _Nonnull s, blkno_t lba, unsigned int options, DiskBlockRef _Nullable * _Nonnull pOutBlock);
 extern void _DiskCache_PutBlock(DiskCacheRef _Nonnull _Locked self, DiskBlockRef _Nonnull pBlock);
 extern void _DiskCache_DestroyBlock(DiskCacheRef _Nonnull _Locked self, DiskBlockRef _Nonnull pBlock);
 extern void _DiskCache_UnlockContentAndPutBlock(DiskCacheRef _Nonnull _Locked self, DiskBlockRef _Nonnull pBlock);
 
-extern errno_t _DiskCache_GetDiskError(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s);
+extern errno_t _DiskCache_GetDiskError(DiskCacheRef _Nonnull _Locked self, DiskSessionRef _Nonnull s);
 
-extern errno_t _DiskCache_SyncBlock(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s, DiskBlockRef pBlock);
+extern errno_t _DiskCache_SyncBlock(DiskCacheRef _Nonnull _Locked self, DiskSessionRef _Nonnull s, DiskBlockRef pBlock);
 
 extern bool _DiskCache_FlushOldestBlock(DiskCacheRef _Nonnull _Locked self);
 
-extern errno_t _DiskCache_DoIO(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s, DiskBlockRef _Nonnull pBlock, DiskBlockOp op, bool isSync);
+extern errno_t _DiskCache_DoIO(DiskCacheRef _Nonnull _Locked self, DiskSessionRef _Nonnull s, DiskBlockRef _Nonnull pBlock, DiskBlockOp op, bool isSync);
 
 
 typedef struct DiskOp {
     queue_node_t            qe;
     IOCompletion            completion;
-    DiskSession* _Nonnull   session;
+    DiskSessionRef _Nonnull session;
     int                     type;
     int                     cnt;
     iovec_t* _Nonnull       iov;

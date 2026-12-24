@@ -8,6 +8,7 @@
 #include <limits.h>
 #include <string.h>
 #include <ext/bit.h>
+#include <kern/kalloc.h>
 #include <kern/kernlib.h>
 #include <sched/vcpu.h>
 
@@ -16,16 +17,15 @@
 //#define __FORCE_WRITES_SYNC 1
 
 
-errno_t DiskCache_OpenSession(DiskCacheRef _Nonnull self, DiskDriverRef _Nonnull disk, const disk_info_t* _Nonnull info, DiskSession* _Nonnull s)
+errno_t DiskCache_OpenSession(DiskCacheRef _Nonnull self, DiskDriverRef _Nonnull disk, const disk_info_t* _Nonnull info, DiskSessionRef _Nullable * _Nonnull pOutSession)
 {
     decl_try_err();
     size_t s2bFactor, trailPadSize;
     blkcnt_t blocksPerCluster;
+    DiskSessionRef s = NULL;
     DiskOp* dop = NULL;
 
-    s->disk = NULL;
-    s->sessionId = 0;
-    s->isOpen = false;
+    *pOutSession = NULL;
 
 
     // A block holds one or more whole sectors. A power-of-2 sector size must
@@ -61,6 +61,7 @@ errno_t DiskCache_OpenSession(DiskCacheRef _Nonnull self, DiskDriverRef _Nonnull
     }
 
 
+    try(kalloc_cleared(sizeof(struct DiskSession), (void**)&s));
     try(DiskOp_Create(blocksPerCluster, self, &dop));
 
 
@@ -69,6 +70,7 @@ errno_t DiskCache_OpenSession(DiskCacheRef _Nonnull self, DiskDriverRef _Nonnull
     s->disk = Object_Retain(disk);
     s->sessionId = self->nextAvailSessionId;
     s->diskId = info->diskId;
+    s->blockCount = info->sectorsPerDisk / s2bFactor;
     s->sectorSize = info->sectorSize;
     s->s2bFactor = s2bFactor;
     s->trailPadSize = trailPadSize;
@@ -91,15 +93,32 @@ errno_t DiskCache_OpenSession(DiskCacheRef _Nonnull self, DiskDriverRef _Nonnull
 
     mtx_unlock(&self->interlock);
 
+    *pOutSession = s;
+    return EOK;
+
 catch:
+    kfree(s);
     return err;
+}
+
+void DiskCache_DestroySession(DiskCacheRef _Nonnull self, DiskSessionRef _Nullable s)
+{
+    if (s) {
+        (void)DiskCache_CloseSession(self, s);
+        kfree(s);
+    }
+}
+
+blkcnt_t DiskCache_GetBlockCount(DiskCacheRef _Nonnull self, DiskSessionRef _Nonnull s)
+{
+    return s->blockCount;
 }
 
 // Returns EOK if the disk for which the session 's' was opened is still in the
 // drive. Otherwise returns ENOMEDIUM if the drive is empty and EDISKCHANGE if it
 // contains another disk. Note that a session never recovers from the loss of its
 // disk.
-errno_t _DiskCache_GetDiskError(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s)
+errno_t _DiskCache_GetDiskError(DiskCacheRef _Nonnull _Locked self, DiskSessionRef _Nonnull s)
 {
     if (!s->isDiskLost) {
         if (DiskDriver_GetCurrentDiskId(s->disk) == s->diskId) {
@@ -114,7 +133,7 @@ errno_t _DiskCache_GetDiskError(DiskCacheRef _Nonnull _Locked self, DiskSession*
 // Must be called before modified data of the session 's' is thrown away because
 // it can not be written to disk. Remembers the first error. It is returned when
 // the session is closed.
-static void _DiskCache_NoteDataLoss(DiskSession* _Nonnull s, errno_t err)
+static void _DiskCache_NoteDataLoss(DiskSessionRef _Nonnull s, errno_t err)
 {
     if (s->writeErr == EOK) {
         s->writeErr = err;
@@ -126,7 +145,7 @@ static void _DiskCache_NoteDataLoss(DiskSession* _Nonnull s, errno_t err)
 // from the disk again. Blocks that are in use are skipped. They are discarded by
 // a later call or when the session is closed. Must not be called while iterating
 // the LRU chain.
-static void _DiskCache_DiscardDirtyBlocks(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s, errno_t err)
+static void _DiskCache_DiscardDirtyBlocks(DiskCacheRef _Nonnull _Locked self, DiskSessionRef _Nonnull s, errno_t err)
 {
     bool didFree = false;
 
@@ -152,7 +171,7 @@ static void _DiskCache_DiscardDirtyBlocks(DiskCacheRef _Nonnull _Locked self, Di
 // is never reused and would take away space from other sessions. Blocks that are
 // still in use are skipped. They are freed by a later call or when the session
 // is closed. Must not be called while iterating the LRU chain.
-static errno_t _DiskCache_CheckDisk(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s)
+static errno_t _DiskCache_CheckDisk(DiskCacheRef _Nonnull _Locked self, DiskSessionRef _Nonnull s)
 {
     const errno_t err = _DiskCache_GetDiskError(self, s);
 
@@ -185,7 +204,7 @@ static errno_t _DiskCache_CheckDisk(DiskCacheRef _Nonnull _Locked self, DiskSess
 // unpinned and written since the session is going away. A block whose write
 // fails is marked clean because all blocks of the session are discarded right
 // after this.
-static void _DiskCache_FlushSessionForClose(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s)
+static void _DiskCache_FlushSessionForClose(DiskCacheRef _Nonnull _Locked self, DiskSessionRef _Nonnull s)
 {
     bool again = true;
 
@@ -240,7 +259,7 @@ static void _DiskCache_FlushSessionForClose(DiskCacheRef _Nonnull _Locked self, 
 
 // Returns true if an I/O operation of the session 's' is still in flight or a
 // block of the session is still in use.
-static bool _DiskCache_IsSessionBusy(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s)
+static bool _DiskCache_IsSessionBusy(DiskCacheRef _Nonnull _Locked self, DiskSessionRef _Nonnull s)
 {
     if (!queue_empty(&s->dopsInUse)) {
         return true;
@@ -262,7 +281,7 @@ static bool _DiskCache_IsSessionBusy(DiskCacheRef _Nonnull _Locked self, DiskSes
 // operations of the session to finish and then frees all blocks and disk ops of
 // the session. All future calls on the session return ENODEV. Returns the error
 // of the first write whose data was lost, no matter when that happened.
-errno_t DiskCache_CloseSession(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s)
+errno_t DiskCache_CloseSession(DiskCacheRef _Nonnull self, DiskSessionRef _Nonnull s)
 {
     decl_try_err();
 
@@ -325,7 +344,7 @@ errno_t DiskCache_CloseSession(DiskCacheRef _Nonnull self, DiskSession* _Nonnull
 
 // Triggers an asynchronous loading of the disk block data at the address
 // (sessionId, lba)
-static errno_t _DiskCache_PrefetchBlock(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s, blkno_t lba)
+static errno_t _DiskCache_PrefetchBlock(DiskCacheRef _Nonnull _Locked self, DiskSessionRef _Nonnull s, blkno_t lba)
 {
     decl_try_err();
     DiskBlockRef pBlock = NULL;
@@ -367,7 +386,7 @@ static errno_t _DiskCache_PrefetchBlock(DiskCacheRef _Nonnull _Locked self, Disk
 
 // Triggers an asynchronous loading of the disk block data at the address
 // (sessionId, lba)
-errno_t DiskCache_PrefetchBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s, blkno_t lba)
+errno_t DiskCache_PrefetchBlock(DiskCacheRef _Nonnull self, DiskSessionRef _Nonnull s, blkno_t lba)
 {
     decl_try_err();
 
@@ -392,7 +411,7 @@ errno_t DiskCache_PrefetchBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnul
 // exclusively has unlocked it and joins a write that is already in progress.
 // Returns once the block data is on the disk. The caller must hold a use
 // reference on the block and must not hold the block content locked itself.
-errno_t _DiskCache_SyncBlock(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s, DiskBlockRef pBlock)
+errno_t _DiskCache_SyncBlock(DiskCacheRef _Nonnull _Locked self, DiskSessionRef _Nonnull s, DiskBlockRef pBlock)
 {
     decl_try_err();
 
@@ -431,9 +450,9 @@ static DiskBlockRef _Nullable _DiskCache_FindOldestDirtyBlock(DiskCacheRef _Nonn
     return NULL;
 }
 
-static DiskSession* _Nonnull _DiskCache_GetSessionForBlock(DiskCacheRef _Nonnull _Locked self, DiskBlockRef _Nonnull pBlock)
+static DiskSessionRef _Nonnull _DiskCache_GetSessionForBlock(DiskCacheRef _Nonnull _Locked self, DiskBlockRef _Nonnull pBlock)
 {
-    deque_for_each(&self->sessions, DiskSession, it,
+    deque_for_each(&self->sessions, struct DiskSession, it,
         if (it->sessionId == pBlock->sessionId) {
             return it;
         }
@@ -473,7 +492,7 @@ bool _DiskCache_FlushOldestBlock(DiskCacheRef _Nonnull _Locked self)
         }
 
 
-        DiskSession* s = _DiskCache_GetSessionForBlock(self, pb);
+        DiskSessionRef s = _DiskCache_GetSessionForBlock(self, pb);
         if (_DiskCache_CheckDisk(self, s) != EOK) {
             // The disk is gone and thus the block has been freed
             return true;
@@ -505,7 +524,7 @@ bool _DiskCache_FlushOldestBlock(DiskCacheRef _Nonnull _Locked self)
     }
 }
 
-errno_t DiskCache_SyncBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s, blkno_t lba)
+errno_t DiskCache_SyncBlock(DiskCacheRef _Nonnull self, DiskSessionRef _Nonnull s, blkno_t lba)
 {
     decl_try_err();
     DiskBlockRef pBlock = NULL;
@@ -541,7 +560,7 @@ errno_t DiskCache_SyncBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s,
     return err;
 }
 
-errno_t DiskCache_PinBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s, blkno_t lba)
+errno_t DiskCache_PinBlock(DiskCacheRef _Nonnull self, DiskSessionRef _Nonnull s, blkno_t lba)
 {
     decl_try_err();
     DiskBlockRef pBlock = NULL;
@@ -565,7 +584,7 @@ errno_t DiskCache_PinBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s, 
     return err;
 }
 
-errno_t DiskCache_UnpinBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s, blkno_t lba)
+errno_t DiskCache_UnpinBlock(DiskCacheRef _Nonnull self, DiskSessionRef _Nonnull s, blkno_t lba)
 {
     decl_try_err();
     DiskBlockRef pBlock = NULL;
@@ -590,7 +609,7 @@ errno_t DiskCache_UnpinBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s
     return err;
 }
 
-errno_t DiskCache_MapBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s, blkno_t lba, MapBlock mode, FSBlock* _Nonnull blk)
+errno_t DiskCache_MapBlock(DiskCacheRef _Nonnull self, DiskSessionRef _Nonnull s, blkno_t lba, MapBlock mode, FSBlock* _Nonnull blk)
 {
     decl_try_err();
     DiskBlockRef pBlock = NULL;
@@ -713,7 +732,7 @@ catch:
 }
 
 
-errno_t DiskCache_UnmapBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s, intptr_t token, WriteBlock mode)
+errno_t DiskCache_UnmapBlock(DiskCacheRef _Nonnull self, DiskSessionRef _Nonnull s, intptr_t token, WriteBlock mode)
 {
     decl_try_err();
     DiskBlockRef pBlock = (DiskBlockRef)token;
@@ -823,7 +842,7 @@ catch:
 
 // Synchronously writes all dirty disk blocks belonging to the session 's' to
 // disk. Discards them and returns EROFS if the disk is write-protected.
-errno_t DiskCache_Sync(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s)
+errno_t DiskCache_Sync(DiskCacheRef _Nonnull self, DiskSessionRef _Nonnull s)
 {
     decl_try_err();
 

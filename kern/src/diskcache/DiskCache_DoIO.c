@@ -57,7 +57,7 @@ static void _DiskCache_WaitIO(DiskCacheRef _Nonnull _Locked self, DiskBlockRef _
     }
 }
 
-static DiskOp* _Nonnull _DiskCache_AcquireDiskOp(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s)
+static DiskOp* _Nonnull _DiskCache_AcquireDiskOp(DiskCacheRef _Nonnull _Locked self, DiskSessionRef _Nonnull s)
 {
     while (queue_empty(&s->dopsCache)) {
         s->wantsDop = true;
@@ -75,7 +75,7 @@ static DiskOp* _Nonnull _DiskCache_AcquireDiskOp(DiskCacheRef _Nonnull _Locked s
 
 static void _DiskCache_RelinquishDiskOp(DiskCacheRef _Nonnull _Locked self, DiskOp* _Nonnull dop)
 {
-    DiskSession* s = dop->session;
+    DiskSessionRef s = dop->session;
 
     queue_node_t* prev = NULL;
 
@@ -98,7 +98,7 @@ static void _DiskCache_RelinquishDiskOp(DiskCacheRef _Nonnull _Locked self, Disk
 // true and the block locked exclusively and marked for an async read if the
 // block exists or could be created, its content isn't locked, it has no data
 // and it isn't being read right now. Returns false otherwise.
-static bool _DiskCache_AcquireClusterNeighbor(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s, blkno_t lba, DiskBlockRef _Nullable * _Nonnull pOutBlock)
+static bool _DiskCache_AcquireClusterNeighbor(DiskCacheRef _Nonnull _Locked self, DiskSessionRef _Nonnull s, blkno_t lba, DiskBlockRef _Nullable * _Nonnull pOutBlock)
 {
     DiskBlockRef pOther;
 
@@ -153,7 +153,7 @@ static void _DiskCache_AbortDiskOp(DiskCacheRef _Nonnull _Locked self, DiskOp* _
     _DiskCache_RelinquishDiskOp(self, dop);
 }
 
-static errno_t _DiskCache_StartReadOp(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s, DiskBlockRef _Nonnull pBlock, bool isSync)
+static errno_t _DiskCache_StartReadOp(DiskCacheRef _Nonnull _Locked self, DiskSessionRef _Nonnull s, DiskBlockRef _Nonnull pBlock, bool isSync)
 {
     DiskOp* p = _DiskCache_AcquireDiskOp(self, s);
 
@@ -229,7 +229,7 @@ static errno_t _DiskCache_StartReadOp(DiskCacheRef _Nonnull _Locked self, DiskSe
 // Returns the cluster neighbor block at 'lba' if it may be written together with
 // other blocks of the cluster and NULL otherwise. The block must be cached and
 // have data, it must not be pinned and no one may be holding its content lock.
-static DiskBlockRef _Nullable _DiskCache_FindWritableNeighbor(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s, blkno_t lba)
+static DiskBlockRef _Nullable _DiskCache_FindWritableNeighbor(DiskCacheRef _Nonnull _Locked self, DiskSessionRef _Nonnull s, blkno_t lba)
 {
     DiskBlockRef pb = _DiskCache_FindBlock(self, s, lba);
 
@@ -240,7 +240,7 @@ static DiskBlockRef _Nullable _DiskCache_FindWritableNeighbor(DiskCacheRef _Nonn
     return NULL;
 }
 
-static errno_t _DiskCache_StartWriteOp(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s, DiskBlockRef _Nonnull pBlock, bool isSync)
+static errno_t _DiskCache_StartWriteOp(DiskCacheRef _Nonnull _Locked self, DiskSessionRef _Nonnull s, DiskBlockRef _Nonnull pBlock, bool isSync)
 {
     // Note that the interlock isn't dropped anymore once we've got the disk op
     DiskOp* p = _DiskCache_AcquireDiskOp(self, s);
@@ -328,7 +328,7 @@ static errno_t _DiskCache_StartWriteOp(DiskCacheRef _Nonnull _Locked self, DiskS
 //
 // NOTE: this function assumes that the data of a block that should be read from
 // disk is zeroed out.
-errno_t _DiskCache_DoIO(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s, DiskBlockRef _Nonnull pBlock, DiskBlockOp op, bool isSync)
+errno_t _DiskCache_DoIO(DiskCacheRef _Nonnull _Locked self, DiskSessionRef _Nonnull s, DiskBlockRef _Nonnull pBlock, DiskBlockOp op, bool isSync)
 {
     decl_try_err();
 

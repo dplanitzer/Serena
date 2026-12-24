@@ -12,7 +12,7 @@
 final_class_ivars(DiskContainer, FSContainer,
     DiskDriverRef _Nonnull  driver;
     DiskCacheRef _Nonnull   diskCache;
-    DiskSession             session;
+    DiskSessionRef _Nonnull session;
 );
 
 
@@ -21,6 +21,7 @@ errno_t DiskContainer_Create(DiskDriverRef _Nonnull disk, fd_flags_t oflags, FSC
     decl_try_err();
     struct DiskContainer* self = NULL;
     disk_info_t info;
+    DiskSessionRef session = NULL;
     uint32_t flags = 0;
 
     err = IODriver_Open(disk, oflags);
@@ -38,19 +39,15 @@ errno_t DiskContainer_Create(DiskDriverRef _Nonnull disk, fd_flags_t oflags, FSC
         flags |= FS_FLAG_REMOVABLE;
     }
 
-    // Open the session in its final place: the disk cache keeps a pointer to an
-    // open session. The number of blocks is only known once the session is open
-    try(FSContainer_Create(class(DiskContainer), 0, DiskCache_GetBlockSize(gDiskCache), flags, (FSContainerRef*)&self));
-    try(DiskCache_OpenSession(gDiskCache, disk, &info, &self->session));
-    self->super.blockCount = info.sectorsPerDisk / self->session.s2bFactor;
+    try(DiskCache_OpenSession(gDiskCache, disk, &info, &session));
+    try(FSContainer_Create(class(DiskContainer), DiskCache_GetBlockCount(gDiskCache, session), DiskCache_GetBlockSize(gDiskCache), flags, (FSContainerRef*)&self));
     self->driver = Object_Retain(disk);
     self->diskCache = gDiskCache;
+    self->session = session;
 
 catch:
     if (err != EOK) {
-        // The container doesn't own the driver and has no open session yet
-        Object_Release(self);
-        self = NULL;
+        DiskCache_DestroySession(gDiskCache, session);
         IODriver_Close(disk);
     }
     *pOutSelf = (FSContainerRef)self;
@@ -61,7 +58,8 @@ catch:
 void DiskContainer_deinit(DiskContainerRef _Nonnull self)
 {
     if (self->diskCache) {
-        DiskCache_CloseSession(self->diskCache, &self->session);
+        DiskCache_DestroySession(self->diskCache, self->session);
+        self->session = NULL;
         self->diskCache = NULL;
     }
 
@@ -87,33 +85,33 @@ errno_t DiskContainer_disconnect(DiskContainerRef _Nonnull self)
 {
     // Closing the session waits for outstanding mappings and then writes all
     // dirty blocks of the session to disk
-    return DiskCache_CloseSession(self->diskCache, &self->session);
+    return DiskCache_CloseSession(self->diskCache, self->session);
 }
 
 errno_t DiskContainer_mapBlock(DiskContainerRef _Nonnull self, blkno_t lba, MapBlock mode, FSBlock* _Nonnull blk)
 {
-    return DiskContainer_CheckError(self, DiskCache_MapBlock(self->diskCache, &self->session, lba, mode, blk));
+    return DiskContainer_CheckError(self, DiskCache_MapBlock(self->diskCache, self->session, lba, mode, blk));
 }
 
 errno_t DiskContainer_unmapBlock(DiskContainerRef _Nonnull self, intptr_t token, WriteBlock mode)
 {
-    return DiskContainer_CheckError(self, DiskCache_UnmapBlock(self->diskCache, &self->session, token, mode));
+    return DiskContainer_CheckError(self, DiskCache_UnmapBlock(self->diskCache, self->session, token, mode));
 }
 
 errno_t DiskContainer_prefetchBlock(DiskContainerRef _Nonnull self, blkno_t lba)
 {
-    return DiskCache_PrefetchBlock(self->diskCache, &self->session, lba);
+    return DiskCache_PrefetchBlock(self->diskCache, self->session, lba);
 }
 
 
 errno_t DiskContainer_syncBlock(DiskContainerRef _Nonnull self, blkno_t lba)
 {
-    return DiskContainer_CheckError(self, DiskCache_SyncBlock(self->diskCache, &self->session, lba));
+    return DiskContainer_CheckError(self, DiskCache_SyncBlock(self->diskCache, self->session, lba));
 }
 
 errno_t DiskContainer_sync(DiskContainerRef _Nonnull self)
 {
-    return DiskContainer_CheckError(self, DiskCache_Sync(self->diskCache, &self->session));
+    return DiskContainer_CheckError(self, DiskCache_Sync(self->diskCache, self->session));
 }
 
 
