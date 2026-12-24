@@ -15,6 +15,7 @@
 
 
 typedef struct DiskSession {
+    deque_node_t            qe;                 // Protected by Interlock. Links the open sessions of a disk cache
     DiskDriverRef _Nullable disk;
     int                     sessionId;
     uint32_t                diskId;             // Id of the disk that was in the drive when the session was opened

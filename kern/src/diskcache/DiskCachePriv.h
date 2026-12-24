@@ -162,6 +162,7 @@ typedef struct DiskCache {
     mtx_t                       interlock;
     cnd_t                       condition;
     int                         nextAvailSessionId;
+    deque_t/*<DiskSession>*/    sessions;               // All open sessions. A session stays on this list until all its blocks have been freed
     size_t                      lruChainGeneration;     // Incremented every time the LRU chain is modified
     deque_t/*<DiskBlock>*/      lruChain;               // Cached disk blocks stored in a LRU chain; first -> most recently used; last -> least recently used
     size_t                      blockSize;
@@ -188,6 +189,8 @@ extern void _DiskCache_UnlockContentAndPutBlock(DiskCacheRef _Nonnull _Locked se
 extern errno_t _DiskCache_GetDiskError(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s);
 
 extern errno_t _DiskCache_SyncBlock(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s, DiskBlockRef pBlock);
+
+extern errno_t _DiskCache_FlushOldestBlock(DiskCacheRef _Nonnull _Locked self);
 
 extern errno_t _DiskCache_DoIO(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s, DiskBlockRef _Nonnull pBlock, DiskBlockOp op, bool isSync);
 

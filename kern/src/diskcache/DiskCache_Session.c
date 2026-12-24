@@ -84,6 +84,8 @@ errno_t DiskCache_OpenSession(DiskCacheRef _Nonnull self, DiskDriverRef _Nonnull
     self->nextAvailSessionId++;
 
     queue_add_last(&s->dopsCache, &dop->qe);
+    s->qe = DEQUE_NODE_INIT;
+    deque_add_last(&self->sessions, &s->qe);
 
     mtx_unlock(&self->interlock);
 
@@ -272,6 +274,7 @@ void DiskCache_CloseSession(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s)
         }
 
 
+        deque_remove(&self->sessions, &s->qe);
         Object_Release(s->disk);
         s->disk = NULL;
         s->sessionId = 0;
@@ -369,6 +372,84 @@ errno_t _DiskCache_SyncBlock(DiskCacheRef _Nonnull _Locked self, DiskSession* _N
     }
 
     return err;
+}
+
+// Returns the least recently used dirty block that can be written to disk right
+// away: no one is using the block, it isn't locked and it isn't pinned. Blocks
+// for which an earlier write has failed are only considered if 'didFail' is true
+// and are the only blocks that are considered in this case.
+static DiskBlockRef _Nullable _DiskCache_FindOldestDirtyBlock(DiskCacheRef _Nonnull _Locked self, bool didFail)
+{
+    deque_for_each_reversed(&self->lruChain, deque_node_t, it,
+        DiskBlockRef pb = DiskBlockFromLruChainPointer(it);
+
+        if (pb->flags.isDirty && !pb->flags.isPinned && pb->useCount == 0 && !DiskBlock_IsContentLocked(pb)
+            && (pb->flags.ioError != EOK) == didFail) {
+            return pb;
+        }
+    )
+
+    return NULL;
+}
+
+static DiskSession* _Nonnull _DiskCache_GetSessionForBlock(DiskCacheRef _Nonnull _Locked self, DiskBlockRef _Nonnull pBlock)
+{
+    deque_for_each(&self->sessions, DiskSession, it,
+        if (it->sessionId == pBlock->sessionId) {
+            return it;
+        }
+    )
+
+    // A session frees all its blocks before it is taken off the session list
+    abort();
+    return NULL;
+}
+
+// Writes the least recently used dirty block to disk, no matter to which session
+// it belongs. Moves on to the next older block if the write fails. A block that
+// could not be written stays dirty and is only tried again if there is no other
+// dirty block left.
+// Returns EOK if a block was written or if blocks were freed because their disk
+// is gone, EAGAIN if there is no block that could be written right now and the
+// write error if no block could be written. The interlock is dropped while a
+// block is being written. It is not dropped if EAGAIN is returned and no write
+// was attempted.
+// The caller must not hold a disk op. It may hold blocks mapped since we never
+// wait for a content lock here.
+errno_t _DiskCache_FlushOldestBlock(DiskCacheRef _Nonnull _Locked self)
+{
+    errno_t lastErr = EAGAIN;
+    bool didFail = false;
+
+    for (;;) {
+        DiskBlockRef pb = _DiskCache_FindOldestDirtyBlock(self, didFail);
+
+        if (pb == NULL) {
+            if (didFail) {
+                return lastErr;
+            }
+            didFail = true;
+            continue;
+        }
+
+
+        DiskSession* s = _DiskCache_GetSessionForBlock(self, pb);
+        if (_DiskCache_CheckDisk(self, s) != EOK) {
+            // The disk is gone and thus the block has been freed
+            return EOK;
+        }
+
+
+        // The use reference keeps the session open until we are done
+        pb->useCount++;
+        const errno_t err = _DiskCache_SyncBlock(self, s, pb);
+        _DiskCache_PutBlock(self, pb);
+
+        if (err == EOK || didFail) {
+            return err;
+        }
+        lastErr = err;
+    }
 }
 
 errno_t DiskCache_SyncBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s, blkno_t lba)
@@ -639,6 +720,10 @@ errno_t DiskCache_UnmapBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s
             ASSERT_LOCKED_EXCLUSIVE(pBlock);
 
             if (pBlock->flags.isDirty == 0) {
+                // Forget the error of an earlier I/O operation. The error of a
+                // dirty block tells whether writing it has failed before. See
+                // _DiskCache_FindOldestDirtyBlock()
+                pBlock->flags.ioError = EOK;
                 pBlock->flags.isDirty = 1;
                 self->dirtyBlockCount++;
                 // Block data will be written out when needed
