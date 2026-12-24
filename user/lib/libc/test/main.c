@@ -75,6 +75,7 @@ extern void memset_test(int argc, char *argv[]);
 
 // mtx
 extern void mtx_test(int argc, char *argv[]);
+extern void mtx_exit_test(int argc, char *argv[]);
 
 // nanotime
 extern void nanotime_test(int argc, char *argv[]);
@@ -222,6 +223,7 @@ static const test_t gTests[] = {
     {"memset", memset_test, false},
 
     {"mtx", mtx_test, true},
+    {"mtx_exit", mtx_exit_test, false},
 
     {"nanotime", nanotime_test, false},
 

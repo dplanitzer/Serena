@@ -9,6 +9,7 @@
 #include <ext/math.h>
 #include <hal/clock.h>
 #include <hal/sched.h>
+#include <kern/sigset.h>
 #include <process/ProcessPriv.h>
 
 #define WRES_WAKEUP     1
@@ -145,6 +146,7 @@ errno_t wq_wait_addr(waitqueue_t _Nonnull self, volatile atomic_int* _Nonnull ad
     decl_try_err();
     const bool doAbort = (flags & SIGWAIT_NOABORT) == 0;
     const int sps = preempt_disable();
+    vcpu_t vp = (vcpu_t)g_sched->running;
 
     for (;;) {
         if (doAbort && vcpu_testabort_np() == EABORTED) {
@@ -155,7 +157,12 @@ errno_t wq_wait_addr(waitqueue_t _Nonnull self, volatile atomic_int* _Nonnull ad
             break;
         }
 
+        // An aborting signal only wakes us up if it is in 'wait_sigs'. We would
+        // miss it otherwise and the termination of the process would hang if
+        // nobody is left to wake us up (e.g. the lock owner is already gone).
+        vp->wait_sigs = (doAbort) ? SIGSET_ABORTS : 0;
         err = wq_wait_np(self, deadline);
+        vp->wait_sigs = 0;
         if (err != EOK) {
             break;
         }

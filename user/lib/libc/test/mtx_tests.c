@@ -11,7 +11,10 @@
 #include <time.h>
 #include <ext/math.h>
 #include <ext/nanotime.h>
+#include <serena/clock.h>
 #include <serena/mtx.h>
+#include <serena/vcpu.h>
+#include <serena/vcpu_acquire.h>
 #include "asserts.h"
 
 
@@ -95,4 +98,37 @@ void mtx_test(int argc, char *argv[])
     for (size_t i = 0; i < NUM_WORKERS; i++) {
         assert_ok(dispatch_async(gDispatcher, (dispatch_async_func_t)OnWork, NULL));
     }
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// mtx_exit_test
+
+static mtx_t gExitMutex;
+
+static void mtx_exit_waiter(void* _Nullable arg)
+{
+    (void)mtx_lock(&gExitMutex);
+    // -> should not print
+    puts("bad");
+}
+
+// Exits while another vcpu is blocked on a mutex that is never unlocked.
+// -> should print 'ok' and the shell prompt should come back. The process never
+//    finishes terminating if the exit fails to abort the blocked vcpu
+void mtx_exit_test(int argc, char *argv[])
+{
+    vcpu_attr_t attr;
+    nanotime_t dly;
+
+    assert_ok(mtx_init(&gExitMutex, mtx_plain));
+    assert_ok(mtx_lock(&gExitMutex));
+
+    vcpu_attr_init(&attr);
+    vcpu_attr_setqos(&attr, VCPU_QOS_INTERACTIVE, VCPU_PRI_NORMAL);
+    assert_not_null(vcpu_acquire((vcpu_func_t)mtx_exit_waiter, NULL, &attr));
+
+    // Give the vcpu time to block on the mutex
+    nanotime_from_ms(&dly, 500);
+    assert_ok(clock_sleep(CLOCK_MONOTONIC, 0, &dly));
 }
