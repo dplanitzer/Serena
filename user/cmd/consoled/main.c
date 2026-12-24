@@ -38,9 +38,9 @@
 #define CURSOR_BLINK_MS     500
 
 // Small on purpose: a Ctrl-C discards the output that is still in the terminal but
-// not what we have already read. A line that consists of a single character needs
-// 2 bytes and drawing it may scroll the whole screen.
-#define OUTPUT_BUFFER_SIZE  128
+// not what we have already read. Not too small though because the console combines
+// the scrolling of all the lines that are in the buffer.
+#define OUTPUT_BUFFER_SIZE  512
 
 extern const unsigned char gKeyMap_usa[];
 

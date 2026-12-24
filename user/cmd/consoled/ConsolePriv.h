@@ -154,6 +154,10 @@ struct Console {
     vtparser_t                  vtparser;
     __utf8_state_t              utf8;       // UTF-8 decoder state of the output stream
 
+    // Output that hasn't been processed yet. See Console_CountUpcomingScrolls()
+    const unsigned char* _Nullable  ahead;
+    const unsigned char* _Nullable  aheadEnd;
+
     int                         term_fd;    // Controller end of the terminal. Not owned by the console
 
     gd_device_t _Nullable       dev;

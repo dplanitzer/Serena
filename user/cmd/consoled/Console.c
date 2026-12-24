@@ -273,6 +273,73 @@ void Console_RestoreCursorState(ConsoleRef _Nonnull self)
     Console_MoveCursorTo(self, self->savedCursorState.x, self->savedCursorState.y);
 }
 
+// Scrolling is expensive because the CPU has to copy the whole screen. So if we
+// have to scroll up by a line, then we look ahead in the output that we haven't
+// processed yet and we scroll by all the lines that it is going to need in one go.
+//
+// This function returns how many more times the output is going to scroll the
+// screen up by a line, assuming that the cursor is in column 'x' of the bottom
+// line. The caller scrolls by this many additional lines and places the cursor the
+// same number of lines above the bottom line. The output then fills in the lines
+// and the end result is the same as if we would have scrolled line by line.
+//
+// This only works if the output does nothing but print characters and advance to
+// the next line. So we stop at the first byte that may do something else, like
+// an escape sequence. We also stop at a non-ASCII character to keep this simple.
+// At most 'maxCount' is returned.
+static int Console_CountUpcomingScrolls(ConsoleRef _Nonnull self, int x, int maxCount)
+{
+    const int eX = self->bounds.right - 1;
+    const unsigned char* p = self->ahead;
+    int count = 0;
+
+    // The upcoming bytes belong to an escape sequence if we're in the middle of one
+    if (!vtparser_isground(&self->vtparser)) {
+        return 0;
+    }
+
+    while (p < self->aheadEnd && count < maxCount) {
+        const unsigned char ch = *p++;
+
+        if (ch >= 0x20 && ch < 0x7f) {
+            if (x < eX) {
+                x++;
+            }
+            else if (self->flags.isAutoWrapEnabled) {
+                x = 0;
+                count++;
+            }
+        }
+        else if (ch == '\n') {
+            x = 0;
+            count++;
+        }
+        else if (ch == '\r') {
+            x = 0;
+        }
+        else if (ch == '\t') {
+            x = __min(TabStops_GetNextStop(&self->hTabStops, x, Rect_GetWidth(self->bounds)), eX);
+        }
+        else {
+            break;
+        }
+    }
+
+    return count;
+}
+
+// Scrolls the screen up because the cursor has moved to line 'y', which is below
+// the bottom line. 'x' is the new column of the cursor. Returns the new line of the
+// cursor.
+static int Console_ScrollUpToLine(ConsoleRef _Nonnull self, int x, int y)
+{
+    const int eY = self->bounds.bottom - 1;
+    const int nExtraLines = Console_CountUpcomingScrolls(self, x, eY);
+
+    Console_ScrollBy(self, 0, y - eY + nExtraLines);
+    return eY - nExtraLines;
+}
+
 // Moves the console position by the given delta values.
 // \param self the console
 // \param mode how the cursor movement should be handled if it tries to go past the margins
@@ -311,8 +378,7 @@ void Console_MoveCursor(ConsoleRef _Nonnull self, CursorMovement mode, int dx, i
                 y = aY;
             }
             else if (y > eY) {
-                Console_ScrollBy(self, 0, y - eY);
-                y = eY;
+                y = Console_ScrollUpToLine(self, x, y);
             }
             break;
 
@@ -324,8 +390,7 @@ void Console_MoveCursor(ConsoleRef _Nonnull self, CursorMovement mode, int dx, i
                 y = aY;
             }
             else if (y > eY) {
-                Console_ScrollBy(self, 0, y - eY);
-                y = eY;
+                y = Console_ScrollUpToLine(self, x, y);
             }
 
             break;
@@ -502,9 +567,14 @@ static void Console_WriteBytes(ConsoleRef _Nonnull self, const unsigned char* _N
 
         // Fast path for ASCII
         if (by < 0x80 && __utf8_state_isinitial(&self->utf8)) {
+            self->ahead = &pChars[i + 1];
+            self->aheadEnd = &pChars[nBytes];
             vtparser_byte(&self->vtparser, by);
             continue;
         }
+
+        // No look ahead because we may process 'by' twice
+        self->ahead = self->aheadEnd;
 
         for (;;) {
             const bool wasPending = !__utf8_state_isinitial(&self->utf8);
@@ -527,6 +597,10 @@ static void Console_WriteBytes(ConsoleRef _Nonnull self, const unsigned char* _N
             break;
         }
     }
+
+    // The buffer belongs to the caller
+    self->ahead = NULL;
+    self->aheadEnd = NULL;
 }
 
 void Console_Write(ConsoleRef _Nonnull self, const void* _Nonnull pBuffer, size_t nBytesToWrite)
