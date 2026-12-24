@@ -25,7 +25,8 @@ extern int fs_setlabel(fsid_t fsid, const char* _Nonnull label);
 
 // Mounts the object 'objectName' of type 'objectType' at the directory 'atDirPath'.
 // 'params' are optional mount parameters that are passed to the filesystem to
-// mount.
+// mount. Fails with ENOFS if the disk doesn't contain a filesystem that the OS
+// recognizes and with e.g. EIO if the disk could not be read.
 extern int fs_mount(const char* _Nonnull objectType, const char* _Nonnull objectName, const char* _Nonnull atDirPath, const char* _Nonnull params);
 
 // Unmounts the filesystem mounted at the directory 'atDirPath'. All data that is

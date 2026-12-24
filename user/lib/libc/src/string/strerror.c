@@ -52,7 +52,7 @@ char * _Nonnull strerror(int err_no)
         /*ETERMINATED*/     "Terminated",
         /*ENOTSUP*/         "Operation not supported",
         /*ENXIO*/           "No such device or address",
-        /*ENOFS*/           "No such filesystem",
+        /*ENOFS*/           "Unknown filesystem",
         /*ENOVCPU*/         "No such vcpu",
         /*ENOTEMPTY*/       "Directory not empty"
     };

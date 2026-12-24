@@ -44,16 +44,17 @@ errno_t SerenaFS_onStart(SerenaFSRef _Nonnull self, const char* _Nonnull params,
     FSBlock blk = {0};
 
     // Make sure that the disk partition actually contains a SerenaFS that we
-    // know how to handle.
+    // know how to handle. We return ENOFS if it doesn't. EIO means that the disk
+    // could not be read and thus we don't know what's on it.
     const blkcnt_t fscBlockCount = FSContainer_GetBlockCount(fsContainer);
     const size_t fscBlockSize = FSContainer_GetBlockSize(fsContainer);
     const bool fscIsReadOnly = FSContainer_IsReadOnly(fsContainer);
 
     if (fscBlockCount < kSFSVolume_MinBlockCount) {
-        throw(EIO);
+        throw(ENOFS);
     }
     if (fscBlockSize > UINT16_MAX) {
-        throw(EIO);
+        throw(ENOFS);
     }
 
 
@@ -69,13 +70,13 @@ errno_t SerenaFS_onStart(SerenaFSRef _Nonnull self, const char* _Nonnull params,
     const uint32_t blockSize = be32toh(vhp->volBlockSize);
 
     if (signature != kSFSSignature_SerenaFS || version != kSFSVersion_v0_2) {
-        throw(EIO);
+        throw(ENOFS);
     }
     if (blockSize != fscBlockSize || blockSize < kSFSVolume_MinBlockSize) {
-        throw(EIO);
+        throw(ENOFS);
     }
     if (vhp->dirType != kSFSDirectory_Distributed) {
-        throw(EIO);
+        throw(ENOFS);
     }
 
 
@@ -92,7 +93,7 @@ errno_t SerenaFS_onStart(SerenaFSRef _Nonnull self, const char* _Nonnull params,
     try(SfsAllocator_Start(&self->blockAllocator, fsContainer, vhp, blockSize));
 
     if (!SfsAllocator_IsDataLba(&self->blockAllocator, (blkno_t)pOutProps->rootDirectoryId)) {
-        throw(EIO);
+        throw(ENOFS);
     }
 
 

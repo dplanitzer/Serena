@@ -36,15 +36,15 @@ errno_t SfsAllocator_Start(SfsAllocator* _Nonnull self, FSContainerRef _Nonnull 
     // must cover exactly the blocks of the volume and it must be stored inside
     // the volume, behind the volume header.
     if (volumeBlockCount < kSFSVolume_MinBlockCount || volumeBlockCount > FSContainer_GetBlockCount(fsContainer)) {
-        return EIO;
+        return ENOFS;
     }
     if (allocationBitmapByteSize != (volumeBlockCount >> 3) + (((volumeBlockCount & 0x07) != 0) ? 1 : 0)) {
-        return EIO;
+        return ENOFS;
     }
 
     const blkcnt_t allocationBitmapBlockCount = allocationBitmapByteSize / blockSize + (((allocationBitmapByteSize % blockSize) != 0) ? 1 : 0);
     if (allocationBitmapLba <= kSFSVolume_HeaderBno || allocationBitmapLba >= volumeBlockCount || allocationBitmapBlockCount > volumeBlockCount - allocationBitmapLba) {
-        return EIO;
+        return ENOFS;
     }
 
     size_t allocBitmapByteSize = allocationBitmapByteSize;

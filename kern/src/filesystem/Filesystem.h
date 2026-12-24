@@ -197,6 +197,9 @@ open_class_funcs(Filesystem, Object,
     // that the kernel guarantees that no operations will be issued to the
     // filesystem before start() has returned with EOK. 'params' is an optional
     // string with mount parameters. 
+    // Return ENOFS if the storage could be read but doesn't contain a (valid)
+    // filesystem of this type. Other errors, e.g. EIO, mean that it isn't known
+    // what the storage contains.
     // Override: Required
     // Default: Returns EOK
     errno_t (*onStart)(void* _Nonnull self, const char* _Nonnull params, FSProperties* _Nonnull pOutProps);

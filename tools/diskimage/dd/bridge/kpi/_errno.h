@@ -16,6 +16,9 @@
 #ifndef ENOTEMPTY
 #define ENOTEMPTY EEXIST
 #endif
+#ifndef ENOFS
+#define ENOFS EIO
+#endif
 #ifndef ENOTIOCTLCMD
 #define ENOTIOCTLCMD EINVAL
 #endif
