@@ -11,11 +11,13 @@ void ft_vline(unsigned int ch, int count)
         return;
     }
 
+    const int advance = (count > 1) ? __ft_advance(1) : 0;
+
     // avoid triggering a v-scroll by not doing any v-cursor movement after the
     // last character has been printed
     while (count-- > 1) {
         putc(ch, termout);
-        ft_move(-1, 1);
+        ft_move(-advance, 1);
     }
     putc(ch, termout);
 }

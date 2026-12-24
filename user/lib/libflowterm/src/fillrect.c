@@ -11,9 +11,12 @@ void ft_fillrect(unsigned int ch, int width, int height)
         return;
     }
 
+    // Distance from the left edge to the cursor position after a line was drawn
+    const int dx = (height > 1) ? width - 1 + __ft_advance(width) : 0;
+
     for (int y = 0; y < height - 1; y++) {
         ft_hline(ch, width);
-        ft_move(-width, 1);
+        ft_move(-dx, 1);
     }
 
     ft_hline(ch, width);

@@ -463,6 +463,11 @@ ft_style(FT_IGNORE, clr_ptr, NULL)
 ft_style(FT_IGNORE, NULL, clr_ptr)
 
 
+// Note that ft_vline(), ft_fillrect(), ft_clearrect() and ft_drawrect() ask the
+// terminal for the current cursor position. They need to know whether they draw in
+// the last column of the screen. A terminal without FT_CAP_REPORT isn't able to tell.
+// Don't draw in the last column with these functions in this case.
+
 // Draws a horizontal line of length 'count' from left to right, starting at the
 // current cursor position. 'ch' is the character that should be used to draw
 // the line. No line is drawn if 'ch' is 0 or 'count' is <= 0.

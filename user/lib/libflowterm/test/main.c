@@ -25,6 +25,7 @@ extern void getevent_nb_test(int argc, char *argv[]);
 extern void style_test(int argc, char *argv[]);
 extern void lines_test(int argc, char *argv[]);
 extern void wrap_test(int argc, char *argv[]);
+extern void frame_test(int argc, char *argv[]);
 extern void getchar_nb_test(int argc, char *argv[]);
 
 
@@ -39,6 +40,7 @@ typedef struct test {
 static const test_t gTests[] = {
     {"caps", caps_test},
     {"curpos", curpos_test},
+    {"frame", frame_test},
     {"getevent", getevent_test},
     {"geteventnb", getevent_nb_test},
     {"getcharnb", getchar_nb_test},

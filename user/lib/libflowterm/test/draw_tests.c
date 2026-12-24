@@ -202,6 +202,42 @@ void wrap_test(int argc, char *argv[])
 }
 
 
+// Expected: a frame around the whole screen. A '#' line, a block of '.' and a small
+// rectangle, all of them directly next to each other in the last column inside of the
+// frame's right edge. The screen doesn't scroll.
+// Then: the same things without a frame in the last column of the screen.
+void frame_test(int argc, char *argv[])
+{
+    int w, h;
+
+    ft_screensize(&w, &h);
+
+    for (int i = 0; i < 2; i++) {
+        const int right = (i == 0) ? w - 1 : w;
+
+        ft_cls();
+        if (i == 0) {
+            ft_drawrect(&ft_rectstyle_plus, w, h);
+        }
+
+        ft_moveto(right, 3);
+        ft_vline('#', 4);
+
+        ft_moveto(right - 4, 8);
+        ft_fillrect('.', 5, 3);
+
+        ft_moveto(right - 5, 12);
+        ft_drawrect(&ft_rectstyle_plus, 6, 5);
+
+        ft_moveto(right - 1, 18);
+        ft_drawrect(&ft_rectstyle_plus, 2, 4);
+
+        ft_moveto(3, 4);
+        wait_key();
+    }
+}
+
+
 void getchar_nb_test(int argc, char *argv[])
 {
     nanotime_t delay;

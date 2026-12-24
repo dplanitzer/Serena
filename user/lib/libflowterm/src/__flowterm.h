@@ -48,6 +48,8 @@ extern bool __ft_isterm(FILE* _Nullable s);
 
 extern void __ft_init_events(void);
 
+extern int __ft_advance(int width);
+
 
 #define _FT_ITOA_BUF_SIZE   5       // Longest possible digit sequence for a escape sequence parameter
 #define _FT_ITOA_MAX        65535
