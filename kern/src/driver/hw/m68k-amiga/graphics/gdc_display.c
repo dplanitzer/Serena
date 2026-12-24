@@ -14,7 +14,6 @@ static gd_display_mode_t    g_cur_display_mode;
 static gd_display_params_t  g_cur_display_params;
 const video_conf_t*         g_cur_video_config;
 image_t*                    g_cur_front_buffer;
-unsigned int                g_front_buffer_use_count;
 
 
 errno_t gdcClut(size_t idx, size_t count, const gd_rgb32_t* _Nonnull entries)
@@ -139,7 +138,6 @@ errno_t gdcDisplayMode(const gd_display_mode_t* _Nonnull mode, const gd_display_
     g_cur_display_mode = *mode;
     g_cur_display_params = (params) ? *params : (gd_display_params_t){0};
     g_cur_front_buffer = front_buf;
-    g_front_buffer_use_count++;
     g_cur_video_config = vc;
 
 
@@ -198,18 +196,17 @@ bool gdcIsInterlaced(void)
     return (vc && (vc->flags & VCFLAG_LACE) != 0);
 }
 
-bool gdcGetFrontBuffer(bool force, gd_image_data_t* _Nonnull pOutData, int* _Nonnull pOutWidth, int* _Nonnull pOutHeight, unsigned int* _Nonnull pOutUseCount)
+bool gdcGetFrontBuffer(gd_image_data_t* _Nonnull pOutData, int* _Nonnull pOutWidth, int* _Nonnull pOutHeight)
 {
     const image_t* fb = g_cur_front_buffer;
 
-    if (fb == NULL || (_gdcIsImageMapped(fb) && !force)) {
+    if (fb == NULL) {
         return false;
     }
 
     _gdcGetImageData(fb, pOutData);
     *pOutWidth = _gdcGetImageWidth(fb);
     *pOutHeight = _gdcGetImageHeight(fb);
-    *pOutUseCount = g_front_buffer_use_count;
     return true;
 }
 

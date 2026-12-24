@@ -22,7 +22,19 @@
 
 #define CONSOLED_PATH       "/System/Commands/consoled"
 #define LOGIN_PATH          "/System/Commands/login"
-#define CONSOLE_PATH        "/dev/console"
+
+// The kernel shows the exit code of systemd in its fatal error message
+enum {
+    EXIT_MOUNT_DEV = 1,     // unable to mount /dev
+    EXIT_MOUNT_TERM,        // unable to mount /term
+    EXIT_SIGNALS,           // unable to route SIG_CHILD
+    EXIT_TERMINAL,          // unable to create a terminal
+    EXIT_CONSOLED_START,    // unable to start consoled
+    EXIT_CONSOLED_FAILED,   // consoled has terminated repeatedly
+    EXIT_LOGIN_START,       // unable to start login
+    EXIT_LOGIN_FAILED,      // login has terminated repeatedly
+    EXIT_WAIT               // unable to wait for consoled and login
+};
 
 // Halt the machine if login terminates this many times in a row without ever
 // running for at least LOGIN_MIN_RUN_SECS seconds
@@ -54,24 +66,28 @@ static void write_str(int fd, const char* _Nullable str)
     }
 }
 
-// Prints the given message and halts the machine. Note that the kernel starts
-// systemd without stdin, stdout and stderr and thus we have to open the terminal
-// ourselves. The message goes to the kernel console if consoled isn't running. The
-// kernel console is output only. Thus it can't replace consoled.
-_Noreturn static void halt_machine(const char* _Nonnull msg, const char* _Nullable param)
+// Halts the machine. Prints the given message to the terminal if consoled is
+// running. Otherwise there is no way for us to show a message. We exit in this
+// case and the kernel then halts the machine with a fatal error message that shows
+// 'code'. Note that the kernel starts systemd without stdin, stdout and stderr and
+// thus we have to open the terminal ourselves.
+_Noreturn static void halt_machine(int code, const char* _Nonnull msg, const char* _Nullable param)
 {
-    const int fd = fs_open(NULL, (gConsoledPid > 0) ? gTermPath : CONSOLE_PATH, O_WRONLY);
+    const int fd = (gConsoledPid > 0) ? fs_open(NULL, gTermPath, O_WRONLY) : -1;
 
-    if (fd >= 0) {
-        write_str(fd, "Error: ");
-        write_str(fd, msg);
-        if (param) {
-            write_str(fd, ": ");
-            write_str(fd, param);
-        }
-        write_str(fd, "\nHalting...\n");
-        (void)fd_close(fd);
+    if (fd < 0) {
+        exit(code);
+        /* NOT REACHED */
     }
+
+    write_str(fd, "Error: ");
+    write_str(fd, msg);
+    if (param) {
+        write_str(fd, ": ");
+        write_str(fd, param);
+    }
+    write_str(fd, "\nHalting...\n");
+    (void)fd_close(fd);
 
     // Sleep instead of spinning so that we do not burn CPU time forever
     for (;;) {
@@ -155,24 +171,26 @@ static int create_terminal(void)
     return 0;
 }
 
-// Starts consoled. Its error messages go to the kernel console.
+// Starts consoled. Its error messages go to the terminal that it displays. Thus they
+// show up once consoled has been restarted successfully. They are dropped if the
+// terminal is full because nobody else would make room for them.
 static int start_consoled(void)
 {
     int fds[3];
 
-    const int con_fd = fs_open(NULL, CONSOLE_PATH, O_WRONLY);
-    if (con_fd < 0) {
+    const int err_fd = fs_open(NULL, gTermPath, O_WRONLY | O_NONBLOCK);
+    if (err_fd < 0) {
         return -1;
     }
 
     fds[FD_STDIN] = gTermFd;
-    fds[FD_STDOUT] = con_fd;
-    fds[FD_STDERR] = con_fd;
+    fds[FD_STDOUT] = err_fd;
+    fds[FD_STDERR] = err_fd;
     gConsoledStartTime = now_secs();
     const pid_t pid = start_proc(CONSOLED_PATH, NULL, fds);
 
     const int saved_err = errno;
-    (void)fd_close(con_fd);
+    (void)fd_close(err_fd);
     errno = saved_err;
 
     if (pid < 0) {
@@ -180,19 +198,6 @@ static int start_consoled(void)
     }
     gConsoledPid = pid;
     return 0;
-}
-
-// Ends the login session and halts the machine because consoled doesn't work. The
-// applications would otherwise go on in a terminal that nobody can see.
-_Noreturn static void halt_without_consoled(const char* _Nonnull reason)
-{
-    // login is the leader of its session
-    if (gLoginPid > 0) {
-        (void)sig_send(SIG_TARGET_SESSION, gLoginPid, SIG_FORCE_QUIT);
-    }
-
-    halt_machine("unable to run " CONSOLED_PATH, reason);
-    /* NOT REACHED */
 }
 
 static void on_consoled_terminated(void)
@@ -206,7 +211,7 @@ static void on_consoled_terminated(void)
         gConsoledFailCount = 0;
     }
     if (gConsoledFailCount >= MAX_CONSOLED_FAILURES) {
-        halt_without_consoled("terminated repeatedly");
+        halt_machine(EXIT_CONSOLED_FAILED, CONSOLED_PATH " terminated repeatedly", NULL);
         /* NOT REACHED */
     }
 }
@@ -223,7 +228,7 @@ static void on_login_terminated(void)
         gLoginFailCount = 0;
     }
     if (gLoginFailCount >= MAX_LOGIN_FAILURES) {
-        halt_machine("login terminated repeatedly", NULL);
+        halt_machine(EXIT_LOGIN_FAILED, "login terminated repeatedly", NULL);
         /* NOT REACHED */
     }
 
@@ -234,11 +239,11 @@ int main(int argc, char *argv[])
 {
     // Mount kernel object catalogs
     if (fs_mount(FS_MOUNT_CATALOG, FS_CATALOG_DEV, "/dev", "") != 0) {
-        halt_machine("unable to mount /dev", strerror(errno));
+        halt_machine(EXIT_MOUNT_DEV, "unable to mount /dev", strerror(errno));
         /* NOT REACHED */
     }
     if (fs_mount(FS_MOUNT_CATALOG, FS_CATALOG_TERM, "/term", "") != 0) {
-        halt_machine("unable to mount /term", strerror(errno));
+        halt_machine(EXIT_MOUNT_TERM, "unable to mount /term", strerror(errno));
         /* NOT REACHED */
     }
 
@@ -246,13 +251,13 @@ int main(int argc, char *argv[])
     // Enable SIG_CHILD reception. proc_wait() relies on it to learn that a child
     // has terminated
     if (sig_route(SIG_ROUTE_ADD, SIG_CHILD, SIG_TARGET_VCPU, VCPUID_MAIN) != 0) {
-        halt_machine("unable to route SIG_CHILD", strerror(errno));
+        halt_machine(EXIT_SIGNALS, "unable to route SIG_CHILD", strerror(errno));
         /* NOT REACHED */
     }
 
 
     if (create_terminal() != 0) {
-        halt_machine("unable to create a terminal", strerror(errno));
+        halt_machine(EXIT_TERMINAL, "unable to create a terminal", strerror(errno));
         /* NOT REACHED */
     }
 
@@ -264,14 +269,14 @@ int main(int argc, char *argv[])
         proc_waitres_t res;
 
         if (gConsoledPid == 0 && start_consoled() != 0) {
-            halt_without_consoled(strerror(errno));
+            halt_machine(EXIT_CONSOLED_START, "unable to start " CONSOLED_PATH, strerror(errno));
             /* NOT REACHED */
         }
         if (gLoginPid == 0) {
             gLoginStartTime = now_secs();
             gLoginPid = start_proc(LOGIN_PATH, gTermPath, NULL);
             if (gLoginPid < 0) {
-                halt_machine("unable to start " LOGIN_PATH, strerror(errno));
+                halt_machine(EXIT_LOGIN_START, "unable to start " LOGIN_PATH, strerror(errno));
                 /* NOT REACHED */
             }
         }
@@ -280,7 +285,7 @@ int main(int argc, char *argv[])
         // proc_wait() only fails with ECHILD, which means that our children are
         // gone without us being able to reap them
         if (proc_wait(WAIT_FOR_TERMINATED, WAIT_ANY, 0, 0, &res) != 0) {
-            halt_machine("waiting for login failed", strerror(errno));
+            halt_machine(EXIT_WAIT, "waiting for login failed", strerror(errno));
             /* NOT REACHED */
         }
 

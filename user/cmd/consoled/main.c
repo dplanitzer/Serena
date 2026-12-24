@@ -49,8 +49,8 @@ static int          gHidFd = -1;
 static char         gOutputBuffer[OUTPUT_BUFFER_SIZE];
 
 
-// Prints an error message and exits. Gives the display back first because the
-// kernel console discards its output as long as the display is ours.
+// Prints an error message and exits. stderr is the terminal that we display. The
+// message shows up once systemd has restarted us successfully.
 _Noreturn static void fail(const char* _Nonnull what)
 {
     const int err = errno;

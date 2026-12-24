@@ -76,12 +76,10 @@ extern void gdcSetDisplayChangeSignal(vcpu_t _Nullable vp, int signo);
 extern void gdcSetLightPenEnabled(bool enabled);
 extern bool gdcIsInterlaced(void);
 
-// Provides direct access to the front buffer for the kernel console. Returns
-// false if there is no front buffer or if a process has mapped it and 'force' is
-// false. 'pOutUseCount' changes whenever someone has mapped the front buffer or
-// the display mode has changed. The caller must hold the gdc lock, except in the
-// fatal error path.
-extern bool gdcGetFrontBuffer(bool force, gd_image_data_t* _Nonnull pOutData, int* _Nonnull pOutWidth, int* _Nonnull pOutHeight, unsigned int* _Nonnull pOutUseCount);
+// Provides direct access to the front buffer. Returns false if there is none. Only
+// meant to be used by the fatal error path. It takes the front buffer away from
+// whoever has mapped it.
+extern bool gdcGetFrontBuffer(gd_image_data_t* _Nonnull pOutData, int* _Nonnull pOutWidth, int* _Nonnull pOutHeight);
 
 
 // Cursor

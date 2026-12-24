@@ -7,38 +7,30 @@
 #define Console_h
 
 #include <stdbool.h>
-#include <kern/errno.h>
 #include <kpi/types.h>
 
 //
-// The kernel console. It prints the messages of the fatal error path and what
-// systemd and consoled write to /dev/console because the regular console, which
-// is implemented by consoled, doesn't work.
+// The kernel console. It prints the messages of the fatal error path. Nothing
+// else uses it: printf() writes to the kernel log and applications use the
+// terminals of the /term catalog, which consoled displays.
 //
-// It is output only and about as capable as a DEC VT05 without cursor addressing:
+// It is about as capable as a DEC VT05 without cursor addressing:
 // - prints ASCII characters. Everything else shows up as a '?'
 // - supports BS, HT, LF (includes a CR) and CR. Ignores all other control
 //   characters. There are no escape sequences
 // - wraps long lines and scrolls the screen
 //
-// The console has no state that must be set up. It works as soon as the graphics
-// driver has set up the display.
+// These functions take no locks. They must only be called by the fatal error path
+// with IRQs masked.
 //
 
-// Prints the given characters. They are discarded while a process has mapped the
-// front buffer since this means that the display belongs to this process. The
-// console starts out with an empty screen if someone else has used the display
-// since the last write.
+// Takes over the display, no matter who it belongs to, and moves the cursor to the
+// top left corner of the screen. The lines that are not printed on keep their
+// content. Returns false if there is no display.
+extern bool Console_Open(void);
+
+// Prints the given characters. Must only be called after Console_Open() has
+// returned true.
 extern void Console_Write(const char* _Nonnull buf, ssize_t nbytes);
-
-// Prepares the console for printing a fatal error message in the top left corner
-// of the screen, no matter who the display belongs to. Returns false if there is
-// no display. Only meant to be used by the fatal error path with IRQs masked.
-// Takes no locks.
-extern bool Console_BeginPanic(void);
-
-// Same as Console_Write() but takes no locks. Must only be called after
-// Console_BeginPanic() has returned true.
-extern void Console_PanicWrite(const char* _Nonnull buf, ssize_t nbytes);
 
 #endif /* Console_h */

@@ -125,6 +125,16 @@ _Noreturn void Process_Terminate(ProcessRef _Nonnull self, int reason, int arg)
         abort();
     }
 
+    // The system can't go on without systemd. It exits if it is unable to start the
+    // user space part of the OS
+    if (self->pid == PID_SYSTEMD) {
+        static const char* what[3] = {"exit code", "signal", "exception"};
+        const int idx = (reason == WAIT_REASON_SIGNALED) ? 1 : (reason == WAIT_REASON_EXCEPTION) ? 2 : 0;
+
+        fatal("Fatal Error: systemd terminated: %s %d", what[idx], arg);
+        /* NOT REACHED */
+    }
+
     // the vcpu executing this code must belong to the process we're trying to
     // terminate
     if (vcpu_current()->proc != self) {

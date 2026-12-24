@@ -320,9 +320,6 @@ errno_t gdcMapImage(pid_t pid, int id, int mode, gd_image_data_t* _Nonnull pOutM
 
     self->flags |= GD_IMAGE_MAPPED;
     self->mapperPid = pid;
-    if (self == g_cur_front_buffer) {
-        g_front_buffer_use_count++;
-    }
 
     return EOK;
 }

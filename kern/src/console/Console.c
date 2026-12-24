@@ -16,21 +16,19 @@
 extern const char glyphs_8x8_ascii[96][GLYPH_HEIGHT];
 
 
-// Protected by the gdc lock
 static gd_image_data_t  gPixels;
 static int              gColumns;
 static int              gRows;
-static int              gX;         // == gColumns if the next character goes to the next line
+static int              gX;     // == gColumns if the next character goes to the next line
 static int              gY;
-static unsigned int     gUseCount;  // Use count of the front buffer at the time of the last write
 
 
-static void _clear_rows(int row, int count)
+static void _clear_row(int row)
 {
     const size_t rowSize = gPixels.bytesPerRow * GLYPH_HEIGHT;
 
     for (size_t p = 0; p < gPixels.planeCount; p++) {
-        memset((char*)gPixels.plane[p] + row * rowSize, 0, count * rowSize);
+        memset((char*)gPixels.plane[p] + row * rowSize, 0, rowSize);
     }
 }
 
@@ -51,8 +49,8 @@ static void _new_line(void)
         }
     }
 
-    // A fatal error message is printed on top of whatever is on the screen
-    _clear_rows(gY, 1);
+    // We print on top of whatever is on the screen
+    _clear_row(gY);
 }
 
 static void _draw_char(char ch)
@@ -71,7 +69,24 @@ static void _draw_char(char ch)
     }
 }
 
-static void _write(const char* _Nonnull buf, ssize_t nbytes)
+bool Console_Open(void)
+{
+    int width, height;
+
+    if (!gdcGetFrontBuffer(&gPixels, &width, &height)) {
+        return false;
+    }
+
+    gColumns = width >> 3;
+    gRows = height / GLYPH_HEIGHT;
+    gX = 0;
+    gY = 0;
+    _clear_row(0);
+
+    return true;
+}
+
+void Console_Write(const char* _Nonnull buf, ssize_t nbytes)
 {
     for (ssize_t i = 0; i < nbytes; i++) {
         unsigned char ch = buf[i];
@@ -115,56 +130,4 @@ static void _write(const char* _Nonnull buf, ssize_t nbytes)
                 break;
         }
     }
-}
-
-// Gets access to the pixels of the front buffer. Returns false if there is no
-// display or it belongs to a process and 'force' is false.
-static bool _acquire_display(bool force, unsigned int* _Nonnull pUseCount)
-{
-    int width, height;
-
-    if (!gdcGetFrontBuffer(force, &gPixels, &width, &height, pUseCount)) {
-        return false;
-    }
-
-    gColumns = width >> 3;
-    gRows = height / GLYPH_HEIGHT;
-    return true;
-}
-
-void Console_Write(const char* _Nonnull buf, ssize_t nbytes)
-{
-    unsigned int useCount;
-
-    gdcLock();
-    if (_acquire_display(false, &useCount)) {
-        if (gUseCount != useCount) {
-            gUseCount = useCount;
-            gX = 0;
-            gY = 0;
-            _clear_rows(0, gRows);
-        }
-
-        _write(buf, nbytes);
-    }
-    gdcUnlock();
-}
-
-bool Console_BeginPanic(void)
-{
-    unsigned int useCount;
-
-    if (!_acquire_display(true, &useCount)) {
-        return false;
-    }
-
-    gX = 0;
-    gY = 0;
-    _clear_rows(0, 1);
-    return true;
-}
-
-void Console_PanicWrite(const char* _Nonnull buf, ssize_t nbytes)
-{
-    _write(buf, nbytes);
 }

@@ -222,7 +222,6 @@ extern bool                     g_light_pen_enabled;
 extern uint16_t                 g_clut[CLUT_SIZE];
 extern uint8_t                  g_clut_size;
 extern image_t*                 g_cur_front_buffer;
-extern unsigned int             g_front_buffer_use_count;   // Number of times the front buffer has been mapped or replaced
 extern const video_conf_t*      g_cur_video_config;
 
 extern errno_t _gdcInitCopper(void);

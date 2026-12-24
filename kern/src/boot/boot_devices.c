@@ -4,7 +4,6 @@
 //
 
 #include <driver/hid/IOHIDManager.h>
-#include <handler/ConsoleHandler.h>
 #include <handler/IOHIDHandler.h>
 #include <handler/LogHandler.h>
 #include <handler/NullHandler.h>
@@ -34,16 +33,6 @@ errno_t init_pseudo_devices(void)
     en.uid = UID_ROOT;
     en.gid = GID_ROOT;
     en.perms = fs_perms_from_octal(0440);
-    try(devfs_add(&en, NULL));
-
-
-    // Output only (see Console.h)
-    en.name = "console";
-    en.resource = NULL;
-    en.func = ConsoleHandler_Create;
-    en.uid = UID_ROOT;
-    en.gid = GID_ROOT;
-    en.perms = fs_perms_from_octal(0222);
     try(devfs_add(&en, NULL));
 
 

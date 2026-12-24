@@ -49,7 +49,7 @@ static ssize_t _lwrite(void* _Nullable _Restrict s, const void * _Restrict buffe
     }
 
     if (gHasPanicConsole) {
-        Console_PanicWrite(buffer, nbytes);
+        Console_Write(buffer, nbytes);
         return nbytes;
     }
 
@@ -103,7 +103,7 @@ bool log_panic(void)
     }
     gIsPanicking = true;
 
-    if (Console_BeginPanic()) {
+    if (Console_Open()) {
         gHasPanicConsole = true;
         return true;
     }

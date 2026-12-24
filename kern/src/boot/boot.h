@@ -10,7 +10,7 @@
 #include "boot_screen.h"
 
 
-// Creates the null, klog, console and hid pseudo devices and starts the HID manager.
+// Creates the null, klog and hid pseudo devices and starts the HID manager.
 extern errno_t init_pseudo_devices(void);
 
 // Creates a ROM/RAM disk with the name 'rd0' from the boot disk image that the

@@ -37,6 +37,7 @@ extern void excpt_crash_test(int argc, char *argv[]);
 extern void excpt_handler_test(int argc, char *argv[]);
 extern void excpt_return_test(int argc, char *argv[]);
 extern void excpt_raise_test(int argc, char *argv[]);
+extern void panic_test(int argc, char *argv[]);
 
 // float32
 extern void float32_test(int argc, char *argv[]);
@@ -223,6 +224,8 @@ static const test_t gTests[] = {
     {"mtx", mtx_test, true},
 
     {"nanotime", nanotime_test, false},
+
+    {"panic", panic_test, false},     // halts the machine
 
     {"pipe", pipe_test, false},
     {"pipe2", pipe2_test, true},
