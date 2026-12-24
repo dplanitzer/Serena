@@ -96,8 +96,9 @@ static void _DiskCache_RelinquishDiskOp(DiskCacheRef _Nonnull _Locked self, Disk
 
 // Tries to acquire the cluster neighbor block at 'lba' for reading. Returns
 // true and the block locked exclusively and marked for an async read if the
-// block exists or could be created, its content isn't locked, it has no data
-// and it isn't being read right now. Returns false otherwise.
+// block exists or could be created, its content isn't locked, it has no data,
+// it isn't being read right now and it isn't known to be unreadable. Returns
+// false otherwise.
 static bool _DiskCache_AcquireClusterNeighbor(DiskCacheRef _Nonnull _Locked self, DiskSessionRef _Nonnull s, blkno_t lba, DiskBlockRef _Nullable * _Nonnull pOutBlock)
 {
     DiskBlockRef pOther;
@@ -113,7 +114,7 @@ static bool _DiskCache_AcquireClusterNeighbor(DiskCacheRef _Nonnull _Locked self
         return false;
     }
 
-    if (!pOther->flags.hasData && pOther->flags.op != kDiskBlockOp_Read
+    if (!pOther->flags.hasData && pOther->flags.op != kDiskBlockOp_Read && !pOther->flags.isUnreadable
         && _DiskCache_LockBlockContent(self, pOther, kLockMode_Exclusive) == EOK) {
         // Trigger the async read. Note that endIO() will unlock-and-put the
         // block for us.
@@ -153,7 +154,8 @@ static void _DiskCache_AbortDiskOp(DiskCacheRef _Nonnull _Locked self, DiskOp* _
     _DiskCache_RelinquishDiskOp(self, dop);
 }
 
-static errno_t _DiskCache_StartReadOp(DiskCacheRef _Nonnull _Locked self, DiskSessionRef _Nonnull s, DiskBlockRef _Nonnull pBlock, bool isSync)
+// Starts reading 'pBlock' and also the blocks around it if 'isClustered' is true.
+static errno_t _DiskCache_StartReadOp(DiskCacheRef _Nonnull _Locked self, DiskSessionRef _Nonnull s, DiskBlockRef _Nonnull pBlock, bool isClustered, bool isSync)
 {
     DiskOp* p = _DiskCache_AcquireDiskOp(self, s);
 
@@ -162,9 +164,9 @@ static errno_t _DiskCache_StartReadOp(DiskCacheRef _Nonnull _Locked self, DiskSe
     // sense for track orientated disk drives like the Amiga disk drive.
     // The driver fills the iovecs from consecutive sectors. Thus we only read
     // the contiguous run of blocks around 'pBlock' that need reading. The run
-    // ends at the first neighbor that already has data, is locked or is being
-    // read right now.
-    const blkcnt_t nBlocksToCluster = s->blocksPerCluster;
+    // ends at the first neighbor that already has data, is locked, is being read
+    // right now or is known to be unreadable.
+    const blkcnt_t nBlocksToCluster = (isClustered) ? s->blocksPerCluster : 1;
     const blkno_t lbaClusterStart = (nBlocksToCluster > 1) ? pBlock->lba / nBlocksToCluster * nBlocksToCluster : pBlock->lba;
     const blkno_t lbaClusterEnd = lbaClusterStart + nBlocksToCluster;
     blkno_t lbaRunStart = pBlock->lba;
@@ -368,7 +370,7 @@ errno_t _DiskCache_DoIO(DiskCacheRef _Nonnull _Locked self, DiskSessionRef _Nonn
         // Start a new disk request
         switch (op) {
             case kDiskBlockOp_Read:
-                err = _DiskCache_StartReadOp(self, s, pBlock, isSync);
+                err = _DiskCache_StartReadOp(self, s, pBlock, true, isSync);
                 break;
 
             case kDiskBlockOp_Write:
@@ -386,6 +388,20 @@ errno_t _DiskCache_DoIO(DiskCacheRef _Nonnull _Locked self, DiskSessionRef _Nonn
 
         // Return the error of the read or write
         err = pBlock->flags.ioError;
+
+
+        // A cluster read stops at the first block that can not be read. Read
+        // our block by itself if it wasn't the one that caused the failure
+        if (op == kDiskBlockOp_Read && err == EIO && !pBlock->flags.isUnreadable) {
+            err = _DiskCache_GetDiskError(self, s);
+            if (err == EOK) {
+                err = _DiskCache_StartReadOp(self, s, pBlock, false, true);
+            }
+            if (err == EOK) {
+                _DiskCache_WaitIO(self, pBlock, op);
+                err = pBlock->flags.ioError;
+            }
+        }
     }
 
     return err;
@@ -452,6 +468,8 @@ static void _on_disk_op_done(DiskCacheRef _Nullable self, DiskOp* _Nullable dop,
     // error that stopped the transfer. Blocks inside 'rlen' succeeded; all
     // other blocks failed with 'err' or with EIO if the transfer was short
     // without an error.
+    bool isFirstFailure = true;
+
     mtx_lock(&self->interlock);
     if (dop->type == kIODiskCommand_Write && err == EROFS) {
         // The disk is write-protected. Whoever started the write discards the
@@ -471,6 +489,14 @@ static void _on_disk_op_done(DiskCacheRef _Nullable self, DiskOp* _Nullable dop,
         else {
             rlen = 0;
             blkErr = (err != EOK) ? err : EIO;
+        }
+
+        if (dop->type == kIODiskCommand_Read) {
+            // The driver never got to the blocks after the first failed one
+            pBlock->flags.isUnreadable = (blkErr == EIO && isFirstFailure) ? 1 : 0;
+        }
+        if (blkErr != EOK) {
+            isFirstFailure = false;
         }
 
         _DiskCache_OnBlockRequestDone(self, pBlock, dop->type, blkErr);

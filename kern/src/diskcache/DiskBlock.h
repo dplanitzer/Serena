@@ -39,8 +39,9 @@ typedef struct DiskBlock {
         unsigned int    op:2;           // Protected by Interlock
         unsigned int    async:1;        // Protected by Interlock
         unsigned int    ioError:8;      // Error of the most recent read or write. Read: shared lock; Modify: exclusive lock or I/O completion (block op owner)
+        unsigned int    isUnreadable:1; // The most recent read failed because of this block and not because of another block in the same cluster. Read/Modify: like ioError
         unsigned int    isReplaced:1;   // Protected by Interlock. Block is mapped kMapBlock_Cleared or kMapBlock_Replace: its data no longer matches the disk or a pending write
-        unsigned int    reserved:16;
+        unsigned int    reserved:15;
     }               flags;
     uint8_t         data[];             // Read: shared lock; Modify: exclusive lock
 } DiskBlock;
@@ -62,6 +63,7 @@ extern void DiskBlock_Destroy(DiskBlockRef _Nullable self);
 do { \
     memset((__self)->data, 0, __blockSize); \
     (__self)->flags.hasData = 0; \
+    (__self)->flags.isUnreadable = 0; \
 } while (0)
 
 #define DiskBlock_SetDiskAddress(__self, __sessionId, __lba) \
