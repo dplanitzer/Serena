@@ -21,8 +21,6 @@ errno_t DiskContainer_Create(DiskDriverRef _Nonnull disk, fd_flags_t oflags, FSC
     decl_try_err();
     struct DiskContainer* self = NULL;
     disk_info_t info;
-    DiskSession s;
-    bool isSessionOpen = false;
     uint32_t flags = 0;
 
     err = IODriver_Open(disk, oflags);
@@ -40,19 +38,19 @@ errno_t DiskContainer_Create(DiskDriverRef _Nonnull disk, fd_flags_t oflags, FSC
         flags |= FS_FLAG_REMOVABLE;
     }
 
-    try(DiskCache_OpenSession(gDiskCache, disk, &info, &s));
-    isSessionOpen = true;
-
-    try(FSContainer_Create(class(DiskContainer), info.sectorsPerDisk / s.s2bFactor, DiskCache_GetBlockSize(gDiskCache), flags, (FSContainerRef*)&self));
+    // Open the session in its final place: the disk cache keeps a pointer to an
+    // open session. The number of blocks is only known once the session is open
+    try(FSContainer_Create(class(DiskContainer), 0, DiskCache_GetBlockSize(gDiskCache), flags, (FSContainerRef*)&self));
+    try(DiskCache_OpenSession(gDiskCache, disk, &info, &self->session));
+    self->super.blockCount = info.sectorsPerDisk / self->session.s2bFactor;
     self->driver = Object_Retain(disk);
     self->diskCache = gDiskCache;
-    self->session = s;
 
 catch:
     if (err != EOK) {
-        if (isSessionOpen) {
-            DiskCache_CloseSession(gDiskCache, &s);
-        }
+        // The container doesn't own the driver and has no open session yet
+        Object_Release(self);
+        self = NULL;
         IODriver_Close(disk);
     }
     *pOutSelf = (FSContainerRef)self;

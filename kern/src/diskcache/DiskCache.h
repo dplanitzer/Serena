@@ -55,6 +55,8 @@ extern size_t DiskCache_GetBlockSize(DiskCacheRef _Nonnull self);
 // blocks are discarded, including dirty ones, and all calls that access blocks
 // return ENOMEDIUM or EDISKCHANGE. This is the case even if the same disk is
 // inserted again since we can't tell whether it was modified in the meantime.
+// The disk cache keeps a pointer to 's' until the session is closed. So 's' must
+// not be moved or copied while the session is open.
 extern errno_t DiskCache_OpenSession(DiskCacheRef _Nonnull self, DiskDriverRef _Nonnull disk, const disk_info_t* _Nonnull info, DiskSession* _Nonnull s);
 extern void DiskCache_CloseSession(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s);
 
