@@ -151,6 +151,7 @@ static errno_t _DiskCache_FlushSessionForClose(DiskCacheRef _Nonnull _Locked sel
     while (again) {
         const size_t myLruChainGeneration = self->lruChainGeneration;
         bool mustWait = false;
+        bool didWrite = false;
 
         again = false;
 
@@ -176,6 +177,7 @@ static errno_t _DiskCache_FlushSessionForClose(DiskCacheRef _Nonnull _Locked sel
                         }
                     }
                     _DiskCache_PutBlock(self, pb);
+                    didWrite = true;
                 }
             }
 
@@ -186,8 +188,14 @@ static errno_t _DiskCache_FlushSessionForClose(DiskCacheRef _Nonnull _Locked sel
         )
 
         if (!again && mustWait) {
-            // Wait for an unlock and then try again
-            (void)cnd_wait(&self->condition, &self->interlock);
+            // Wait for an unlock and then try again. However, only wait if we
+            // didn't write anything in this pass. Writing a block drops the
+            // interlock. So the block that we want to wait for may have been
+            // unlocked in the meantime and we would wait for a wakeup that has
+            // already happened. Look at the blocks again in this case
+            if (!didWrite) {
+                (void)cnd_wait(&self->condition, &self->interlock);
+            }
             again = true;
         }
     }
