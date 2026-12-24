@@ -12,6 +12,7 @@
 #include <flowterm.h>
 #include <serena/signal.h>
 #include <serena/vcpu.h>
+#include "Foreground.h"
 #include "Utilities.h"
 #include "Shell.h"
 
@@ -44,6 +45,9 @@ int main(int argc, char *argv[])
     sig_route(SIG_ROUTE_ADD, SIG_CHILD, SIG_TARGET_VCPU, VCPUID_MAIN);
 
 
+    if (isInteractive) {
+        Foreground_Init();
+    }
     ShellRef sh = Shell_Create(isInteractive);
     bool hasError = false;
 

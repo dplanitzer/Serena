@@ -30,7 +30,7 @@ Serena is an operating system for vintage hardware like the Commodore Amiga. It 
 - `user/lib/` – user space static libraries, each with `h/` (public headers), `src/` and `CMakeLists.txt`: `libc` (C99 libc + Serena extensions under `h/serena`, `h/ext`), `libm`, `libclap` (command line parsing), `libdispatch`, `libflowterm`, `libgd`, `libreadline`. Some have a `test/` folder that builds a test program (e.g. `ctest`, `dqtest`, `flowterm_test`).
   - libc's `CMakeLists.txt` also builds `libsc.a`, a kernel-safe subset of libc (string, stdlib, malloc, ext, arch) that is linked into the kernel. libc headers are on the kernel include path.
   - Header files named `__*.h` are OS-private and are stripped from the SDK.
-- `user/cmd/` – command line programs: `shell` (the shell, see `user/cmd/shell/README.md`), `consoled` (user space console: draws a `/term` terminal on the display and feeds it with key presses; started by hand for now), `systemd`, `disk`, `status`, and `bin/` (small single-file commands: copy, cpu, delete, login, makedir, rename, touch, type).
+- `user/cmd/` – command line programs: `shell` (the shell, see `user/cmd/shell/README.md`), `consoled` (user space console: draws a `/term` terminal on the display and feeds it with key presses; started by `systemd` with the controller end of the terminal as stdin; `systemd` falls back to the kernel console if it fails), `systemd`, `disk`, `status`, and `bin/` (small single-file commands: copy, cpu, delete, login, makedir, rename, touch, type).
 - `user/demo/` – demo programs (`hellodispatch`, `snake`) and shell scripts copied onto the boot disk. Both demo programs are also SDK examples.
 - `user/keymap/` – keymap source files.
 - `tools/` – host build tools (see `tools/README.md`):

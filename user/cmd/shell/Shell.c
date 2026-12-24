@@ -5,6 +5,7 @@
 
 #include "Shell.h"
 #include "Errors.h"
+#include "Foreground.h"
 #include "Utilities.h"
 #include <assert.h>
 #include <stdbool.h>
@@ -62,7 +63,11 @@ static int _Shell_ExecuteString(ShellRef _Nonnull self, const char* _Nonnull str
         err = Interpreter_Execute(self->interpreter, script, options);
     }
 
-    if (err != 0) {
+    if (err == EINTERRUPTED) {
+        // The command may have been in the middle of a line
+        putchar('\n');
+    }
+    else if (err != 0) {
         iprintf("Error: %s.\n", shell_strerror(err));
     }
 
@@ -82,11 +87,19 @@ int Shell_Run(ShellRef _Nonnull self)
         const char* line = rl_readline(self->lineReader);
 
         putchar('\n');
+        if (rl_status(self->lineReader) == RL_STATUS_EOF) {
+            // The terminal is gone
+            break;
+        }
+
+        Foreground_Begin();
         _Shell_ExecuteString(self, line, script, true);    // No script scope in interactive mode
+        Foreground_End();
     }
 
     Script_Destroy(script);
-    return (errno == 0) ? 0 : -1;
+    errno = EIO;
+    return -1;
 }
 
 int Shell_RunContentsOfString(ShellRef _Nonnull self, const char* _Nonnull str)

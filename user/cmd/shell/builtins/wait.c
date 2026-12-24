@@ -3,6 +3,7 @@
 // Copyright (c) 2025 Dietmar Planitzer
 //
 
+#include "Foreground.h"
 #include "Interpreter.h"
 #include <clap.h>
 #include <ctype.h>
@@ -14,7 +15,6 @@
 #include <string.h>
 #include <time.h>
 #include <ext/nanotime.h>
-#include <serena/clock.h>
 
 
 typedef struct tim_conv {
@@ -108,7 +108,7 @@ int cmd_wait(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
             nanotime_t dur;
 
             nanotime_from_ms(&dur, ms);
-            clock_sleep(CLOCK_MONOTONIC, 0, &dur);
+            Foreground_Sleep(&dur);
         }
         else if (ms == kParse_BadUnit) {
             clap_error(argv[0], "unknown time unit '%s'", unit);

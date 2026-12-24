@@ -13,32 +13,29 @@
 #include <serena/fd.h>
 #include <serena/file.h>
 #include <serena/hid.h>
-#include <serena/proc_spawn.h>
-#include <serena/proc_wait.h>
-#include <serena/process.h>
-#include <serena/signal.h>
 #include <serena/vcpu.h>
 #include <serena/vcpu_acquire.h>
 #include "Console.h"
 #include "KeyMap.h"
 
-// usage: consoled [program [argument ...]]
+// Displays a terminal. This means that consoled takes over the display and the
+// keyboard, draws the output of the terminal and turns key presses into terminal
+// input. systemd starts consoled and passes the controller end of the terminal as
+// stdin. systemd keeps the controller end open too, and thus the terminal and the
+// applications that use it live on if consoled terminates and is restarted.
 //
-// Creates a new terminal, takes over the display and the keyboard and runs
-// 'program' (default: the shell) in the terminal. Terminates once the program has
-// terminated. The kernel console takes the display back at this point.
-//
-// consoled uses three vcpus:
-// - main:   starts everything and then waits for the program to terminate
+// consoled uses two vcpus:
 // - input:  /dev/hid -> key map -> terminal
-// - output: terminal -> escape sequence parser -> framebuffer. Blinks the cursor
+// - main:   terminal -> escape sequence parser -> framebuffer. Blinks the cursor
 //
-// The input and output vcpus don't share any state and thus no locks are needed.
-// The output vcpu writes its terminal reports directly to the terminal. The
-// terminal ensures that a report and a key press don't mix.
+// The vcpus don't share any state and thus no locks are needed. The main vcpu
+// writes its terminal reports directly to the terminal. The terminal ensures that
+// a report and a key press don't mix.
 
 #define KERNEL_CONSOLE_PATH "/dev/console"
-#define SHELL_PATH          "/System/Commands/shell"
+
+// Controller end of the terminal
+#define TERM_FD             FD_STDIN
 
 #define CURSOR_BLINK_MS     500
 #define OUTPUT_BUFFER_SIZE  1024
@@ -47,7 +44,6 @@ extern const unsigned char gKeyMap_usa[];
 
 static ConsoleRef   gConsole;
 static int          gKernelConsoleFd = -1;  // The display is ours while this is open
-static int          gTermFd = -1;           // Controller end of the terminal
 static int          gHidFd = -1;
 static char         gOutputBuffer[OUTPUT_BUFFER_SIZE];
 
@@ -83,14 +79,14 @@ static void input_loop(void* _Nullable arg)
             const ssize_t len = KeyMap_Map(keyMap, &evt.data.key, buf, sizeof(buf));
 
             if (len > 0) {
-                (void)fd_write(gTermFd, buf, len);
+                (void)fd_write(TERM_FD, buf, len);
             }
         }
     }
 }
 
 // Draws the output of the applications.
-static void output_loop(void* _Nullable arg)
+static void output_loop(void)
 {
     nanotime_t interval, now, deadline;
     ssize_t nread;
@@ -106,7 +102,7 @@ static void output_loop(void* _Nullable arg)
             deadline = NANOTIME_INF;
         }
 
-        if (fd_cntl(gTermFd, IOCMD_TTY_READ_OUTPUT, &deadline, gOutputBuffer, sizeof(gOutputBuffer), &nread) == 0) {
+        if (fd_cntl(TERM_FD, IOCMD_TTY_READ_OUTPUT, &deadline, gOutputBuffer, sizeof(gOutputBuffer), &nread) == 0) {
             Console_Write(gConsole, gOutputBuffer, nread);
         }
         else if (errno == ETIMEDOUT) {
@@ -130,76 +126,13 @@ static int start_vcpu(vcpu_func_t _Nonnull func, int qos)
     return (vp) ? 0 : -1;
 }
 
-// Starts the program with the application end of terminal 'num' as stdin, stdout
-// and stderr. Returns 0 on success and -1 with errno set on failure.
-// stdin gets a descriptor of its own because a program may turn on O_NONBLOCK for
-// its input. This must not make its output non-blocking too since the program
-// would then lose output whenever the terminal's output buffer is full.
-static int start_program(int num, const char* _Nullable argv[], pid_t* _Nonnull pid)
-{
-    char path[16];
-    proc_spawnattr_t attr;
-    proc_spawn_actions_t actions;
-    proc_spawnres_t res;
-
-    sprintf(path, "/term/%d", num);
-    const int in_fd = fs_open(NULL, path, O_RDONLY);
-    if (in_fd < 0) {
-        return -1;
-    }
-    const int out_fd = fs_open(NULL, path, O_WRONLY);
-    if (out_fd < 0) {
-        const int err = errno;
-
-        fd_close(in_fd);
-        errno = err;
-        return -1;
-    }
-
-    proc_spawnattr_init(&attr);
-    proc_spawnattr_settype(&attr, SPAWN_GROUP_LEADER);
-    proc_spawn_actions_init(&actions);
-
-    int r = -1;
-    if (proc_spawn_actions_share_fd(&actions, in_fd, FD_STDIN) == 0
-        && proc_spawn_actions_share_fd(&actions, out_fd, FD_STDOUT) == 0
-        && proc_spawn_actions_share_fd(&actions, out_fd, FD_STDERR) == 0) {
-        r = proc_spawn(NULL, argv[0], argv, (const char**)environ, &attr, &actions, &res);
-    }
-
-    const int saved_err = errno;
-    proc_spawn_actions_destroy(&actions);
-    proc_spawnattr_destroy(&attr);
-    fd_close(out_fd);
-    fd_close(in_fd);
-    errno = saved_err;
-
-    if (r == 0) {
-        *pid = res.pid;
-    }
-    return r;
-}
-
 int main(int argc, char *argv[])
 {
-    const char* shell_argv[2] = { SHELL_PATH, NULL };
-    const char** prog_argv = (argc > 1) ? (const char**)&argv[1] : shell_argv;
     con_screen_t scr;
-    proc_waitres_t ps;
-    pid_t pid;
     int num;
 
-    // Enable SIG_CHILD reception. proc_wait() relies on it to learn that the
-    // program has terminated
-    if (sig_route(SIG_ROUTE_ADD, SIG_CHILD, SIG_TARGET_VCPU, VCPUID_MAIN) != 0) {
-        fail("unable to route SIG_CHILD");
-    }
-
-
-    // Create the terminal
-    gTermFd = fs_open(NULL, "/term/new", O_RDWR);
-    if (gTermFd < 0 || fd_cntl(gTermFd, IOCMD_TTY_NUMBER, &num) != 0) {
-        fail("unable to create a terminal");
+    if (fd_cntl(TERM_FD, IOCMD_TTY_NUMBER, &num) != 0) {
+        fail("stdin is not the controller end of a terminal");
     }
 
 
@@ -210,12 +143,12 @@ int main(int argc, char *argv[])
     if (gKernelConsoleFd < 0 || fd_cntl(gKernelConsoleFd, IOCMD_TTY_TAKE_DISPLAY) != 0) {
         fail("unable to take over the display");
     }
-    gConsole = Console_Create(gTermFd);
+    gConsole = Console_Create(TERM_FD);
     if (gConsole == NULL) {
         fail("unable to initialize the display");
     }
     Console_GetScreenSize(gConsole, &scr);
-    if (fd_cntl(gTermFd, IOCMD_TTY_SET_SCREEN, &scr) != 0) {
+    if (fd_cntl(TERM_FD, IOCMD_TTY_SET_SCREEN, &scr) != 0) {
         fail("unable to set the terminal size");
     }
 
@@ -226,23 +159,15 @@ int main(int argc, char *argv[])
     if (gHidFd < 0) {
         fail("unable to open /dev/hid");
     }
-
-
-    // Start the program first. The output vcpu owns the console once it is
-    // running and fail() must not touch it anymore
-    if (start_program(num, prog_argv, &pid) != 0) {
-        fail(prog_argv[0]);
-    }
     if (start_vcpu(input_loop, VCPU_QOS_URGENT) != 0) {
         fail("unable to start the input vcpu");
     }
-    if (start_vcpu(output_loop, VCPU_QOS_INTERACTIVE) != 0) {
-        fail("unable to start the output vcpu");
-    }
 
 
-    // Only fails if the program is gone already
-    (void)proc_wait(WAIT_FOR_TERMINATED, WAIT_PID, pid, 0, &ps);
+    (void)vcpu_setqos(NULL, VCPU_QOS_INTERACTIVE, VCPU_PRI_NORMAL);
+    output_loop();
 
-    return EXIT_SUCCESS;
+
+    // Only happens if reading from the terminal fails
+    return EXIT_FAILURE;
 }

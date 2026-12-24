@@ -34,9 +34,10 @@
 #define EBREAK          -14
 #define ECONTINUE       -15
 #define ENOTLOOP        -16
+#define EINTERRUPTED    -17     /* The user has pressed Ctrl-C */
 
 #define _EFIRST_SHELL   ESYNTAX
-#define _ELAST_SHELL    ENOTLOOP
+#define _ELAST_SHELL    EINTERRUPTED
 
 extern const char *shell_strerror(int err_no);
 

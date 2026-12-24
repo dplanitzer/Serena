@@ -19,11 +19,6 @@
 #include <serena/vcpu.h>
 
 
-// Shut down the boot screen and initialize the kernel VT100 console
-// XXX for now. Don't use outside of login.
-extern int __coninit(void);
-
-
 // Halt the machine if the shell fails this many times in a row
 #define MAX_SHELL_FAILURES  2
 
@@ -190,10 +185,9 @@ int main(int argc, char *argv[])
     }
 
 
-    // XXX Temp. Fire up the kernel VT100 console. Initialize stdin, stdout and
-    // stderr. We can not print an error message if this fails. Just exit and
-    // let systemd deal with it.
-    if (__coninit() != 0 || open_console(termPath) != 0) {
+    // Initialize stdin, stdout and stderr. We can not print an error message if
+    // this fails. Just exit and let systemd deal with it.
+    if (open_console(termPath) != 0) {
         exit(EXIT_FAILURE);
         /* NOT REACHED */
     }

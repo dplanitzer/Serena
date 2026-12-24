@@ -13,6 +13,7 @@ The line editor supports a number of editing functions which are described in th
 | Ctrl-b       | Move cursor one character to the left                          |
 | Ctrl-f       | Move cursor one character to the right                         |
 | Ctrl-l       | Clear screen and restart input                                 |
+| Ctrl-c       | Discard the input and start over with an empty line            |
 | Ctrl-d       | Delete the character under the cursor                          |
 | Ctrl-i       | Toggles insert (default) and override mode                     |
 | Ctrl-p       | Replace the input with the next older entry from the history   |
@@ -29,4 +30,6 @@ The line editor supports a number of editing functions which are described in th
 
 Not all key combinations are supported on all platforms. Eg the Home and End keys are not available on standard Amiga keyboards.
 
+## Stopping a Command
 
+Press Ctrl-c while a command is running to terminate it. This also stops the rest of the line that you have entered, including any loop or script that has started the command. Built-in commands which don't take long, like `list`, complete first. This requires the regular console. The kernel console, which is used if `consoled` can not be started, does not support it.

@@ -32,6 +32,7 @@ struct readline {
     // History buffer
     char* _Nullable savedLine;  // Line saved if 'line' was dirty when user hits crsr-up/down
     bool            isDirty;
+    int             status;     // RL_STATUS_XXX
 
     char** _Nullable    history;
     size_t              historyCapacity;

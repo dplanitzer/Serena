@@ -28,9 +28,9 @@ extern void Shell_Destroy(ShellRef _Nullable self);
 
 // Runs the main loop of an interactive shell. The shell uses a line reader to
 // get the input from the user and it then parses and interprets the input before
-// it loops around to get the next line. Returns an error if ie the main loop
-// encounters an out-of-memory error. Otherwise blocks until the user explicitly
-// exits the interactive shell.
+// it loops around to get the next line. Blocks until the user explicitly exits
+// the interactive shell. Only returns if the terminal can not be read anymore, in
+// which case it returns -1 with errno set.
 extern int Shell_Run(ShellRef _Nonnull self);
 
 // Interprets the given string as a command or series of commands. Errors are
