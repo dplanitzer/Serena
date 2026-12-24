@@ -86,7 +86,7 @@ void term_test(int argc, char *argv[])
     // A controller needs read and write access
     errno = 0;
     assert_int_eq(-1, fs_open(NULL, "/tty/new", O_RDONLY));
-    assert_int_eq(EACCESS, errno);
+    assert_int_eq(EINVAL, errno);
 
 
     // Every open creates another terminal

@@ -37,6 +37,7 @@ IOCMD_MAKE(IOPROTO_TTY, 2, _IOCMD_ACC_RDWR, 0)
 // controller end. Read from it to get the output of the applications and write
 // key presses to it. The application end of the terminal is /tty/<number>. The
 // terminal goes away when the last descriptor for its controller end is closed.
+// Opening /tty/new without O_RDWR fails with EINVAL.
 //
 
 // Returns the foreground process group of the terminal and 0 if there is none.

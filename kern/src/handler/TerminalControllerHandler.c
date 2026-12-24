@@ -16,9 +16,10 @@ errno_t TerminalControllerHandler_Create(InodeRef _Nonnull ip, fd_flags_t flags,
     TerminalControllerHandlerRef self;
 
     // A controller has to handle the input and the output. This also makes sure
-    // that e.g. 'type /tty/new' doesn't create a terminal
+    // that e.g. 'type /tty/new' doesn't create a terminal.
+    // Not EACCESS because this has nothing to do with the permissions of the caller
     if ((flags & O_RDWR) != O_RDWR) {
-        return EACCESS;
+        return EINVAL;
     }
 
     err = PseudoHandler_Create(class(TerminalControllerHandler), FD_TYPE_DEVICE, ip, flags, (HandlerRef*)&self);
