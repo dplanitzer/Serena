@@ -279,13 +279,17 @@ void term_int_test(int argc, char *argv[])
 
 
     // Ctrl-C terminates the child but not us. It drops the input that came
-    // before it and keeps the input that comes after it
+    // before it and keeps the input that comes after it. It also replaces the
+    // output that wasn't read yet with a CAN character
+    assert_ssize_eq(4, fd_write(app, "junk", 4));
     assert_ssize_eq(3, fd_write(ctl, "abc", 3));
     assert_ssize_eq(3, fd_write(ctl, "d" CTRL_C "e", 3));
     assert_ok(proc_wait(WAIT_FOR_TERMINATED, WAIT_PID, res.pid, 0, &ps));
     assert_int_eq(WAIT_REASON_SIGNALED, ps.reason);
     assert_int_eq(SIG_INTERRUPT, ps.u.signo);
     expect_input(app, "e");
+    assert_ssize_eq(1, fd_read(ctl, buf, sizeof(buf)));
+    assert_char_eq(24, buf[0]);
 
 
     // Ctrl-C is ordinary input again since the group is gone

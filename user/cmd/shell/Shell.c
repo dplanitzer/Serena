@@ -8,6 +8,7 @@
 #include "Foreground.h"
 #include "Utilities.h"
 #include <assert.h>
+#include <flowterm.h>
 #include <stdbool.h>
 #include <ext/stdio.h>
 #include <stdlib.h>
@@ -64,7 +65,10 @@ static int _Shell_ExecuteString(ShellRef _Nonnull self, const char* _Nonnull str
     }
 
     if (err == EINTERRUPTED) {
-        // The command may have been in the middle of a line
+        // The terminal has discarded the output that it hadn't shown yet. This may
+        // have included changes to the cursor, colors, etc. The command may also
+        // have been in the middle of a line
+        ft_cleanup();
         putchar('\n');
     }
     else if (err != 0) {

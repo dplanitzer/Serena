@@ -55,8 +55,10 @@ IOCMD_MAKE(IOPROTO_TTY, 3, _IOCMD_ACC_RDWR, 0)
 
 // Sets the foreground process group of the terminal. The group must belong to
 // the session of the caller. 0 means that there is no foreground process group.
-// Pressing Ctrl-C sends SIG_INTERRUPT to the foreground process group. It is an
-// ordinary character if there is no foreground process group.
+// Pressing Ctrl-C sends SIG_INTERRUPT to the foreground process group. It also
+// discards all pending input and output. The controller receives a CAN character
+// in place of the discarded output. Ctrl-C is an ordinary character if there is no
+// foreground process group.
 // term_set_foreground(pid_t pgrp)
 #define IOCMD_TTY_SET_FOREGROUND \
 IOCMD_MAKE(IOPROTO_TTY, 4, _IOCMD_ACC_RDWR, 0)

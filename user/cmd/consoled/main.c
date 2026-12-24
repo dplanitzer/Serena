@@ -38,7 +38,11 @@
 #define TERM_FD             FD_STDIN
 
 #define CURSOR_BLINK_MS     500
-#define OUTPUT_BUFFER_SIZE  1024
+
+// Small on purpose: a Ctrl-C discards the output that is still in the terminal but
+// not what we have already read. A line that consists of a single character needs
+// 2 bytes and drawing it may scroll the whole screen.
+#define OUTPUT_BUFFER_SIZE  128
 
 extern const unsigned char gKeyMap_usa[];
 

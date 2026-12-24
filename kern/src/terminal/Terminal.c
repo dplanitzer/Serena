@@ -24,6 +24,8 @@
 
 #define HOT_KEY_INTERRUPT   3   /* Ctrl-C */
 
+#define ASCII_CAN           24  /* Cancels an incomplete escape sequence */
+
 
 final_class_ivars(Terminal, Object,
     mtx_t           mtx;
@@ -304,6 +306,17 @@ static errno_t _interrupt_group(pid_t pgrp)
     return ProcessManager_SendSignal(gProcessManager, &dp);
 }
 
+// Throws away the output that the controller hasn't read yet. Otherwise the user
+// would have to wait until all of it has been drawn. This may cut an escape
+// sequence in half and thus we tell the controller to cancel it. Does not wake up
+// blocked writers.
+static void _discard_output(TerminalRef _Nonnull _Locked self)
+{
+    cbuf_clear(&self->output);
+    cbuf_put(&self->output, ASCII_CAN);
+    cnd_broadcast(&self->outputCnd);
+}
+
 // Adds all of 'buf' to the input buffer or nothing at all. This way a key that
 // produces an escape sequence is never cut in half.
 static void _put_input(TerminalRef _Nonnull _Locked self, const char* _Nonnull buf, size_t nbytes)
@@ -328,11 +341,18 @@ void Terminal_WriteInput(TerminalRef _Nonnull self, const void* _Nonnull buf, ss
             continue;
         }
 
+        // Discard the output before we send the signal. Someone who reacts to the
+        // termination of the group (e.g. the shell) may write to the terminal as
+        // soon as the signal has been sent and this output must not get lost
+        _discard_output(self);
+
         // Don't hold our lock while sending the signal. The receivers may be
-        // about to close the terminal
+        // about to close the terminal. Blocked writers wake up after the signal
+        // so that they don't fill up the output buffer again
         mtx_unlock(&self->mtx);
         const errno_t err = _interrupt_group(pgrp);
         mtx_lock(&self->mtx);
+        cnd_broadcast(&self->writerCnd);
 
         if (err == ESRCH) {
             // The group is gone, which makes the hot key ordinary input
