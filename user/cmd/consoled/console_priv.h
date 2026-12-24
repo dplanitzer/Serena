@@ -94,7 +94,6 @@ typedef struct color {
 
 typedef enum move_mode {
     MOVE_CLAMP = 0,     // Insertion point movement is restricted to the screen area. No scrolling our auto-wrap is done.
-    MOVE_AUTO_WRAP,     // Move the insertion point to the beginning of the next line if it moves past the right margin and scroll the screen content up a line if it moves past the bottom margin
     MOVE_AUTO_SCROLL    // Horizontal insertion pointer is clamped and vertical movement will scroll the screen up/down if the insertion pointer moves past the bottom/top edge of the screen
 } move_mode_t;
 
@@ -136,6 +135,7 @@ typedef struct rendition {
 typedef struct saved_cursor {
     int                 x;
     int                 y;
+    bool                is_wrap_pending;
     color_t             bg_color;
     color_t             fg_color;
     rendition_t         rendition;
@@ -186,6 +186,7 @@ struct con {
     saved_cursor_t              saved_cursor;
     struct {
         unsigned int    is_auto_wrap:1;         // true if the cursor should move to the next line if printing a character would move it past the right margin
+        unsigned int    is_wrap_pending:1;      // true if a character was printed in the last column. The cursor stays there and moves to the next line when the next character is printed
         unsigned int    is_insert_mode:1;       // true if insertion mode is active; false if replace mode is active
 
         unsigned int    is_cursor_blinker_on:1; // true if the text cursor should blink. Visibility is a separate state
@@ -223,6 +224,12 @@ extern void con_clear_screen(struct con* _Nonnull cp, clear_screen_t mode);
 extern void con_clear_line(struct con* _Nonnull cp, int y, clear_line_t mode);
 extern void con_save_cursor(struct con* _Nonnull cp);
 extern void con_restore_cursor(struct con* _Nonnull cp);
+
+// Turns auto-wrap on or off. Turning it off cancels a pending wrap.
+extern void con_set_auto_wrap(struct con* _Nonnull cp, bool on);
+
+// Moving the cursor cancels a pending wrap, even if the cursor ends up in the same
+// position.
 extern void con_move_to(struct con* _Nonnull cp, int x, int y);
 extern void con_move_by(struct con* _Nonnull cp, move_mode_t mode, int dx, int dy);
 

@@ -74,7 +74,7 @@ int con_reset(struct con* _Nonnull cp)
 
     cp->flags.is_cursor_blinker_on = true;
     cp->flags.is_cursor_visible = true;
-    cp->flags.is_auto_wrap = true;
+    con_set_auto_wrap(cp, true);
     cp->flags.is_insert_mode = false;
 
     // Keep the old tab stops if we can't allocate the new ones
@@ -194,6 +194,8 @@ static void con_scroll_by(struct con* _Nonnull cp, int dx, int dy)
 // \param mode the clear screen mode
 void con_clear_screen(struct con* _Nonnull cp, clear_screen_t mode)
 {
+    cp->flags.is_wrap_pending = false;
+
     switch (mode) {
         case CLEAR_SCREEN_TO_END:
             con_fill_rect(cp, rect_make(cp->x, cp->y, cp->bounds.right, cp->y + 1), ' ');
@@ -220,6 +222,8 @@ void con_clear_screen(struct con* _Nonnull cp, clear_screen_t mode)
 // Clears the specified line. Does not change the cursor position.
 void con_clear_line(struct con* _Nonnull cp, int y, clear_line_t mode)
 {
+    cp->flags.is_wrap_pending = false;
+
     if (rect_contains(cp->bounds, 0, y)) {
         int left, right;
 
@@ -249,10 +253,19 @@ void con_clear_line(struct con* _Nonnull cp, int y, clear_line_t mode)
     }
 }
 
+void con_set_auto_wrap(struct con* _Nonnull cp, bool on)
+{
+    cp->flags.is_auto_wrap = on;
+    if (!on) {
+        cp->flags.is_wrap_pending = false;
+    }
+}
+
 void con_save_cursor(struct con* _Nonnull cp)
 {
     cp->saved_cursor.x = cp->x;
     cp->saved_cursor.y = cp->y;
+    cp->saved_cursor.is_wrap_pending = cp->flags.is_wrap_pending;
     cp->saved_cursor.fg_color = cp->fg_color;
     cp->saved_cursor.bg_color = cp->bg_color;
     cp->saved_cursor.rendition = cp->rendition;
@@ -264,6 +277,7 @@ void con_restore_cursor(struct con* _Nonnull cp)
     con_set_fg_color(cp, cp->saved_cursor.fg_color);
     con_set_bg_color(cp, cp->saved_cursor.bg_color);
     con_move_to(cp, cp->saved_cursor.x, cp->saved_cursor.y);
+    cp->flags.is_wrap_pending = cp->saved_cursor.is_wrap_pending && cp->flags.is_auto_wrap;
 }
 
 // Scrolling is expensive because the CPU has to copy the whole screen. So if we
@@ -272,9 +286,10 @@ void con_restore_cursor(struct con* _Nonnull cp)
 //
 // This function returns how many more times the output is going to scroll the
 // screen up by a line, assuming that the cursor is in column 'x' of the bottom
-// line. The caller scrolls by this many additional lines and places the cursor the
-// same number of lines above the bottom line. The output then fills in the lines
-// and the end result is the same as if we would have scrolled line by line.
+// line. A column past the right margin means that a wrap is pending. The caller
+// scrolls by this many additional lines and places the cursor the same number of
+// lines above the bottom line. The output then fills in the lines and the end result
+// is the same as if we would have scrolled line by line.
 //
 // This only works if the output does nothing but print characters and advance to
 // the next line. So we stop at the first byte that may do something else, like
@@ -295,12 +310,16 @@ static int con_count_upcoming_scrolls(struct con* _Nonnull cp, int x, int max_co
         const unsigned char ch = *p++;
 
         if (ch >= 0x20 && ch < 0x7f) {
-            if (x < max_x) {
-                x++;
+            if (!cp->flags.is_auto_wrap) {
+                x = __min(x + 1, max_x);
             }
-            else if (cp->flags.is_auto_wrap) {
-                x = 0;
-                count++;
+            else {
+                // The wrap happens when the next character is printed
+                if (x > max_x) {
+                    x = 0;
+                    count++;
+                }
+                x++;
             }
         }
         else if (ch == '\n') {
@@ -311,7 +330,10 @@ static int con_count_upcoming_scrolls(struct con* _Nonnull cp, int x, int max_co
             x = 0;
         }
         else if (ch == '\t') {
-            x = __min(tabs_next(&cp->tabs, x, rect_width(cp->bounds)), max_x);
+            // A tab doesn't change anything if a wrap is pending
+            if (x <= max_x) {
+                x = __min(tabs_next(&cp->tabs, x, rect_width(cp->bounds)), max_x);
+            }
         }
         else {
             break;
@@ -340,6 +362,8 @@ static int con_scroll_up_to_line(struct con* _Nonnull cp, int x, int y)
 // \param dy the Y delta
 void con_move_by(struct con* _Nonnull cp, move_mode_t mode, int dx, int dy)
 {
+    cp->flags.is_wrap_pending = false;
+
     if (dx == 0 && dy == 0) {
         return;
     }
@@ -355,24 +379,6 @@ void con_move_by(struct con* _Nonnull cp, move_mode_t mode, int dx, int dy)
         case MOVE_CLAMP:
             x = __max(__min(x, max_x), min_x);
             y = __max(__min(y, max_y), min_y);
-            break;
-
-        case MOVE_AUTO_WRAP:
-            if (x < min_x) {
-                x = min_x;
-            }
-            else if (x > max_x) {
-                x = min_x;
-                y++;
-            }
-
-            if (y < min_y) {
-                con_scroll_by(cp, 0, y);
-                y = min_y;
-            }
-            else if (y > max_y) {
-                y = con_scroll_up_to_line(cp, x, y);
-            }
             break;
 
         case MOVE_AUTO_SCROLL:
@@ -424,18 +430,48 @@ void con_post_report(struct con* _Nonnull cp, const char* _Nonnull msg)
 // Processing input bytes
 ////////////////////////////////////////////////////////////////////////////////
 
+// Moves the cursor to the first column of the next line and scrolls if necessary,
+// because a character is about to be printed and a wrap is pending.
+static void con_wrap(struct con* _Nonnull cp)
+{
+    int y = cp->y + 1;
+
+    if (y >= cp->bounds.bottom) {
+        // The cursor will be in column 1 once the character has been printed
+        y = con_scroll_up_to_line(cp, 1, y);
+    }
+
+    cp->flags.is_wrap_pending = false;
+    cp->x = 0;
+    cp->y = y;
+}
+
 // Maps the given Unicode code point to a glyph of the active font and prints it.
+// The cursor stays on top of the character if this is the last column. It moves to
+// the next line when the next character is printed. This way an application is able
+// to print a character in the bottom right corner without scrolling the screen and
+// a line feed after a full line doesn't produce an empty line.
 // \param cp the console
 // \param ch the code point
 void con_print_char(struct con* _Nonnull cp, uint32_t ch)
 {
+    if (cp->flags.is_wrap_pending) {
+        con_wrap(cp);
+    }
+
     // The cursor position is always valid and inside the framebuffer
     if (cp->flags.is_insert_mode) {
         con_copy_rect(cp, rect_make(cp->x, cp->y, cp->bounds.right - 1, cp->y + 1), point_make(cp->x + 1, cp->y));
     }
 
     con_draw_char(cp, ch, cp->x, cp->y);
-    con_move_by(cp, (cp->flags.is_auto_wrap) ? MOVE_AUTO_WRAP : MOVE_CLAMP, 1, 0);
+
+    if (cp->x < cp->bounds.right - 1) {
+        cp->x++;
+    }
+    else {
+        cp->flags.is_wrap_pending = cp->flags.is_auto_wrap;
+    }
 }
 
 void con_bell(struct con* _Nonnull cp)
@@ -446,6 +482,12 @@ void con_bell(struct con* _Nonnull cp)
 
 void con_tab(struct con* _Nonnull cp)
 {
+    // We are already in the last column. Keep the pending wrap. Otherwise the next
+    // character would overwrite the last one.
+    if (cp->flags.is_wrap_pending) {
+        return;
+    }
+
     con_move_to(cp, tabs_next(&cp->tabs, cp->x, rect_width(cp->bounds)), cp->y);
 }
 
@@ -489,6 +531,8 @@ void con_delete_char(struct con* _Nonnull cp)
 // right of the deleted characters move left and blanks fill the end of the line.
 void con_delete_chars(struct con* _Nonnull cp, int nchars)
 {
+    cp->flags.is_wrap_pending = false;
+
     nchars = __max(__min(nchars, cp->bounds.right - cp->x), 0);
     if (nchars == 0) {
         return;

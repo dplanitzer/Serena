@@ -162,6 +162,46 @@ void lines_test(int argc, char *argv[])
 
 // Expected: ft_getchar(FT_NONBLOCKING) returns 0 while no key is pressed
 // (bug: it returned EOF). Pressing a key prints its code. Exit with 'q'.
+// Expected on a terminal with auto-wrap:
+// - 'top' in the first line and 'X' in each corner: the screen has not scrolled
+// - a full line of '=' in line 3, directly followed by 'no empty line' in line 4
+// - a full line of '-' in line 6 and 'wrapped' in line 7
+// - a full line of '.' in line 9 with a '<' in the last column
+void wrap_test(int argc, char *argv[])
+{
+    int w, h;
+
+    ft_screensize(&w, &h);
+    ft_cls();
+    ft_autowrap(FT_ON);
+
+    ft_puts("Xtop");
+    ft_moveto(w, 1);
+    ft_putc('X');
+    ft_moveto(1, h);
+    ft_putc('X');
+    ft_moveto(w, h);
+    ft_putc('X');
+
+    ft_moveto(1, 3);
+    ft_hline('=', w);
+    ft_puts("\nno empty line");
+
+    ft_moveto(1, 6);
+    ft_hline('-', w);
+    ft_puts("wrapped");
+
+    // Moving the cursor cancels the wrap
+    ft_moveto(1, 9);
+    ft_hline('.', w);
+    ft_moveto(w, 9);
+    ft_putc('<');
+
+    ft_moveto(1, 11);
+    wait_key();
+}
+
+
 void getchar_nb_test(int argc, char *argv[])
 {
     nanotime_t delay;

@@ -151,7 +151,7 @@ static void vt05_activate(struct emu* _Nonnull ep)
 
     cp->font = &font_vt100_us;
     cp->flags.is_insert_mode = false;
-    cp->flags.is_auto_wrap = false;
+    con_set_auto_wrap(cp, false);
 }
 
 // The C1 controls U+0080 - U+009F and DEL are ignored.

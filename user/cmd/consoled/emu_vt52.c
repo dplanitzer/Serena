@@ -104,11 +104,11 @@ static void vt52_esc_atari(struct vt52* _Nonnull vp, unsigned char ch)
         break;
 
     case 'v':   // VT52+Atari: Auto-wrap on
-        cp->flags.is_auto_wrap = true;
+        con_set_auto_wrap(cp, true);
         break;
 
     case 'w':   // VT52+Atari: Auto-wrap off
-        cp->flags.is_auto_wrap = false;
+        con_set_auto_wrap(cp, false);
         break;
 
     default:    // Ignore
@@ -247,7 +247,7 @@ static void vt52_activate(struct emu* _Nonnull ep)
 
     cp->font = &font_vt100_us;
     cp->flags.is_insert_mode = false;
-    cp->flags.is_auto_wrap = false;
+    con_set_auto_wrap(cp, false);
 }
 
 // C0 controls and ASCII characters go through the escape sequence parser. All

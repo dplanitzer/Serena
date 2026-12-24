@@ -218,7 +218,7 @@ static void vt100_csi_h(struct vt100* _Nonnull vp)
         else {
             switch (p) {
                 case 7: // DECAWM
-                    cp->flags.is_auto_wrap = true;
+                    con_set_auto_wrap(cp, true);
                     break;
 
                 case 25:
@@ -257,7 +257,7 @@ static void vt100_csi_l(struct vt100* _Nonnull vp)
                     break;
 
                 case 7: // DECAWM
-                    cp->flags.is_auto_wrap = false;
+                    con_set_auto_wrap(cp, false);
                     break;
 
                 case 25:
