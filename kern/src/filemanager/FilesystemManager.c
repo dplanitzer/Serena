@@ -115,9 +115,9 @@ static fsentry_t* _Nullable _fsentry_for_fsid(FilesystemManagerRef _Locked _Nonn
     return NULL;
 }
 
-void FilesystemManager_DeregisterFilesystem(FilesystemManagerRef _Nonnull self, FilesystemRef _Nonnull fs)
+errno_t FilesystemManager_DeregisterFilesystem(FilesystemManagerRef _Nonnull self, FilesystemRef _Nonnull fs)
 {
-    Filesystem_Disconnect(fs);
+    const errno_t err = Filesystem_Disconnect(fs);
 
     if (Filesystem_CanDestroy(fs)) {
         // Destroy the FS now
@@ -139,6 +139,8 @@ void FilesystemManager_DeregisterFilesystem(FilesystemManagerRef _Nonnull self, 
         self->fs_count--;
         mtx_unlock(&self->mtx);
     }
+
+    return err;
 }
 
 FilesystemRef _Nullable FilesystemManager_CopyFilesystemForId(FilesystemManagerRef _Nonnull self, fsid_t id)

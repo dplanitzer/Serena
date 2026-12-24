@@ -18,7 +18,7 @@
 open_class(FSContainer, Object,
     size_t      blockSize;          // byte size of a logical disk block. A single logical disk block may map to multiple physical blocks. The FSContainer transparently takes care of the mapping
     blkcnt_t    blockCount;         // overall number of addressable blocks in this FSContainer
-    uint32_t    flags;              // FS flags defined by the FS container 
+    uint32_t    flags;              // FS flags defined by the FS container. FS_FLAG_READ_ONLY may be turned on later if the storage turns out to be write-protected
 );
 open_class_funcs(FSContainer, Object,
 
@@ -31,7 +31,10 @@ open_class_funcs(FSContainer, Object,
     // outstanding (means that as long as there's a mapBlock() without a
     // matching unmapBlock() active, this method will wait for the unmapBlock()
     // to happen before it disconnects).
-    void (*disconnect)(void* _Nonnull self);
+    // Returns EOK if all data has made it to the storage. Otherwise returns the
+    // error of the first write whose data was lost, no matter when this happened.
+    // The container is disconnected in any case.
+    errno_t (*disconnect)(void* _Nonnull self);
 
 
     // Acquires the disk block with the block address 'lba'. The acquisition is

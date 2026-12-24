@@ -161,6 +161,16 @@ void DiskDriver_NoteSensedDisk(DiskDriverRef _Nonnull self, const SensedDisk* _N
     }
 }
 
+void DiskDriver_NoteDiskReadOnly(DiskDriverRef _Nonnull self, bool isReadOnly)
+{
+    if (isReadOnly) {
+        self->diskFlags |= DISK_FLAG_READ_ONLY;
+    }
+    else {
+        self->diskFlags &= ~DISK_FLAG_READ_ONLY;
+    }
+}
+
 void DiskDriver_doSenseDisk(DiskDriverRef _Nonnull self, IOSenseDiskCommand* _Nonnull req)
 {
 

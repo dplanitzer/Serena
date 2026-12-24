@@ -343,6 +343,12 @@ errno_t _DiskCache_DoIO(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnul
     }
 
 
+    // Don't bother the disk with a write that is going to fail
+    if (op == kDiskBlockOp_Write && s->isReadOnly) {
+        return EROFS;
+    }
+
+
     // Just join an already ongoing I/O operation if one is active (and of the
     // same type as 'op')
     if (pBlock->flags.op == op) {
@@ -447,6 +453,12 @@ static void _on_disk_op_done(DiskCacheRef _Nullable self, DiskOp* _Nullable dop,
     // other blocks failed with 'err' or with EIO if the transfer was short
     // without an error.
     mtx_lock(&self->interlock);
+    if (dop->type == kIODiskCommand_Write && err == EROFS) {
+        // The disk is write-protected. Whoever started the write discards the
+        // dirty blocks of the session
+        dop->session->isReadOnly = true;
+    }
+
     for (int i = 0; i < dop->cnt; i++) {
         DiskBlockRef pBlock = dop->blk[i];
         const ssize_t blen = (ssize_t)dop->iov[i].iov_len;

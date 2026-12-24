@@ -482,13 +482,14 @@ errno_t FileHierarchy_DetachFilesystemAt(FileHierarchyRef _Nonnull self, InodeRe
     // an FS may push data to the disk and block for a while).
 #ifndef __DISKIMAGE__
     if (!instanceof(fs, KernFS)) {
-        FilesystemManager_DeregisterFilesystem(gFilesystemManager, fs);
+        // The filesystem is gone, no matter whether this returns an error
+        err = FilesystemManager_DeregisterFilesystem(gFilesystemManager, fs);
     }
 #endif
     destroy_key_collection(&keys);
     destroy_atnode(atNode);
 
-    return EOK;
+    return err;
 
 catch:
     try_bang(rwmtx_unlock(&self->lock));

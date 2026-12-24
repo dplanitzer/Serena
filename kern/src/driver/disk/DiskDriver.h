@@ -257,6 +257,10 @@ invoke_n(createDispatchQueue, DiskDriver, __self, __pOutQueue)
 // info record.
 extern void DiskDriver_NoteSensedDisk(DiskDriverRef _Nonnull self, const SensedDisk* _Nullable info);
 
+// Updates the write-protect status of the disk that is currently in the drive.
+// Does not start a new disk id since this is still the same disk.
+extern void DiskDriver_NoteDiskReadOnly(DiskDriverRef _Nonnull self, bool isReadOnly);
+
 // Informs the DiskDriver base class that the subclass has detected that the
 // disk that's loaded into the drive has changed/was removed from the drive.
 // Calling this function causes the disk driver to go into 'disk-change-mode'.

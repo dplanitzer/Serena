@@ -72,21 +72,32 @@ void DiskContainer_deinit(DiskContainerRef _Nonnull self)
     }
 }
 
-void DiskContainer_disconnect(DiskContainerRef _Nonnull self)
+// The disk may turn out to be write-protected after we've been created. Make sure
+// that the filesystem learns about it: Filesystem_IsReadOnly() checks our flags
+static errno_t DiskContainer_CheckError(DiskContainerRef _Nonnull self, errno_t err)
+{
+    if (err == EROFS) {
+        self->super.flags |= FS_FLAG_READ_ONLY;
+    }
+
+    return err;
+}
+
+errno_t DiskContainer_disconnect(DiskContainerRef _Nonnull self)
 {
     // Closing the session waits for outstanding mappings and then writes all
     // dirty blocks of the session to disk
-    DiskCache_CloseSession(self->diskCache, &self->session);
+    return DiskCache_CloseSession(self->diskCache, &self->session);
 }
 
 errno_t DiskContainer_mapBlock(DiskContainerRef _Nonnull self, blkno_t lba, MapBlock mode, FSBlock* _Nonnull blk)
 {
-    return DiskCache_MapBlock(self->diskCache, &self->session, lba, mode, blk);
+    return DiskContainer_CheckError(self, DiskCache_MapBlock(self->diskCache, &self->session, lba, mode, blk));
 }
 
 errno_t DiskContainer_unmapBlock(DiskContainerRef _Nonnull self, intptr_t token, WriteBlock mode)
 {
-    return DiskCache_UnmapBlock(self->diskCache, &self->session, token, mode);
+    return DiskContainer_CheckError(self, DiskCache_UnmapBlock(self->diskCache, &self->session, token, mode));
 }
 
 errno_t DiskContainer_prefetchBlock(DiskContainerRef _Nonnull self, blkno_t lba)
@@ -97,12 +108,12 @@ errno_t DiskContainer_prefetchBlock(DiskContainerRef _Nonnull self, blkno_t lba)
 
 errno_t DiskContainer_syncBlock(DiskContainerRef _Nonnull self, blkno_t lba)
 {
-    return DiskCache_SyncBlock(self->diskCache, &self->session, lba);
+    return DiskContainer_CheckError(self, DiskCache_SyncBlock(self->diskCache, &self->session, lba));
 }
 
 errno_t DiskContainer_sync(DiskContainerRef _Nonnull self)
 {
-    return DiskCache_Sync(self->diskCache, &self->session);
+    return DiskContainer_CheckError(self, DiskCache_Sync(self->diskCache, &self->session));
 }
 
 

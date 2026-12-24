@@ -28,7 +28,12 @@ extern int fs_setlabel(fsid_t fsid, const char* _Nonnull label);
 // mount.
 extern int fs_mount(const char* _Nonnull objectType, const char* _Nonnull objectName, const char* _Nonnull atDirPath, const char* _Nonnull params);
 
-// Unmounts the filesystem mounted at the directory 'atDirPath'.
+// Unmounts the filesystem mounted at the directory 'atDirPath'. All data that is
+// still cached is written to the disk first. Fails with EBUSY if the filesystem
+// is still in use. The filesystem stays mounted in this case. The filesystem is
+// unmounted even if some of its data could not be written to the disk, either now
+// or earlier. The function returns -1 in this case and 'errno' is set to the error
+// of the first failed write, e.g. EIO, EROFS, ENOMEDIUM or EDISKCHANGE.
 extern int fs_unmount(const char* _Nonnull atDirPath, int flags);
 
 

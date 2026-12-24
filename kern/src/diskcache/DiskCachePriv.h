@@ -191,7 +191,7 @@ extern errno_t _DiskCache_GetDiskError(DiskCacheRef _Nonnull _Locked self, DiskS
 
 extern errno_t _DiskCache_SyncBlock(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s, DiskBlockRef pBlock);
 
-extern errno_t _DiskCache_FlushOldestBlock(DiskCacheRef _Nonnull _Locked self);
+extern bool _DiskCache_FlushOldestBlock(DiskCacheRef _Nonnull _Locked self);
 
 extern errno_t _DiskCache_DoIO(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s, DiskBlockRef _Nonnull pBlock, DiskBlockOp op, bool isSync);
 

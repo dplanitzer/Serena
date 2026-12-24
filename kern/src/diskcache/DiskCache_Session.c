@@ -78,7 +78,9 @@ errno_t DiskCache_OpenSession(DiskCacheRef _Nonnull self, DiskDriverRef _Nonnull
     s->dopsInUse = QUEUE_INIT;
     s->isOpen = true;
     s->isDiskLost = false;
+    s->isReadOnly = ((info->flags & DISK_FLAG_READ_ONLY) == DISK_FLAG_READ_ONLY) ? true : false;
     s->wantsDop = false;
+    s->writeErr = EOK;
 
     assert(self->nextAvailSessionId < INT_MAX);  // no wrap around
     self->nextAvailSessionId++;
@@ -109,6 +111,41 @@ errno_t _DiskCache_GetDiskError(DiskCacheRef _Nonnull _Locked self, DiskSession*
     return (DiskDriver_HasDisk(s->disk) || DiskDriver_IsDiskChangePending(s->disk)) ? EDISKCHANGE : ENOMEDIUM;
 }
 
+// Must be called before modified data of the session 's' is thrown away because
+// it can not be written to disk. Remembers the first error. It is returned when
+// the session is closed.
+static void _DiskCache_NoteDataLoss(DiskSession* _Nonnull s, errno_t err)
+{
+    if (s->writeErr == EOK) {
+        s->writeErr = err;
+    }
+}
+
+// Discards the dirty blocks of the session 's' because they can not be written
+// to disk. 'err' is the reason. The next access to one of these blocks reads it
+// from the disk again. Blocks that are in use are skipped. They are discarded by
+// a later call or when the session is closed. Must not be called while iterating
+// the LRU chain.
+static void _DiskCache_DiscardDirtyBlocks(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s, errno_t err)
+{
+    bool didFree = false;
+
+    deque_for_each(&self->lruChain, deque_node_t, it,
+        DiskBlockRef pb = DiskBlockFromLruChainPointer(it);
+
+        if (pb->sessionId == s->sessionId && pb->flags.isDirty && pb->useCount == 0 && !DiskBlock_IsContentLocked(pb)) {
+            _DiskCache_NoteDataLoss(s, err);
+            _DiskCache_DestroyBlock(self, pb);
+            didFree = true;
+        }
+    )
+
+    if (didFree) {
+        // Wake up _DiskCache_GetBlock() since there's room for new blocks now
+        cnd_broadcast(&self->condition);
+    }
+}
+
 // Same as _DiskCache_GetDiskError() but additionally frees all blocks of the
 // session if its disk is gone. Dirty blocks are dropped too since there's no disk
 // anymore to which we could write them. This is important because a dirty block
@@ -126,6 +163,9 @@ static errno_t _DiskCache_CheckDisk(DiskCacheRef _Nonnull _Locked self, DiskSess
             DiskBlockRef pb = DiskBlockFromLruChainPointer(it);
 
             if (pb->sessionId == s->sessionId && pb->useCount == 0 && !DiskBlock_IsContentLocked(pb)) {
+                if (pb->flags.isDirty) {
+                    _DiskCache_NoteDataLoss(s, err);
+                }
                 _DiskCache_DestroyBlock(self, pb);
                 didFree = true;
             }
@@ -144,10 +184,9 @@ static errno_t _DiskCache_CheckDisk(DiskCacheRef _Nonnull _Locked self, DiskSess
 // currently locked (e.g. being written by a concurrent sync). A pinned block is
 // unpinned and written since the session is going away. A block whose write
 // fails is marked clean because all blocks of the session are discarded right
-// after this. Returns the first write error.
-static errno_t _DiskCache_FlushSessionForClose(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s)
+// after this.
+static void _DiskCache_FlushSessionForClose(DiskCacheRef _Nonnull _Locked self, DiskSession* _Nonnull s)
 {
-    errno_t firstErr = EOK;
     bool again = true;
 
     while (again) {
@@ -169,14 +208,10 @@ static errno_t _DiskCache_FlushSessionForClose(DiskCacheRef _Nonnull _Locked sel
                     pb->useCount++;
                     const errno_t err1 = _DiskCache_SyncBlock(self, s, pb);
 
-                    if (err1 != EOK) {
-                        if (firstErr == EOK) {
-                            firstErr = err1;
-                        }
-                        if (pb->flags.isDirty) {
-                            pb->flags.isDirty = 0;
-                            self->dirtyBlockCount--;
-                        }
+                    if (err1 != EOK && pb->flags.isDirty) {
+                        _DiskCache_NoteDataLoss(s, err1);
+                        pb->flags.isDirty = 0;
+                        self->dirtyBlockCount--;
                     }
                     _DiskCache_PutBlock(self, pb);
                     didWrite = true;
@@ -201,8 +236,6 @@ static errno_t _DiskCache_FlushSessionForClose(DiskCacheRef _Nonnull _Locked sel
             again = true;
         }
     }
-
-    return firstErr;
 }
 
 // Returns true if an I/O operation of the session 's' is still in flight or a
@@ -227,9 +260,12 @@ static bool _DiskCache_IsSessionBusy(DiskCacheRef _Nonnull _Locked self, DiskSes
 // Closes the session. Waits until all active mappings have been unmapped,
 // writes all dirty blocks of the session to disk, waits for still ongoing I/O
 // operations of the session to finish and then frees all blocks and disk ops of
-// the session. All future calls on the session return ENODEV.
-void DiskCache_CloseSession(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s)
+// the session. All future calls on the session return ENODEV. Returns the error
+// of the first write whose data was lost, no matter when that happened.
+errno_t DiskCache_CloseSession(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s)
 {
+    decl_try_err();
+
     mtx_lock(&self->interlock);
     if (s->isOpen) {
         while (s->activeMappingsCount > 0) {
@@ -244,7 +280,7 @@ void DiskCache_CloseSession(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s)
 
 
         // Write the dirty blocks of the session to disk
-        (void)_DiskCache_FlushSessionForClose(self, s);
+        _DiskCache_FlushSessionForClose(self, s);
 
 
         // Wait until all I/O operations of the session have finished (e.g.
@@ -278,9 +314,12 @@ void DiskCache_CloseSession(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s)
         Object_Release(s->disk);
         s->disk = NULL;
         s->sessionId = 0;
+        err = s->writeErr;
     }
 
     mtx_unlock(&self->interlock);
+
+    return err;
 }
 
 
@@ -405,20 +444,21 @@ static DiskSession* _Nonnull _DiskCache_GetSessionForBlock(DiskCacheRef _Nonnull
     return NULL;
 }
 
-// Writes the least recently used dirty block to disk, no matter to which session
-// it belongs. Moves on to the next older block if the write fails. A block that
-// could not be written stays dirty and is only tried again if there is no other
-// dirty block left.
-// Returns EOK if a block was written or if blocks were freed because their disk
-// is gone, EAGAIN if there is no block that could be written right now and the
-// write error if no block could be written. The interlock is dropped while a
-// block is being written. It is not dropped if EAGAIN is returned and no write
-// was attempted.
+// Makes room in the cache by writing the least recently used dirty block to disk,
+// no matter to which session it belongs. Moves on to the next older block if the
+// write fails. A block that could not be written stays dirty and is only tried
+// again if there is no other dirty block left. It is discarded if this write
+// fails too: otherwise the blocks of a damaged disk could fill up the cache and
+// no one would be able to use any other disk anymore.
+// Returns true if the caller should check again whether a block is available. The
+// interlock may have been dropped in this case. Returns false if there is no
+// block that could be written right now. The interlock wasn't dropped then and
+// the caller may wait for a block to become available.
 // The caller must not hold a disk op. It may hold blocks mapped since we never
 // wait for a content lock here.
-errno_t _DiskCache_FlushOldestBlock(DiskCacheRef _Nonnull _Locked self)
+bool _DiskCache_FlushOldestBlock(DiskCacheRef _Nonnull _Locked self)
 {
-    errno_t lastErr = EAGAIN;
+    bool didTry = false;
     bool didFail = false;
 
     for (;;) {
@@ -426,7 +466,7 @@ errno_t _DiskCache_FlushOldestBlock(DiskCacheRef _Nonnull _Locked self)
 
         if (pb == NULL) {
             if (didFail) {
-                return lastErr;
+                return didTry;
             }
             didFail = true;
             continue;
@@ -436,19 +476,32 @@ errno_t _DiskCache_FlushOldestBlock(DiskCacheRef _Nonnull _Locked self)
         DiskSession* s = _DiskCache_GetSessionForBlock(self, pb);
         if (_DiskCache_CheckDisk(self, s) != EOK) {
             // The disk is gone and thus the block has been freed
-            return EOK;
+            return true;
         }
 
 
         // The use reference keeps the session open until we are done
+        didTry = true;
         pb->useCount++;
         const errno_t err = _DiskCache_SyncBlock(self, s, pb);
         _DiskCache_PutBlock(self, pb);
 
-        if (err == EOK || didFail) {
-            return err;
+        if (err == EOK) {
+            return true;
         }
-        lastErr = err;
+        if (s->isReadOnly) {
+            _DiskCache_DiscardDirtyBlocks(self, s, EROFS);
+            return true;
+        }
+        if (didFail) {
+            // Someone else may have started to use the block in the meantime
+            if (pb->flags.isDirty && pb->useCount == 0 && !DiskBlock_IsContentLocked(pb)) {
+                _DiskCache_NoteDataLoss(s, err);
+                _DiskCache_DestroyBlock(self, pb);
+                cnd_broadcast(&self->condition);
+            }
+            return true;
+        }
     }
 }
 
@@ -470,6 +523,10 @@ errno_t DiskCache_SyncBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s,
         if (err == EOK) {
             err = _DiskCache_SyncBlock(self, s, pBlock);
             _DiskCache_PutBlock(self, pBlock);
+
+            if (err != EOK && s->isReadOnly) {
+                _DiskCache_DiscardDirtyBlocks(self, s, EROFS);
+            }
         }
         else if (err == ENOENT) {
             err = EOK;
@@ -551,6 +608,12 @@ errno_t DiskCache_MapBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s, 
 
     // Do not hand out cached data if the disk is gone
     try(_DiskCache_CheckDisk(self, s));
+
+
+    // A write-protected disk can only be read
+    if (mode != kMapBlock_ReadOnly && s->isReadOnly) {
+        throw(EROFS);
+    }
 
 
     // Get and lock the block. Only time we can lock the block content shared is
@@ -670,14 +733,23 @@ errno_t DiskCache_UnmapBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s
         throw(ENODEV);
     }
 
-    if (mode != kWriteBlock_None && (err = _DiskCache_GetDiskError(self, s)) != EOK) {
-        // The disk disappeared while the block was mapped. The modified data has
-        // nowhere to go. The block is freed by the next _DiskCache_CheckDisk()
+    if (mode != kWriteBlock_None) {
+        err = _DiskCache_GetDiskError(self, s);
+        if (err == EOK && s->isReadOnly) {
+            err = EROFS;
+        }
+    }
+    if (err != EOK) {
+        // The disk disappeared or turned out to be write-protected while the
+        // block was mapped. The modified data has nowhere to go. Drop it so that
+        // the next mapping reads the block from disk
         ASSERT_LOCKED_EXCLUSIVE(pBlock);
+        _DiskCache_NoteDataLoss(s, err);
         if (pBlock->flags.isDirty) {
             pBlock->flags.isDirty = 0;
             self->dirtyBlockCount--;
         }
+        DiskBlock_PurgeData(pBlock, self->blockSize);
         mode = kWriteBlock_None;
         pBlock->flags.isReplaced = 0;
     }
@@ -739,6 +811,10 @@ errno_t DiskCache_UnmapBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s
 
     _DiskCache_UnlockContentAndPutBlock(self, pBlock);
 
+    if (mode == kWriteBlock_Sync && err != EOK && s->isReadOnly) {
+        _DiskCache_DiscardDirtyBlocks(self, s, EROFS);
+    }
+
 catch:
     mtx_unlock(&self->interlock);
 
@@ -746,7 +822,7 @@ catch:
 }
 
 // Synchronously writes all dirty disk blocks belonging to the session 's' to
-// disk.
+// disk. Discards them and returns EROFS if the disk is write-protected.
 errno_t DiskCache_Sync(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s)
 {
     decl_try_err();
@@ -757,7 +833,7 @@ errno_t DiskCache_Sync(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s)
     }
     try(_DiskCache_CheckDisk(self, s));
 
-    if (self->dirtyBlockCount > 0) {
+    if (self->dirtyBlockCount > 0 && !s->isReadOnly) {
         bool done = false;
 
         // We push dirty blocks to the disk, starting at the block that has been
@@ -789,6 +865,10 @@ errno_t DiskCache_Sync(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s)
                         // we continue flushing as many blocks as we can
                         err = err1;
                     }
+                    if (s->isReadOnly) {
+                        // No point in trying the other blocks
+                        break;
+                    }
                 }
 
                 if (myLruChainGeneration != self->lruChainGeneration) {
@@ -797,6 +877,11 @@ errno_t DiskCache_Sync(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s)
                 }
             )
         }
+    }
+
+    if (s->isReadOnly) {
+        _DiskCache_DiscardDirtyBlocks(self, s, EROFS);
+        err = EROFS;
     }
 
 catch:

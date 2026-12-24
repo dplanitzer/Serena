@@ -23,7 +23,9 @@ extern errno_t FilesystemManager_RegisterFilesystem(FilesystemManagerRef _Nonnul
 // disconnect from its underlying storage. We then try to destroy it. If this
 // isn't possible because there are still inodes and/or filesystem channels
 // active then we schedule the filesystem for future destruction.
-extern void FilesystemManager_DeregisterFilesystem(FilesystemManagerRef _Nonnull self, FilesystemRef _Nonnull fs);
+// The filesystem is deregistered in any case. Returns EOK if all its data has made
+// it to the storage and the error of the first write whose data was lost otherwise.
+extern errno_t FilesystemManager_DeregisterFilesystem(FilesystemManagerRef _Nonnull self, FilesystemRef _Nonnull fs);
 
 // Returns a strong reference to the filesystem with the given id; NULL if no
 // such filesystem exists.

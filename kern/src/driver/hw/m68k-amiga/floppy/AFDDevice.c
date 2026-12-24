@@ -132,9 +132,15 @@ static void _AFDDevice_doSenseDisk(AFDDeviceRef _Nonnull self)
     self->tbTrackNo = -1;
 
 
-    if ((AFDBus_GetStatus(IODriver_GetProvider(self), self->driveState) & kDriveStatus_DiskChanged) != 0) {
+    const uint8_t curStatus = AFDBus_GetStatus(IODriver_GetProvider(self), self->driveState);
+    if ((curStatus & kDriveStatus_DiskChanged) != 0) {
         AFDDevice_ResetDriveDiskChange(self);
         hasPhysDiskChange = true;
+    }
+    else if (DiskDriver_HasDisk(self)) {
+        // Same disk, but an emulator can change the write protection of a disk
+        // without ejecting it
+        DiskDriver_NoteDiskReadOnly((DiskDriverRef)self, ((curStatus & kDriveStatus_IsReadOnly) == kDriveStatus_IsReadOnly) ? true : false);
     }
 
 
@@ -579,6 +585,7 @@ static errno_t AFDDevice_FinalizeIO(AFDDeviceRef _Nonnull self, errno_t err)
         case EROFS:
             // Write to a write-protected disk. The write protection may have
             // been turned on after the disk was sensed
+            DiskDriver_NoteDiskReadOnly((DiskDriverRef)self, true);
             break;
 
         case ETIMEDOUT:

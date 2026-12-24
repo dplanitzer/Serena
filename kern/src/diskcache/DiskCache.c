@@ -302,14 +302,11 @@ DiskBlockRef _Nullable _DiskCache_FindBlock(DiskCacheRef _Nonnull _Locked self, 
 // EBUSY   the block content is locked and kGetBlock_Exclusive was requested
 // ENOMEM  a new block could not be allocated and the cache holds no blocks
 // EAGAIN  kGetBlock_Speculative and no block is available without waiting
-// other   all blocks that could be reused are dirty and writing them to disk
-//         failed. This is the error of the failed write
 // The caller must balance a successful call with a _DiskCache_PutBlock().
 errno_t _DiskCache_GetBlock(DiskCacheRef _Nonnull _Locked self, const DiskSession* _Nonnull s, blkno_t lba, unsigned int options, DiskBlockRef _Nullable * _Nonnull pOutBlock)
 {
     decl_try_err();
     DiskBlockRef pBlock;
-    errno_t flushErr = EOK;
 
     for (;;) {
         // Look up the block based on (sessionId, lba)
@@ -359,19 +356,11 @@ errno_t _DiskCache_GetBlock(DiskCacheRef _Nonnull _Locked self, const DiskSessio
         // sync: our caller may hold an inode lock that the sync needs before it
         // gets to write any blocks.
         // Note that flushing drops the interlock. So we have to re-check
-        // everything before we may give up or wait.
-        if (flushErr != EOK) {
-            err = flushErr;
-            break;
-        }
-        err = _DiskCache_FlushOldestBlock(self);
-        if (err == EAGAIN) {
+        // everything before we may wait.
+        if (!_DiskCache_FlushOldestBlock(self)) {
             // All blocks are in use. The interlock was not dropped in this case.
             // Retry if the wait fails: the loop re-checks everything
             (void)cnd_wait(&self->condition, &self->interlock);
-        }
-        else {
-            flushErr = err;
         }
         err = EOK;
     }

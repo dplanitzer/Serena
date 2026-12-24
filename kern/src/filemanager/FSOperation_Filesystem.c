@@ -59,7 +59,7 @@ static void discard_disk_fs(FilesystemRef _Nonnull fs)
     // inodes. So the stop can not fail with EBUSY. It fails with ENXIO if the
     // filesystem was never started, which is fine.
     if (Filesystem_Stop(fs, false) != EBUSY) {
-        FilesystemManager_DeregisterFilesystem(gFilesystemManager, fs);
+        (void)FilesystemManager_DeregisterFilesystem(gFilesystemManager, fs);
     }
 }
 

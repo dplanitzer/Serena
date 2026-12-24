@@ -460,8 +460,10 @@ errno_t Filesystem_onStop(FilesystemRef _Nonnull self)
     return EOK;
 }
 
-void Filesystem_Disconnect(FilesystemRef _Nonnull self)
+errno_t Filesystem_Disconnect(FilesystemRef _Nonnull self)
 {
+    decl_try_err();
+
     mtx_lock(&self->inLock);
     switch (self->state) {
         case kFilesystemState_Idle:
@@ -474,7 +476,7 @@ void Filesystem_Disconnect(FilesystemRef _Nonnull self)
             break;
 
         case kFilesystemState_Stopped:
-            Filesystem_OnDisconnect(self);
+            err = Filesystem_OnDisconnect(self);
             break;
 
         default:
@@ -482,13 +484,13 @@ void Filesystem_Disconnect(FilesystemRef _Nonnull self)
             break;
     }
     mtx_unlock(&self->inLock);
+
+    return err;
 }
 
-void Filesystem_onDisconnect(FilesystemRef _Nonnull self)
+errno_t Filesystem_onDisconnect(FilesystemRef _Nonnull self)
 {
-    if (self->container) {
-        FSContainer_Disconnect(self->container);
-    }
+    return (self->container) ? FSContainer_Disconnect(self->container) : EOK;
 }
 
 bool Filesystem_IsOnlyNodeInUse(FilesystemRef _Nonnull self, InodeRef _Nonnull pNode)

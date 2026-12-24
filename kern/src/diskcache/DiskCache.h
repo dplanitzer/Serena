@@ -28,7 +28,9 @@ typedef struct DiskSession {
     queue_t/*<DiskOp>*/     dopsInUse;
     bool                    isOpen;
     bool                    isDiskLost;         // The disk was removed or changed. Never reset
+    bool                    isReadOnly;         // The disk is write-protected. Set when the session is opened or once a write fails with EROFS. Never reset
     bool                    wantsDop;
+    errno_t                 writeErr;           // Error of the first write whose data was lost; EOK if no data was lost
 } DiskSession;
 
 
@@ -55,10 +57,18 @@ extern size_t DiskCache_GetBlockSize(DiskCacheRef _Nonnull self);
 // blocks are discarded, including dirty ones, and all calls that access blocks
 // return ENOMEDIUM or EDISKCHANGE. This is the case even if the same disk is
 // inserted again since we can't tell whether it was modified in the meantime.
+// A session becomes read-only if the disk turns out to be write-protected: dirty
+// blocks are discarded and all calls that want to modify a block return EROFS.
+// Any other write error leaves the block dirty. The write is retried by the next
+// sync and the block is discarded if its space is needed for another block.
 // The disk cache keeps a pointer to 's' until the session is closed. So 's' must
 // not be moved or copied while the session is open.
 extern errno_t DiskCache_OpenSession(DiskCacheRef _Nonnull self, DiskDriverRef _Nonnull disk, const disk_info_t* _Nonnull info, DiskSession* _Nonnull s);
-extern void DiskCache_CloseSession(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s);
+
+// Writes all dirty blocks to disk and closes the session. The session is closed
+// in any case. Returns EOK if all data that was written in this session has made
+// it to the disk; otherwise the error of the first write whose data was lost.
+extern errno_t DiskCache_CloseSession(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s);
 
 extern errno_t DiskCache_PrefetchBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s, blkno_t lba);
 extern errno_t DiskCache_SyncBlock(DiskCacheRef _Nonnull self, DiskSession* _Nonnull s, blkno_t lba);

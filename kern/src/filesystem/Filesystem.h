@@ -220,9 +220,12 @@ open_class_funcs(Filesystem, Object,
     // it will not access/read/write this storage ever again once this method
     // has returned. Instead of accessing the storage the filesystem should
     // return a suitable error such as ENODEV to its clients.
+    // Returns EOK if all data has made it to the storage and the error of the
+    // first write whose data was lost otherwise. The filesystem counts as
+    // disconnected in any case.
     // Override: Optional
     // Default: Syncs the disk cache disconnects the container
-    void (*onDisconnect)(void* _Nonnull self);
+    errno_t (*onDisconnect)(void* _Nonnull self);
 
 
     // Returns the size of a data block for the given node. A filesystem
@@ -419,8 +422,10 @@ extern errno_t Filesystem_Start(FilesystemRef _Nonnull self, const char* _Nonnul
 // EBUSY if an inode is still acquired or a filesystem I/O channel is still open.
 extern errno_t Filesystem_Stop(FilesystemRef _Nonnull self, bool forced);
 
-// Instructs the filesystem to disconnect from the underlying storage.
-extern void Filesystem_Disconnect(FilesystemRef _Nonnull self);
+// Instructs the filesystem to disconnect from the underlying storage. Returns EOK
+// if all data has made it to the storage and the error of the first write whose
+// data was lost otherwise. The filesystem is disconnected in any case.
+extern errno_t Filesystem_Disconnect(FilesystemRef _Nonnull self);
 
 
 // Returns true if 'pNode' is the only inode of the filesystem that is currently
@@ -482,7 +487,7 @@ extern InodeRef _Nonnull _Locked Filesystem_ReacquireNode(FilesystemRef _Nonnull
 extern errno_t Filesystem_RelinquishNode(FilesystemRef _Nonnull self, InodeRef _Nullable pNode);
 
 #define Filesystem_IsReadOnly(__self) \
-((FilesystemRef)__self)->isReadOnly
+((((FilesystemRef)(__self))->isReadOnly || (((FilesystemRef)(__self))->container && FSContainer_IsReadOnly(((FilesystemRef)(__self))->container))) ? true : false)
 
 
 //

@@ -56,6 +56,8 @@ extern errno_t FileHierarchy_AttachFilesystem(FileHierarchyRef _Nonnull self, Fi
 // other attached filesystems or if it still has inodes in use (EBUSY). 'dir'
 // is consumed in any case. 'forced' is ignored for now (forced detach is not
 // supported yet).
+// Returns the error of the first write whose data was lost if not all data of the
+// filesystem has made it to the disk. The filesystem is detached in this case.
 extern errno_t FileHierarchy_DetachFilesystemAt(FileHierarchyRef _Nonnull self, InodeRef _Consuming _Nonnull dir, bool forced);
 
 // Locks/unlocks the rename lock. All operations that may change the parent of a

@@ -105,7 +105,7 @@ catch:
     if (isRegistered) {
         // Fails with ENXIO if the filesystem was never started, which is fine
         (void)Filesystem_Stop(fs, false);
-        FilesystemManager_DeregisterFilesystem(gFilesystemManager, fs);
+        (void)FilesystemManager_DeregisterFilesystem(gFilesystemManager, fs);
     }
     else {
         Object_Release(fs);

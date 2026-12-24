@@ -28,8 +28,9 @@ errno_t FSContainer_Create(Class* _Nonnull pClass, blkcnt_t blockCount, size_t b
     return err;
 }
 
-void FSContainer_disconnect(FSContainerRef _Nonnull self)
+errno_t FSContainer_disconnect(FSContainerRef _Nonnull self)
 {
+    return EOK;
 }
 
 
