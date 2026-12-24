@@ -12,7 +12,7 @@
 #include <serena/fd.h>
 
 
-struct con* _Nullable con_create(int term_fd)
+struct con* _Nullable con_create(int term_fd, const char* _Nonnull emu_name)
 {
     struct con* cp = calloc(1, sizeof(struct con));
 
@@ -26,7 +26,7 @@ struct con* _Nullable con_create(int term_fd)
 
     // Initialize the video subsystem and reset the console to the default
     // configuration
-    if (con_init_video(cp) != 0 || con_reset(cp) != 0 || con_set_emu(cp, "vt100") != 0) {
+    if (con_init_video(cp) != 0 || con_reset(cp) != 0 || con_set_emu(cp, emu_name) != 0) {
         con_destroy(cp);
         return NULL;
     }

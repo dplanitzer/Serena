@@ -35,6 +35,10 @@
 // Controller end of the terminal
 #define TERM_FD             FD_STDIN
 
+// Terminal emulator that we start in. This should match the TERM environment
+// variable that login sets up.
+#define EMU_NAME            "vt05"
+
 #define CURSOR_BLINK_MS     500
 
 // Small on purpose: a Ctrl-C discards the output that is still in the terminal but
@@ -135,7 +139,7 @@ int main(int argc, char *argv[])
 
     // Take over the display. It is ours while we have the front buffer mapped. The
     // kernel frees our graphics resources when we terminate, no matter how
-    g_con = con_create(TERM_FD);
+    g_con = con_create(TERM_FD, EMU_NAME);
     if (g_con == NULL) {
         fail("unable to initialize the display");
     }

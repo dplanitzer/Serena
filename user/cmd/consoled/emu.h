@@ -41,6 +41,8 @@ struct emu_ops {
     // would print upcoming printable ASCII characters and execute upcoming
     // LF, CR and HT characters with con_linefeed(), a move to column 0 and
     // con_tab(). The console combines upcoming scrolls only if this is the case.
+    // HT may work differently if auto-wrap is off, since the column doesn't matter
+    // then.
     bool                    (*is_plain_text)(const struct emu* _Nonnull ep);
 };
 
@@ -53,6 +55,7 @@ struct emu {
 };
 
 
+extern const struct emu_ops emu_vt05_ops;
 extern const struct emu_ops emu_vt52_ops;
 extern const struct emu_ops emu_vt52_atari_ops;
 extern const struct emu_ops emu_vt100_ops;

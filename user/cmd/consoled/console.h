@@ -13,6 +13,7 @@
 
 
 // The console implements support for the following standards:
+// DEC VT05                                         <https://vt100.net/docs/vt05-rm/contents.html>
 // DEC VT52                                         <https://vt100.net/dec/ek-vt5x-op-001.pdf>
 // DEC VT52 Atari Extensions                        <https://en.wikipedia.org/wiki/VT52#GEMDOS/TOS_extensions>
 // DEC VT100                                        <https://vt100.net/docs/vt100-ug/contents.html>
@@ -22,9 +23,11 @@ struct con;
 
 
 // Creates a new console that draws on the main display. Terminal reports are
-// written to 'term_fd'. The display must not be in use by someone else. Returns
-// NULL with errno set on failure.
-extern struct con* _Nullable con_create(int term_fd);
+// written to 'term_fd'. The console starts with the terminal emulator 'emu_name':
+// "vt05", "vt52", "vt52-atari" or "vt100". The display must not be in use by
+// someone else. Returns NULL with errno set on failure; EINVAL means that the
+// emulator doesn't exist.
+extern struct con* _Nullable con_create(int term_fd, const char* _Nonnull emu_name);
 extern void con_destroy(struct con* _Nullable cp);
 
 extern void con_get_bounds(struct con* _Nonnull cp, tty_bounds_t* _Nonnull scr);

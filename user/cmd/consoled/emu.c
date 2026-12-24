@@ -9,6 +9,7 @@
 
 
 static const struct emu_ops* const g_emu_table[] = {
+    &emu_vt05_ops,
     &emu_vt52_ops,
     &emu_vt52_atari_ops,
     &emu_vt100_ops,
