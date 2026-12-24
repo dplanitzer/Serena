@@ -3,7 +3,7 @@
 // Copyright (c) 2021 Dietmar Planitzer
 //
 
-#include "TabStops.h"
+#include "tabs.h"
 #include <assert.h>
 #include <errno.h>
 #include <stdlib.h>
@@ -11,140 +11,140 @@
 #include <ext/math.h>
 
 
-// Creates a tab stops object with 'nStops' (initial) tab stops assuming a tab with
-// of 'tabWidth' characters.
-int TabStops_Init(TabStops* _Nonnull self, int nStops, int tabWidth)
+// Creates a tab stops object with 'nstops' (initial) tab stops assuming a tab with
+// of 'tab_width' characters.
+int tabs_init(struct tabs* _Nonnull tp, int nstops, int tab_width)
 {
-    assert(nStops >= 0 && tabWidth >= 0 && (nStops == 0 || (nStops - 1) <= INT16_MAX / __max(tabWidth, 1)));
+    assert(nstops >= 0 && tab_width >= 0 && (nstops == 0 || (nstops - 1) <= INT16_MAX / __max(tab_width, 1)));
 
-    self->stops = malloc(sizeof(int16_t) * __max(nStops, 1));
-    if (self->stops == NULL) {
+    tp->stops = malloc(sizeof(int16_t) * __max(nstops, 1));
+    if (tp->stops == NULL) {
         return -1;
     }
-    self->capacity = nStops;
-    self->count = nStops;
+    tp->capacity = nstops;
+    tp->count = nstops;
 
-    for (int i = 0; i < nStops; i++) {
-        self->stops[i] = i * tabWidth;
+    for (int i = 0; i < nstops; i++) {
+        tp->stops[i] = i * tab_width;
     }
     return 0;
 }
 
-void TabStops_Deinit(TabStops* _Nonnull self)
+void tabs_deinit(struct tabs* _Nonnull tp)
 {
-    free(self->stops);
-    self->stops = NULL;
-    self->count = 0;
-    self->capacity = 0;
+    free(tp->stops);
+    tp->stops = NULL;
+    tp->count = 0;
+    tp->capacity = 0;
 }
 
-// Inserts a new tab stop at the absolute X location 'xLoc'. Does nothing if a
+// Inserts a new tab stop at the absolute X location 'x'. Does nothing if a
 // tab stop already exists at this location.
-int TabStops_InsertStop(TabStops* _Nonnull self, int xLoc)
+int tabs_insert(struct tabs* _Nonnull tp, int x)
 {
-    if (xLoc < 0 || xLoc > INT16_MAX) {
+    if (x < 0 || x > INT16_MAX) {
         errno = EINVAL;
         return -1;
     }
 
     // Find the insertion position. A stop past the last one is appended
-    int idx = self->count;
-    for (int i = 0; i < self->count; i++) {
-        if (self->stops[i] >= xLoc) {
+    int idx = tp->count;
+    for (int i = 0; i < tp->count; i++) {
+        if (tp->stops[i] >= x) {
             idx = i;
             break;
         }
     }
 
-    if (idx < self->count && self->stops[idx] == xLoc) {
+    if (idx < tp->count && tp->stops[idx] == x) {
         return 0;
     }
 
 
     // Insert the new tab stop
-    if (self->count == self->capacity) {
-        const int newCapacity = (self->capacity > 0) ? self->capacity * 2 : 8;
-        int16_t* pNewStops;
+    if (tp->count == tp->capacity) {
+        const int new_capacity = (tp->capacity > 0) ? tp->capacity * 2 : 8;
+        int16_t* new_stops;
 
-        pNewStops = realloc(self->stops, sizeof(int16_t) * newCapacity);
-        if (pNewStops == NULL) {
+        new_stops = realloc(tp->stops, sizeof(int16_t) * new_capacity);
+        if (new_stops == NULL) {
             return -1;
         }
-        self->stops = pNewStops;
-        self->capacity = newCapacity;
+        tp->stops = new_stops;
+        tp->capacity = new_capacity;
     }
 
-    if (idx < self->count) {
-        memmove(&self->stops[idx + 1], &self->stops[idx], (self->count - idx) * sizeof(int16_t));
+    if (idx < tp->count) {
+        memmove(&tp->stops[idx + 1], &tp->stops[idx], (tp->count - idx) * sizeof(int16_t));
     }
-    self->stops[idx] = xLoc;
-    self->count++;
+    tp->stops[idx] = x;
+    tp->count++;
 
     return 0;
 }
 
 // Removes the tab stop at the given position. Does nothing if the position is
 // not associated with a tab stop.
-void TabStops_RemoveStop(TabStops* _Nonnull self, int xLoc)
+void tabs_remove(struct tabs* _Nonnull tp, int x)
 {
     int idx = -1;
 
-    for (int i = 0; i < self->count; i++) {
-        if (self->stops[i] == xLoc) {
+    for (int i = 0; i < tp->count; i++) {
+        if (tp->stops[i] == x) {
             idx = i;
             break;
         }
     }
 
     if (idx >= 0) {
-        memmove(&self->stops[idx], &self->stops[idx + 1], (self->count - 1 - idx) * sizeof(int16_t));
-        self->count--;
+        memmove(&tp->stops[idx], &tp->stops[idx + 1], (tp->count - 1 - idx) * sizeof(int16_t));
+        tp->count--;
     }
 }
 
 // Removes all tab stops.
-void TabStops_RemoveAllStops(TabStops* _Nonnull self)
+void tabs_remove_all(struct tabs* _Nonnull tp)
 {
-    self->count = 0;
+    tp->count = 0;
 }
 
-// Returns the tab stop following the position 'xLoc'. 'nWidth' - 1 is returned
+// Returns the tab stop following the position 'x'. 'width' - 1 is returned
 // if no more tab stop is available.
-int TabStops_GetNextStop(TabStops* self, int xLoc, int xWidth)
+int tabs_next(struct tabs* tp, int x, int width)
 {
-    for (int i = 0; i < self->count; i++) {
-        if (self->stops[i] > xLoc) {
-            return self->stops[i];
+    for (int i = 0; i < tp->count; i++) {
+        if (tp->stops[i] > x) {
+            return tp->stops[i];
         }
     }
 
-    return __max(xWidth - 1, 0);
+    return __max(width - 1, 0);
 }
 
-// Returns the nth tab stop following the position 'xLoc'. 'nWidth' - 1 is
+// Returns the nth tab stop following the position 'x'. 'width' - 1 is
 // returned if no more tab stop is available.
-int TabStops_GetNextNthStop(TabStops* self, int xLoc, int nth, int xWidth)
+int tabs_next_nth(struct tabs* tp, int x, int nth, int width)
 {
-    for (int i = 0; i < self->count; i++) {
-        if (self->stops[i] > xLoc) {
+    for (int i = 0; i < tp->count; i++) {
+        if (tp->stops[i] > x) {
             const int idx = i + (nth - 1);
 
-            return (idx < self->count) ? self->stops[idx] : __max(xWidth - 1, 0);
+            return (idx < tp->count) ? tp->stops[idx] : __max(width - 1, 0);
         }
     }
 
-    return __max(xWidth - 1, 0);
+    return __max(width - 1, 0);
 }
 
 // Returns the 'nth' previous tab stop. 0 is returned if no more tab stops are
 // available.
-int TabStops_GetPreviousNthStop(TabStops* self, int xLoc, int nth)
+int tabs_prev_nth(struct tabs* tp, int x, int nth)
 {
-    for (int i = self->count - 1; i >= 0; i--) {
-        if (self->stops[i] < xLoc) {
+    for (int i = tp->count - 1; i >= 0; i--) {
+        if (tp->stops[i] < x) {
             const int idx = i - (__max(nth, 1) - 1);
 
-            return (idx >= 0) ? self->stops[idx] : 0;
+            return (idx >= 0) ? tp->stops[idx] : 0;
         }
     }
 

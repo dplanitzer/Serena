@@ -3,8 +3,8 @@
 // Copyright (c) 2023 Dietmar Planitzer
 //
 
-#ifndef KeyMap_h
-#define KeyMap_h
+#ifndef keymap_h
+#define keymap_h
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -41,8 +41,8 @@
 
 
 // A positive byte offset to the desired data. The offset is relative to the
-// first byte of the KeyMap data structure.
-typedef uint16_t  KeyMapOffset;
+// first byte of the keymap data structure.
+typedef uint16_t    keymap_offset_t;
 
 
 // 'traps' points to an array of 4 bytes per key:
@@ -66,35 +66,35 @@ typedef uint16_t  KeyMapOffset;
 
 // XXX Consider adding TYPE_3 variant that stores a string up to 4 bytes in 32bits inline
 
-typedef struct KeyMapRange {
+struct keymap_range {
     uint16_t        type;
     hid_key_t      lower;
     hid_key_t      upper;
-    KeyMapOffset    traps;
-} KeyMapRange;
+    keymap_offset_t traps;
+};
 
 
 // Big endian
 #define KEY_MAP_TYPE_0  0
 
-typedef struct KeyMap {
+struct keymap {
     uint16_t        type;
     uint16_t        size;   // Overall size of key map in bytes
-    uint16_t        rangeCount;
-    KeyMapOffset    rangeOffset[1];
-} KeyMap;
+    uint16_t        range_count;
+    keymap_offset_t range_offset[1];
+};
 
 
-// Longest possible byte sequence that a key can produce and that KeyMap_Map()
+// Longest possible byte sequence that a key can produce and that keymap_map()
 // will return.
 // The max length is chosen such that a single key stroke can be mapped to
 // 4 UTF-32 characters.
-#define kKeyMap_MaxByteSequenceLength   16
+#define KEYMAP_MAX_SEQ_LENGTH   16
 
 
 // Returns true if the given key map is valid and false otherwise.
-// XXX Should check that all offsets are inside the pMap->size range.
-extern bool KeyMap_IsValid(const KeyMap* _Nonnull pMap);
+// XXX Should check that all offsets are inside the map->size range.
+extern bool keymap_is_valid(const struct keymap* _Nonnull map);
 
 // Maps the given up/down key event to a sequence of bytes. Usually that
 // sequence is only a single byte long. However it may be multiple bytes
@@ -102,6 +102,6 @@ extern bool KeyMap_IsValid(const KeyMap* _Nonnull pMap);
 // returned. If that length is zero then the key press or release should be
 // ignored. Note that this function returns a sequence of bytes and not a
 // C string. Consequently the sequence is not nul-terminated.
-extern ssize_t KeyMap_Map(const KeyMap* _Nonnull pMap, const hid_evt_key_t* _Nonnull pEvent, void* _Nonnull pBuffer, ssize_t maxOutBytes);
+extern ssize_t keymap_map(const struct keymap* _Nonnull map, const hid_evt_key_t* _Nonnull event, void* _Nonnull buf, ssize_t max_bytes);
 
-#endif /* KeyMap_h */
+#endif /* keymap_h */

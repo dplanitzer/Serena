@@ -3,7 +3,7 @@
 // Copyright (c) 2025 Dietmar Planitzer
 //
 
-#include "Font.h"
+#include "font.h"
 
 #define _O(x) ((x) << 3)
 extern const char glyphs_8x8_latin_boxes[384][8];
@@ -15,12 +15,12 @@ extern const char glyphs_8x8_latin_boxes[384][8];
 #define GLYPH_INDEX_BLOCKS      320     /* U+2580 - U+259F */
 #define GLYPH_INDEX_REPLACEMENT 31      /* U+003F '?' */
 
-const char* _Nonnull Font_GetGlyph(const Font* _Nonnull self, uint32_t ch)
+const char* _Nonnull font_glyph(const struct font* _Nonnull fp, uint32_t ch)
 {
     int idx;
 
     if (ch < 0x80) {
-        return self->glyphs + self->encoding[ch];
+        return fp->glyphs + fp->encoding[ch];
     }
     else if (ch >= 0xa0 && ch <= 0xff) {
         idx = GLYPH_INDEX_LATIN1 + (ch - 0xa0);
@@ -35,14 +35,14 @@ const char* _Nonnull Font_GetGlyph(const Font* _Nonnull self, uint32_t ch)
         idx = GLYPH_INDEX_REPLACEMENT;
     }
 
-    return self->glyphs + _O(idx);
+    return fp->glyphs + _O(idx);
 }
 
 //
 // Based on: <https://www.vt100.net/docs/vt102-ug/chapter5.html#S5.5.2.16>
 //
 
-const Font kFont_VT100_US = {
+const struct font font_vt100_us = {
     (const char*)glyphs_8x8_latin_boxes,
     8, 8,
     {
@@ -178,7 +178,7 @@ const Font kFont_VT100_US = {
 };
 
 
-const Font kFont_VT100_UK = {
+const struct font font_vt100_uk = {
     (const char*)glyphs_8x8_latin_boxes,
     8, 8, 
     {
@@ -315,7 +315,7 @@ const Font kFont_VT100_UK = {
 
 //XXX
 // Align this better with <https://teratermproject.github.io/manual/5/en/about/emulations_dec_special.html>
-const Font kFont_VT100_LDCS = {
+const struct font font_vt100_ldcs = {
     (const char*)glyphs_8x8_latin_boxes,
     8, 8,
     {

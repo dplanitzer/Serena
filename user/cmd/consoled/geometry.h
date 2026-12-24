@@ -3,21 +3,21 @@
 // Copyright (c) 2021 Dietmar Planitzer
 //
 
-#ifndef Geometry_h
-#define Geometry_h
+#ifndef geometry_h
+#define geometry_h
 
 #include <stdbool.h>
 
 
-typedef struct Point {
+typedef struct point {
     int x, y;
-} Point;
+} point_t;
 
 
-#define Point_Make(__x, __y) \
-    ((Point) {(__x), (__y)})
+#define point_make(__x, __y) \
+    ((point_t) {(__x), (__y)})
 
-#define Point_Equals(__a, __b) \
+#define point_equals(__a, __b) \
     (((__a).x == (__b).x && (__a).y == (__b).y) ? true : false)
 
 
@@ -25,37 +25,37 @@ typedef struct Point {
 
 
 // Left and top are inclusive; right and bottom are exclusive
-typedef struct Rect {
+typedef struct rect {
     int left, top;
     int right, bottom;
-} Rect;
+} rect_t;
 
 
-#define Rect_Make(__left, __top, __right, __bottom) \
-    ((Rect) {(__left), (__top), (__right), (__bottom)})
+#define rect_make(__left, __top, __right, __bottom) \
+    ((rect_t) {(__left), (__top), (__right), (__bottom)})
 
-#define Rect_IsEmpty(__r) \
+#define rect_is_empty(__r) \
     ((((__r).right <= (__r).left) || ((__r).bottom <= (__r).top)) ? true : false)
 
-#define Rect_Equals(__a, __b) \
+#define rect_equals(__a, __b) \
     (((__a).left == (__b).left && (__a).top == (__b).top && (__a).right == (__b).right && (__a).bottom == (__b).bottom) ? true : false)
 
 
 // Note that the returned width is limited to INT_MAX
-#define Rect_GetWidth(__r) \
+#define rect_width(__r) \
     ((__r).right - (__r).left)
 
 // Note that the returned height is limited to INT_MAX
-#define Rect_GetHeight(__r) \
+#define rect_height(__r) \
     ((__r).bottom - (__r).top)
 
-extern Rect Rect_Union(Rect a, Rect b);
-extern Rect Rect_Intersection(Rect a, Rect b);
-extern bool Rect_IntersectsRect(Rect a, Rect b);
+extern rect_t rect_union(rect_t a, rect_t b);
+extern rect_t rect_intersection(rect_t a, rect_t b);
+extern bool rect_intersects(rect_t a, rect_t b);
 
-#define Rect_Contains(__r, __x, __y) \
+#define rect_contains(__r, __x, __y) \
     (((__x) >= (__r).left && (__x) < (__r).right && (__y) >= (__r).top && (__y) < (__r).bottom) ? true : false)
 
-extern Point Point_ClampedToRect(Point p, Rect r);
+extern point_t point_clamp(point_t p, rect_t r);
 
-#endif /* Geometry_h */
+#endif /* geometry_h */

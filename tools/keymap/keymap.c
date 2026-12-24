@@ -31,7 +31,7 @@ typedef struct SourceLocation {
     int column;
 } SourceLocation;
 
-// Longest possible byte sequence that a key can produce and that KeyMap_Map()
+// Longest possible byte sequence that a key can produce and that keymap_map()
 // will return.
 // The max length is chosen such that a single key stroke can be mapped to
 // 4 UTF-32 characters.

@@ -3,27 +3,27 @@
 // Copyright (c) 2023 Dietmar Planitzer
 //
 
-#include "KeyMap.h"
+#include "keymap.h"
 #include <string.h>
 
 
 // Returns true if the given key map is valid and false otherwise.
-// XXX Should check that all offsets are inside the pMap->size range.
-bool KeyMap_IsValid(const KeyMap* _Nonnull pMap)
+// XXX Should check that all offsets are inside the map->size range.
+bool keymap_is_valid(const struct keymap* _Nonnull map)
 {
-    const uint8_t* pMapBase = (const uint8_t*) pMap;
+    const uint8_t* map_base = (const uint8_t*) map;
 
-    for (uint16_t r = 0; r < pMap->rangeCount; r++) {
-        const KeyMapRange* pCurRange = (const KeyMapRange*)(pMapBase + pMap->rangeOffset[r]);
-        const uint16_t keyCodeCount = pCurRange->upper - pCurRange->lower;
+    for (uint16_t r = 0; r < map->range_count; r++) {
+        const struct keymap_range* range = (const struct keymap_range*)(map_base + map->range_offset[r]);
+        const uint16_t key_count = range->upper - range->lower;
 
-        switch (pCurRange->type) {
+        switch (range->type) {
             case KEY_MAP_RANGE_TYPE_3: {
-                const uint16_t* pCurTraps = (const uint16_t*)(pMapBase + pCurRange->traps);
+                const uint16_t* traps = (const uint16_t*)(map_base + range->traps);
 
-                for (uint16_t k = 0; k <= keyCodeCount; k++) {
-                    // XXX This should really only check at most kKeyMap_MaxByteSequenceLength+1 bytes
-                    if (strlen((const char*)(pMapBase + pCurTraps[k])) > kKeyMap_MaxByteSequenceLength) {
+                for (uint16_t k = 0; k <= key_count; k++) {
+                    // XXX This should really only check at most KEYMAP_MAX_SEQ_LENGTH+1 bytes
+                    if (strlen((const char*)(map_base + traps[k])) > KEYMAP_MAX_SEQ_LENGTH) {
                         return false;
                     }
                 }
@@ -38,47 +38,47 @@ bool KeyMap_IsValid(const KeyMap* _Nonnull pMap)
 
 
 
-static ssize_t KeyMapRange_Type0_Map(const KeyMapRange* _Nonnull pRange, const uint8_t* _Nonnull pMapBase, const hid_evt_key_t* _Nonnull pEvent, char* _Nonnull pOutChars)
+static ssize_t keymap_range_map_type0(const struct keymap_range* _Nonnull range, const uint8_t* _Nonnull map_base, const hid_evt_key_t* _Nonnull event, char* _Nonnull out_chars)
 {
-    uint32_t evtFlags = pEvent->flags;
+    uint32_t evt_flags = event->flags;
 
-    if ((evtFlags & HID_MODIFIER_CAPS_LOCK) && (pEvent->keyCode >= KEY_A && pEvent->keyCode <= KEY_Z)) {
+    if ((evt_flags & HID_MODIFIER_CAPS_LOCK) && (event->keyCode >= KEY_A && event->keyCode <= KEY_Z)) {
         // Treat as shift for caps-able USB key code, except if the shift key is pressed at the same time
-        if (!(evtFlags & HID_MODIFIER_SHIFT)) {
-            evtFlags |= HID_MODIFIER_SHIFT;
+        if (!(evt_flags & HID_MODIFIER_SHIFT)) {
+            evt_flags |= HID_MODIFIER_SHIFT;
         } else {
-            evtFlags &= ~HID_MODIFIER_SHIFT;
+            evt_flags &= ~HID_MODIFIER_SHIFT;
         }
     }
 
-    const uint32_t* pTraps = (const uint32_t*)(pMapBase + pRange->traps);
-    const char* trap = (const char*) &pTraps[pEvent->keyCode - pRange->lower];
-    const unsigned int modifierIdx = evtFlags & (HID_MODIFIER_SHIFT|HID_MODIFIER_OPTION);
-    char ch = trap[modifierIdx];
+    const uint32_t* traps = (const uint32_t*)(map_base + range->traps);
+    const char* trap = (const char*) &traps[event->keyCode - range->lower];
+    const unsigned int modifier_idx = evt_flags & (HID_MODIFIER_SHIFT|HID_MODIFIER_OPTION);
+    char ch = trap[modifier_idx];
 
     if (ch == '\0') {
         ch = trap[0];
     }
-    if (evtFlags & HID_MODIFIER_CONTROL) {
+    if (evt_flags & HID_MODIFIER_CONTROL) {
         ch &= 0x1f;     // drop bits 7, 6 and 5
     }
 
-    *pOutChars = ch;
+    *out_chars = ch;
 
     return 1;
 }
 
 // Maps a USB key code to a nul-terminated UTF8 string. Ignores modifier keys.
-static ssize_t KeyMapRange_Type3_Map(const KeyMapRange* _Nonnull pRange, const uint8_t* _Nonnull pMapBase, const hid_evt_key_t* _Nonnull pEvent, char* _Nonnull pOutChars, ssize_t maxOutChars)
+static ssize_t keymap_range_map_type3(const struct keymap_range* _Nonnull range, const uint8_t* _Nonnull map_base, const hid_evt_key_t* _Nonnull event, char* _Nonnull out_chars, ssize_t max_chars)
 {
-    const uint16_t* pTrapOffsets = (const uint16_t*)(pMapBase + pRange->traps);
-    const int adjustedUsbKeyCode = pEvent->keyCode - pRange->lower;
-    const uint16_t targetTrapOffset = pTrapOffsets[adjustedUsbKeyCode];
-    const char* pTrapString = (const char*)(pMapBase + targetTrapOffset);
+    const uint16_t* trap_offsets = (const uint16_t*)(map_base + range->traps);
+    const int key_idx = event->keyCode - range->lower;
+    const uint16_t trap_offset = trap_offsets[key_idx];
+    const char* trap_string = (const char*)(map_base + trap_offset);
     ssize_t i = 0;
     
-    while (*pTrapString != '\0' && i < maxOutChars) {
-        *pOutChars++ = *pTrapString++;
+    while (*trap_string != '\0' && i < max_chars) {
+        *out_chars++ = *trap_string++;
         i++;
     }
 
@@ -92,22 +92,22 @@ static ssize_t KeyMapRange_Type3_Map(const KeyMapRange* _Nonnull pRange, const u
 // returned. If that length is zero then the key press or release should be
 // ignored. Note that this function returns a sequence of bytes and not a
 // C string. Consequently the sequence is not nul-terminated.
-ssize_t KeyMap_Map(const KeyMap* _Nonnull pMap, const hid_evt_key_t* _Nonnull pEvent, void* _Nonnull pBuffer, ssize_t maxOutBytes)
+ssize_t keymap_map(const struct keymap* _Nonnull map, const hid_evt_key_t* _Nonnull event, void* _Nonnull buf, ssize_t max_bytes)
 {
-    if (maxOutBytes > 0) {
-        const uint8_t* pMapBase = (const uint8_t*)pMap;
-        const hid_key_t usbKeyCode = pEvent->keyCode;
+    if (max_bytes > 0) {
+        const uint8_t* map_base = (const uint8_t*)map;
+        const hid_key_t key_code = event->keyCode;
 
-        for (int i = 0; i < pMap->rangeCount; i++) {
-            const KeyMapRange* pCurRange = (const KeyMapRange*)(pMapBase + pMap->rangeOffset[i]);
+        for (int i = 0; i < map->range_count; i++) {
+            const struct keymap_range* range = (const struct keymap_range*)(map_base + map->range_offset[i]);
 
-            if (usbKeyCode >= pCurRange->lower && usbKeyCode <= pCurRange->upper) {
-                switch (pCurRange->type) {
+            if (key_code >= range->lower && key_code <= range->upper) {
+                switch (range->type) {
                     case KEY_MAP_RANGE_TYPE_0:
-                        return KeyMapRange_Type0_Map(pCurRange, pMapBase, pEvent, pBuffer);
+                        return keymap_range_map_type0(range, map_base, event, buf);
 
                     case KEY_MAP_RANGE_TYPE_3:
-                        return KeyMapRange_Type3_Map(pCurRange, pMapBase, pEvent, pBuffer, maxOutBytes);
+                        return keymap_range_map_type3(range, map_base, event, buf, max_bytes);
 
                     default:
                         return 0;

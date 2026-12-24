@@ -3,13 +3,13 @@
 // Copyright (c) 2021 Dietmar Planitzer
 //
 
-#include "Geometry.h"
+#include "geometry.h"
 #include <ext/math.h>
 
 
-Rect Rect_Union(Rect a, Rect b)
+rect_t rect_union(rect_t a, rect_t b)
 {
-    Rect r;
+    rect_t r;
 
     r.left = __min(a.left, b.left);
     r.top = __min(a.top, b.top);
@@ -18,9 +18,9 @@ Rect Rect_Union(Rect a, Rect b)
     return r;
 }
 
-Rect Rect_Intersection(Rect a, Rect b)
+rect_t rect_intersection(rect_t a, rect_t b)
 {
-    Rect r;
+    rect_t r;
 
     r.left = __max(a.left, b.left);
     r.top = __max(a.top, b.top);
@@ -29,7 +29,7 @@ Rect Rect_Intersection(Rect a, Rect b)
     return r;
 }
 
-bool Rect_IntersectsRect(Rect a, Rect b)
+bool rect_intersects(rect_t a, rect_t b)
 {
     const int x0 = __max(a.left, b.left);
     const int y0 = __max(a.top, b.top);
@@ -39,9 +39,9 @@ bool Rect_IntersectsRect(Rect a, Rect b)
     return (x1 - x0) > 0 && (y1 - y0) > 0;
 }
 
-Point Point_ClampedToRect(Point p, Rect r)
+point_t point_clamp(point_t p, rect_t r)
 {
-    Point rp;
+    point_t rp;
     
     rp.x = __min(__max(p.x, r.left), r.right);
     rp.y = __min(__max(p.y, r.top), r.bottom);    

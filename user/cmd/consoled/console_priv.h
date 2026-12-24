@@ -3,16 +3,16 @@
 // Copyright (c) 2021 Dietmar Planitzer
 //
 
-#ifndef ConsolePriv_h
-#define ConsolePriv_h
+#ifndef console_priv_h
+#define console_priv_h
 
 #include <stdint.h>
 #include <ext/__utf8.h>
 #include <gd/gd.h>
-#include "Console.h"
-#include "Font.h"
-#include "Geometry.h"
-#include "TabStops.h"
+#include "console.h"
+#include "font.h"
+#include "geometry.h"
+#include "tabs.h"
 #include "vtparser.h"
 
 
@@ -29,36 +29,36 @@
 //
 
 
-typedef enum ColorType {
-    kColorType_RGB32,
-    kColorType_Index
-} ColorType;
+typedef enum color_type {
+    COLOR_TYPE_RGB32,
+    COLOR_TYPE_INDEX
+} color_type_t;
 
 
 // A color type
-typedef struct Color {
-    ColorType   tag;
+typedef struct color {
+    color_type_t    tag;
     union {
         gd_rgb32_t  rgb32;
         int         index;
     }           u;
-} Color;
+} color_t;
 
 
-#define Color_MakeRGB32(__r, __g, __b) \
-    ((Color) {kColorType_RGB, .rgb = GD_RGB32_MAKE(__r, __g, __b)})
+#define color_make_rgb32(__r, __g, __b) \
+    ((color_t) {COLOR_TYPE_RGB32, { .rgb32 = GD_RGB32_MAKE(__r, __g, __b)}})
 
 
-#define Color_MakeIndex(__idx) \
-    ((Color) {kColorType_Index, { .index = __idx}})
+#define color_make_index(__idx) \
+    ((color_t) {COLOR_TYPE_INDEX, { .index = __idx}})
 
 
-typedef enum CompatibilityMode {
-    kCompatibilityMode_VT52 = 0,
-    kCompatibilityMode_VT52_AtariExtensions,
-    kCompatibilityMode_VT100
-} CompatibilityMode;
-#define kCompatibilityMode_ANSI kCompatibilityMode_VT100
+typedef enum compat_mode {
+    COMPAT_VT52 = 0,
+    COMPAT_VT52_ATARI,
+    COMPAT_VT100
+} compat_mode_t;
+#define COMPAT_ANSI COMPAT_VT100
 
 
 // Unimplemented functionality:
@@ -100,51 +100,51 @@ typedef enum CompatibilityMode {
 //      - (ESC ]) print screen
 
 
-typedef enum CursorMovement {
-    kCursorMovement_Clamp = 0,      // Insertion point movement is restricted to the screen area. No scrolling our auto-wrap is done.
-    kCursorMovement_AutoWrap,       // Move the insertion point to the beginning of the next line if it moves past the right margin and scroll the screen content up a line if it moves past the bottom margin
-    kCursorMovement_AutoScroll      // Horizontal insertion pointer is clamped and vertical movement will scroll the screen up/down if the insertion pointer moves past the bottom/top edge of the screen
-} CursorMovement;
+typedef enum move_mode {
+    MOVE_CLAMP = 0,     // Insertion point movement is restricted to the screen area. No scrolling our auto-wrap is done.
+    MOVE_AUTO_WRAP,     // Move the insertion point to the beginning of the next line if it moves past the right margin and scroll the screen content up a line if it moves past the bottom margin
+    MOVE_AUTO_SCROLL    // Horizontal insertion pointer is clamped and vertical movement will scroll the screen up/down if the insertion pointer moves past the bottom/top edge of the screen
+} move_mode_t;
 
 
 // The values are chosen based on the ANSI EL command
-typedef enum ClearLineMode {
-    kClearLineMode_ToEnd = 0,           // Clear from the cursor position to the end of the line
-    kClearLineMode_ToBeginning = 1,     // Clear from the cursor position to the beginning of the line
-    kClearLineMode_Whole = 2,           // Clear the whole line
-} ClearLineMode;
+typedef enum clear_line {
+    CLEAR_LINE_TO_END = 0,          // Clear from the cursor position to the end of the line
+    CLEAR_LINE_TO_BEGINNING = 1,    // Clear from the cursor position to the beginning of the line
+    CLEAR_LINE_ALL = 2,             // Clear the whole line
+} clear_line_t;
 
 
 // The values are chosen based on the ANSI ED command
-typedef enum ClearScreenMode {
-    kClearScreenMode_ToEnd = 0,             // Clear from the cursor position to the end of the screen
-    kClearScreenMode_ToBeginning = 1,       // Clear from the cursor position to the beginning of the screen
-    kClearScreenMode_Whole = 2,             // Clear the whole screen
-    kClearScreenMode_WholeAndScrollback = 3 // Clear the whole screen and the scrollback buffer
-} ClearScreenMode;
+typedef enum clear_screen {
+    CLEAR_SCREEN_TO_END = 0,            // Clear from the cursor position to the end of the screen
+    CLEAR_SCREEN_TO_BEGINNING = 1,      // Clear from the cursor position to the beginning of the screen
+    CLEAR_SCREEN_ALL = 2,               // Clear the whole screen
+    CLEAR_SCREEN_ALL_AND_SCROLLBACK = 3 // Clear the whole screen and the scrollback buffer
+} clear_screen_t;
 
 
 // Gx character sets
-enum CharacterSet {
-    kCharacterSet_G0 = 0,
-    kCharacterSet_G1 = 1,
-    kCharacterSet_G2 = 2,
-    kCharacterSet_G3 = 3,
-    kCharacterSet_Count = 4
+enum charset {
+    CHARSET_G0 = 0,
+    CHARSET_G1 = 1,
+    CHARSET_G2 = 2,
+    CHARSET_G3 = 3,
+    CHARSET_COUNT = 4
 };
 
 
 // Character attributes/rendition state
-typedef struct CharacterRendition {
-    unsigned int    isBold:1;
-    unsigned int    isDimmed:1;
-    unsigned int    isItalic:1;
-    unsigned int    isUnderlined:1;
-    unsigned int    isBlink:1;
-    unsigned int    isReverse:1;
-    unsigned int    isHidden:1;
-    unsigned int    isStrikethrough:1;
-} CharacterRendition;
+typedef struct rendition {
+    unsigned int    is_bold:1;
+    unsigned int    is_dimmed:1;
+    unsigned int    is_italic:1;
+    unsigned int    is_underlined:1;
+    unsigned int    is_blink:1;
+    unsigned int    is_reverse:1;
+    unsigned int    is_hidden:1;
+    unsigned int    is_strikethrough:1;
+} rendition_t;
 
 
 // Saved cursor state:
@@ -152,14 +152,14 @@ typedef struct CharacterRendition {
 // - cursor attributes
 // - character set
 // - origin mode
-typedef struct SavedState {
+typedef struct saved_cursor {
     int                 gl;     // active character set for GL plane
     int                 x;
     int                 y;
-    Color               backgroundColor;
-    Color               foregroundColor;
-    CharacterRendition  characterRendition;
-} SavedState;
+    color_t             bg_color;
+    color_t             fg_color;
+    rendition_t         rendition;
+} saved_cursor_t;
 
 
 // Printed in place of an invalid UTF-8 byte sequence
@@ -173,13 +173,13 @@ typedef struct SavedState {
 
 // The console object. It is only used by the vcpu that draws the output and thus
 // it doesn't need a lock.
-struct Console {
+struct con {
     vtparser_t                  vtparser;
     __utf8_state_t              utf8;       // UTF-8 decoder state of the output stream
 
-    // Output that hasn't been processed yet. See Console_CountUpcomingScrolls()
-    const unsigned char* _Nullable  ahead;
-    const unsigned char* _Nullable  aheadEnd;
+    // Output that hasn't been processed yet. See con_count_upcoming_scrolls()
+    const unsigned char* _Nullable ahead;
+    const unsigned char* _Nullable ahead_end;
 
     int                         term_fd;    // Controller end of the terminal. Not owned by the console
 
@@ -187,94 +187,94 @@ struct Console {
     gd_cmdbuf_t _Nullable       cmdbuf;
     gd_image_t _Nullable        framebuffer;
     gd_image_data_t             pixels;
-    int                         pixelsWidth;
-    int                         pixelsHeight;
-    gd_image_t _Nullable        textCursorImage;
-    gd_sprite_t _Nullable       textCursorSprite;
+    int                         pixels_width;
+    int                         pixels_height;
+    gd_image_t _Nullable        cursor_image;
+    gd_sprite_t _Nullable       cursor_sprite;
     
-    Color                       backgroundColor;
-    Color                       foregroundColor;
-    CharacterRendition          characterRendition;
-    int                         lineHeight;     // In pixels
-    int                         characterWidth; // In pixels
+    color_t                     bg_color;
+    color_t                     fg_color;
+    rendition_t                 rendition;
+    int                         line_height;    // In pixels
+    int                         char_width;     // In pixels
     int                         gl;
     int                         gl_ss23;    // GL saved by SS2/SS3 code (< 0 -> no GL saved; >= 0 GL saved)
-    const Font* _Nonnull        g[kCharacterSet_Count];
-    TabStops                    hTabStops;
-    Rect                        bounds;
+    const struct font* _Nonnull g[CHARSET_COUNT];
+    struct tabs                 tabs;
+    rect_t                      bounds;
     int                         x;
     int                         y;
-    SavedState                  savedCursorState;
-    CompatibilityMode           compatibilityMode;
+    saved_cursor_t              saved_cursor;
+    compat_mode_t               compat_mode;
     struct {
-        unsigned int    isAutoWrapEnabled: 1;   // true if the cursor should move to the next line if printing a character would move it past the right margin
-        unsigned int    isInsertionMode: 1;     // true if insertion mode is active; false if replace mode is active
+        unsigned int    is_auto_wrap:1;         // true if the cursor should move to the next line if printing a character would move it past the right margin
+        unsigned int    is_insert_mode:1;       // true if insertion mode is active; false if replace mode is active
 
-        unsigned int    isTextCursorBlinkerEnabled:1;   // true if the text cursor should blink. Visibility is a separate state
-        unsigned int    isTextCursorVisible:1;          // global text cursor visibility switch
-        unsigned int    isTextCursorOn:1;               // true if text cursor blinking mode is/was enabled and the cursor is currently turned on
+        unsigned int    is_cursor_blinker_on:1; // true if the text cursor should blink. Visibility is a separate state
+        unsigned int    is_cursor_visible:1;    // global text cursor visibility switch
+        unsigned int    is_cursor_on:1;         // true if text cursor blinking mode is/was enabled and the cursor is currently turned on
     }                           flags;
 };
 
 
 
 // Returns 0 on success and -1 with errno set on failure.
-extern int Console_InitVideo(ConsoleRef _Nonnull self);
-extern void Console_DeinitVideo(ConsoleRef _Nonnull self);
+extern int con_init_video(struct con* _Nonnull cp);
+extern void con_deinit_video(struct con* _Nonnull cp);
 
-extern void Console_SetForegroundColor(ConsoleRef _Nonnull self, Color color);
-extern void Console_SetBackgroundColor(ConsoleRef _Nonnull self, Color color);
+extern void con_set_fg_color(struct con* _Nonnull cp, color_t color);
+extern void con_set_bg_color(struct con* _Nonnull cp, color_t color);
 
-#define Console_SetDefaultForegroundColor(__self) \
-    Console_SetForegroundColor(__self, Color_MakeIndex(2)); /* Green */
+#define con_set_default_fg_color(__cp) \
+    con_set_fg_color(__cp, color_make_index(2)); /* Green */
 
-#define Console_SetDefaultBackgroundColor(__self) \
-    Console_SetBackgroundColor(__self, Color_MakeIndex(0)); /* Black */
+#define con_set_default_bg_color(__cp) \
+    con_set_bg_color(__cp, color_make_index(0)); /* Black */
 
-extern void Console_UpdateCursorVisuals(ConsoleRef _Nonnull self);
+extern void con_update_cursor(struct con* _Nonnull cp);
 
-extern void Console_DrawChar(ConsoleRef _Nonnull self, uint32_t ch, int x, int y);
-extern void Console_CopyRect(ConsoleRef _Nonnull self, Rect srcRect, Point dstLoc);
-extern void Console_FillRect(ConsoleRef _Nonnull self, Rect rect, char ch);
+extern void con_draw_char(struct con* _Nonnull cp, uint32_t ch, int x, int y);
+extern void con_copy_rect(struct con* _Nonnull cp, rect_t src, point_t dst);
+extern void con_fill_rect(struct con* _Nonnull cp, rect_t rect, char ch);
 
 
-extern int Console_ResetState(ConsoleRef _Nonnull self);
-extern void Console_ResetCharacterAttributes(ConsoleRef _Nonnull self);
+extern int con_reset(struct con* _Nonnull cp);
+extern void con_reset_rendition(struct con* _Nonnull cp);
 
-extern void Console_ClearScreen(ConsoleRef _Nonnull self, ClearScreenMode mode);
-extern void Console_ClearLine(ConsoleRef _Nonnull self, int y, ClearLineMode mode);
-extern void Console_SaveCursorState(ConsoleRef _Nonnull self);
-extern void Console_RestoreCursorState(ConsoleRef _Nonnull self);
-extern void Console_MoveCursorTo(ConsoleRef _Nonnull self, int x, int y);
-extern void Console_MoveCursor(ConsoleRef _Nonnull self, CursorMovement mode, int dx, int dy);
-extern void Console_SetCompatibilityMode(ConsoleRef _Nonnull self, CompatibilityMode mode);
-extern void Console_VT52_ParseByte(ConsoleRef _Nonnull self, vt52parse_action_t action, unsigned char b);
-extern void Console_VT100_ParseByte(ConsoleRef _Nonnull self, vt500parse_action_t action, unsigned char b);
+extern void con_clear_screen(struct con* _Nonnull cp, clear_screen_t mode);
+extern void con_clear_line(struct con* _Nonnull cp, int y, clear_line_t mode);
+extern void con_save_cursor(struct con* _Nonnull cp);
+extern void con_restore_cursor(struct con* _Nonnull cp);
+extern void con_move_to(struct con* _Nonnull cp, int x, int y);
+extern void con_move_by(struct con* _Nonnull cp, move_mode_t mode, int dx, int dy);
+extern void con_set_compat_mode(struct con* _Nonnull cp, compat_mode_t mode);
+extern void vt52_parse_byte(struct con* _Nonnull cp, vt52parse_action_t action, unsigned char b);
+extern void vt100_parse_byte(struct con* _Nonnull cp, vt500parse_action_t action, unsigned char b);
 
-extern void Console_PostReport(ConsoleRef _Nonnull self, const char* msg);
+extern void con_post_report(struct con* _Nonnull cp, const char* msg);
 
-extern void Console_PrintChar(ConsoleRef _Nonnull self, uint32_t ch);
-extern void Console_Execute_BEL(ConsoleRef _Nonnull self);
-extern void Console_Execute_HT(ConsoleRef _Nonnull self);
-extern void Console_Execute_LF(ConsoleRef _Nonnull self);
-extern void Console_Execute_BS(ConsoleRef _Nonnull self);
-extern void Console_Execute_DEL(ConsoleRef _Nonnull self);
-extern void Console_Execute_DCH(ConsoleRef _Nonnull self, int nChars);
-extern void Console_Execute_IL(ConsoleRef _Nonnull self, int nLines);
-extern void Console_Execute_DL(ConsoleRef _Nonnull self, int nLines);
+extern void con_print_char(struct con* _Nonnull cp, uint32_t ch);
+extern void con_bell(struct con* _Nonnull cp);
+extern void con_tab(struct con* _Nonnull cp);
+extern void con_linefeed(struct con* _Nonnull cp);
+extern void con_backspace(struct con* _Nonnull cp);
+extern void con_delete_char(struct con* _Nonnull cp);
+extern void con_delete_chars(struct con* _Nonnull cp, int nchars);
+extern void con_insert_lines(struct con* _Nonnull cp, int nlines);
+extern void con_delete_lines(struct con* _Nonnull cp, int nlines);
 
 
 //
 // Text Cursors
 //
-extern const uint16_t gBlock4x8_Plane0[];
-extern const uint16_t gBlock4x8_Plane1[];
-extern const int gBlock4x8_Width;
-extern const int gBlock4x8_Height;
+extern const uint16_t block4x8_plane0[];
+extern const uint16_t block4x8_plane1[];
+extern const int block4x8_width;
+extern const int block4x8_height;
 
-extern const uint16_t gBlock4x4_Plane0[];
-extern const uint16_t gBlock4x4_Plane1[];
-extern const int gBlock4x4_Width;
-extern const int gBlock4x4_Height;
+extern const uint16_t block4x4_plane0[];
+extern const uint16_t block4x4_plane1[];
+extern const int block4x4_width;
+extern const int block4x4_height;
 
-#endif /* ConsolePriv_h */
+#endif /* console_priv_h */

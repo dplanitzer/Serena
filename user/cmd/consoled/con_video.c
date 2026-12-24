@@ -3,7 +3,7 @@
 // Copyright (c) 2024 Dietmar Planitzer
 //
 
-#include "ConsolePriv.h"
+#include "console_priv.h"
 #include <assert.h>
 #include <string.h>
 #include <ext/math.h>
@@ -14,7 +14,7 @@
 
 #define ANSI_COLOR_COUNT    8
 
-static const gd_rgb32_t gANSIColors[ANSI_COLOR_COUNT] = {
+static const gd_rgb32_t g_ansi_colors[ANSI_COLOR_COUNT] = {
     0xff000000,     // Black
     0xffff0000,     // Red
     0xff00ff00,     // Green
@@ -27,101 +27,101 @@ static const gd_rgb32_t gANSIColors[ANSI_COLOR_COUNT] = {
 
 
 // Initializes the video subsystem. The caller releases the resources acquired so
-// far with Console_DeinitVideo() if this fails.
-int Console_InitVideo(ConsoleRef _Nonnull self)
+// far with con_deinit_video() if this fails.
+int con_init_video(struct con* _Nonnull cp)
 {
     gd_display_mode_t dpy_mode;
 
-    self->dev = gdCreateMainDevice();
-    if (self->dev == NULL) {
+    cp->dev = gdCreateMainDevice();
+    if (cp->dev == NULL) {
         return -1;
     }
 
-    self->cmdbuf = gdCreateCommandBuffer(self->dev, 128);
-    if (self->cmdbuf == NULL) {
+    cp->cmdbuf = gdCreateCommandBuffer(cp->dev, 128);
+    if (cp->cmdbuf == NULL) {
         return -1;
     }
 
 
     // Get the screen buffer information
-    if (gdGetDisplayInfo(self->dev, GD_DISPLAY_MODE, &dpy_mode) != 0) {
+    if (gdGetDisplayInfo(cp->dev, GD_DISPLAY_MODE, &dpy_mode) != 0) {
         return -1;
     }
-    self->pixelsWidth = dpy_mode.width;
-    self->pixelsHeight = dpy_mode.height;
+    cp->pixels_width = dpy_mode.width;
+    cp->pixels_height = dpy_mode.height;
 
 
     // Map the framebuffer
-    self->framebuffer = gdCreateFrontBufferImage(self->dev);
-    if (self->framebuffer == NULL || gdMapImage(self->framebuffer, GD_MAP_RW, &self->pixels) != 0) {
+    cp->framebuffer = gdCreateFrontBufferImage(cp->dev);
+    if (cp->framebuffer == NULL || gdMapImage(cp->framebuffer, GD_MAP_RW, &cp->pixels) != 0) {
         return -1;
     }
 
 
     // Set up the colors. Someone else may have changed them
-    if (gdClut(self->dev, 0, ANSI_COLOR_COUNT, gANSIColors) != 0) {
+    if (gdClut(cp->dev, 0, ANSI_COLOR_COUNT, g_ansi_colors) != 0) {
         return -1;
     }
 
 
     // Allocate the text cursor (sprite)
-    self->textCursorSprite = gdAcquireSprite(self->dev, 2);
-    if (self->textCursorSprite == NULL) {
+    cp->cursor_sprite = gdAcquireSprite(cp->dev, 2);
+    if (cp->cursor_sprite == NULL) {
         return -1;
     }
 
-    const bool isLace = (self->pixelsHeight > MAX_PAL_HEIGHT) ? true : false;
-    const void* textCursorPlanes[2];
-    textCursorPlanes[0] = (isLace) ? &gBlock4x4_Plane0[0] : &gBlock4x8_Plane0[0];
-    textCursorPlanes[1] = (isLace) ? &gBlock4x4_Plane0[1] : &gBlock4x8_Plane0[1];
-    const int textCursorWidth = (isLace) ? gBlock4x4_Width : gBlock4x8_Width;
-    const int textCursorHeight = (isLace) ? gBlock4x4_Height : gBlock4x8_Height;
-    self->textCursorImage = gdCreateImage(self->dev, textCursorWidth, textCursorHeight, GD_RGB_SPRITE_2);
-    if (self->textCursorImage == NULL) {
+    const bool is_lace = (cp->pixels_height > MAX_PAL_HEIGHT) ? true : false;
+    const void* cursor_planes[2];
+    cursor_planes[0] = (is_lace) ? &block4x4_plane0[0] : &block4x8_plane0[0];
+    cursor_planes[1] = (is_lace) ? &block4x4_plane0[1] : &block4x8_plane0[1];
+    const int cursor_width = (is_lace) ? block4x4_width : block4x8_width;
+    const int cursor_height = (is_lace) ? block4x4_height : block4x8_height;
+    cp->cursor_image = gdCreateImage(cp->dev, cursor_width, cursor_height, GD_RGB_SPRITE_2);
+    if (cp->cursor_image == NULL) {
         return -1;
     }
 
-    gdCmdBegin(self->cmdbuf);
-    gdCmdWritePixels(self->cmdbuf, self->textCursorImage, textCursorPlanes, 2, GD_COLOR_INDEX2);
-    gdCmdEnd(self->cmdbuf);
-    if (gdSubmitCommandBuffer(self->cmdbuf, GD_TRANSFER_QUEUE) != 0) {
+    gdCmdBegin(cp->cmdbuf);
+    gdCmdWritePixels(cp->cmdbuf, cp->cursor_image, cursor_planes, 2, GD_COLOR_INDEX2);
+    gdCmdEnd(cp->cmdbuf);
+    if (gdSubmitCommandBuffer(cp->cmdbuf, GD_TRANSFER_QUEUE) != 0) {
         return -1;
     }
 
-    gdCmdBegin(self->cmdbuf);
-    gdCmdShowSprite(self->cmdbuf, self->textCursorSprite, false);
-    gdCmdBindSpriteImage(self->cmdbuf, self->textCursorSprite, self->textCursorImage);
-    gdCmdEnd(self->cmdbuf);
+    gdCmdBegin(cp->cmdbuf);
+    gdCmdShowSprite(cp->cmdbuf, cp->cursor_sprite, false);
+    gdCmdBindSpriteImage(cp->cmdbuf, cp->cursor_sprite, cp->cursor_image);
+    gdCmdEnd(cp->cmdbuf);
 
-    return gdSubmitCommandBuffer(self->cmdbuf, GD_SPRITE_QUEUE);
+    return gdSubmitCommandBuffer(cp->cmdbuf, GD_SPRITE_QUEUE);
 }
 
 // Deinitializes the video output subsystem. Releases only the resources that
-// Console_InitVideo() was able to acquire.
-void Console_DeinitVideo(ConsoleRef _Nonnull self)
+// con_init_video() was able to acquire.
+void con_deinit_video(struct con* _Nonnull cp)
 {
-    gdReleaseSprite(self->textCursorSprite);
-    gdDestroyImage(self->textCursorImage);
-    if (self->framebuffer) {
-        gdUnmapImage(self->framebuffer);
-        gdDestroyImage(self->framebuffer);
+    gdReleaseSprite(cp->cursor_sprite);
+    gdDestroyImage(cp->cursor_image);
+    if (cp->framebuffer) {
+        gdUnmapImage(cp->framebuffer);
+        gdDestroyImage(cp->framebuffer);
     }
-    gdDestroyCommandBuffer(self->cmdbuf);
-    gdDestroyDevice(self->dev);
+    gdDestroyCommandBuffer(cp->cmdbuf);
+    gdDestroyDevice(cp->dev);
 
-    self->textCursorSprite = NULL;
-    self->textCursorImage = NULL;
-    self->framebuffer = NULL;
-    self->cmdbuf = NULL;
-    self->dev = NULL;
+    cp->cursor_sprite = NULL;
+    cp->cursor_image = NULL;
+    cp->framebuffer = NULL;
+    cp->cmdbuf = NULL;
+    cp->dev = NULL;
 }
 
 
 // Sets the console's foreground color to the given color
-void Console_SetForegroundColor(ConsoleRef _Nonnull self, Color color)
+void con_set_fg_color(struct con* _Nonnull cp, color_t color)
 {
-    assert(color.tag == kColorType_Index);
-    self->foregroundColor = color;
+    assert(color.tag == COLOR_TYPE_INDEX);
+    cp->fg_color = color;
 
     // Sync up the sprite color registers with the selected foreground color
     gd_rgb32_t clr[8];
@@ -131,35 +131,35 @@ void Console_SetForegroundColor(ConsoleRef _Nonnull self, Color color)
     clr[3] = 0xff000000;
     
     clr[4] = 0xff000000;
-    clr[5] = gANSIColors[color.u.index];
+    clr[5] = g_ansi_colors[color.u.index];
     clr[6] = clr[5];
     clr[7] = clr[5];
 
-    (void)gdClut(self->dev, 16, 8, clr);
+    (void)gdClut(cp->dev, 16, 8, clr);
 }
 
 // Sets the console's background color to the given color
-void Console_SetBackgroundColor(ConsoleRef _Nonnull self, Color color)
+void con_set_bg_color(struct con* _Nonnull cp, color_t color)
 {
-    assert(color.tag == kColorType_Index);
-    self->backgroundColor = color;
+    assert(color.tag == COLOR_TYPE_INDEX);
+    cp->bg_color = color;
 }
 
 
-bool Console_IsTextCursorBlinking(ConsoleRef _Nonnull self)
+bool con_is_cursor_blinking(struct con* _Nonnull cp)
 {
-    return (self->flags.isTextCursorVisible && self->flags.isTextCursorBlinkerEnabled) ? true : false;
+    return (cp->flags.is_cursor_visible && cp->flags.is_cursor_blinker_on) ? true : false;
 }
 
-void Console_BlinkTextCursor(ConsoleRef _Nonnull self)
+void con_blink_cursor(struct con* _Nonnull cp)
 {
-    if (Console_IsTextCursorBlinking(self)) {
-        self->flags.isTextCursorOn = !self->flags.isTextCursorOn;
+    if (con_is_cursor_blinking(cp)) {
+        cp->flags.is_cursor_on = !cp->flags.is_cursor_on;
 
-        gdCmdBegin(self->cmdbuf);
-        gdCmdShowSprite(self->cmdbuf, self->textCursorSprite, self->flags.isTextCursorOn);
-        gdCmdEnd(self->cmdbuf);
-        (void)gdSubmitCommandBuffer(self->cmdbuf, GD_SPRITE_QUEUE);
+        gdCmdBegin(cp->cmdbuf);
+        gdCmdShowSprite(cp->cmdbuf, cp->cursor_sprite, cp->flags.is_cursor_on);
+        gdCmdEnd(cp->cmdbuf);
+        (void)gdSubmitCommandBuffer(cp->cmdbuf, GD_SPRITE_QUEUE);
     }
 }
 
@@ -167,36 +167,36 @@ void Console_BlinkTextCursor(ConsoleRef _Nonnull self)
 // - show/hide text cursor based on current visibility state
 // - move the text cursor to the current position and make sure that it is on if
 //   it is supposed to be visible
-void Console_UpdateCursorVisuals(ConsoleRef _Nonnull self)
+void con_update_cursor(struct con* _Nonnull cp)
 {
-    const bool isOn = self->flags.isTextCursorVisible;
+    const bool is_on = cp->flags.is_cursor_visible;
 
-    if (!isOn && !self->flags.isTextCursorOn) {
+    if (!is_on && !cp->flags.is_cursor_on) {
         return;
     }
 
-    gdCmdBegin(self->cmdbuf);
-    if (isOn) {
-        gdCmdMoveSprite(self->cmdbuf, self->textCursorSprite, self->x * self->characterWidth, self->y * self->lineHeight);
+    gdCmdBegin(cp->cmdbuf);
+    if (is_on) {
+        gdCmdMoveSprite(cp->cmdbuf, cp->cursor_sprite, cp->x * cp->char_width, cp->y * cp->line_height);
     }
-    if (isOn != self->flags.isTextCursorOn) {
-        self->flags.isTextCursorOn = isOn;
-        gdCmdShowSprite(self->cmdbuf, self->textCursorSprite, isOn);
+    if (is_on != cp->flags.is_cursor_on) {
+        cp->flags.is_cursor_on = is_on;
+        gdCmdShowSprite(cp->cmdbuf, cp->cursor_sprite, is_on);
     }
-    gdCmdEnd(self->cmdbuf);
-    (void)gdSubmitCommandBuffer(self->cmdbuf, GD_SPRITE_QUEUE);
+    gdCmdEnd(cp->cmdbuf);
+    (void)gdSubmitCommandBuffer(cp->cmdbuf, GD_SPRITE_QUEUE);
 }
 
-static void Console_DrawGlyph(ConsoleRef _Nonnull self, const char* _Nonnull gp, int xc, int yc, const Color* _Nonnull fgColor, const Color* _Nonnull bgColor)
+static void con_draw_glyph(struct con* _Nonnull cp, const char* _Nonnull gp, int xc, int yc, const color_t* _Nonnull fg_color, const color_t* _Nonnull bg_color)
 {
-    for (size_t p = 0; p < self->pixels.planeCount; p++) {
-        const int_fast8_t fgOne = fgColor->u.index & (1 << p);
-        const int_fast8_t bgOne = bgColor->u.index & (1 << p);
-        register const size_t bytesPerRow = self->pixels.bytesPerRow;
+    for (size_t p = 0; p < cp->pixels.planeCount; p++) {
+        const int_fast8_t fg_one = fg_color->u.index & (1 << p);
+        const int_fast8_t bg_one = bg_color->u.index & (1 << p);
+        register const size_t bytesPerRow = cp->pixels.bytesPerRow;
         register const char* sp = gp;
-        register uint8_t* dp = (uint8_t*)self->pixels.plane[p] + (yc << 3) * bytesPerRow + xc;
+        register uint8_t* dp = (uint8_t*)cp->pixels.plane[p] + (yc << 3) * bytesPerRow + xc;
 
-        if (fgOne && !bgOne) {
+        if (fg_one && !bg_one) {
             *dp = *sp++;    dp += bytesPerRow;
             *dp = *sp++;    dp += bytesPerRow;
             *dp = *sp++;    dp += bytesPerRow;
@@ -206,7 +206,7 @@ static void Console_DrawGlyph(ConsoleRef _Nonnull self, const char* _Nonnull gp,
             *dp = *sp++;    dp += bytesPerRow;
             *dp = *sp++;    dp += bytesPerRow;
         }
-        else if (!fgOne && bgOne) {
+        else if (!fg_one && bg_one) {
             *dp = ~(*sp++); dp += bytesPerRow;
             *dp = ~(*sp++); dp += bytesPerRow;
             *dp = ~(*sp++); dp += bytesPerRow;
@@ -216,7 +216,7 @@ static void Console_DrawGlyph(ConsoleRef _Nonnull self, const char* _Nonnull gp,
             *dp = ~(*sp++); dp += bytesPerRow;
             *dp = ~(*sp++); dp += bytesPerRow;
         }
-        else if(fgOne && bgOne) {
+        else if(fg_one && bg_one) {
             *dp = 0xff;     dp += bytesPerRow;
             *dp = 0xff;     dp += bytesPerRow;
             *dp = 0xff;     dp += bytesPerRow;
@@ -239,36 +239,36 @@ static void Console_DrawGlyph(ConsoleRef _Nonnull self, const char* _Nonnull gp,
     }
 }
 
-void Console_DrawChar(ConsoleRef _Nonnull self, uint32_t ch, int xc, int yc)
+void con_draw_char(struct con* _Nonnull cp, uint32_t ch, int xc, int yc)
 {
-    const int maxX = self->pixelsWidth >> 3;
-    const int maxY = self->pixelsHeight >> 3;
+    const int max_x = cp->pixels_width >> 3;
+    const int max_y = cp->pixels_height >> 3;
     
-    if (xc >= 0 && yc >= 0 && xc < maxX && yc < maxY) {
-        if (self->characterRendition.isHidden) {
+    if (xc >= 0 && yc >= 0 && xc < max_x && yc < max_y) {
+        if (cp->rendition.is_hidden) {
             ch = ' ';
         }
 
-        const Color* fgColor = (self->characterRendition.isReverse) ? &self->backgroundColor : &self->foregroundColor;
-        const Color* bgColor = (self->characterRendition.isReverse) ? &self->foregroundColor : &self->backgroundColor;
-        const char* gp = Font_GetGlyph(self->g[self->gl], ch);
+        const color_t* fg_color = (cp->rendition.is_reverse) ? &cp->bg_color : &cp->fg_color;
+        const color_t* bg_color = (cp->rendition.is_reverse) ? &cp->fg_color : &cp->bg_color;
+        const char* gp = font_glyph(cp->g[cp->gl], ch);
 
-        Console_DrawGlyph(self, gp, xc, yc, fgColor, bgColor);
+        con_draw_glyph(cp, gp, xc, yc, fg_color, bg_color);
     }
 }
 
-// Copies the content of 'srcRect' to 'dstLoc'. Does not change the cursor
+// Copies the content of 'src' to 'dst'. Does not change the cursor
 // position.
-void Console_CopyRect(ConsoleRef _Nonnull self, Rect srcRect, Point dstLoc)
+void con_copy_rect(struct con* _Nonnull cp, rect_t src, point_t dst)
 {
-    Rect src_r = Rect_Intersection(srcRect, self->bounds);
-    Rect dst_r = Rect_Intersection(Rect_Make(dstLoc.x, dstLoc.y, dstLoc.x + Rect_GetWidth(srcRect), dstLoc.y + Rect_GetHeight(srcRect)), self->bounds);
-    int xOffset = dst_r.left - src_r.left;
-    int yOffset = dst_r.top - src_r.top;
-    const size_t rowbytes = self->pixels.bytesPerRow;
+    rect_t src_r = rect_intersection(src, cp->bounds);
+    rect_t dst_r = rect_intersection(rect_make(dst.x, dst.y, dst.x + rect_width(src), dst.y + rect_height(src)), cp->bounds);
+    int x_offset = dst_r.left - src_r.left;
+    int y_offset = dst_r.top - src_r.top;
+    const size_t rowbytes = cp->pixels.bytesPerRow;
 
     // Note that a clipped rectangle may end up with a negative width or height
-    if (Rect_IsEmpty(src_r) || Rect_IsEmpty(dst_r) || (xOffset == 0 && yOffset == 0)) {
+    if (rect_is_empty(src_r) || rect_is_empty(dst_r) || (x_offset == 0 && y_offset == 0)) {
         return;
     }
 
@@ -282,25 +282,25 @@ void Console_CopyRect(ConsoleRef _Nonnull self, Rect srcRect, Point dstLoc)
     dst_r.top <<= 3;
     dst_r.bottom <<= 3;
 
-    xOffset <<= 3;
-    yOffset <<= 3;
+    x_offset <<= 3;
+    y_offset <<= 3;
 
     // Copy the rows bottom up if they move down. Otherwise a row would be
     // overwritten before it is copied if source and destination overlap
-    const int dst_y0 = (yOffset > 0) ? dst_r.bottom - 1 : dst_r.top;
-    const int dst_y1 = (yOffset > 0) ? dst_r.top - 1 : dst_r.bottom;
-    const int dst_dy = (yOffset > 0) ? -1 : 1;
+    const int dst_y0 = (y_offset > 0) ? dst_r.bottom - 1 : dst_r.top;
+    const int dst_y1 = (y_offset > 0) ? dst_r.top - 1 : dst_r.bottom;
+    const int dst_dy = (y_offset > 0) ? -1 : 1;
 
-    for(size_t p = 0; p < self->pixels.planeCount; p++) {
+    for(size_t p = 0; p < cp->pixels.planeCount; p++) {
         for (int dst_y = dst_y0; dst_y != dst_y1; dst_y += dst_dy) {
-            const int src_y = dst_y - yOffset;
+            const int src_y = dst_y - y_offset;
 
             if (src_y < src_r.top || src_y >= src_r.bottom) {
                 continue;
             }
 
-            const int src_lx = __max(dst_r.left - xOffset, src_r.left);
-            const int src_rx = __min(dst_r.right - xOffset, src_r.right);
+            const int src_lx = __max(dst_r.left - x_offset, src_r.left);
+            const int src_rx = __min(dst_r.right - x_offset, src_r.right);
             const int src_w = (src_rx - src_lx) >> 3;
             const int dst_w = (dst_r.right - dst_r.left) >> 3;
             const int w = __min(src_w, dst_w);
@@ -308,8 +308,8 @@ void Console_CopyRect(ConsoleRef _Nonnull self, Rect srcRect, Point dstLoc)
             if (w <= 0) {
                 continue;
             }
-            const uint8_t* sp = (const uint8_t*)self->pixels.plane[p] + src_y * rowbytes + (src_lx >> 3);
-            uint8_t* dp = (uint8_t*)self->pixels.plane[p] + dst_y * rowbytes + (dst_r.left >> 3);
+            const uint8_t* sp = (const uint8_t*)cp->pixels.plane[p] + src_y * rowbytes + (src_lx >> 3);
+            uint8_t* dp = (uint8_t*)cp->pixels.plane[p] + dst_y * rowbytes + (dst_r.left >> 3);
 
             memmove(dp, sp, w);
         }
@@ -318,7 +318,7 @@ void Console_CopyRect(ConsoleRef _Nonnull self, Rect srcRect, Point dstLoc)
 
 // Fills the content of 'rect' with the character 'ch'. Does not change the
 // cursor position.
-void Console_FillRect(ConsoleRef _Nonnull self, Rect rect, char ch)
+void con_fill_rect(struct con* _Nonnull cp, rect_t rect, char ch)
 {
     if (ch < 32 || ch == 127) {
         return;
@@ -328,29 +328,29 @@ void Console_FillRect(ConsoleRef _Nonnull self, Rect rect, char ch)
     // Erased cells use the current background color, but never the reverse
     // video attribute (VT100/xterm behavior). Scrolling, ED, EL, DCH, etc. all
     // erase with this function
-    const Color* bgColor = &self->backgroundColor;
-    Rect r = Rect_Intersection(rect, self->bounds);
+    const color_t* bg_color = &cp->bg_color;
+    rect_t r = rect_intersection(rect, cp->bounds);
 
     // Note that a clipped rectangle may end up with a negative width or height
-    if (Rect_IsEmpty(r)) {
+    if (rect_is_empty(r)) {
         return;
     }
 
     if (ch == ' ') {
-        const size_t rowbytes = self->pixels.bytesPerRow;
+        const size_t rowbytes = cp->pixels.bytesPerRow;
 
         r.left <<= 3;
         r.right <<= 3;
         r.top <<= 3;
         r.bottom <<= 3;
 
-        for (size_t p = 0; p < self->pixels.planeCount; p++) {
-            const int bgOne = (bgColor->u.index & (1 << p)) ? 0xff : 0;
+        for (size_t p = 0; p < cp->pixels.planeCount; p++) {
+            const int bg_one = (bg_color->u.index & (1 << p)) ? 0xff : 0;
             const size_t w = (r.right - r.left) >> 3;
-            uint8_t* lp = (uint8_t*)self->pixels.plane[p] + r.top * rowbytes + (r.left >> 3);
+            uint8_t* lp = (uint8_t*)cp->pixels.plane[p] + r.top * rowbytes + (r.left >> 3);
 
             for (int y = r.top; y < r.bottom; y++) {
-                memset(lp, bgOne, w);
+                memset(lp, bg_one, w);
                 lp += rowbytes;
             }
         }
@@ -358,12 +358,12 @@ void Console_FillRect(ConsoleRef _Nonnull self, Rect rect, char ch)
         return;
     }
 
-    const Color* fgColor = &self->foregroundColor;
-    const char* gp = Font_GetGlyph(self->g[self->gl], (unsigned char)ch);
+    const color_t* fg_color = &cp->fg_color;
+    const char* gp = font_glyph(cp->g[cp->gl], (unsigned char)ch);
 
     for (int y = r.top; y < r.bottom; y++) {
         for (int x = r.left; x < r.right; x++) {
-            Console_DrawGlyph(self, gp, x, y, fgColor, bgColor);
+            con_draw_glyph(cp, gp, x, y, fg_color, bg_color);
         }
     }
 }

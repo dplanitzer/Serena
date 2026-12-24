@@ -31,7 +31,7 @@ PACK_U16( o,o,_,_,o,o,o,o,_,_,_,_,_,_,_,_ ), \
 PACK_U16( o,_,_,_,_,o,o,o,o,_,_,_,_,_,_,_ ), \
 PACK_U16( _,_,_,_,_,o,o,o,o,_,_,_,_,_,_,_ ), \
 PACK_U16( _,_,_,_,_,_,o,o,o,_,_,_,_,_,_,_ ),
-const uint16_t gArrow_Plane0[] = {
+const uint16_t arrow_plane0[] = {
     ARROW_BITS_PLANE0
 };
 
@@ -52,7 +52,7 @@ PACK_U16( _,_,_,_,_,o,o,_,_,_,_,_,_,_,_,_ ), \
 PACK_U16( _,_,_,_,_,_,o,o,_,_,_,_,_,_,_,_ ), \
 PACK_U16( _,_,_,_,_,_,o,o,_,_,_,_,_,_,_,_ ), \
 PACK_U16( _,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_ ),
-const uint16_t gArrow_Plane1[] = {
+const uint16_t arrow_plane1[] = {
     ARROW_BITS_PLANE1
 };
 #endif
@@ -75,7 +75,7 @@ PACK_U16( o,o,_,_,o,_,_,o,_,_,_,_,_,_,_,_ ), \
 PACK_U16( o,_,_,_,_,o,_,_,o,_,_,_,_,_,_,_ ), \
 PACK_U16( _,_,_,_,_,o,_,_,o,_,_,_,_,_,_,_ ), \
 PACK_U16( _,_,_,_,_,_,o,o,o,_,_,_,_,_,_,_ ),
-const uint16_t gArrow_Bits[] = {
+const uint16_t arrow_bits[] = {
     ARROW_BITS
 };
 
@@ -96,17 +96,17 @@ PACK_U16( o,o,_,_,o,o,o,o,_,_,_,_,_,_,_,_ ), \
 PACK_U16( o,_,_,_,_,o,o,o,o,_,_,_,_,_,_,_ ), \
 PACK_U16( _,_,_,_,_,o,o,o,o,_,_,_,_,_,_,_ ), \
 PACK_U16( _,_,_,_,_,_,o,o,o,_,_,_,_,_,_,_ ),
-const uint16_t gArrow_Mask[] = {
+const uint16_t arrow_mask[] = {
     ARROW_MASK
 };
 #endif
 
-const int gArrow_Width = 16;
-const int gArrow_Height = 16;
+const int arrow_width = 16;
+const int arrow_height = 16;
 
-static const uint16_t* gArrow_Planes[2] = {
-    gArrow_Plane0,
-    gArrow_Plane1
+static const uint16_t* arrow_planes[2] = {
+    arrow_plane0,
+    arrow_plane1
 };
 
 
@@ -119,7 +119,7 @@ PACK_U16( o,o,o,o,_,_,_,_,_,_,_,_,_,_,_,_ ), \
 PACK_U16( o,o,o,o,_,_,_,_,_,_,_,_,_,_,_,_ ), \
 PACK_U16( o,o,o,o,_,_,_,_,_,_,_,_,_,_,_,_ ), \
 PACK_U16( o,o,o,o,_,_,_,_,_,_,_,_,_,_,_,_ ),
-const uint16_t gBlock4x8_Plane0[] = {
+const uint16_t block4x8_plane0[] = {
     BLOCK_4x8_BITS_PLANE0
 };
 
@@ -132,12 +132,12 @@ PACK_U16( _,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_ ), \
 PACK_U16( _,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_ ), \
 PACK_U16( _,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_ ), \
 PACK_U16( _,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_ ),
-const uint16_t gBlock4x8_Plane1[] = {
+const uint16_t block4x8_plane1[] = {
     BLOCK_4x8_BITS_PLANE1
 };
 
-const int gBlock4x8_Width = 16;
-const int gBlock4x8_Height = 8;
+const int block4x8_width = 16;
+const int block4x8_height = 8;
 
 
 #define BLOCK_4x4_BITS_PLANE0 \
@@ -145,7 +145,7 @@ PACK_U16( o,o,o,o,_,_,_,_,_,_,_,_,_,_,_,_ ), \
 PACK_U16( o,o,o,o,_,_,_,_,_,_,_,_,_,_,_,_ ), \
 PACK_U16( o,o,o,o,_,_,_,_,_,_,_,_,_,_,_,_ ), \
 PACK_U16( o,o,o,o,_,_,_,_,_,_,_,_,_,_,_,_ ),
-const uint16_t gBlock4x4_Plane0[] = {
+const uint16_t block4x4_plane0[] = {
     BLOCK_4x4_BITS_PLANE0
 };
 
@@ -154,9 +154,9 @@ PACK_U16( _,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_ ), \
 PACK_U16( _,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_ ), \
 PACK_U16( _,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_ ), \
 PACK_U16( _,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_ ),
-const uint16_t gBlock4x4_Plane1[] = {
+const uint16_t block4x4_plane1[] = {
     BLOCK_4x4_BITS_PLANE1
 };
 
-const int gBlock4x4_Width = 16;
-const int gBlock4x4_Height = 4;
+const int block4x4_width = 16;
+const int block4x4_height = 4;

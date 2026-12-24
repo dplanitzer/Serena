@@ -3,33 +3,33 @@
 // Copyright (c) 2024 Dietmar Planitzer
 //
 
-#include "ConsolePriv.h"
+#include "console_priv.h"
 
 
 // Interprets the given byte as a C0 control character and either executes it or ignores it.
-// \param self the console
+// \param cp the console
 // \param ch the character
-static void Console_VT52_Execute_C0(ConsoleRef _Nonnull self, unsigned char ch)
+static void vt52_execute_c0(struct con* _Nonnull cp, unsigned char ch)
 {
     switch (ch) {
         case 0x07:  // BEL (Bell)
-            Console_Execute_BEL(self);
+            con_bell(cp);
             break;
 
         case 0x08:  // BS (Backspace)
-            Console_Execute_BS(self);
+            con_backspace(cp);
             break;
 
         case 0x09:  // HT (Tab)
-            Console_Execute_HT(self);
+            con_tab(cp);
             break;
 
         case 0x0a:  // LF (Line Feed)
-            Console_Execute_LF(self);
+            con_linefeed(cp);
             break;
 
         case 0x0d:  // CR (Carriage Return)
-            Console_MoveCursorTo(self, 0, self->y);
+            con_move_to(cp, 0, cp->y);
             break;
             
         default:    // Ignore
@@ -37,65 +37,65 @@ static void Console_VT52_Execute_C0(ConsoleRef _Nonnull self, unsigned char ch)
     }
 }
 
-static void Console_VT52_ESC_Atari(ConsoleRef _Nonnull self, unsigned char ch)
+static void vt52_esc_atari(struct con* _Nonnull cp, unsigned char ch)
 {
     switch (ch) {
     case 'E':   // VT52+Atari: Clear screen
-        Console_MoveCursorTo(self, 0, 0);
-        Console_ClearScreen(self, kClearScreenMode_Whole);
+        con_move_to(cp, 0, 0);
+        con_clear_screen(cp, CLEAR_SCREEN_ALL);
         break;
 
     case 'b':   // VT52+Atari: Set foreground color. Parameter byte is a character of which the lowest 4 bits are used to specify the color index
-        Console_SetForegroundColor(self, Color_MakeIndex(self->vtparser.vt52.params[0] & 0x07)); // XXX limited to 3 bits for now since we oly support 8 colors
+        con_set_fg_color(cp, color_make_index(cp->vtparser.vt52.params[0] & 0x07)); // XXX limited to 3 bits for now since we oly support 8 colors
         break;
 
     case 'c':   // VT52+Atari: Set background color. Parameter byte is a character of which the lowest 4 bits are used to specify the color index
-        Console_SetBackgroundColor(self, Color_MakeIndex(self->vtparser.vt52.params[0] & 0x07)); // XXX limited to 3 bits for now since we oly support 8 colors
+        con_set_bg_color(cp, color_make_index(cp->vtparser.vt52.params[0] & 0x07)); // XXX limited to 3 bits for now since we oly support 8 colors
         break;
 
     case 'd':   // VT52+Atari: Clear to start of screen
-        Console_ClearScreen(self, kClearScreenMode_ToBeginning);
+        con_clear_screen(cp, CLEAR_SCREEN_TO_BEGINNING);
         break;
 
     case 'e':   // VT52+Atari: Show cursor
-        self->flags.isTextCursorVisible = true;
+        cp->flags.is_cursor_visible = true;
         break;
 
     case 'f':   // VT52+Atari: Hide cursor
-        self->flags.isTextCursorVisible = false;
+        cp->flags.is_cursor_visible = false;
         break;
 
     case 'j':   // VT52+Atari: Save cursor
-        Console_SaveCursorState(self);
+        con_save_cursor(cp);
         break;
 
     case 'k':   // VT52+Atari: Restore cursor
-        Console_RestoreCursorState(self);
+        con_restore_cursor(cp);
         break;
 
     case 'l':   // VT52+Atari: Clear line and move cursor to the left margin
-        Console_ClearLine(self, self->y, kClearLineMode_Whole);
-        Console_MoveCursorTo(self, 0, self->y);
+        con_clear_line(cp, cp->y, CLEAR_LINE_ALL);
+        con_move_to(cp, 0, cp->y);
         break;
 
     case 'o':   // VT52+Atari: Clear to start of line
-        Console_ClearLine(self, self->y, kClearLineMode_ToBeginning);
+        con_clear_line(cp, cp->y, CLEAR_LINE_TO_BEGINNING);
         break;
 
     case 'p':   // VT52+Atari: Reverse On
-        self->characterRendition.isReverse = 1;
+        cp->rendition.is_reverse = 1;
         break;
 
     case 'q':   // VT52+Atari: Reverse Off
-        self->characterRendition.isReverse = 0;
+        cp->rendition.is_reverse = 0;
         break;
 
     case 'v':   // VT52+Atari: Auto-wrap on
-        self->flags.isAutoWrapEnabled = true;
+        cp->flags.is_auto_wrap = true;
         break;
 
     case 'w':   // VT52+Atari: Auto-wrap off
-        self->flags.isAutoWrapEnabled = false;
+        cp->flags.is_auto_wrap = false;
         break;
 
     default:    // Ignore
@@ -103,58 +103,58 @@ static void Console_VT52_ESC_Atari(ConsoleRef _Nonnull self, unsigned char ch)
     }
 }
 
-static void Console_VT52_ESC(ConsoleRef _Nonnull self, unsigned char ch)
+static void vt52_esc(struct con* _Nonnull cp, unsigned char ch)
 {
     switch (ch) {
         case 'A':   // Cursor up
-            Console_MoveCursor(self, kCursorMovement_Clamp, 0, -1);
+            con_move_by(cp, MOVE_CLAMP, 0, -1);
             break;
 
         case 'B':   // Cursor down
-            Console_MoveCursor(self, kCursorMovement_Clamp, 0, 1);
+            con_move_by(cp, MOVE_CLAMP, 0, 1);
             break;
 
         case 'C':   // Cursor right
-            Console_MoveCursor(self, kCursorMovement_Clamp, 1, 0);
+            con_move_by(cp, MOVE_CLAMP, 1, 0);
             break;
 
         case 'D':   // Cursor left
-            Console_MoveCursor(self, kCursorMovement_Clamp, -1, 0);
+            con_move_by(cp, MOVE_CLAMP, -1, 0);
             break;
 
         case 'H':   // Cursor home
-            Console_MoveCursorTo(self, 0, 0);
+            con_move_to(cp, 0, 0);
             break;
 
         case 'Y': { // Direct cursor address
-            const int y = self->vtparser.vt52.params[0] - 040;
-            const int x = self->vtparser.vt52.params[1] - 040;
+            const int y = cp->vtparser.vt52.params[0] - 040;
+            const int x = cp->vtparser.vt52.params[1] - 040;
 
             // Y and X are treated differently. See: <https://vt100.net/dec/ek-vt5x-op-001.pdf>
-            if (y >= self->bounds.top && y < self->bounds.bottom) {
-                Console_MoveCursorTo(self, x, y);
+            if (y >= cp->bounds.top && y < cp->bounds.bottom) {
+                con_move_to(cp, x, y);
             }
         }
             break;
 
         case 'I':   // Reverse linefeed 
-            Console_MoveCursor(self, kCursorMovement_AutoScroll, 0, -1);
+            con_move_by(cp, MOVE_AUTO_SCROLL, 0, -1);
             break;
 
         case 'K':   // Erase to end of line
-            Console_ClearLine(self, self->y, kClearLineMode_ToEnd);
+            con_clear_line(cp, cp->y, CLEAR_LINE_TO_END);
             break;
 
         case 'J':   // Erase to end of screen
-            Console_ClearScreen(self, kClearScreenMode_ToEnd);
+            con_clear_screen(cp, CLEAR_SCREEN_TO_END);
             break;
 
         case 'Z':   // Identify terminal type
-            Console_PostReport(self, "\033/K");  // VT52 without copier
+            con_post_report(cp, "\033/K");  // VT52 without copier
             break;
 
         case '<':   // DECANM
-            Console_SetCompatibilityMode(self, kCompatibilityMode_ANSI);
+            con_set_compat_mode(cp, COMPAT_ANSI);
             break;
             
         case '?':   // Alternate keypad mode echo back
@@ -162,26 +162,26 @@ static void Console_VT52_ESC(ConsoleRef _Nonnull self, unsigned char ch)
             break;
 
         default:
-            if (self->compatibilityMode == kCompatibilityMode_VT52_AtariExtensions) {
-                Console_VT52_ESC_Atari(self, ch);
+            if (cp->compat_mode == COMPAT_VT52_ATARI) {
+                vt52_esc_atari(cp, ch);
             }
             break;
     }
 }
 
-void Console_VT52_ParseByte(ConsoleRef _Nonnull self, vt52parse_action_t action, unsigned char b)
+void vt52_parse_byte(struct con* _Nonnull cp, vt52parse_action_t action, unsigned char b)
 {
     switch (action) {
         case VT52PARSE_ACTION_ESC_DISPATCH:
-            Console_VT52_ESC(self, b);
+            vt52_esc(cp, b);
             break;
 
         case VT52PARSE_ACTION_EXECUTE:
-            Console_VT52_Execute_C0(self, b);
+            vt52_execute_c0(cp, b);
             break;
 
         case VT52PARSE_ACTION_PRINT:
-            Console_PrintChar(self, b);
+            con_print_char(cp, b);
             break;
 
         default:    // Ignore

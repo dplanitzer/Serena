@@ -15,8 +15,8 @@
 #include <serena/tty.h>
 #include <serena/vcpu.h>
 #include <serena/vcpu_acquire.h>
-#include "Console.h"
-#include "KeyMap.h"
+#include "console.h"
+#include "keymap.h"
 
 // Displays a terminal. This means that consoled takes over the display and the
 // keyboard, draws the output of the terminal and turns key presses into terminal
@@ -44,9 +44,9 @@
 
 extern const unsigned char gKeyMap_usa[];
 
-static ConsoleRef   gConsole;
-static int          gHidFd = -1;
-static char         gOutputBuffer[OUTPUT_BUFFER_SIZE];
+static struct con*  g_con;
+static int          g_hid_fd = -1;
+static char         g_output_buffer[OUTPUT_BUFFER_SIZE];
 
 
 // Prints an error message and exits. stderr is the terminal that we display. The
@@ -55,9 +55,9 @@ _Noreturn static void fail(const char* _Nonnull what)
 {
     const int err = errno;
 
-    Console_Destroy(gConsole);
-    if (gHidFd >= 0) {
-        fd_close(gHidFd);
+    con_destroy(g_con);
+    if (g_hid_fd >= 0) {
+        fd_close(g_hid_fd);
     }
 
     fprintf(stderr, "consoled: %s: %s\n", what, strerror(err));
@@ -68,13 +68,13 @@ _Noreturn static void fail(const char* _Nonnull what)
 // Turns key presses into characters.
 static void input_loop(void* _Nullable arg)
 {
-    const KeyMap* keyMap = (const KeyMap*)gKeyMap_usa;
-    char buf[kKeyMap_MaxByteSequenceLength];
+    const struct keymap* map = (const struct keymap*)gKeyMap_usa;
+    char buf[KEYMAP_MAX_SEQ_LENGTH];
     hid_event_t evt;
 
-    while (fd_cntl(gHidFd, HID_CMD_GET_EVENT, &NANOTIME_INF, &evt) == 0) {
+    while (fd_cntl(g_hid_fd, HID_CMD_GET_EVENT, &NANOTIME_INF, &evt) == 0) {
         if (evt.type == HID_EVENT_KEY_DOWN) {
-            const ssize_t len = KeyMap_Map(keyMap, &evt.data.key, buf, sizeof(buf));
+            const ssize_t len = keymap_map(map, &evt.data.key, buf, sizeof(buf));
 
             if (len > 0) {
                 (void)fd_write(TERM_FD, buf, len);
@@ -91,7 +91,7 @@ static void output_loop(void)
     nanotime_from_ms(&interval, CURSOR_BLINK_MS);
 
     for (;;) {
-        if (Console_IsTextCursorBlinking(gConsole)) {
+        if (con_is_cursor_blinking(g_con)) {
             clock_time(CLOCK_MONOTONIC, &now);
             nanotime_add(&deadline, &now, &interval);
         }
@@ -99,12 +99,12 @@ static void output_loop(void)
             deadline = NANOTIME_INF;
         }
 
-        const ssize_t nread = tty_read_output(TERM_FD, &deadline, gOutputBuffer, sizeof(gOutputBuffer));
+        const ssize_t nread = tty_read_output(TERM_FD, &deadline, g_output_buffer, sizeof(g_output_buffer));
         if (nread >= 0) {
-            Console_Write(gConsole, gOutputBuffer, nread);
+            con_write(g_con, g_output_buffer, nread);
         }
         else if (errno == ETIMEDOUT) {
-            Console_BlinkTextCursor(gConsole);
+            con_blink_cursor(g_con);
         }
         else {
             break;
@@ -135,11 +135,11 @@ int main(int argc, char *argv[])
 
     // Take over the display. It is ours while we have the front buffer mapped. The
     // kernel frees our graphics resources when we terminate, no matter how
-    gConsole = Console_Create(TERM_FD);
-    if (gConsole == NULL) {
+    g_con = con_create(TERM_FD);
+    if (g_con == NULL) {
         fail("unable to initialize the display");
     }
-    Console_GetScreenSize(gConsole, &scr);
+    con_get_bounds(g_con, &scr);
     if (tty_setbounds(TERM_FD, &scr) != 0) {
         fail("unable to set the terminal size");
     }
@@ -147,8 +147,8 @@ int main(int argc, char *argv[])
 
     // Take over the keyboard. The last one who opens the HID manager gets the
     // events
-    gHidFd = fs_open(NULL, "/dev/hid", O_RDONLY);
-    if (gHidFd < 0) {
+    g_hid_fd = fs_open(NULL, "/dev/hid", O_RDONLY);
+    if (g_hid_fd < 0) {
         fail("unable to open /dev/hid");
     }
     if (start_vcpu(input_loop, VCPU_QOS_URGENT) != 0) {

@@ -3,7 +3,7 @@
 // Copyright (c) 2021 Dietmar Planitzer
 //
 
-#include "ConsolePriv.h"
+#include "console_priv.h"
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,119 +11,119 @@
 #include <serena/fd.h>
 
 
-ConsoleRef _Nullable Console_Create(int term_fd)
+struct con* _Nullable con_create(int term_fd)
 {
-    ConsoleRef self = calloc(1, sizeof(struct Console));
+    struct con* cp = calloc(1, sizeof(struct con));
 
-    if (self == NULL) {
+    if (cp == NULL) {
         return NULL;
     }
 
-    self->term_fd = term_fd;
-    self->compatibilityMode = kCompatibilityMode_ANSI;
-    __utf8_state_init(&self->utf8);
+    cp->term_fd = term_fd;
+    cp->compat_mode = COMPAT_ANSI;
+    __utf8_state_init(&cp->utf8);
 
 
     // Initialize the ANSI escape sequence parser
-    vtparser_init(&self->vtparser, (vt52parse_callback_t)Console_VT52_ParseByte, (vt500parse_callback_t)Console_VT100_ParseByte, self);
+    vtparser_init(&cp->vtparser, (vt52parse_callback_t)vt52_parse_byte, (vt500parse_callback_t)vt100_parse_byte, cp);
 
 
     // Initialize the video subsystem and reset the console to the default
     // configuration
-    if (Console_InitVideo(self) != 0 || Console_ResetState(self) != 0) {
-        Console_Destroy(self);
+    if (con_init_video(cp) != 0 || con_reset(cp) != 0) {
+        con_destroy(cp);
         return NULL;
     }
 
-    Console_ClearScreen(self, kClearScreenMode_WholeAndScrollback);
-    Console_UpdateCursorVisuals(self);
+    con_clear_screen(cp, CLEAR_SCREEN_ALL_AND_SCROLLBACK);
+    con_update_cursor(cp);
 
-    return self;
+    return cp;
 }
 
 // Note that this may be called on a partially initialized console if
-// Console_Create() fails.
-void Console_Destroy(ConsoleRef _Nullable self)
+// con_create() fails.
+void con_destroy(struct con* _Nullable cp)
 {
-    if (self) {
-        Console_DeinitVideo(self);
-        TabStops_Deinit(&self->hTabStops);
-        free(self);
+    if (cp) {
+        con_deinit_video(cp);
+        tabs_deinit(&cp->tabs);
+        free(cp);
     }
 }
 
 // Returns 0 on success and -1 with errno set on failure. Everything but the tab
 // stops is reset if this fails.
-int Console_ResetState(ConsoleRef _Nonnull self)
+int con_reset(struct con* _Nonnull cp)
 {
-    self->gl = kCharacterSet_G0;
-    self->gl_ss23 = -1;
-    self->g[kCharacterSet_G0] = &kFont_VT100_US;
-    self->g[kCharacterSet_G1] = &kFont_VT100_UK;
-    self->g[kCharacterSet_G2] = &kFont_VT100_UK;
-    self->g[kCharacterSet_G3] = &kFont_VT100_LDCS;
+    cp->gl = CHARSET_G0;
+    cp->gl_ss23 = -1;
+    cp->g[CHARSET_G0] = &font_vt100_us;
+    cp->g[CHARSET_G1] = &font_vt100_uk;
+    cp->g[CHARSET_G2] = &font_vt100_uk;
+    cp->g[CHARSET_G3] = &font_vt100_ldcs;
 
-    self->lineHeight = Font_GetFontHeight(self->g[kCharacterSet_G0]);
-    self->characterWidth = Font_GetFontWidth(self->g[kCharacterSet_G0]);
+    cp->line_height = font_height(cp->g[CHARSET_G0]);
+    cp->char_width = font_width(cp->g[CHARSET_G0]);
 
-    self->bounds = Rect_Make(0, 0, self->pixelsWidth / self->characterWidth, self->pixelsHeight / self->lineHeight);
+    cp->bounds = rect_make(0, 0, cp->pixels_width / cp->char_width, cp->pixels_height / cp->line_height);
 
-    Console_ResetCharacterAttributes(self);
-    Console_MoveCursorTo(self, 0, 0);
+    con_reset_rendition(cp);
+    con_move_to(cp, 0, 0);
 
     // The saved cursor state must always be valid, since a restore (DECRC)
     // may come before any save (DECSC)
-    Console_SaveCursorState(self);
+    con_save_cursor(cp);
 
-    self->flags.isTextCursorBlinkerEnabled = true;
-    self->flags.isTextCursorVisible = true;
-    self->flags.isAutoWrapEnabled = true;
-    self->flags.isInsertionMode = false;
+    cp->flags.is_cursor_blinker_on = true;
+    cp->flags.is_cursor_visible = true;
+    cp->flags.is_auto_wrap = true;
+    cp->flags.is_insert_mode = false;
 
     // Keep the old tab stops if we can't allocate the new ones
-    TabStops newTabStops;
-    if (TabStops_Init(&newTabStops, __max(Rect_GetWidth(self->bounds) / 8, 0), 8) != 0) {
+    struct tabs new_tabs;
+    if (tabs_init(&new_tabs, __max(rect_width(cp->bounds) / 8, 0), 8) != 0) {
         return -1;
     }
-    TabStops_Deinit(&self->hTabStops);
-    self->hTabStops = newTabStops;
+    tabs_deinit(&cp->tabs);
+    cp->tabs = new_tabs;
     
     return 0;
 }
 
-void Console_ResetCharacterAttributes(ConsoleRef _Nonnull self)
+void con_reset_rendition(struct con* _Nonnull cp)
 {
-    Console_SetDefaultForegroundColor(self);
-    Console_SetDefaultBackgroundColor(self);
-    self->characterRendition.isBold = 0;
-    self->characterRendition.isDimmed = 0;
-    self->characterRendition.isItalic = 0;
-    self->characterRendition.isUnderlined = 0;
-    self->characterRendition.isBlink = 0;
-    self->characterRendition.isReverse = 0;
-    self->characterRendition.isHidden = 0;
-    self->characterRendition.isStrikethrough = 0;
+    con_set_default_fg_color(cp);
+    con_set_default_bg_color(cp);
+    cp->rendition.is_bold = 0;
+    cp->rendition.is_dimmed = 0;
+    cp->rendition.is_italic = 0;
+    cp->rendition.is_underlined = 0;
+    cp->rendition.is_blink = 0;
+    cp->rendition.is_reverse = 0;
+    cp->rendition.is_hidden = 0;
+    cp->rendition.is_strikethrough = 0;
 }
 
 // Switches the console to the given compatibility mode
-void Console_SetCompatibilityMode(ConsoleRef _Nonnull self, CompatibilityMode mode)
+void con_set_compat_mode(struct con* _Nonnull cp, compat_mode_t mode)
 {
     vtparser_mode_t vtmode;
 
     switch (mode) {
-        case kCompatibilityMode_VT52:
+        case COMPAT_VT52:
             vtmode = VTPARSER_MODE_VT52;
-            self->flags.isInsertionMode = false;
-            self->flags.isAutoWrapEnabled = false;
+            cp->flags.is_insert_mode = false;
+            cp->flags.is_auto_wrap = false;
             break;
 
-        case kCompatibilityMode_VT52_AtariExtensions:
+        case COMPAT_VT52_ATARI:
             vtmode = VTPARSER_MODE_VT52_ATARI;
-            self->flags.isInsertionMode = false;
-            self->flags.isAutoWrapEnabled = false;
+            cp->flags.is_insert_mode = false;
+            cp->flags.is_auto_wrap = false;
             break;
 
-        case kCompatibilityMode_VT100:
+        case COMPAT_VT100:
             vtmode = VTPARSER_MODE_VT100;
             break;
 
@@ -132,87 +132,87 @@ void Console_SetCompatibilityMode(ConsoleRef _Nonnull self, CompatibilityMode mo
             break;
     }
 
-    vtparser_set_mode(&self->vtparser, vtmode);
-    self->compatibilityMode = mode;
+    vtparser_set_mode(&cp->vtparser, vtmode);
+    cp->compat_mode = mode;
 
-    self->gl = kCharacterSet_G0;
-    self->gl_ss23 = -1;
+    cp->gl = CHARSET_G0;
+    cp->gl_ss23 = -1;
 }
 
-// Scrolls the content of the console screen. 'clipRect' defines a viewport
+// Scrolls the content of the console screen. 'clip' defines a viewport
 // through which a virtual document is visible. This viewport is scrolled by
-// 'dX' / 'dY' character cells. Positive values move the viewport down/right
+// 'dx' / 'dy' character cells. Positive values move the viewport down/right
 // (and scroll the virtual document up/left) and negative values move the
 // viewport up/left (and scroll the virtual document down/right).
-static void Console_ScrollBy(ConsoleRef _Nonnull self, int dX, int dY)
+static void con_scroll_by(struct con* _Nonnull cp, int dx, int dy)
 {
-    const Rect clipRect = self->bounds;
-    const int absDx = __abs(dX), absDy = __abs(dY);
+    const rect_t clip = cp->bounds;
+    const int abs_dx = __abs(dx), abs_dy = __abs(dy);
 
-    if (absDx < Rect_GetWidth(clipRect) && absDy < Rect_GetHeight(clipRect)) {
-        if (absDx > 0 || absDy > 0) {
-            Rect copyRect;
-            Point dstLoc;
+    if (abs_dx < rect_width(clip) && abs_dy < rect_height(clip)) {
+        if (abs_dx > 0 || abs_dy > 0) {
+            rect_t copy_r;
+            point_t dst;
 
-            copyRect.left = (dX < 0) ? clipRect.left : clipRect.left + absDx;
-            copyRect.top = (dY < 0) ? clipRect.top : clipRect.top + absDy;
-            copyRect.right = (dX < 0) ? clipRect.right - absDx : clipRect.right;
-            copyRect.bottom = (dY < 0) ? clipRect.bottom - absDy : clipRect.bottom;
+            copy_r.left = (dx < 0) ? clip.left : clip.left + abs_dx;
+            copy_r.top = (dy < 0) ? clip.top : clip.top + abs_dy;
+            copy_r.right = (dx < 0) ? clip.right - abs_dx : clip.right;
+            copy_r.bottom = (dy < 0) ? clip.bottom - abs_dy : clip.bottom;
 
-            dstLoc.x = (dX < 0) ? clipRect.left + absDx : clipRect.left;
-            dstLoc.y = (dY < 0) ? clipRect.top + absDy : clipRect.top;
+            dst.x = (dx < 0) ? clip.left + abs_dx : clip.left;
+            dst.y = (dy < 0) ? clip.top + abs_dy : clip.top;
 
-            Console_CopyRect(self, copyRect, dstLoc);
+            con_copy_rect(cp, copy_r, dst);
         }
 
 
-        if (absDy > 0) {
-            Rect vClearRect;
+        if (abs_dy > 0) {
+            rect_t v_clear;
 
-            vClearRect.left = clipRect.left;
-            vClearRect.top = (dY < 0) ? clipRect.top : clipRect.bottom - absDy;
-            vClearRect.right = clipRect.right;
-            vClearRect.bottom = (dY < 0) ? clipRect.top + absDy : clipRect.bottom;
-            Console_FillRect(self, vClearRect, ' ');
+            v_clear.left = clip.left;
+            v_clear.top = (dy < 0) ? clip.top : clip.bottom - abs_dy;
+            v_clear.right = clip.right;
+            v_clear.bottom = (dy < 0) ? clip.top + abs_dy : clip.bottom;
+            con_fill_rect(cp, v_clear, ' ');
         }
 
 
-        if (absDx > 0) {
-            Rect hClearRect;
+        if (abs_dx > 0) {
+            rect_t h_clear;
 
-            hClearRect.left = (dX < 0) ? clipRect.left : clipRect.right - absDx;
-            hClearRect.top = (dY < 0) ? clipRect.top + absDy : clipRect.top;
-            hClearRect.right = (dX < 0) ? clipRect.left + absDx : clipRect.right;
-            hClearRect.bottom = (dY < 0) ? clipRect.bottom : clipRect.bottom - absDy;
+            h_clear.left = (dx < 0) ? clip.left : clip.right - abs_dx;
+            h_clear.top = (dy < 0) ? clip.top + abs_dy : clip.top;
+            h_clear.right = (dx < 0) ? clip.left + abs_dx : clip.right;
+            h_clear.bottom = (dy < 0) ? clip.bottom : clip.bottom - abs_dy;
 
-            Console_FillRect(self, hClearRect, ' ');
+            con_fill_rect(cp, h_clear, ' ');
         }
     }
     else {
-        Console_ClearScreen(self, kClearScreenMode_Whole);
+        con_clear_screen(cp, CLEAR_SCREEN_ALL);
     }
 }
 
 // Clears the console screen.
-// \param self the console
+// \param cp the console
 // \param mode the clear screen mode
-void Console_ClearScreen(ConsoleRef _Nonnull self, ClearScreenMode mode)
+void con_clear_screen(struct con* _Nonnull cp, clear_screen_t mode)
 {
     switch (mode) {
-        case kClearScreenMode_ToEnd:
-            Console_FillRect(self, Rect_Make(self->x, self->y, self->bounds.right, self->y + 1), ' ');
-            Console_FillRect(self, Rect_Make(0, self->y + 1, self->bounds.right, self->bounds.bottom), ' ');
+        case CLEAR_SCREEN_TO_END:
+            con_fill_rect(cp, rect_make(cp->x, cp->y, cp->bounds.right, cp->y + 1), ' ');
+            con_fill_rect(cp, rect_make(0, cp->y + 1, cp->bounds.right, cp->bounds.bottom), ' ');
             break;
 
-        case kClearScreenMode_ToBeginning:
+        case CLEAR_SCREEN_TO_BEGINNING:
             // Includes the character at the cursor position
-            Console_FillRect(self, Rect_Make(0, self->y, self->x + 1, self->y + 1), ' ');
-            Console_FillRect(self, Rect_Make(0, 0, self->bounds.right, self->y), ' ');
+            con_fill_rect(cp, rect_make(0, cp->y, cp->x + 1, cp->y + 1), ' ');
+            con_fill_rect(cp, rect_make(0, 0, cp->bounds.right, cp->y), ' ');
             break;
 
-        case kClearScreenMode_Whole:
-        case kClearScreenMode_WholeAndScrollback:
-            Console_FillRect(self, self->bounds, ' ');
+        case CLEAR_SCREEN_ALL:
+        case CLEAR_SCREEN_ALL_AND_SCROLLBACK:
+            con_fill_rect(cp, cp->bounds, ' ');
             break;
 
         default:
@@ -222,26 +222,26 @@ void Console_ClearScreen(ConsoleRef _Nonnull self, ClearScreenMode mode)
 }
 
 // Clears the specified line. Does not change the cursor position.
-void Console_ClearLine(ConsoleRef _Nonnull self, int y, ClearLineMode mode)
+void con_clear_line(struct con* _Nonnull cp, int y, clear_line_t mode)
 {
-    if (Rect_Contains(self->bounds, 0, y)) {
+    if (rect_contains(cp->bounds, 0, y)) {
         int left, right;
 
         switch (mode) {
-            case kClearLineMode_ToEnd:
-                left = self->x;
-                right = self->bounds.right;
+            case CLEAR_LINE_TO_END:
+                left = cp->x;
+                right = cp->bounds.right;
                 break;
 
-            case kClearLineMode_ToBeginning:
+            case CLEAR_LINE_TO_BEGINNING:
                 // Includes the character at the cursor position
                 left = 0;
-                right = self->x + 1;
+                right = cp->x + 1;
                 break;
 
-            case kClearLineMode_Whole:
+            case CLEAR_LINE_ALL:
                 left = 0;
-                right = self->bounds.right;
+                right = cp->bounds.right;
                 break;
 
             default:
@@ -249,28 +249,28 @@ void Console_ClearLine(ConsoleRef _Nonnull self, int y, ClearLineMode mode)
                 return;
         }
 
-        Console_FillRect(self, Rect_Make(left, y, right, y + 1), ' ');
+        con_fill_rect(cp, rect_make(left, y, right, y + 1), ' ');
     }
 }
 
-void Console_SaveCursorState(ConsoleRef _Nonnull self)
+void con_save_cursor(struct con* _Nonnull cp)
 {
-    self->savedCursorState.gl = self->gl;
-    self->savedCursorState.x = self->x;
-    self->savedCursorState.y = self->y;
-    self->savedCursorState.foregroundColor = self->foregroundColor;
-    self->savedCursorState.backgroundColor = self->backgroundColor;
-    self->savedCursorState.characterRendition = self->characterRendition;
+    cp->saved_cursor.gl = cp->gl;
+    cp->saved_cursor.x = cp->x;
+    cp->saved_cursor.y = cp->y;
+    cp->saved_cursor.fg_color = cp->fg_color;
+    cp->saved_cursor.bg_color = cp->bg_color;
+    cp->saved_cursor.rendition = cp->rendition;
 }
 
-void Console_RestoreCursorState(ConsoleRef _Nonnull self)
+void con_restore_cursor(struct con* _Nonnull cp)
 {
-    self->gl = self->savedCursorState.gl;
-    self->gl_ss23 = -1;
-    self->characterRendition = self->savedCursorState.characterRendition;
-    Console_SetForegroundColor(self, self->savedCursorState.foregroundColor);
-    Console_SetBackgroundColor(self, self->savedCursorState.backgroundColor);
-    Console_MoveCursorTo(self, self->savedCursorState.x, self->savedCursorState.y);
+    cp->gl = cp->saved_cursor.gl;
+    cp->gl_ss23 = -1;
+    cp->rendition = cp->saved_cursor.rendition;
+    con_set_fg_color(cp, cp->saved_cursor.fg_color);
+    con_set_bg_color(cp, cp->saved_cursor.bg_color);
+    con_move_to(cp, cp->saved_cursor.x, cp->saved_cursor.y);
 }
 
 // Scrolling is expensive because the CPU has to copy the whole screen. So if we
@@ -286,26 +286,26 @@ void Console_RestoreCursorState(ConsoleRef _Nonnull self)
 // This only works if the output does nothing but print characters and advance to
 // the next line. So we stop at the first byte that may do something else, like
 // an escape sequence. We also stop at a non-ASCII character to keep this simple.
-// At most 'maxCount' is returned.
-static int Console_CountUpcomingScrolls(ConsoleRef _Nonnull self, int x, int maxCount)
+// At most 'max_count' is returned.
+static int con_count_upcoming_scrolls(struct con* _Nonnull cp, int x, int max_count)
 {
-    const int eX = self->bounds.right - 1;
-    const unsigned char* p = self->ahead;
+    const int max_x = cp->bounds.right - 1;
+    const unsigned char* p = cp->ahead;
     int count = 0;
 
     // The upcoming bytes belong to an escape sequence if we're in the middle of one
-    if (!vtparser_isground(&self->vtparser)) {
+    if (!vtparser_isground(&cp->vtparser)) {
         return 0;
     }
 
-    while (p < self->aheadEnd && count < maxCount) {
+    while (p < cp->ahead_end && count < max_count) {
         const unsigned char ch = *p++;
 
         if (ch >= 0x20 && ch < 0x7f) {
-            if (x < eX) {
+            if (x < max_x) {
                 x++;
             }
-            else if (self->flags.isAutoWrapEnabled) {
+            else if (cp->flags.is_auto_wrap) {
                 x = 0;
                 count++;
             }
@@ -318,7 +318,7 @@ static int Console_CountUpcomingScrolls(ConsoleRef _Nonnull self, int x, int max
             x = 0;
         }
         else if (ch == '\t') {
-            x = __min(TabStops_GetNextStop(&self->hTabStops, x, Rect_GetWidth(self->bounds)), eX);
+            x = __min(tabs_next(&cp->tabs, x, rect_width(cp->bounds)), max_x);
         }
         else {
             break;
@@ -331,66 +331,66 @@ static int Console_CountUpcomingScrolls(ConsoleRef _Nonnull self, int x, int max
 // Scrolls the screen up because the cursor has moved to line 'y', which is below
 // the bottom line. 'x' is the new column of the cursor. Returns the new line of the
 // cursor.
-static int Console_ScrollUpToLine(ConsoleRef _Nonnull self, int x, int y)
+static int con_scroll_up_to_line(struct con* _Nonnull cp, int x, int y)
 {
-    const int eY = self->bounds.bottom - 1;
-    const int nExtraLines = Console_CountUpcomingScrolls(self, x, eY);
+    const int max_y = cp->bounds.bottom - 1;
+    const int extra_lines = con_count_upcoming_scrolls(cp, x, max_y);
 
-    Console_ScrollBy(self, 0, y - eY + nExtraLines);
-    return eY - nExtraLines;
+    con_scroll_by(cp, 0, y - max_y + extra_lines);
+    return max_y - extra_lines;
 }
 
 // Moves the console position by the given delta values.
-// \param self the console
+// \param cp the console
 // \param mode how the cursor movement should be handled if it tries to go past the margins
 // \param dx the X delta
 // \param dy the Y delta
-void Console_MoveCursor(ConsoleRef _Nonnull self, CursorMovement mode, int dx, int dy)
+void con_move_by(struct con* _Nonnull cp, move_mode_t mode, int dx, int dy)
 {
     if (dx == 0 && dy == 0) {
         return;
     }
     
-    const int aX = 0;
-    const int aY = 0;
-    const int eX = self->bounds.right - 1;
-    const int eY = self->bounds.bottom - 1;
-    int x = self->x + dx;
-    int y = self->y + dy;
+    const int min_x = 0;
+    const int min_y = 0;
+    const int max_x = cp->bounds.right - 1;
+    const int max_y = cp->bounds.bottom - 1;
+    int x = cp->x + dx;
+    int y = cp->y + dy;
 
     switch (mode) {
-        case kCursorMovement_Clamp:
-            x = __max(__min(x, eX), aX);
-            y = __max(__min(y, eY), aY);
+        case MOVE_CLAMP:
+            x = __max(__min(x, max_x), min_x);
+            y = __max(__min(y, max_y), min_y);
             break;
 
-        case kCursorMovement_AutoWrap:
-            if (x < aX) {
-                x = aX;
+        case MOVE_AUTO_WRAP:
+            if (x < min_x) {
+                x = min_x;
             }
-            else if (x > eX) {
-                x = aX;
+            else if (x > max_x) {
+                x = min_x;
                 y++;
             }
 
-            if (y < aY) {
-                Console_ScrollBy(self, 0, y);
-                y = aY;
+            if (y < min_y) {
+                con_scroll_by(cp, 0, y);
+                y = min_y;
             }
-            else if (y > eY) {
-                y = Console_ScrollUpToLine(self, x, y);
+            else if (y > max_y) {
+                y = con_scroll_up_to_line(cp, x, y);
             }
             break;
 
-        case kCursorMovement_AutoScroll:
-            x = __max(__min(x, eX), aX);
+        case MOVE_AUTO_SCROLL:
+            x = __max(__min(x, max_x), min_x);
 
-            if (y < aY) {
-                Console_ScrollBy(self, 0, y);
-                y = aY;
+            if (y < min_y) {
+                con_scroll_by(cp, 0, y);
+                y = min_y;
             }
-            else if (y > eY) {
-                y = Console_ScrollUpToLine(self, x, y);
+            else if (y > max_y) {
+                y = con_scroll_up_to_line(cp, x, y);
             }
 
             break;
@@ -400,29 +400,29 @@ void Console_MoveCursor(ConsoleRef _Nonnull self, CursorMovement mode, int dx, i
             break;
     }
 
-    self->x = x;
-    self->y = y;
+    cp->x = x;
+    cp->y = y;
 }
 
 // Sets the console position. The next print() will start printing at this
 // location.
-// \param self the console
+// \param cp the console
 // \param x the X position
 // \param y the Y position
-void Console_MoveCursorTo(ConsoleRef _Nonnull self, int x, int y)
+void con_move_to(struct con* _Nonnull cp, int x, int y)
 {
-    Console_MoveCursor(self, kCursorMovement_Clamp, x - self->x, y - self->y);
+    con_move_by(cp, MOVE_CLAMP, x - cp->x, y - cp->y);
 }
 
 
 // Sends a terminal report to the application. This never blocks. The terminal
 // drops the report if the application doesn't read its input.
-void Console_PostReport(ConsoleRef _Nonnull self, const char* _Nonnull msg)
+void con_post_report(struct con* _Nonnull cp, const char* _Nonnull msg)
 {
     const size_t len = strlen(msg);
 
     if (len > 0) {
-        (void)fd_write(self->term_fd, msg, len);
+        (void)fd_write(cp->term_fd, msg, len);
     }
 }
 
@@ -433,111 +433,111 @@ void Console_PostReport(ConsoleRef _Nonnull self, const char* _Nonnull msg)
 
 // Maps the given Unicode code point to a glyph and prints it. Code points
 // U+0000 - U+007F go through the active character set (GL).
-// \param self the console
+// \param cp the console
 // \param ch the code point
-void Console_PrintChar(ConsoleRef _Nonnull self, uint32_t ch)
+void con_print_char(struct con* _Nonnull cp, uint32_t ch)
 {
     // The cursor position is always valid and inside the framebuffer
-    if (self->flags.isInsertionMode) {
-        Console_CopyRect(self, Rect_Make(self->x, self->y, self->bounds.right - 1, self->y + 1), Point_Make(self->x + 1, self->y));
+    if (cp->flags.is_insert_mode) {
+        con_copy_rect(cp, rect_make(cp->x, cp->y, cp->bounds.right - 1, cp->y + 1), point_make(cp->x + 1, cp->y));
     }
 
-    Console_DrawChar(self, ch, self->x, self->y);
-    Console_MoveCursor(self, (self->flags.isAutoWrapEnabled) ? kCursorMovement_AutoWrap : kCursorMovement_Clamp, 1, 0);
+    con_draw_char(cp, ch, cp->x, cp->y);
+    con_move_by(cp, (cp->flags.is_auto_wrap) ? MOVE_AUTO_WRAP : MOVE_CLAMP, 1, 0);
 
     // A single shift (SS2, SS3) applies to the next printed character only
-    if (self->gl_ss23 >= 0) {
-        self->gl = self->gl_ss23;
-        self->gl_ss23 = -1;
+    if (cp->gl_ss23 >= 0) {
+        cp->gl = cp->gl_ss23;
+        cp->gl_ss23 = -1;
     }
 }
 
-void Console_Execute_BEL(ConsoleRef _Nonnull self)
+void con_bell(struct con* _Nonnull cp)
 {
     // XXX implement me
     // XXX flash screen?
 }
 
-void Console_Execute_HT(ConsoleRef _Nonnull self)
+void con_tab(struct con* _Nonnull cp)
 {
-    Console_MoveCursorTo(self, TabStops_GetNextStop(&self->hTabStops, self->x, Rect_GetWidth(self->bounds)), self->y);
+    con_move_to(cp, tabs_next(&cp->tabs, cp->x, rect_width(cp->bounds)), cp->y);
 }
 
 // Line feed may be IND or NEL depending on a setting (that doesn't exist yet)
-void Console_Execute_LF(ConsoleRef _Nonnull self)
+void con_linefeed(struct con* _Nonnull cp)
 {
-    Console_MoveCursor(self, kCursorMovement_AutoScroll, -self->x, 1);
+    con_move_by(cp, MOVE_AUTO_SCROLL, -cp->x, 1);
 }
 
-void Console_Execute_BS(ConsoleRef _Nonnull self)
+void con_backspace(struct con* _Nonnull cp)
 {
-    if (self->x > 0) {
+    if (cp->x > 0) {
         // BS moves 1 cell to the left. It moves all characters in the line and
         // to the right of the cursor one column to the left if insertion mode
         // is enabled.
-        if (self->flags.isInsertionMode) {
-            Console_CopyRect(self, Rect_Make(self->x, self->y, self->bounds.right, self->y + 1), Point_Make(self->x - 1, self->y));
-            Console_FillRect(self, Rect_Make(self->bounds.right - 1, self->y, self->bounds.right, self->y + 1), ' ');
+        if (cp->flags.is_insert_mode) {
+            con_copy_rect(cp, rect_make(cp->x, cp->y, cp->bounds.right, cp->y + 1), point_make(cp->x - 1, cp->y));
+            con_fill_rect(cp, rect_make(cp->bounds.right - 1, cp->y, cp->bounds.right, cp->y + 1), ' ');
         }
-        Console_MoveCursor(self, kCursorMovement_Clamp, -1, 0);
+        con_move_by(cp, MOVE_CLAMP, -1, 0);
     }
 }
 
-void Console_Execute_DEL(ConsoleRef _Nonnull self)
+void con_delete_char(struct con* _Nonnull cp)
 {
     // Destructive DEL (appropriate for replace mode)
 #if 0
-    if (self->x > 0) {
-        Console_MoveCursor(self, kCursorMovement_Clamp, -1, 0);
-        Console_DrawChar(self, ' ', self->x, self->y);
+    if (cp->x > 0) {
+        con_move_by(cp, MOVE_CLAMP, -1, 0);
+        con_draw_char(cp, ' ', cp->x, cp->y);
     }
 #endif
-    if (self->x < self->bounds.right - 1) {
+    if (cp->x < cp->bounds.right - 1) {
         // DEL does not change the position.
-        Console_CopyRect(self, Rect_Make(self->x + 1, self->y, self->bounds.right, self->y + 1), Point_Make(self->x, self->y));
-        Console_FillRect(self, Rect_Make(self->bounds.right - 1, self->y, self->bounds.right, self->y + 1), ' ');
+        con_copy_rect(cp, rect_make(cp->x + 1, cp->y, cp->bounds.right, cp->y + 1), point_make(cp->x, cp->y));
+        con_fill_rect(cp, rect_make(cp->bounds.right - 1, cp->y, cp->bounds.right, cp->y + 1), ' ');
     }
 }
 
-// Deletes 'nChars' characters at the cursor position. The characters to the
+// Deletes 'nchars' characters at the cursor position. The characters to the
 // right of the deleted characters move left and blanks fill the end of the line.
-void Console_Execute_DCH(ConsoleRef _Nonnull self, int nChars)
+void con_delete_chars(struct con* _Nonnull cp, int nchars)
 {
-    nChars = __max(__min(nChars, self->bounds.right - self->x), 0);
-    if (nChars == 0) {
+    nchars = __max(__min(nchars, cp->bounds.right - cp->x), 0);
+    if (nchars == 0) {
         return;
     }
 
-    Console_CopyRect(self, Rect_Make(self->x + nChars, self->y, self->bounds.right, self->y + 1), Point_Make(self->x, self->y));
-    Console_FillRect(self, Rect_Make(self->bounds.right - nChars, self->y, self->bounds.right, self->y + 1), ' ');
+    con_copy_rect(cp, rect_make(cp->x + nchars, cp->y, cp->bounds.right, cp->y + 1), point_make(cp->x, cp->y));
+    con_fill_rect(cp, rect_make(cp->bounds.right - nchars, cp->y, cp->bounds.right, cp->y + 1), ' ');
 }
 
-// Inserts 'nLines' blank lines at the cursor line. The cursor line and the
+// Inserts 'nlines' blank lines at the cursor line. The cursor line and the
 // lines below it move down and lines that move past the bottom margin are
 // lost. Moves the cursor to the first column.
-void Console_Execute_IL(ConsoleRef _Nonnull self, int nLines)
+void con_insert_lines(struct con* _Nonnull cp, int nlines)
 {
-    nLines = __max(__min(nLines, self->bounds.bottom - self->y), 0);
+    nlines = __max(__min(nlines, cp->bounds.bottom - cp->y), 0);
 
-    if (nLines > 0) {
-        Console_CopyRect(self, Rect_Make(0, self->y, self->bounds.right, self->bounds.bottom - nLines), Point_Make(0, self->y + nLines));
-        Console_FillRect(self, Rect_Make(0, self->y, self->bounds.right, self->y + nLines), ' ');
+    if (nlines > 0) {
+        con_copy_rect(cp, rect_make(0, cp->y, cp->bounds.right, cp->bounds.bottom - nlines), point_make(0, cp->y + nlines));
+        con_fill_rect(cp, rect_make(0, cp->y, cp->bounds.right, cp->y + nlines), ' ');
     }
-    Console_MoveCursorTo(self, 0, self->y);
+    con_move_to(cp, 0, cp->y);
 }
 
-// Deletes 'nLines' lines starting at the cursor line. The lines below them move
+// Deletes 'nlines' lines starting at the cursor line. The lines below them move
 // up and blank lines are added at the bottom margin. Moves the cursor to the
 // first column.
-void Console_Execute_DL(ConsoleRef _Nonnull self, int nLines)
+void con_delete_lines(struct con* _Nonnull cp, int nlines)
 {
-    nLines = __max(__min(nLines, self->bounds.bottom - self->y), 0);
+    nlines = __max(__min(nlines, cp->bounds.bottom - cp->y), 0);
 
-    if (nLines > 0) {
-        Console_CopyRect(self, Rect_Make(0, self->y + nLines, self->bounds.right, self->bounds.bottom), Point_Make(0, self->y));
-        Console_FillRect(self, Rect_Make(0, self->bounds.bottom - nLines, self->bounds.right, self->bounds.bottom), ' ');
+    if (nlines > 0) {
+        con_copy_rect(cp, rect_make(0, cp->y + nlines, cp->bounds.right, cp->bounds.bottom), point_make(0, cp->y));
+        con_fill_rect(cp, rect_make(0, cp->bounds.bottom - nlines, cp->bounds.right, cp->bounds.bottom), ' ');
     }
-    Console_MoveCursorTo(self, 0, self->y);
+    con_move_to(cp, 0, cp->y);
 }
 
 // Processes a decoded code point of the output stream. C0 controls and ASCII
@@ -545,52 +545,52 @@ void Console_Execute_DL(ConsoleRef _Nonnull self, int nLines)
 // printed if the parser is in its ground state and are ignored inside of an
 // escape sequence. The C1 controls U+0080 - U+009F are not supported and
 // ignored.
-static void Console_ProcessChar(ConsoleRef _Nonnull self, uint32_t ch)
+static void con_process_char(struct con* _Nonnull cp, uint32_t ch)
 {
     if (ch < 0x80) {
-        vtparser_byte(&self->vtparser, (unsigned char)ch);
+        vtparser_byte(&cp->vtparser, (unsigned char)ch);
     }
-    else if (ch >= 0xa0 && vtparser_isground(&self->vtparser)) {
-        Console_PrintChar(self, ch);
+    else if (ch >= 0xa0 && vtparser_isground(&cp->vtparser)) {
+        con_print_char(cp, ch);
     }
 }
 
 // Decodes the given UTF-8 byte sequence and processes the resulting code points.
 // A character may span multiple writes. Invalid byte sequences are printed as
 // the replacement character.
-static void Console_WriteBytes(ConsoleRef _Nonnull self, const unsigned char* _Nonnull pChars, ssize_t nBytes)
+static void con_write_bytes(struct con* _Nonnull cp, const unsigned char* _Nonnull chars, ssize_t nbytes)
 {
     // Index based so that a buffer at the end of the address space can't make
     // an end pointer wrap around
-    for (ssize_t i = 0; i < nBytes; i++) {
-        const unsigned char by = pChars[i];
+    for (ssize_t i = 0; i < nbytes; i++) {
+        const unsigned char by = chars[i];
 
         // Fast path for ASCII
-        if (by < 0x80 && __utf8_state_isinitial(&self->utf8)) {
-            self->ahead = &pChars[i + 1];
-            self->aheadEnd = &pChars[nBytes];
-            vtparser_byte(&self->vtparser, by);
+        if (by < 0x80 && __utf8_state_isinitial(&cp->utf8)) {
+            cp->ahead = &chars[i + 1];
+            cp->ahead_end = &chars[nbytes];
+            vtparser_byte(&cp->vtparser, by);
             continue;
         }
 
         // No look ahead because we may process 'by' twice
-        self->ahead = self->aheadEnd;
+        cp->ahead = cp->ahead_end;
 
         for (;;) {
-            const bool wasPending = !__utf8_state_isinitial(&self->utf8);
+            const bool was_pending = !__utf8_state_isinitial(&cp->utf8);
             uint32_t ch;
-            const int r = __utf8_decode(&self->utf8, (const char*)&by, 1, &ch);
+            const int r = __utf8_decode(&cp->utf8, (const char*)&by, 1, &ch);
 
             if (r > 0) {
-                Console_ProcessChar(self, ch);
+                con_process_char(cp, ch);
             }
             else if (r == __UTF8_INVALID) {
-                Console_ProcessChar(self, UNICODE_REPLACEMENT_CHAR);
+                con_process_char(cp, UNICODE_REPLACEMENT_CHAR);
 
                 // 'by' broke off an incomplete character. It may start a new
                 // character (e.g. ESC), so decode it again from the initial
                 // state
-                if (wasPending) {
+                if (was_pending) {
                     continue;
                 }
             }
@@ -599,18 +599,18 @@ static void Console_WriteBytes(ConsoleRef _Nonnull self, const unsigned char* _N
     }
 
     // The buffer belongs to the caller
-    self->ahead = NULL;
-    self->aheadEnd = NULL;
+    cp->ahead = NULL;
+    cp->ahead_end = NULL;
 }
 
-void Console_Write(ConsoleRef _Nonnull self, const void* _Nonnull pBuffer, size_t nBytesToWrite)
+void con_write(struct con* _Nonnull cp, const void* _Nonnull buf, size_t nbytes)
 {
-    Console_WriteBytes(self, pBuffer, (ssize_t)nBytesToWrite);
-    Console_UpdateCursorVisuals(self);
+    con_write_bytes(cp, buf, (ssize_t)nbytes);
+    con_update_cursor(cp);
 }
 
-void Console_GetScreenSize(ConsoleRef _Nonnull self, tty_bounds_t* _Nonnull scr)
+void con_get_bounds(struct con* _Nonnull cp, tty_bounds_t* _Nonnull scr)
 {
-    scr->columns = self->bounds.right;
-    scr->rows = self->bounds.bottom;
+    scr->columns = cp->bounds.right;
+    scr->rows = cp->bounds.bottom;
 }
