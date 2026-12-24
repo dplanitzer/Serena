@@ -7,10 +7,12 @@
 #define IOHIDHandler_h
 
 #include <stdarg.h>
+#include <driver/hid/IOHIDManager.h>
 #include <handler/PseudoHandler.h>
 
 
 open_class(IOHIDHandler, PseudoHandler,
+    hid_reader_t    reader;     // Registered with the HID manager if the handler is open for reading
 );
 open_class_funcs(IOHIDHandler, PseudoHandler,
 );

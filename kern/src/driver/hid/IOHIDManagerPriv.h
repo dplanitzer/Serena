@@ -105,6 +105,7 @@ final_class_ivars(IOHIDManager, Object,
     uint16_t                    evqWriteIdx;
     size_t                      evqOverflowCount;
     hid_event_t* _Nonnull       evqQueue;
+    deque_t                     readers;    // Last one is the active reader. Empty -> kernel console
 
 
     // Keyboard Configuration

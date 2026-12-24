@@ -376,13 +376,48 @@ errno_t IOHIDManager_GetPortForDeviceId(IOHIDManagerRef _Nonnull self, did_t id,
 // MARK: Event Queue
 ////////////////////////////////////////////////////////////////////////////////
 
-// Removes all events from the queue.
-void IOHIDManager_FlushEvents(IOHIDManagerRef _Nonnull self)
+static bool _is_active_reader(IOHIDManagerRef _Nonnull _Locked self, const hid_reader_t* _Nullable reader)
 {
-    mtx_lock(&self->mtx);
+    return ((const hid_reader_t*)self->readers.last == reader) ? true : false;
+}
+
+static void _flush_events(IOHIDManagerRef _Nonnull _Locked self)
+{
     self->evqReadIdx = 0;
     self->evqWriteIdx = 0;
     hid_evs_reset(&self->evqSynth);
+}
+
+// Makes 'reader' the active reader. Pending events are dropped because they were
+// meant for the previous reader.
+void IOHIDManager_AddReader(IOHIDManagerRef _Nonnull self, hid_reader_t* _Nonnull reader)
+{
+    mtx_lock(&self->mtx);
+    deque_add_last(&self->readers, &reader->qe);
+    _flush_events(self);
+    mtx_unlock(&self->mtx);
+}
+
+// Removes 'reader'. If it is the active reader then the reader that was active
+// before it becomes active again and the pending events are dropped.
+void IOHIDManager_RemoveReader(IOHIDManagerRef _Nonnull self, hid_reader_t* _Nonnull reader)
+{
+    mtx_lock(&self->mtx);
+    if (_is_active_reader(self, reader)) {
+        _flush_events(self);
+    }
+    deque_remove(&self->readers, &reader->qe);
+    mtx_unlock(&self->mtx);
+}
+
+// Removes all events from the queue. Does nothing if 'reader' is not the active
+// reader since the events belong to someone else in this case.
+void IOHIDManager_FlushEvents(IOHIDManagerRef _Nonnull self, const hid_reader_t* _Nullable reader)
+{
+    mtx_lock(&self->mtx);
+    if (_is_active_reader(self, reader)) {
+        _flush_events(self);
+    }
     mtx_unlock(&self->mtx);
 }
 
@@ -420,7 +455,8 @@ void IOHIDManager_PostEvent(IOHIDManagerRef _Nonnull self, int type, did_t drive
 // Dequeues and returns the next available event or ETIMEDOUT if no event is
 // available and a timeout > 0 was specified. Returns EAGAIN if no event is
 // available and the timeout is 0. Returns EABORTED if the wait was aborted.
-errno_t IOHIDManager_GetNextEvent(IOHIDManagerRef _Nonnull self, const nanotime_t* _Nonnull timeout, hid_event_t* _Nonnull evt)
+// No event is ever available to a reader that isn't the active reader.
+errno_t IOHIDManager_GetNextEvent(IOHIDManagerRef _Nonnull self, const hid_reader_t* _Nullable reader, const nanotime_t* _Nonnull timeout, hid_event_t* _Nonnull evt)
 {
     decl_try_err();
     nanotime_t deadline;
@@ -428,13 +464,18 @@ errno_t IOHIDManager_GetNextEvent(IOHIDManagerRef _Nonnull self, const nanotime_
     mtx_lock(&self->mtx);
     for (;;) {
         const hid_event_t* queue_evt = NULL;
+        hid_action_t t = HIDSynth_Wait;
 
-        if (EVQ_READABLE_COUNT() > 0) {
-            queue_evt = &self->evqQueue[self->evqReadIdx & self->evqCapacityMask];
+        // The active reader may change while we are waiting. The key repeats
+        // belong to the active reader too
+        if (_is_active_reader(self, reader)) {
+            if (EVQ_READABLE_COUNT() > 0) {
+                queue_evt = &self->evqQueue[self->evqReadIdx & self->evqCapacityMask];
+            }
+
+            t = hid_evs_tickle(&self->evqSynth, queue_evt, &self->evqSynthResult);
         }
 
-
-        const hid_action_t t = hid_evs_tickle(&self->evqSynth, queue_evt, &self->evqSynthResult);
         if (t == HIDSynth_UseEvent) {
             *evt = *queue_evt;
             self->evqReadIdx++;

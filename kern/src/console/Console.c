@@ -611,7 +611,7 @@ static errno_t Console_ReadEvents_Locked(ConsoleRef _Nonnull self, fd_flags_t fl
         mtx_unlock(&self->mtx);
         // XXX Need an API that allows me to read as many events as possible without blocking and that only blocks if there are no events available
         // XXX Or, probably, that's how the event driver read() should work in general
-        errno_t e1 = IOHIDManager_GetNextEvent(self->hid, (nBytesRead == 0) ? timp : &NANOTIME_ZERO, &evt);
+        errno_t e1 = IOHIDManager_GetNextEvent(self->hid, NULL, (nBytesRead == 0) ? timp : &NANOTIME_ZERO, &evt);
         mtx_lock(&self->mtx);
         // Other readers can not touch 'chb' while we didn't hold the lock since
         // reads are serialized (see Console_Read()). Writers don't use 'chb'

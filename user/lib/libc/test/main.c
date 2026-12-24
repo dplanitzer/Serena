@@ -48,6 +48,7 @@ extern void float64_test(int argc, char *argv[]);
 extern void overwrite_file_test(int argc, char *argv[]);
 
 // hid
+extern void hid_last_test(int argc, char *argv[]);
 extern void hid_test(int argc, char *argv[]);
 
 // int32
@@ -202,6 +203,7 @@ static const test_t gTests[] = {
     {"float64", float64_test, false},
 
     {"hid", hid_test, false},
+    {"hid_last", hid_last_test, false},
 
     {"int32", int32_test, false},
 

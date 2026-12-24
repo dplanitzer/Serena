@@ -9,9 +9,12 @@
 #include <string.h>
 #include <ext/nanotime.h>
 #include <kpi/gd_core.h>
+#include <serena/clock.h>
 #include <serena/fd.h>
 #include <serena/file.h>
 #include <serena/hid.h>
+#include <serena/vcpu.h>
+#include <serena/vcpu_acquire.h>
 #include "asserts.h"
 
 #define PACK_U16(_15, _14, _13, _12, _11, _10, _9, _8, _7, _6, _5, _4, _3, _2, _1, _0) \
@@ -210,4 +213,88 @@ void hid_test(int argc, char *argv[])
     assert_int_ge(0, fd_cntl(fd, HID_CMD_FLUSH_EVENTS));
     assert_int_ge(0, fd_cntl(fd, HID_CMD_SET_CURSOR, NULL));
     fd_close(fd);
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// hid_last_test
+
+static volatile int gFirstKeyCount;
+
+static void wait_for_key_down(int fd)
+{
+    hid_event_t evt;
+
+    do {
+        assert_ok(fd_cntl(fd, HID_CMD_GET_EVENT, &NANOTIME_INF, &evt));
+    } while (evt.type != HID_EVENT_KEY_DOWN || evt.data.key.isRepeat);
+}
+
+static void first_reader(void* _Nullable arg)
+{
+    wait_for_key_down((int)arg);
+    gFirstKeyCount++;
+}
+
+// The last descriptor that was opened for reading gets the events. Interactive:
+// the user has to press keys.
+void hid_last_test(int argc, char *argv[])
+{
+    char line[80];
+    vcpu_attr_t attr;
+    nanotime_t delay;
+
+    nanotime_from_ms(&delay, 100);
+
+    // The first reader is blocked waiting for an event all the time
+    const int fd1 = fs_open(NULL, "/dev/hid", O_RDWR);
+    assert_int_ge(0, fd1);
+    vcpu_attr_init(&attr);
+    assert_not_null(vcpu_acquire(first_reader, (void*)fd1, &attr));
+    clock_sleep(CLOCK_MONOTONIC, 0, &delay);
+
+    const int fd2 = fs_open(NULL, "/dev/hid", O_RDONLY);
+    assert_int_ge(0, fd2);
+
+    // Opening for writing only doesn't redirect the events
+    const int fd3 = fs_open(NULL, "/dev/hid", O_WRONLY);
+    assert_int_ge(0, fd3);
+
+
+    puts("Press 3 keys");
+    for (int i = 0; i < 3; i++) {
+        wait_for_key_down(fd2);
+        printf("second reader: %d\n", i + 1);
+    }
+    clock_sleep(CLOCK_MONOTONIC, 0, &delay);
+    assert_int_eq(0, gFirstKeyCount);
+    assert_ok(fd_close(fd3));
+
+
+    // The first reader gets the events again. The pending ones are gone
+    assert_ok(fd_close(fd2));
+    clock_sleep(CLOCK_MONOTONIC, 0, &delay);
+    assert_int_eq(0, gFirstKeyCount);
+
+    puts("Press 1 key");
+    while (gFirstKeyCount == 0) {
+        clock_sleep(CLOCK_MONOTONIC, 0, &delay);
+    }
+    puts("first reader: 1");
+
+
+    // Closing a descriptor that isn't the last one changes nothing
+    const int fd4 = fs_open(NULL, "/dev/hid", O_RDONLY);
+    assert_int_ge(0, fd4);
+    assert_ok(fd_close(fd1));
+    puts("Press 1 key");
+    wait_for_key_down(fd4);
+    puts("last reader: 1");
+    assert_ok(fd_close(fd4));
+
+
+    // The console gets the events once all descriptors are closed
+    puts("Type a line and press return");
+    assert_not_null(fgets(line, sizeof(line), stdin));
+    printf("console: %s", line);
 }
