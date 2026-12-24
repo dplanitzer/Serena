@@ -4,20 +4,62 @@
 //
 
 #include "console_priv.h"
+#include "vt500parse.h"
 #include <stdio.h>
+#include <stdlib.h>
 
 
-static bool has_private_use_char(struct con* _Nonnull cp, char ch)
+// Gx character sets
+enum charset {
+    CHARSET_G0 = 0,
+    CHARSET_G1 = 1,
+    CHARSET_G2 = 2,
+    CHARSET_G3 = 3,
+    CHARSET_COUNT = 4
+};
+
+
+struct vt100 {
+    struct emu                  emu;
+    vt500parse_t                parser;
+
+    const struct font* _Nonnull g[CHARSET_COUNT];
+    int                         gl;         // Active character set for the GL plane
+    int                         gl_ss23;    // GL saved by SS2/SS3 code (< 0 -> no GL saved; >= 0 GL saved)
+    int                         saved_gl;   // GL saved by DECSC
+};
+
+
+// Makes the character set 'gl' the active one. Cancels a pending single shift.
+static void vt100_set_gl(struct vt100* _Nonnull vp, int gl)
 {
-    return cp->vtparser.vt500.num_intermediate_chars > 0 && cp->vtparser.vt500.intermediate_chars[0] == ch;
+    vp->gl = gl;
+    vp->gl_ss23 = -1;
+    vp->emu.cp->font = vp->g[gl];
+}
+
+static void vt100_reset_charsets(struct vt100* _Nonnull vp)
+{
+    vp->g[CHARSET_G0] = &font_vt100_us;
+    vp->g[CHARSET_G1] = &font_vt100_uk;
+    vp->g[CHARSET_G2] = &font_vt100_uk;
+    vp->g[CHARSET_G3] = &font_vt100_ldcs;
+    vp->saved_gl = CHARSET_G0;
+    vt100_set_gl(vp, CHARSET_G0);
+}
+
+
+static bool has_private_use_char(struct vt100* _Nonnull vp, char ch)
+{
+    return vp->parser.num_intermediate_chars > 0 && vp->parser.intermediate_chars[0] == ch;
 }
 
 // Returns the private parameter marker ('<', '=', '>' or '?') of the current
 // CSI sequence; 0 if there is none. The parser collects the marker as the first
 // intermediate character.
-static int get_csi_private_marker(struct con* _Nonnull cp)
+static int get_csi_private_marker(struct vt100* _Nonnull vp)
 {
-    const vt500parse_t* p = &cp->vtparser.vt500;
+    const vt500parse_t* p = &vp->parser;
     const unsigned char ch = (p->num_intermediate_chars > 0) ? p->intermediate_chars[0] : 0;
 
     return (ch >= 0x3c && ch <= 0x3f) ? ch : 0;
@@ -25,9 +67,9 @@ static int get_csi_private_marker(struct con* _Nonnull cp)
 
 // Returns true if the current sequence has intermediate characters (0x20 -
 // 0x2F). The private marker of a CSI sequence doesn't count.
-static bool has_intermediate_chars(struct con* _Nonnull cp)
+static bool has_intermediate_chars(struct vt100* _Nonnull vp)
 {
-    const vt500parse_t* p = &cp->vtparser.vt500;
+    const vt500parse_t* p = &vp->parser;
 
     for (int i = 0; i < p->num_intermediate_chars; i++) {
         if (p->intermediate_chars[i] >= 0x20 && p->intermediate_chars[i] <= 0x2f) {
@@ -37,24 +79,26 @@ static bool has_intermediate_chars(struct con* _Nonnull cp)
     return false;
 }
 
-static int get_csi_parameter(struct con* _Nonnull cp, int def_value)
+static int get_csi_parameter(struct vt100* _Nonnull vp, int def_value)
 {
-    const int val = (cp->vtparser.vt500.num_params > 0) ? cp->vtparser.vt500.params[0] : 0;
+    const int val = (vp->parser.num_params > 0) ? vp->parser.params[0] : 0;
     return (val > 0) ? val : def_value;
 }
 
-static int get_nth_csi_parameter(struct con* _Nonnull cp, int idx, int def_value)
+static int get_nth_csi_parameter(struct vt100* _Nonnull vp, int idx, int def_value)
 {
-    const int val = (cp->vtparser.vt500.num_params > idx) ? cp->vtparser.vt500.params[idx] : 0;
+    const int val = (vp->parser.num_params > idx) ? vp->parser.params[idx] : 0;
     return (val > 0) ? val : def_value;
 }
 
 
 // Interprets the given byte as a C0/C1 control character and either executes it or ignores it.
-// \param cp the console
+// \param vp the emulator
 // \param ch the character
-static void vt100_execute_c0(struct con* _Nonnull cp, unsigned char ch)
+static void vt100_execute_c0(struct vt100* _Nonnull vp, unsigned char ch)
 {
+    struct con* cp = vp->emu.cp;
+
     switch (ch) {
         case 0x05:  // ENQ (Transmit answerback message)
             con_post_report(cp, "");
@@ -84,11 +128,13 @@ static void vt100_execute_c0(struct con* _Nonnull cp, unsigned char ch)
             break;
             
         case 0x0e:  // SO (Shift Out)
-            cp->gl = CHARSET_G1;
+            vp->gl = CHARSET_G1;
+            cp->font = vp->g[vp->gl];
             break;
 
         case 0x0f:  // SI (Shift In)
-            cp->gl = CHARSET_G0;
+            vp->gl = CHARSET_G0;
+            cp->font = vp->g[vp->gl];
             break;
 #if 0            
         // XXX Not supported by VT100 (VT200 thing)
@@ -117,8 +163,10 @@ static void vt100_execute_c0(struct con* _Nonnull cp, unsigned char ch)
     }
 }
 
-static void vt100_csi_tbc(struct con* _Nonnull cp, int op)
+static void vt100_csi_tbc(struct vt100* _Nonnull vp, int op)
 {
+    struct con* cp = vp->emu.cp;
+
     switch (op) {
         case 0:
             tabs_remove(&cp->tabs, cp->x);
@@ -134,9 +182,10 @@ static void vt100_csi_tbc(struct con* _Nonnull cp, int op)
     }
 }
 
-static void vt100_csi_c(struct con* _Nonnull cp)
+static void vt100_csi_c(struct vt100* _Nonnull vp)
 {
-    const int p = get_nth_csi_parameter(cp, 0, 0);
+    struct con* cp = vp->emu.cp;
+    const int p = get_nth_csi_parameter(vp, 0, 0);
 
     switch (p) {
         case 0:
@@ -148,12 +197,13 @@ static void vt100_csi_c(struct con* _Nonnull cp)
     }
 }
 
-static void vt100_csi_h(struct con* _Nonnull cp)
+static void vt100_csi_h(struct vt100* _Nonnull vp)
 {
-    const bool is_private_mode = has_private_use_char(cp, '?');
+    struct con* cp = vp->emu.cp;
+    const bool is_private_mode = has_private_use_char(vp, '?');
 
-    for (int i = 0; i < cp->vtparser.vt500.num_params; i++) {
-        const int p = get_nth_csi_parameter(cp, i, 0);
+    for (int i = 0; i < vp->parser.num_params; i++) {
+        const int p = get_nth_csi_parameter(vp, i, 0);
 
         if (!is_private_mode) {
             switch (p) {
@@ -182,12 +232,13 @@ static void vt100_csi_h(struct con* _Nonnull cp)
     }
 }
 
-static void vt100_csi_l(struct con* _Nonnull cp)
+static void vt100_csi_l(struct vt100* _Nonnull vp)
 {
-    const bool is_private_mode = has_private_use_char(cp, '?');
+    struct con* cp = vp->emu.cp;
+    const bool is_private_mode = has_private_use_char(vp, '?');
 
-    for (int i = 0; i < cp->vtparser.vt500.num_params; i++) {
-        const int p = get_nth_csi_parameter(cp, i, 0);
+    for (int i = 0; i < vp->parser.num_params; i++) {
+        const int p = get_nth_csi_parameter(vp, i, 0);
 
         if (!is_private_mode) {
             switch (p) {
@@ -202,7 +253,7 @@ static void vt100_csi_l(struct con* _Nonnull cp)
         else {
             switch (p) {
                 case 2: // VT52ANM
-                    con_set_compat_mode(cp, COMPAT_VT52);
+                    (void)con_set_emu(cp, "vt52");
                     break;
 
                 case 7: // DECAWM
@@ -220,16 +271,18 @@ static void vt100_csi_l(struct con* _Nonnull cp)
     }
 }
 
-static void vt100_csi_m(struct con* _Nonnull cp)
+static void vt100_csi_m(struct vt100* _Nonnull vp)
 {
+    struct con* cp = vp->emu.cp;
+
     // No parameter means 0 (reset)
-    if (cp->vtparser.vt500.num_params == 0) {
+    if (vp->parser.num_params == 0) {
         con_reset_rendition(cp);
         return;
     }
 
-    for (int i = 0; i < cp->vtparser.vt500.num_params; i++) {
-        const int p = get_nth_csi_parameter(cp, i, 0);
+    for (int i = 0; i < vp->parser.num_params; i++) {
+        const int p = get_nth_csi_parameter(vp, i, 0);
 
         switch (p) {
             case 0:     // Reset Character Attributes
@@ -332,12 +385,13 @@ static void vt100_csi_m(struct con* _Nonnull cp)
     }
 }
 
-static void vt100_csi_n(struct con* _Nonnull cp)
+static void vt100_csi_n(struct vt100* _Nonnull vp)
 {
-    const bool is_private_mode = has_private_use_char(cp, '?');
+    struct con* cp = vp->emu.cp;
+    const bool is_private_mode = has_private_use_char(vp, '?');
 
-    for (int i = 0; i < cp->vtparser.vt500.num_params; i++) {
-        const int p = get_nth_csi_parameter(cp, i, 0);
+    for (int i = 0; i < vp->parser.num_params; i++) {
+        const int p = get_nth_csi_parameter(vp, i, 0);
 
         if (!is_private_mode) {
             switch (p) {
@@ -370,13 +424,15 @@ static void vt100_csi_n(struct con* _Nonnull cp)
     }
 }
 
-static void vt100_csi_y(struct con* _Nonnull cp)
+static void vt100_csi_y(struct vt100* _Nonnull vp)
 {
-    if (get_nth_csi_parameter(cp, 0, 0) != 2) {
+    struct con* cp = vp->emu.cp;
+
+    if (get_nth_csi_parameter(vp, 0, 0) != 2) {
         return;
     }
 
-    switch (get_nth_csi_parameter(cp, 1, 0)) {
+    switch (get_nth_csi_parameter(vp, 1, 0)) {
         case 1:
         case 2:
         case 4:
@@ -393,14 +449,15 @@ static void vt100_csi_y(struct con* _Nonnull cp)
     }
 }
 
-static void vt100_csi(struct con* _Nonnull cp, unsigned char ch)
+static void vt100_csi(struct vt100* _Nonnull vp, unsigned char ch)
 {
-    const int marker = get_csi_private_marker(cp);
+    struct con* cp = vp->emu.cp;
+    const int marker = get_csi_private_marker(vp);
 
     // None of the supported control functions has intermediate characters and
     // only SM, RM and DSR have a private ('?') variant. Ignore everything else,
     // e.g. CSI > c (secondary DA) or CSI ? 6 J
-    if (has_intermediate_chars(cp)) {
+    if (has_intermediate_chars(vp)) {
         return;
     }
     if (marker != 0 && !(marker == '?' && (ch == 'h' || ch == 'l' || ch == 'n'))) {
@@ -409,75 +466,75 @@ static void vt100_csi(struct con* _Nonnull cp, unsigned char ch)
 
     switch (ch) {
         case 'c':   // DA
-            vt100_csi_c(cp);
+            vt100_csi_c(vp);
             break;
 
         case 'f':   // HVP
-            con_move_to(cp, get_nth_csi_parameter(cp, 1, 1) - 1, get_nth_csi_parameter(cp, 0, 1) - 1);
+            con_move_to(cp, get_nth_csi_parameter(vp, 1, 1) - 1, get_nth_csi_parameter(vp, 0, 1) - 1);
             break;
 
         case 'g':   // TBC
-            vt100_csi_tbc(cp, get_csi_parameter(cp, 0));
+            vt100_csi_tbc(vp, get_csi_parameter(vp, 0));
             break;
 
         case 'h':
-            vt100_csi_h(cp);
+            vt100_csi_h(vp);
             break;
 
         case 'l':
-            vt100_csi_l(cp);
+            vt100_csi_l(vp);
             break;
 
         case 'm':   // SGR
-            vt100_csi_m(cp);
+            vt100_csi_m(vp);
             break;
 
         case 'n':   // DSR
-            vt100_csi_n(cp);
+            vt100_csi_n(vp);
             break;
 
         case 'y':   // DECTST
-            vt100_csi_y(cp);
+            vt100_csi_y(vp);
             break;
 
         case 'A':   // CUU
-            con_move_by(cp, MOVE_CLAMP, 0, -get_csi_parameter(cp, 1));
+            con_move_by(cp, MOVE_CLAMP, 0, -get_csi_parameter(vp, 1));
             break;
 
         case 'B':   // CUD
-            con_move_by(cp, MOVE_CLAMP, 0, get_csi_parameter(cp, 1));
+            con_move_by(cp, MOVE_CLAMP, 0, get_csi_parameter(vp, 1));
             break;
 
         case 'C':   // CUF
-            con_move_by(cp, MOVE_CLAMP, get_csi_parameter(cp, 1), 0);
+            con_move_by(cp, MOVE_CLAMP, get_csi_parameter(vp, 1), 0);
             break;
 
         case 'D':   // CUB
-            con_move_by(cp, MOVE_CLAMP, -get_csi_parameter(cp, 1), 0);
+            con_move_by(cp, MOVE_CLAMP, -get_csi_parameter(vp, 1), 0);
             break;
 
         case 'H':   // CUP
-            con_move_to(cp, get_nth_csi_parameter(cp, 1, 1) - 1, get_nth_csi_parameter(cp, 0, 1) - 1);
+            con_move_to(cp, get_nth_csi_parameter(vp, 1, 1) - 1, get_nth_csi_parameter(vp, 0, 1) - 1);
             break;
 
         case 'K':   // EL
-            con_clear_line(cp, cp->y, (clear_line_t) get_csi_parameter(cp, 0));
+            con_clear_line(cp, cp->y, (clear_line_t) get_csi_parameter(vp, 0));
             break;
 
         case 'J':   // ED
-            con_clear_screen(cp, (clear_screen_t) get_csi_parameter(cp, 0));
+            con_clear_screen(cp, (clear_screen_t) get_csi_parameter(vp, 0));
             break;
 
         case 'P':   // DCH
-            con_delete_chars(cp, get_csi_parameter(cp, 1));
+            con_delete_chars(cp, get_csi_parameter(vp, 1));
             break;
 
         case 'L':   // IL
-            con_insert_lines(cp, get_csi_parameter(cp, 1));
+            con_insert_lines(cp, get_csi_parameter(vp, 1));
             break;
 
         case 'M':   // DL
-            con_delete_lines(cp, get_csi_parameter(cp, 1));
+            con_delete_lines(cp, get_csi_parameter(vp, 1));
             break;
 
         default:
@@ -487,21 +544,24 @@ static void vt100_csi(struct con* _Nonnull cp, unsigned char ch)
 }
 
 // Designates a character set (SCS): ESC ( F selects G0 and ESC ) F selects G1
-static void vt100_esc_scs(struct con* _Nonnull cp, int cset, unsigned char ch)
+static void vt100_esc_scs(struct vt100* _Nonnull vp, int cset, unsigned char ch)
 {
     switch (ch) {
-        case 'A':   cp->g[cset] = &font_vt100_uk; break;
-        case 'B':   cp->g[cset] = &font_vt100_us; break;
-        case '0':   cp->g[cset] = &font_vt100_ldcs; break;
-        case '1':   cp->g[cset] = &font_vt100_uk; break;
-        case '2':   cp->g[cset] = &font_vt100_us; break;
+        case 'A':   vp->g[cset] = &font_vt100_uk; break;
+        case 'B':   vp->g[cset] = &font_vt100_us; break;
+        case '0':   vp->g[cset] = &font_vt100_ldcs; break;
+        case '1':   vp->g[cset] = &font_vt100_uk; break;
+        case '2':   vp->g[cset] = &font_vt100_us; break;
         default:    break;
     }
+
+    vp->emu.cp->font = vp->g[vp->gl];
 }
 
-static void vt100_esc(struct con* _Nonnull cp, unsigned char ch)
+static void vt100_esc(struct vt100* _Nonnull vp, unsigned char ch)
 {
-    const vt500parse_t* p = &cp->vtparser.vt500;
+    struct con* cp = vp->emu.cp;
+    const vt500parse_t* p = &vp->parser;
 
     // Sequences with intermediate characters. Only SCS is supported. Ignore
     // everything else, e.g. ESC # 8 (DECALN)
@@ -509,11 +569,11 @@ static void vt100_esc(struct con* _Nonnull cp, unsigned char ch)
         if (p->num_intermediate_chars == 1) {
             switch (p->intermediate_chars[0]) {
                 case '(':   // SCS: G0
-                    vt100_esc_scs(cp, CHARSET_G0, ch);
+                    vt100_esc_scs(vp, CHARSET_G0, ch);
                     break;
 
                 case ')':   // SCS: G1
-                    vt100_esc_scs(cp, CHARSET_G1, ch);
+                    vt100_esc_scs(vp, CHARSET_G1, ch);
                     break;
 
                 default:
@@ -527,10 +587,12 @@ static void vt100_esc(struct con* _Nonnull cp, unsigned char ch)
     switch (ch) {
         case '7':   // ANSI: DECSC
             con_save_cursor(cp);
+            vp->saved_gl = vp->gl;
             break;
 
         case '8':   // ANSI: DECRC
             con_restore_cursor(cp);
+            vt100_set_gl(vp, vp->saved_gl);
             break;
 
         case 'D':   // ANSI: IND
@@ -551,9 +613,10 @@ static void vt100_esc(struct con* _Nonnull cp, unsigned char ch)
 
         case 'N':   // DEC: SS2
         case 'O':   // DEC: SS3
-            if (cp->gl_ss23 < 0) {
-                cp->gl_ss23 = cp->gl;
-                cp->gl = (ch == 'N') ? CHARSET_G2 : CHARSET_G3;
+            if (vp->gl_ss23 < 0) {
+                vp->gl_ss23 = vp->gl;
+                vp->gl = (ch == 'N') ? CHARSET_G2 : CHARSET_G3;
+                cp->font = vp->g[vp->gl];
             }
             break;
 
@@ -565,6 +628,7 @@ static void vt100_esc(struct con* _Nonnull cp, unsigned char ch)
             // Resets the modes, attributes, character sets and tab stops, then
             // clears the screen and homes the cursor
             con_reset(cp);
+            vt100_reset_charsets(vp);
             con_clear_screen(cp, CLEAR_SCREEN_ALL_AND_SCROLLBACK);
             break;
 
@@ -574,23 +638,37 @@ static void vt100_esc(struct con* _Nonnull cp, unsigned char ch)
     }
 }
 
-void vt100_parse_byte(struct con* _Nonnull cp, vt500parse_action_t action, unsigned char b)
+// Prints the given code point. Code points U+0000 - U+007F go through the active
+// character set (GL).
+static void vt100_print_char(struct vt100* _Nonnull vp, uint32_t ch)
 {
+    con_print_char(vp->emu.cp, ch);
+
+    // A single shift (SS2, SS3) applies to the next printed character only
+    if (vp->gl_ss23 >= 0) {
+        vt100_set_gl(vp, vp->gl_ss23);
+    }
+}
+
+static void vt100_parse_byte(void* _Nonnull arg, vt500parse_action_t action, unsigned char b)
+{
+    struct vt100* vp = arg;
+
     switch (action) {
         case VT500PARSE_ACTION_CSI_DISPATCH:
-            vt100_csi(cp, b);
+            vt100_csi(vp, b);
             break;
 
         case VT500PARSE_ACTION_ESC_DISPATCH:
-            vt100_esc(cp, b);
+            vt100_esc(vp, b);
             break;
 
         case VT500PARSE_ACTION_EXECUTE:
-            vt100_execute_c0(cp, b);
+            vt100_execute_c0(vp, b);
             break;
 
         case VT500PARSE_ACTION_PRINT:
-            con_print_char(cp, b);
+            vt100_print_char(vp, b);
             break;
 
         default:
@@ -598,3 +676,65 @@ void vt100_parse_byte(struct con* _Nonnull cp, vt500parse_action_t action, unsig
             break;
     }
 }
+
+
+static struct emu* _Nullable vt100_create(struct con* _Nonnull cp)
+{
+    struct vt100* vp = calloc(1, sizeof(struct vt100));
+
+    if (vp == NULL) {
+        return NULL;
+    }
+
+    vp->emu.ops = &emu_vt100_ops;
+    vp->emu.cp = cp;
+    vt500parse_init(&vp->parser, vt100_parse_byte, vp);
+    vt100_reset_charsets(vp);
+
+    return &vp->emu;
+}
+
+static void vt100_destroy(struct emu* _Nonnull ep)
+{
+    free(ep);
+}
+
+// The designated character sets are still valid after a trip to VT52 mode
+static void vt100_activate(struct emu* _Nonnull ep)
+{
+    struct vt100* vp = (struct vt100*)ep;
+
+    vt500parse_reset(&vp->parser);
+    vt100_set_gl(vp, CHARSET_G0);
+}
+
+// C0 controls and ASCII characters go through the escape sequence parser. All
+// other code points are printed if the parser is in its ground state and are
+// ignored inside of an escape sequence. The C1 controls U+0080 - U+009F are not
+// supported and ignored.
+static void vt100_put_char(struct emu* _Nonnull ep, uint32_t ch)
+{
+    struct vt100* vp = (struct vt100*)ep;
+
+    if (ch < 0x80) {
+        vt500parse_do_state_change(&vp->parser, (unsigned char)ch);
+    }
+    else if (ch >= 0xa0 && vp->parser.state == VT500PARSE_STATE_GROUND) {
+        vt100_print_char(vp, ch);
+    }
+}
+
+static bool vt100_is_plain_text(const struct emu* _Nonnull ep)
+{
+    return ((const struct vt100*)ep)->parser.state == VT500PARSE_STATE_GROUND;
+}
+
+
+const struct emu_ops emu_vt100_ops = {
+    "vt100",
+    vt100_create,
+    vt100_destroy,
+    vt100_activate,
+    vt100_put_char,
+    vt100_is_plain_text
+};

@@ -10,10 +10,10 @@
 #include <ext/__utf8.h>
 #include <gd/gd.h>
 #include "console.h"
+#include "emu.h"
 #include "font.h"
 #include "geometry.h"
 #include "tabs.h"
-#include "vtparser.h"
 
 
 //
@@ -51,14 +51,6 @@ typedef struct color {
 
 #define color_make_index(__idx) \
     ((color_t) {COLOR_TYPE_INDEX, { .index = __idx}})
-
-
-typedef enum compat_mode {
-    COMPAT_VT52 = 0,
-    COMPAT_VT52_ATARI,
-    COMPAT_VT100
-} compat_mode_t;
-#define COMPAT_ANSI COMPAT_VT100
 
 
 // Unimplemented functionality:
@@ -124,16 +116,6 @@ typedef enum clear_screen {
 } clear_screen_t;
 
 
-// Gx character sets
-enum charset {
-    CHARSET_G0 = 0,
-    CHARSET_G1 = 1,
-    CHARSET_G2 = 2,
-    CHARSET_G3 = 3,
-    CHARSET_COUNT = 4
-};
-
-
 // Character attributes/rendition state
 typedef struct rendition {
     unsigned int    is_bold:1;
@@ -150,10 +132,8 @@ typedef struct rendition {
 // Saved cursor state:
 // - cursor position
 // - cursor attributes
-// - character set
 // - origin mode
 typedef struct saved_cursor {
-    int                 gl;     // active character set for GL plane
     int                 x;
     int                 y;
     color_t             bg_color;
@@ -174,7 +154,8 @@ typedef struct saved_cursor {
 // The console object. It is only used by the vcpu that draws the output and thus
 // it doesn't need a lock.
 struct con {
-    vtparser_t                  vtparser;
+    struct emu* _Nonnull        emu;        // Active terminal emulator
+    struct emu* _Nullable       emus;       // All emulators that have been used so far
     __utf8_state_t              utf8;       // UTF-8 decoder state of the output stream
 
     // Output that hasn't been processed yet. See con_count_upcoming_scrolls()
@@ -197,15 +178,12 @@ struct con {
     rendition_t                 rendition;
     int                         line_height;    // In pixels
     int                         char_width;     // In pixels
-    int                         gl;
-    int                         gl_ss23;    // GL saved by SS2/SS3 code (< 0 -> no GL saved; >= 0 GL saved)
-    const struct font* _Nonnull g[CHARSET_COUNT];
+    const struct font* _Nonnull font;       // Active font. Selected by the emulator
     struct tabs                 tabs;
     rect_t                      bounds;
     int                         x;
     int                         y;
     saved_cursor_t              saved_cursor;
-    compat_mode_t               compat_mode;
     struct {
         unsigned int    is_auto_wrap:1;         // true if the cursor should move to the next line if printing a character would move it past the right margin
         unsigned int    is_insert_mode:1;       // true if insertion mode is active; false if replace mode is active
@@ -247,9 +225,11 @@ extern void con_save_cursor(struct con* _Nonnull cp);
 extern void con_restore_cursor(struct con* _Nonnull cp);
 extern void con_move_to(struct con* _Nonnull cp, int x, int y);
 extern void con_move_by(struct con* _Nonnull cp, move_mode_t mode, int dx, int dy);
-extern void con_set_compat_mode(struct con* _Nonnull cp, compat_mode_t mode);
-extern void vt52_parse_byte(struct con* _Nonnull cp, vt52parse_action_t action, unsigned char b);
-extern void vt100_parse_byte(struct con* _Nonnull cp, vt500parse_action_t action, unsigned char b);
+
+// Switches to the terminal emulator with the given name. May be called by the
+// active emulator while it processes a character. Returns 0 on success and -1
+// with errno set on failure. The active emulator doesn't change in this case.
+extern int con_set_emu(struct con* _Nonnull cp, const char* _Nonnull name);
 
 extern void con_post_report(struct con* _Nonnull cp, const char* msg);
 

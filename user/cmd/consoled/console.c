@@ -5,6 +5,7 @@
 
 #include "console_priv.h"
 #include <assert.h>
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 #include <ext/math.h>
@@ -20,17 +21,12 @@ struct con* _Nullable con_create(int term_fd)
     }
 
     cp->term_fd = term_fd;
-    cp->compat_mode = COMPAT_ANSI;
     __utf8_state_init(&cp->utf8);
-
-
-    // Initialize the ANSI escape sequence parser
-    vtparser_init(&cp->vtparser, (vt52parse_callback_t)vt52_parse_byte, (vt500parse_callback_t)vt100_parse_byte, cp);
 
 
     // Initialize the video subsystem and reset the console to the default
     // configuration
-    if (con_init_video(cp) != 0 || con_reset(cp) != 0) {
+    if (con_init_video(cp) != 0 || con_reset(cp) != 0 || con_set_emu(cp, "vt100") != 0) {
         con_destroy(cp);
         return NULL;
     }
@@ -46,6 +42,13 @@ struct con* _Nullable con_create(int term_fd)
 void con_destroy(struct con* _Nullable cp)
 {
     if (cp) {
+        while (cp->emus) {
+            struct emu* ep = cp->emus;
+
+            cp->emus = ep->next;
+            ep->ops->destroy(ep);
+        }
+
         con_deinit_video(cp);
         tabs_deinit(&cp->tabs);
         free(cp);
@@ -56,15 +59,9 @@ void con_destroy(struct con* _Nullable cp)
 // stops is reset if this fails.
 int con_reset(struct con* _Nonnull cp)
 {
-    cp->gl = CHARSET_G0;
-    cp->gl_ss23 = -1;
-    cp->g[CHARSET_G0] = &font_vt100_us;
-    cp->g[CHARSET_G1] = &font_vt100_uk;
-    cp->g[CHARSET_G2] = &font_vt100_uk;
-    cp->g[CHARSET_G3] = &font_vt100_ldcs;
-
-    cp->line_height = font_height(cp->g[CHARSET_G0]);
-    cp->char_width = font_width(cp->g[CHARSET_G0]);
+    cp->font = &font_vt100_us;
+    cp->line_height = font_height(cp->font);
+    cp->char_width = font_width(cp->font);
 
     cp->bounds = rect_make(0, 0, cp->pixels_width / cp->char_width, cp->pixels_height / cp->line_height);
 
@@ -105,38 +102,37 @@ void con_reset_rendition(struct con* _Nonnull cp)
     cp->rendition.is_strikethrough = 0;
 }
 
-// Switches the console to the given compatibility mode
-void con_set_compat_mode(struct con* _Nonnull cp, compat_mode_t mode)
+// Switches the console to the terminal emulator with the given name. Creates the
+// emulator if this is the first time that it is used.
+int con_set_emu(struct con* _Nonnull cp, const char* _Nonnull name)
 {
-    vtparser_mode_t vtmode;
+    const struct emu_ops* ops = emu_lookup(name);
+    struct emu* ep = cp->emus;
 
-    switch (mode) {
-        case COMPAT_VT52:
-            vtmode = VTPARSER_MODE_VT52;
-            cp->flags.is_insert_mode = false;
-            cp->flags.is_auto_wrap = false;
-            break;
-
-        case COMPAT_VT52_ATARI:
-            vtmode = VTPARSER_MODE_VT52_ATARI;
-            cp->flags.is_insert_mode = false;
-            cp->flags.is_auto_wrap = false;
-            break;
-
-        case COMPAT_VT100:
-            vtmode = VTPARSER_MODE_VT100;
-            break;
-
-        default:
-            abort();
-            break;
+    if (ops == NULL) {
+        errno = EINVAL;
+        return -1;
     }
 
-    vtparser_set_mode(&cp->vtparser, vtmode);
-    cp->compat_mode = mode;
+    while (ep && ep->ops != ops) {
+        ep = ep->next;
+    }
 
-    cp->gl = CHARSET_G0;
-    cp->gl_ss23 = -1;
+    if (ep == NULL) {
+        ep = ops->create(cp);
+        if (ep == NULL) {
+            return -1;
+        }
+        ep->next = cp->emus;
+        cp->emus = ep;
+    }
+
+    // Don't free the old emulator. It may be the one that is calling us and we
+    // may come back to it.
+    cp->emu = ep;
+    ops->activate(ep);
+
+    return 0;
 }
 
 // Scrolls the content of the console screen. 'clip' defines a viewport
@@ -255,7 +251,6 @@ void con_clear_line(struct con* _Nonnull cp, int y, clear_line_t mode)
 
 void con_save_cursor(struct con* _Nonnull cp)
 {
-    cp->saved_cursor.gl = cp->gl;
     cp->saved_cursor.x = cp->x;
     cp->saved_cursor.y = cp->y;
     cp->saved_cursor.fg_color = cp->fg_color;
@@ -265,8 +260,6 @@ void con_save_cursor(struct con* _Nonnull cp)
 
 void con_restore_cursor(struct con* _Nonnull cp)
 {
-    cp->gl = cp->saved_cursor.gl;
-    cp->gl_ss23 = -1;
     cp->rendition = cp->saved_cursor.rendition;
     con_set_fg_color(cp, cp->saved_cursor.fg_color);
     con_set_bg_color(cp, cp->saved_cursor.bg_color);
@@ -293,8 +286,8 @@ static int con_count_upcoming_scrolls(struct con* _Nonnull cp, int x, int max_co
     const unsigned char* p = cp->ahead;
     int count = 0;
 
-    // The upcoming bytes belong to an escape sequence if we're in the middle of one
-    if (!vtparser_isground(&cp->vtparser)) {
+    // The upcoming bytes may belong to an escape sequence
+    if (!cp->emu->ops->is_plain_text(cp->emu)) {
         return 0;
     }
 
@@ -431,8 +424,7 @@ void con_post_report(struct con* _Nonnull cp, const char* _Nonnull msg)
 // Processing input bytes
 ////////////////////////////////////////////////////////////////////////////////
 
-// Maps the given Unicode code point to a glyph and prints it. Code points
-// U+0000 - U+007F go through the active character set (GL).
+// Maps the given Unicode code point to a glyph of the active font and prints it.
 // \param cp the console
 // \param ch the code point
 void con_print_char(struct con* _Nonnull cp, uint32_t ch)
@@ -444,12 +436,6 @@ void con_print_char(struct con* _Nonnull cp, uint32_t ch)
 
     con_draw_char(cp, ch, cp->x, cp->y);
     con_move_by(cp, (cp->flags.is_auto_wrap) ? MOVE_AUTO_WRAP : MOVE_CLAMP, 1, 0);
-
-    // A single shift (SS2, SS3) applies to the next printed character only
-    if (cp->gl_ss23 >= 0) {
-        cp->gl = cp->gl_ss23;
-        cp->gl_ss23 = -1;
-    }
 }
 
 void con_bell(struct con* _Nonnull cp)
@@ -540,24 +526,9 @@ void con_delete_lines(struct con* _Nonnull cp, int nlines)
     con_move_to(cp, 0, cp->y);
 }
 
-// Processes a decoded code point of the output stream. C0 controls and ASCII
-// characters go through the escape sequence parser. All other code points are
-// printed if the parser is in its ground state and are ignored inside of an
-// escape sequence. The C1 controls U+0080 - U+009F are not supported and
-// ignored.
-static void con_process_char(struct con* _Nonnull cp, uint32_t ch)
-{
-    if (ch < 0x80) {
-        vtparser_byte(&cp->vtparser, (unsigned char)ch);
-    }
-    else if (ch >= 0xa0 && vtparser_isground(&cp->vtparser)) {
-        con_print_char(cp, ch);
-    }
-}
-
-// Decodes the given UTF-8 byte sequence and processes the resulting code points.
-// A character may span multiple writes. Invalid byte sequences are printed as
-// the replacement character.
+// Decodes the given UTF-8 byte sequence and passes the resulting code points to
+// the active terminal emulator. A character may span multiple writes. Invalid
+// byte sequences are passed on as the replacement character.
 static void con_write_bytes(struct con* _Nonnull cp, const unsigned char* _Nonnull chars, ssize_t nbytes)
 {
     // Index based so that a buffer at the end of the address space can't make
@@ -569,7 +540,7 @@ static void con_write_bytes(struct con* _Nonnull cp, const unsigned char* _Nonnu
         if (by < 0x80 && __utf8_state_isinitial(&cp->utf8)) {
             cp->ahead = &chars[i + 1];
             cp->ahead_end = &chars[nbytes];
-            vtparser_byte(&cp->vtparser, by);
+            cp->emu->ops->put_char(cp->emu, by);
             continue;
         }
 
@@ -582,10 +553,10 @@ static void con_write_bytes(struct con* _Nonnull cp, const unsigned char* _Nonnu
             const int r = __utf8_decode(&cp->utf8, (const char*)&by, 1, &ch);
 
             if (r > 0) {
-                con_process_char(cp, ch);
+                cp->emu->ops->put_char(cp->emu, ch);
             }
             else if (r == __UTF8_INVALID) {
-                con_process_char(cp, UNICODE_REPLACEMENT_CHAR);
+                cp->emu->ops->put_char(cp->emu, UNICODE_REPLACEMENT_CHAR);
 
                 // 'by' broke off an incomplete character. It may start a new
                 // character (e.g. ESC), so decode it again from the initial

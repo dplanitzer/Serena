@@ -4,13 +4,24 @@
 //
 
 #include "console_priv.h"
+#include "vt52parse.h"
+#include <stdlib.h>
+
+
+// VT52 and VT52 with the Atari extensions
+struct vt52 {
+    struct emu  emu;
+    vt52parse_t parser;
+};
 
 
 // Interprets the given byte as a C0 control character and either executes it or ignores it.
-// \param cp the console
+// \param vp the emulator
 // \param ch the character
-static void vt52_execute_c0(struct con* _Nonnull cp, unsigned char ch)
+static void vt52_execute_c0(struct vt52* _Nonnull vp, unsigned char ch)
 {
+    struct con* cp = vp->emu.cp;
+
     switch (ch) {
         case 0x07:  // BEL (Bell)
             con_bell(cp);
@@ -37,8 +48,10 @@ static void vt52_execute_c0(struct con* _Nonnull cp, unsigned char ch)
     }
 }
 
-static void vt52_esc_atari(struct con* _Nonnull cp, unsigned char ch)
+static void vt52_esc_atari(struct vt52* _Nonnull vp, unsigned char ch)
 {
+    struct con* cp = vp->emu.cp;
+
     switch (ch) {
     case 'E':   // VT52+Atari: Clear screen
         con_move_to(cp, 0, 0);
@@ -46,11 +59,11 @@ static void vt52_esc_atari(struct con* _Nonnull cp, unsigned char ch)
         break;
 
     case 'b':   // VT52+Atari: Set foreground color. Parameter byte is a character of which the lowest 4 bits are used to specify the color index
-        con_set_fg_color(cp, color_make_index(cp->vtparser.vt52.params[0] & 0x07)); // XXX limited to 3 bits for now since we oly support 8 colors
+        con_set_fg_color(cp, color_make_index(vp->parser.params[0] & 0x07)); // XXX limited to 3 bits for now since we oly support 8 colors
         break;
 
     case 'c':   // VT52+Atari: Set background color. Parameter byte is a character of which the lowest 4 bits are used to specify the color index
-        con_set_bg_color(cp, color_make_index(cp->vtparser.vt52.params[0] & 0x07)); // XXX limited to 3 bits for now since we oly support 8 colors
+        con_set_bg_color(cp, color_make_index(vp->parser.params[0] & 0x07)); // XXX limited to 3 bits for now since we oly support 8 colors
         break;
 
     case 'd':   // VT52+Atari: Clear to start of screen
@@ -103,8 +116,10 @@ static void vt52_esc_atari(struct con* _Nonnull cp, unsigned char ch)
     }
 }
 
-static void vt52_esc(struct con* _Nonnull cp, unsigned char ch)
+static void vt52_esc(struct vt52* _Nonnull vp, unsigned char ch)
 {
+    struct con* cp = vp->emu.cp;
+
     switch (ch) {
         case 'A':   // Cursor up
             con_move_by(cp, MOVE_CLAMP, 0, -1);
@@ -127,8 +142,8 @@ static void vt52_esc(struct con* _Nonnull cp, unsigned char ch)
             break;
 
         case 'Y': { // Direct cursor address
-            const int y = cp->vtparser.vt52.params[0] - 040;
-            const int x = cp->vtparser.vt52.params[1] - 040;
+            const int y = vp->parser.params[0] - 040;
+            const int x = vp->parser.params[1] - 040;
 
             // Y and X are treated differently. See: <https://vt100.net/dec/ek-vt5x-op-001.pdf>
             if (y >= cp->bounds.top && y < cp->bounds.bottom) {
@@ -154,7 +169,7 @@ static void vt52_esc(struct con* _Nonnull cp, unsigned char ch)
             break;
 
         case '<':   // DECANM
-            con_set_compat_mode(cp, COMPAT_ANSI);
+            (void)con_set_emu(cp, "vt100");
             break;
             
         case '?':   // Alternate keypad mode echo back
@@ -162,29 +177,115 @@ static void vt52_esc(struct con* _Nonnull cp, unsigned char ch)
             break;
 
         default:
-            if (cp->compat_mode == COMPAT_VT52_ATARI) {
-                vt52_esc_atari(cp, ch);
+            if (vp->emu.ops == &emu_vt52_atari_ops) {
+                vt52_esc_atari(vp, ch);
             }
             break;
     }
 }
 
-void vt52_parse_byte(struct con* _Nonnull cp, vt52parse_action_t action, unsigned char b)
+static void vt52_parse_byte(void* _Nonnull arg, vt52parse_action_t action, unsigned char b)
 {
+    struct vt52* vp = arg;
+
     switch (action) {
         case VT52PARSE_ACTION_ESC_DISPATCH:
-            vt52_esc(cp, b);
+            vt52_esc(vp, b);
             break;
 
         case VT52PARSE_ACTION_EXECUTE:
-            vt52_execute_c0(cp, b);
+            vt52_execute_c0(vp, b);
             break;
 
         case VT52PARSE_ACTION_PRINT:
-            con_print_char(cp, b);
+            con_print_char(vp->emu.cp, b);
             break;
 
         default:    // Ignore
             break;
     }
 }
+
+
+static struct emu* _Nullable vt52_alloc(struct con* _Nonnull cp, const struct emu_ops* _Nonnull ops)
+{
+    struct vt52* vp = calloc(1, sizeof(struct vt52));
+
+    if (vp == NULL) {
+        return NULL;
+    }
+
+    vp->emu.ops = ops;
+    vp->emu.cp = cp;
+    vt52parse_init(&vp->parser, vt52_parse_byte, vp);
+
+    return &vp->emu;
+}
+
+static struct emu* _Nullable vt52_create(struct con* _Nonnull cp)
+{
+    return vt52_alloc(cp, &emu_vt52_ops);
+}
+
+static struct emu* _Nullable vt52_atari_create(struct con* _Nonnull cp)
+{
+    return vt52_alloc(cp, &emu_vt52_atari_ops);
+}
+
+static void vt52_destroy(struct emu* _Nonnull ep)
+{
+    free(ep);
+}
+
+static void vt52_activate(struct emu* _Nonnull ep)
+{
+    struct vt52* vp = (struct vt52*)ep;
+    struct con* cp = ep->cp;
+
+    vt52parse_reset(&vp->parser);
+    vp->parser.is_atari_extensions_enabled = (ep->ops == &emu_vt52_atari_ops) ? 1 : 0;
+
+    cp->font = &font_vt100_us;
+    cp->flags.is_insert_mode = false;
+    cp->flags.is_auto_wrap = false;
+}
+
+// C0 controls and ASCII characters go through the escape sequence parser. All
+// other code points are printed if the parser is in its ground state and are
+// ignored inside of an escape sequence. The C1 controls U+0080 - U+009F are not
+// supported and ignored.
+static void vt52_put_char(struct emu* _Nonnull ep, uint32_t ch)
+{
+    struct vt52* vp = (struct vt52*)ep;
+
+    if (ch < 0x80) {
+        vt52parse_do_state_change(&vp->parser, (unsigned char)ch);
+    }
+    else if (ch >= 0xa0 && vp->parser.state == VT52PARSE_STATE_GROUND) {
+        con_print_char(ep->cp, ch);
+    }
+}
+
+static bool vt52_is_plain_text(const struct emu* _Nonnull ep)
+{
+    return ((const struct vt52*)ep)->parser.state == VT52PARSE_STATE_GROUND;
+}
+
+
+const struct emu_ops emu_vt52_ops = {
+    "vt52",
+    vt52_create,
+    vt52_destroy,
+    vt52_activate,
+    vt52_put_char,
+    vt52_is_plain_text
+};
+
+const struct emu_ops emu_vt52_atari_ops = {
+    "vt52-atari",
+    vt52_atari_create,
+    vt52_destroy,
+    vt52_activate,
+    vt52_put_char,
+    vt52_is_plain_text
+};

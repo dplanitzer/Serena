@@ -251,7 +251,7 @@ void con_draw_char(struct con* _Nonnull cp, uint32_t ch, int xc, int yc)
 
         const color_t* fg_color = (cp->rendition.is_reverse) ? &cp->bg_color : &cp->fg_color;
         const color_t* bg_color = (cp->rendition.is_reverse) ? &cp->fg_color : &cp->bg_color;
-        const char* gp = font_glyph(cp->g[cp->gl], ch);
+        const char* gp = font_glyph(cp->font, ch);
 
         con_draw_glyph(cp, gp, xc, yc, fg_color, bg_color);
     }
@@ -359,7 +359,7 @@ void con_fill_rect(struct con* _Nonnull cp, rect_t rect, char ch)
     }
 
     const color_t* fg_color = &cp->fg_color;
-    const char* gp = font_glyph(cp->g[cp->gl], (unsigned char)ch);
+    const char* gp = font_glyph(cp->font, (unsigned char)ch);
 
     for (int y = r.top; y < r.bottom; y++) {
         for (int x = r.left; x < r.right; x++) {
