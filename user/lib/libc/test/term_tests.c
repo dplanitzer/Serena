@@ -8,13 +8,13 @@
 #include <string.h>
 #include <ext/nanotime.h>
 #include <serena/clock.h>
-#include <serena/console.h>
 #include <serena/fd.h>
 #include <serena/file.h>
 #include <serena/proc_spawn.h>
 #include <serena/proc_wait.h>
 #include <serena/process.h>
 #include <serena/signal.h>
+#include <serena/terminal.h>
 #include <serena/vcpu.h>
 #include <serena/vcpu_acquire.h>
 #include "asserts.h"
@@ -76,7 +76,7 @@ static void eof_reader(void* _Nullable arg)
 void term_test(int argc, char *argv[])
 {
     char path[16], path2[16], buf[600];
-    con_screen_t scr;
+    tty_screen_t scr;
     nanotime_t now, delay, deadline;
     ssize_t nread;
     vcpu_attr_t attr;

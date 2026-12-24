@@ -98,7 +98,7 @@ errno_t TerminalControllerHandler_control(TerminalControllerHandlerRef _Nonnull 
                 return EBADF;
             }
 
-            con_screen_t* scr = va_arg(ap, con_screen_t*);
+            tty_screen_t* scr = va_arg(ap, tty_screen_t*);
 
             if (scr == NULL) {
                 return EINVAL;
@@ -112,7 +112,7 @@ errno_t TerminalControllerHandler_control(TerminalControllerHandlerRef _Nonnull 
                 return EBADF;
             }
 
-            const con_screen_t* scr = va_arg(ap, const con_screen_t*);
+            const tty_screen_t* scr = va_arg(ap, const tty_screen_t*);
 
             if (scr == NULL) {
                 return EINVAL;

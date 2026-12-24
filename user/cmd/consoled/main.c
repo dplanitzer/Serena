@@ -9,10 +9,10 @@
 #include <string.h>
 #include <ext/nanotime.h>
 #include <serena/clock.h>
-#include <serena/console.h>
 #include <serena/fd.h>
 #include <serena/file.h>
 #include <serena/hid.h>
+#include <serena/terminal.h>
 #include <serena/vcpu.h>
 #include <serena/vcpu_acquire.h>
 #include "Console.h"
@@ -126,7 +126,7 @@ static int start_vcpu(vcpu_func_t _Nonnull func, int qos)
 
 int main(int argc, char *argv[])
 {
-    con_screen_t scr;
+    tty_screen_t scr;
     int num;
 
     if (fd_cntl(TERM_FD, IOCMD_TTY_NUMBER, &num) != 0) {

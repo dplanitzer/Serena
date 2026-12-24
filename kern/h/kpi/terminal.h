@@ -3,29 +3,29 @@
 // Copyright (c) 2025 Dietmar Planitzer
 //
 
-#ifndef _KPI_CONSOLE_H
-#define _KPI_CONSOLE_H 1
+#ifndef _KPI_TERMINAL_H
+#define _KPI_TERMINAL_H 1
 
 #include <kpi/ioctl.h>
 
 
-typedef struct con_screen {
+typedef struct tty_screen {
     int columns;
     int rows;
-} con_screen_t;
+} tty_screen_t;
 
 // Returns the current screen size of the console.
-// con_get_screen(con_screen_t* _Nonnull info)
+// con_get_screen(tty_screen_t* _Nonnull info)
 #define IOCMD_TTY_SCREEN \
 IOCMD_MAKE(IOPROTO_TTY, 1, _IOCMD_ACC_RDWR, 0)
 
 
-typedef struct con_cursor {
+typedef struct tty_cursor {
     int x, y;   // one based
-} con_cursor_t;
+} tty_cursor_t;
 
 // Returns the current cursor position.
-// con_get_cursor(con_cursor_t* _Nonnull info)
+// con_get_cursor(tty_cursor_t* _Nonnull info)
 #define IOCMD_TTY_CURSOR \
 IOCMD_MAKE(IOPROTO_TTY, 2, _IOCMD_ACC_RDWR, 0)
 
@@ -69,8 +69,8 @@ IOCMD_MAKE(IOPROTO_TTY, 5, _IOCMD_ACC_RD, 0)
 IOCMD_MAKE(IOPROTO_TTY, 6, _IOCMD_ACC_RD, 0)
 
 // Controller end: sets the screen size that IOCMD_TTY_SCREEN returns.
-// term_set_screen(const con_screen_t* _Nonnull info)
+// term_set_screen(const tty_screen_t* _Nonnull info)
 #define IOCMD_TTY_SET_SCREEN \
 IOCMD_MAKE(IOPROTO_TTY, 7, _IOCMD_ACC_WR, 0)
 
-#endif /* _KPI_CONSOLE_H */
+#endif /* _KPI_TERMINAL_H */

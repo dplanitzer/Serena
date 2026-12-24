@@ -36,7 +36,7 @@ final_class_ivars(Terminal, Object,
     cbuf_t          output;
     int             num;            // Constant
     pid_t           foregroundGroup;    // 0 -> none
-    con_screen_t    screen;
+    tty_screen_t    screen;
     bool            isWriterActive; // Writes are serialized since a write drops 'mtx' while it waits for space
     bool            isHungUp;
 );
@@ -102,16 +102,16 @@ bool Terminal_IsHungUp(TerminalRef _Nonnull self)
     return r;
 }
 
-void Terminal_GetScreenSize(TerminalRef _Nonnull self, con_screen_t* _Nonnull scr)
+void Terminal_GetScreenSize(TerminalRef _Nonnull self, tty_screen_t* _Nonnull scr)
 {
     mtx_lock(&self->mtx);
     *scr = self->screen;
     mtx_unlock(&self->mtx);
 }
 
-errno_t Terminal_SetScreenSize(TerminalRef _Nonnull self, const con_screen_t* _Nonnull scr)
+errno_t Terminal_SetScreenSize(TerminalRef _Nonnull self, const tty_screen_t* _Nonnull scr)
 {
-    const con_screen_t new_scr = *scr;
+    const tty_screen_t new_scr = *scr;
 
     if (new_scr.columns <= 0 || new_scr.rows <= 0) {
         return EINVAL;

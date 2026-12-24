@@ -9,7 +9,6 @@
 #include <string.h>
 #include <ext/nanotime.h>
 #include <serena/clock.h>
-#include <serena/console.h>
 #include <serena/fd.h>
 #include <serena/file.h>
 #include <serena/filesystem.h>
@@ -17,6 +16,7 @@
 #include <serena/proc_spawn.h>
 #include <serena/proc_wait.h>
 #include <serena/signal.h>
+#include <serena/terminal.h>
 #include <serena/vcpu.h>
 
 

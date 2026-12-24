@@ -5,10 +5,10 @@
 
 #include "Foreground.h"
 #include <serena/clock.h>
-#include <serena/console.h>
 #include <serena/fd.h>
 #include <serena/process.h>
 #include <serena/signal.h>
+#include <serena/terminal.h>
 #include <serena/vcpu.h>
 
 

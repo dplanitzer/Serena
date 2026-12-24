@@ -10,7 +10,7 @@
 #include <ext/nanotime.h>
 #include <kern/errno.h>
 #include <kobj/Object.h>
-#include <kpi/console.h>
+#include <kpi/terminal.h>
 #include <kpi/types.h>
 
 
@@ -39,8 +39,8 @@ extern int Terminal_GetNumber(TerminalRef _Nonnull self);
 extern void Terminal_Hangup(TerminalRef _Nonnull self);
 extern bool Terminal_IsHungUp(TerminalRef _Nonnull self);
 
-extern void Terminal_GetScreenSize(TerminalRef _Nonnull self, con_screen_t* _Nonnull scr);
-extern errno_t Terminal_SetScreenSize(TerminalRef _Nonnull self, const con_screen_t* _Nonnull scr);
+extern void Terminal_GetScreenSize(TerminalRef _Nonnull self, tty_screen_t* _Nonnull scr);
+extern errno_t Terminal_SetScreenSize(TerminalRef _Nonnull self, const tty_screen_t* _Nonnull scr);
 
 
 //

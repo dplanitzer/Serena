@@ -64,7 +64,7 @@ errno_t TerminalHandler_control(TerminalHandlerRef _Nonnull self, int cmd, va_li
                 return EBADF;
             }
 
-            con_screen_t* scr = va_arg(ap, con_screen_t*);
+            tty_screen_t* scr = va_arg(ap, tty_screen_t*);
 
             if (scr == NULL) {
                 return EINVAL;
