@@ -18,12 +18,8 @@ enum {
     kMotor_AtTargetSpeed = 2    // Motor is at target speed, disk read/write is permissible 
 };
 
-enum {
-    kSectorState_Ok =  0,
-    kSectorState_Missing,
-    kSectorState_BadDataChecksum,
-    kSectorState_NotUnique,
-};
+// Marks a sector that doesn't exist in the track buffer
+#define kSectorOffset_Missing   (-1)
 
 
 // DMA track size (R/W):
@@ -33,28 +29,30 @@ enum {
 // hardware sync).
 #define DMA_BYTE_SIZE(__params) ((__params)->gapSize + (__params)->sectorsPerTrack * (ADF_MFM_SYNC_SIZE + ADF_MFM_SECTOR_SIZE))
 
-// Size of the track buffer in bytes
-#define TRACK_BUFFER_BYTE_SIZE(__sectorsPerTrack) (sizeof(ADF_Sector) * (__sectorsPerTrack))
-
 
 // Stores the state of a single floppy drive.
 final_class_ivars(AFDDevice, DiskDriver,
 
-    // DMA buffer
-    uint16_t* _Nonnull      dmaBuffer;
+    // Track buffer. Holds the MFM encoded track #tbTrackNo. The disk DMA reads
+    // from and writes to this buffer. Sectors are decoded and encoded one by one
+    // when they are requested. The layout of the buffer is one of:
+    // - read layout: whatever the DMA has picked up. The first sector is the one
+    //   that came by first and the gap is somewhere between two sectors. The
+    //   sector headers are good but the sector data has not been checked yet
+    // - write layout: the gap followed by all sectors back to back, in any order.
+    //   All sectors are good
+    uint16_t* _Nonnull      trackBuffer;
     int16_t                 dmaReadWordCount;
     int16_t                 dmaWriteWordCount;
-
-    // Track buffer
-    ADF_Sector* _Nonnull    trackBuffer;
-    int8_t                  tbSectorState[ADF_MAX_SECS_PER_TRACK];
-    int16_t                 tbTrackNo;
+    int16_t                 tbSectorOffset[ADF_MAX_SECS_PER_TRACK];     // Sector number -> offset of its ADF_MFMSector in the track buffer in terms of words; kSectorOffset_Missing if the sector wasn't found
+    int16_t                 tbTrackNo;                                  // -1 -> no track buffered
+    bool                    tbIsWriteLayout;
 
     // Disk geometry. Changes if a DD disk is replaced with a HD disk and vice versa
     const DriveParams* _Nonnull params;
     int8_t                      sectorsPerTrack;
 
-    int8_t                  bufferedSectorsPerTrack;            // DMA and track buffer are big enough for a track with this many sectors; 0 -> no buffers allocated yet
+    int8_t                  bufferedSectorsPerTrack;            // Track buffer is big enough for a track with this many sectors; 0 -> no buffer allocated yet
 
     int                     readErrorCount;                     // Number of read errors since last disk driver reset / disk change
 

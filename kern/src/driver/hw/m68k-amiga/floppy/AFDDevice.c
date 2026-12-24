@@ -56,9 +56,6 @@ static void AFDDevice_deinit(AFDDeviceRef _Nonnull self)
     kdispatch_cancel(DiskDriver_GetDispatchQueue(self), 0, (kdispatch_item_func_t)AFDDevice_MotorOff, self);
     kdispatch_cancel(DiskDriver_GetDispatchQueue(self), 0, (kdispatch_item_func_t)AFDDevice_CheckDiskChange, self);
 
-    kfree(self->dmaBuffer);
-    self->dmaBuffer = NULL;
-
     kfree(self->trackBuffer);
     self->trackBuffer = NULL;
 }
@@ -68,23 +65,19 @@ int AFDDevice_getBootPriority(AFDDeviceRef _Nonnull self)
     return 1000 - self->drive;
 }
 
-// Sets the drive parameters and grows the DMA and track buffers if they are too
-// small for a track of the new disk geometry. The buffers never shrink. The
-// current drive parameters and buffers stay in place if an error occurs.
+// Sets the drive parameters and grows the track buffer if it is too small for a
+// track of the new disk geometry. The buffer never shrinks. The current drive
+// parameters and buffer stay in place if an error occurs.
 static errno_t AFDDevice_SetParams(AFDDeviceRef _Nonnull self, const DriveParams* _Nonnull params)
 {
     decl_try_err();
     const int16_t readWordCount = DMA_BYTE_SIZE(params) / 2;
     const int16_t writeWordCount = readWordCount + ADF_MFM_SYNC_SIZE/2; /* +2 for the 3bit loss on write DMA bug*/
-    uint16_t* dmaBuffer = NULL;
-    ADF_Sector* trackBuffer = NULL;
+    uint16_t* trackBuffer = NULL;
 
     if (params->sectorsPerTrack > self->bufferedSectorsPerTrack) {
-        try(kalloc_options(sizeof(uint16_t) * writeWordCount, KALLOC_OPTION_UNIFIED, (void**) &dmaBuffer));
-        try(kalloc_options(TRACK_BUFFER_BYTE_SIZE(params->sectorsPerTrack), 0, (void**) &trackBuffer));
+        try(kalloc_options(sizeof(uint16_t) * writeWordCount, KALLOC_OPTION_UNIFIED, (void**) &trackBuffer));
 
-        kfree(self->dmaBuffer);
-        self->dmaBuffer = dmaBuffer;
         kfree(self->trackBuffer);
         self->trackBuffer = trackBuffer;
         self->bufferedSectorsPerTrack = params->sectorsPerTrack;
@@ -99,7 +92,6 @@ static errno_t AFDDevice_SetParams(AFDDeviceRef _Nonnull self, const DriveParams
     return EOK;
 
 catch:
-    kfree(dmaBuffer);
     return err;
 }
 
@@ -562,7 +554,7 @@ static errno_t AFDDevice_DoSyncIO(AFDDeviceRef _Nonnull self, bool bWrite)
         nWords = self->dmaReadWordCount;
     }
 
-    return AFDBus_Dma(IODriver_GetProvider(self), self->driveState, precomp, self->dmaBuffer, nWords, bWrite);
+    return AFDBus_Dma(IODriver_GetProvider(self), self->driveState, precomp, self->trackBuffer, nWords, bWrite);
 }
 
 // Invoked at the end of a disk I/O operation. Potentially translates the provided
@@ -572,7 +564,7 @@ static errno_t AFDDevice_FinalizeIO(AFDDeviceRef _Nonnull self, errno_t err)
 {
     // Drop the track buffer on any error. A failed write leaves data in the
     // track buffer that never made it to the disk, a failed read leaves it
-    // partially decoded, and a disk change makes it stale. The next access
+    // incomplete, and a disk change makes it stale. The next access
     // re-reads the track from the disk.
     if (err != EOK) {
         self->tbTrackNo = -1;
@@ -623,9 +615,33 @@ static errno_t AFDDevice_FinalizeIO(AFDDeviceRef _Nonnull self, errno_t err)
 }
 
 
-static void AFDDevice_DecodeSector(AFDDeviceRef _Nonnull self, int16_t offset, uint8_t targetTrack)
+////////////////////////////////////////////////////////////////////////////////
+// Track Buffer
+////////////////////////////////////////////////////////////////////////////////
+
+#define AFDDevice_GetMFMSector(__self, __offset) \
+((ADF_MFMSector*)&(__self)->trackBuffer[__offset])
+
+// Returns the offset of the ADF_MFMSector in slot 'slot' of the write layout
+static int16_t AFDDevice_GetSlotOffset(AFDDeviceRef _Nonnull self, int slot)
 {
-    const ADF_MFMSector* mfmSector = (const ADF_MFMSector*)&self->dmaBuffer[offset];
+    return (self->params->gapSize + slot * sizeof(ADF_MFMPhysicalSector) + ADF_MFM_SYNC_SIZE) / sizeof(uint16_t);
+}
+
+// Returns true if the data of the given sector matches its checksum.
+static bool AFDDevice_IsSectorDataGood(const ADF_MFMSector* _Nonnull mfmSector)
+{
+    ADF_Checksum diskChecksum;
+
+    mfm_decode_bits(&mfmSector->data_checksum.odd_bits, &diskChecksum, 1);
+    return diskChecksum == mfm_checksum(mfmSector->data.odd_bits, 2 * ADF_SECTOR_DATA_SIZE / sizeof(uint32_t));
+}
+
+// Checks the header of the sector at 'offset' and records the location of the
+// sector if the header is good.
+static void AFDDevice_RegisterSector(AFDDeviceRef _Nonnull self, int16_t offset, uint8_t targetTrack)
+{
+    const ADF_MFMSector* mfmSector = AFDDevice_GetMFMSector(self, offset);
     ADF_SectorInfo info;
     ADF_Checksum diskChecksum, myChecksum;
 
@@ -655,51 +671,31 @@ static void AFDDevice_DecodeSector(AFDDeviceRef _Nonnull self, int16_t offset, u
     }
 
 
-    // Save the decoded header
     // The read DMA covers a bit more than one revolution of the disk. So we may
     // see the first sector(s) after the sync point a second time if the drive
-    // spins a little bit fast. We keep the first good copy of a sector and
-    // ignore any further copies. A bad copy is replaced by a later copy.
-    ADF_Sector* ps = &self->trackBuffer[info.sector];
-    int8_t* pst = &self->tbSectorState[info.sector];
-    if (*pst == kSectorState_Ok) {
+    // spins a little bit fast. We keep the first copy of a sector unless its
+    // data is bad.
+    const int16_t firstOffset = self->tbSectorOffset[info.sector];
+    if (firstOffset != kSectorOffset_Missing && AFDDevice_IsSectorDataGood(AFDDevice_GetMFMSector(self, firstOffset))) {
         return;
     }
 
-    ps->info.format = info.format;
-    ps->info.track = info.track;
-    ps->info.sector = info.sector;
-    ps->info.sectors_until_gap = info.sectors_until_gap;
-
-
-    // Save the decoded label
-    mfm_decode_bits(mfmSector->label.odd_bits, (uint32_t*)&ps->label[0], 4);
-
-
-    // Save the decoded sector data and calculate its checksum
-    myChecksum = mfm_decode_bits_checksum(mfmSector->data.odd_bits, (uint32_t*)&ps->data[0], ADF_SECTOR_DATA_SIZE / sizeof(uint32_t));
-
-
-    // Validate the sector data
-    mfm_decode_bits(&mfmSector->data_checksum.odd_bits, &diskChecksum, 1);
-
-    *pst = (diskChecksum == myChecksum) ? kSectorState_Ok : kSectorState_BadDataChecksum;
+    self->tbSectorOffset[info.sector] = offset;
 }
 
-static errno_t AFDDevice_DecodeTrack(AFDDeviceRef _Nonnull self, uint8_t targetTrack)
+// Finds all sectors in the track buffer after a track has been read from disk.
+// The data of the sectors is not checked.
+static void AFDDevice_ScanTrack(AFDDeviceRef _Nonnull self, uint8_t targetTrack)
 {
-    const uint16_t* pt = self->dmaBuffer;
+    const uint16_t* pt = self->trackBuffer;
     const uint16_t* pt_start = pt;
-    const uint16_t* pt_limit = &self->dmaBuffer[self->dmaReadWordCount];
+    const uint16_t* pt_limit = &self->trackBuffer[self->dmaReadWordCount];
 
-    // Invalidate the sector cache
     for (int i = 0; i < self->sectorsPerTrack; i++) {
-        self->tbSectorState[i] = kSectorState_Missing;
+        self->tbSectorOffset[i] = kSectorOffset_Missing;
     }
-    self->tbTrackNo = -1;
 
 
-    // Decode the sectors in the track and store them in the sector cache
     while (pt < pt_limit) {
         // Find the next MFM sync mark
         // We don't verify the pre-sync words. They may be 0x2AAA or 0xAAAA. Or
@@ -727,143 +723,235 @@ static errno_t AFDDevice_DecodeTrack(AFDDeviceRef _Nonnull self, uint8_t targetT
 
 
         // Pick up the sector
-        AFDDevice_DecodeSector(self, pt - pt_start, targetTrack);
+        AFDDevice_RegisterSector(self, pt - pt_start, targetTrack);
         pt += ADF_MFM_SECTOR_SIZE/2;
     }
 
-    
-    // Validate the sector cache
-    bool isGood = true;
-    
+    self->tbTrackNo = targetTrack;
+    self->tbIsWriteLayout = false;
+}
+
+// Decodes the data of the sector 'sector'. Returns EIO if the sector is missing or
+// its data is bad.
+static errno_t AFDDevice_DecodeSector(AFDDeviceRef _Nonnull self, int sector, uint8_t* _Nonnull data)
+{
+    const int16_t offset = self->tbSectorOffset[sector];
+    ADF_Checksum diskChecksum, myChecksum;
+
+    if (offset == kSectorOffset_Missing) {
+        return EIO;
+    }
+
+    const ADF_MFMSector* mfmSector = AFDDevice_GetMFMSector(self, offset);
+    mfm_decode_bits(&mfmSector->data_checksum.odd_bits, &diskChecksum, 1);
+    myChecksum = mfm_decode_bits_checksum(mfmSector->data.odd_bits, (uint32_t*)data, ADF_SECTOR_DATA_SIZE / sizeof(uint32_t));
+
+    return (diskChecksum == myChecksum) ? EOK : EIO;
+}
+
+// Encodes 'data' and replaces the data of the sector 'sector' with it.
+static void AFDDevice_EncodeSector(AFDDeviceRef _Nonnull self, int sector, const uint8_t* _Nonnull data)
+{
+    ADF_MFMSector* mfmSector = AFDDevice_GetMFMSector(self, self->tbSectorOffset[sector]);
+    const size_t nLongs = ADF_SECTOR_DATA_SIZE / sizeof(uint32_t);
+
+    mfm_encode_bits((const uint32_t*)data, mfmSector->data.odd_bits, nLongs);
+
+    const ADF_Checksum checksum = mfm_checksum(mfmSector->data.odd_bits, 2 * nLongs);
+    mfm_encode_bits(&checksum, &mfmSector->data_checksum.odd_bits, 1);
+}
+
+// Writes the info and the header checksum of the sector 'sector', which is stored
+// in the slot 'slot' of the write layout. Expects that the sector label is valid.
+static void AFDDevice_EncodeSectorHeader(AFDDeviceRef _Nonnull self, int sector, int slot, uint8_t targetTrack)
+{
+    ADF_MFMSector* mfmSector = AFDDevice_GetMFMSector(self, AFDDevice_GetSlotOffset(self, slot));
+    ADF_SectorInfo info;
+
+    info.format = ADF_FORMAT_V1;
+    info.track = targetTrack;
+    info.sector = sector;
+    info.sectors_until_gap = self->sectorsPerTrack - slot;
+    mfm_encode_bits((const uint32_t*)&info, &mfmSector->info.odd_bits, 1);
+
+    const ADF_Checksum checksum = mfm_checksum(&mfmSector->info.odd_bits, 2 + 8);
+    mfm_encode_bits(&checksum, &mfmSector->header_checksum.odd_bits, 1);
+}
+
+// Sets the track buffer up for a write that replaces all sectors of the track
+// 'targetTrack'. The data of the sectors is undefined until it is encoded with
+// AFDDevice_EncodeSector().
+static void AFDDevice_InitTrack(AFDDeviceRef _Nonnull self, uint8_t targetTrack)
+{
     for (int i = 0; i < self->sectorsPerTrack; i++) {
-        if (self->tbSectorState[i] != kSectorState_Ok) {
-            isGood = false;
-            break;
+        const int16_t offset = AFDDevice_GetSlotOffset(self, i);
+        ADF_MFMSector* mfmSector = AFDDevice_GetMFMSector(self, offset);
+
+        memset(&mfmSector->label, 0, sizeof(ADF_MFMSectorLabel));
+        AFDDevice_EncodeSectorHeader(self, i, i, targetTrack);
+        self->tbSectorOffset[i] = offset;
+    }
+
+    self->tbTrackNo = targetTrack;
+    self->tbIsWriteLayout = true;
+}
+
+// Returns EOK if the buffered track is complete and the data of all sectors is
+// good. Returns EIO otherwise.
+static errno_t AFDDevice_CheckTrack(AFDDeviceRef _Nonnull self)
+{
+    if (!self->tbIsWriteLayout) {
+        for (int i = 0; i < self->sectorsPerTrack; i++) {
+            const int16_t offset = self->tbSectorOffset[i];
+
+            if (offset == kSectorOffset_Missing || !AFDDevice_IsSectorDataGood(AFDDevice_GetMFMSector(self, offset))) {
+                return EIO;
+            }
         }
     }
 
-    if (isGood) {
-        self->tbTrackNo = targetTrack;
+    return EOK;
+}
+
+// Changes the track buffer from the read to the write layout. Expects that the
+// track has been checked with AFDDevice_CheckTrack().
+// The sectors keep the order in which they were read. A sector never has to move
+// towards the start of the buffer because all the sectors that follow it fit
+// between it and the end of the buffer. Thus moving the last sector first ensures
+// that we never overwrite a sector that hasn't been moved yet.
+// Returns EIO if the sectors are packed so tightly that this isn't true. The
+// track buffer is no longer valid in this case.
+static errno_t AFDDevice_MakeWriteLayout(AFDDeviceRef _Nonnull self)
+{
+    int16_t lastOffset = INT16_MAX;
+
+    if (self->tbIsWriteLayout) {
         return EOK;
     }
-    else {
-        return EIO;
+
+    for (int slot = self->sectorsPerTrack - 1; slot >= 0; slot--) {
+        const int16_t slotOffset = AFDDevice_GetSlotOffset(self, slot);
+        int sector = -1;
+        int16_t offset = -1;
+
+        // Find the last sector that hasn't been moved yet. The sectors that have
+        // been moved are all at or after 'lastOffset'
+        for (int i = 0; i < self->sectorsPerTrack; i++) {
+            const int16_t o = self->tbSectorOffset[i];
+
+            if (o > offset && o < lastOffset) {
+                sector = i;
+                offset = o;
+            }
+        }
+
+        if (sector < 0 || offset > slotOffset) {
+            return EIO;
+        }
+
+        memmove(&self->trackBuffer[slotOffset], &self->trackBuffer[offset], ADF_MFM_SECTOR_SIZE);
+        AFDDevice_EncodeSectorHeader(self, sector, slot, self->tbTrackNo);
+        self->tbSectorOffset[sector] = slotOffset;
+        lastOffset = offset;
     }
+
+    self->tbIsWriteLayout = true;
+    return EOK;
 }
 
-static void AFDDevice_EncodeSector(AFDDeviceRef _Nonnull self, struct ADF_MFMPhysicalSector* _Nonnull dma_buf, const ADF_Sector* _Nonnull s)
+// Fills in everything around the sectors and generates the MFM clock bits. The
+// track buffer must have the write layout.
+static void AFDDevice_FinishTrack(AFDDeviceRef _Nonnull self)
 {
-    uint32_t checksum;
+    ADF_MFMPhysicalSector* pt = (ADF_MFMPhysicalSector*)&self->trackBuffer[self->params->gapSize/2];
 
-    // Sync mark
-    dma_buf->sync[0] = 0;
-    dma_buf->sync[1] = 0;
-    dma_buf->sync[2] = ADF_MFM_SYNC;
-    dma_buf->sync[3] = ADF_MFM_SYNC;
-
-
-    // Sector info
-    mfm_encode_bits((const uint32_t*)&s->info, &dma_buf->payload.info.odd_bits, 1);
-
-
-    // Sector label
-    mfm_encode_bits(s->label, dma_buf->payload.label.odd_bits, 4);
-
-
-    // Header checksum
-    checksum = mfm_checksum(&dma_buf->payload.info.odd_bits, 10);
-    mfm_encode_bits(&checksum, &dma_buf->payload.header_checksum.odd_bits, 1);
-
-
-    // Data and data checksum. Note that we generate an incorrect data checksum
-    // if the this sector is supposed to be a 'defective' sector. Aka a sector
-    // that was originally stored on the disk and where the data checksum didn't
-    // check out when we read it in. We do this to ensure that we do not
-    // accidentally 'resurrect' a defective sector. We want to make sure that it
-    // stays defective after we write it back to disk again.
-    const size_t nLongs = ADF_SECTOR_DATA_SIZE / sizeof(uint32_t);
-
-    mfm_encode_bits((const uint32_t*)s->data, dma_buf->payload.data.odd_bits, nLongs);
-
-    checksum = (self->tbSectorState[s->info.sector] == kSectorState_Ok) ? mfm_checksum(dma_buf->payload.data.odd_bits, 2 * nLongs) : 0;
-    mfm_encode_bits(&checksum, &dma_buf->payload.data_checksum.odd_bits, 1);
-}
-
-// Encodes the currently cached track and stores the result in the DMA buffer.
-static void AFDDevice_EncodeTrack(AFDDeviceRef _Nonnull self)
-{
-    assert(self->tbTrackNo != -1);
+    assert(self->tbTrackNo != -1 && self->tbIsWriteLayout);
 
     // Track gap
-    memset(self->dmaBuffer, 0xAA, self->params->gapSize);
+    memset(self->trackBuffer, 0xAA, self->params->gapSize);
 
 
-    // Sector #0, ... Sector #10 (DD) or #21 (HD)
-    ADF_MFMPhysicalSector* pt = (ADF_MFMPhysicalSector*)&self->dmaBuffer[self->params->gapSize/2];
-    const ADF_Sector* ps = &self->trackBuffer[0];
-
+    // Sync marks
     for (int i = 0; i < self->sectorsPerTrack; i++) {
-        AFDDevice_EncodeSector(self, pt, ps);
-        pt++;
-        ps++;
+        pt[i].sync[0] = ADF_MFM_PRESYNC;
+        pt[i].sync[1] = ADF_MFM_PRESYNC;
+        pt[i].sync[2] = ADF_MFM_SYNC;
+        pt[i].sync[3] = ADF_MFM_SYNC;
     }
 
 
     // Extra words to work around the DMA write bug (dropping 3 last bits).
     // These fill the rest of the write DMA (dmaWriteWordCount) so that no
     // uninitialized words are written to the disk
-    pt->sync[0] = ADF_MFM_PRESYNC;
-    pt->sync[1] = ADF_MFM_PRESYNC;
-    pt->sync[2] = ADF_MFM_PRESYNC;
-    pt->sync[3] = ADF_MFM_PRESYNC;
+    pt[self->sectorsPerTrack].sync[0] = ADF_MFM_PRESYNC;
+    pt[self->sectorsPerTrack].sync[1] = ADF_MFM_PRESYNC;
+    pt[self->sectorsPerTrack].sync[2] = ADF_MFM_PRESYNC;
+    pt[self->sectorsPerTrack].sync[3] = ADF_MFM_PRESYNC;
 
 
     // Adjust the MFM clock bits in the header and data portions of every sector
     // to make them compliant with the MFM spec. Note that we do this for the
-    // 1080 bytes of the sector + the word following the sector. The reason is
+    // 1080 bytes of the sector + the 2 words following the sector. The reason is
     // that bit #0 of the last word in the sector data region may be 1 or 0 and
     // depending on that, the MSB in the word following the sector has to be
     // adjusted. So this word may come out as 0xAAAA or 0x2AAA.
-    pt = (ADF_MFMPhysicalSector*)&self->dmaBuffer[self->params->gapSize/2];
-
-    pt->sync[0] = ADF_MFM_PRESYNC;
-    pt->sync[1] = ADF_MFM_PRESYNC;
     for (int i = 0; i < self->sectorsPerTrack; i++) {
-        mfm_adj_clock_bits((uint32_t*)&pt->payload, (ADF_MFM_SECTOR_SIZE + ADF_MFM_SYNC_SIZE/2) / sizeof(uint32_t));
-        pt++;
+        mfm_adj_clock_bits((uint32_t*)&pt[i].payload, (ADF_MFM_SECTOR_SIZE + ADF_MFM_SYNC_SIZE/2) / sizeof(uint32_t));
     }
 }
 
-// Sets the track buffer up for a write that replaces all sectors of the track
-// 'targetTrack'. The data of the sectors is left as is.
-static void AFDDevice_InitTrackBuffer(AFDDeviceRef _Nonnull self, uint8_t targetTrack)
+
+////////////////////////////////////////////////////////////////////////////////
+// Reading & Writing
+////////////////////////////////////////////////////////////////////////////////
+
+// Reads the track 'chs' into the track buffer if it isn't already there. Then
+// decodes the sector 'chs' to 'data' if 'data' is not NULL. Otherwise checks that
+// all sectors of the track are good. Reads the track again if a sector is missing
+// or bad.
+static errno_t AFDDevice_ReadTrack(AFDDeviceRef _Nonnull self, const chs_t* _Nonnull chs, uint8_t* _Nullable data)
 {
-    const int sectorCount = self->sectorsPerTrack;
-    ADF_Sector* ps = self->trackBuffer;
-    int8_t* pst = self->tbSectorState;
+    errno_t err = EIO;
+    const uint8_t targetTrack = AFDDevice_TrackFromCylinderAndHead(chs);
 
-    for (int i = 0; i < sectorCount; i++) {
-        *pst = kSectorState_Ok;
+    for (int8_t retry = 0; retry < self->params->retryCount; retry++) {
+        if (self->tbTrackNo != targetTrack) {
+            self->tbTrackNo = -1;
 
-        ps->info.format = ADF_FORMAT_V1;
-        ps->info.track = targetTrack;
-        ps->info.sector = i;
-        ps->info.sectors_until_gap = sectorCount - i;
-        ps->label[0] = 0;
-        ps->label[1] = 0;
-        ps->label[2] = 0;
-        ps->label[3] = 0;
+            err = AFDDevice_PrepareIO(self, chs);
+            if (err != EOK) {
+                break;
+            }
 
-        ps++;
-        pst++;
+            err = AFDDevice_DoSyncIO(self, false);
+            if (err == EOK) {
+                AFDDevice_ScanTrack(self, targetTrack);
+            }
+        }
+        else {
+            err = EOK;
+        }
+
+        if (err == EOK) {
+            err = (data) ? AFDDevice_DecodeSector(self, chs->s, data) : AFDDevice_CheckTrack(self);
+        }
+
+        if (err != EIO) {
+            // Eg OK, disk changed, drive hardware lost
+            break;
+        }
+
+        self->tbTrackNo = -1;
+        self->readErrorCount++;
     }
-    self->tbTrackNo = targetTrack;
+
+    return err;
 }
 
-// Encodes the track buffer and writes it to the track 'chs'.
-static errno_t AFDDevice_WriteTrackBuffer(AFDDeviceRef _Nonnull self, const chs_t* _Nonnull chs)
+// Writes the track buffer to the track 'chs'.
+static errno_t AFDDevice_WriteTrack(AFDDeviceRef _Nonnull self, const chs_t* _Nonnull chs)
 {
-    AFDDevice_EncodeTrack(self);
+    AFDDevice_FinishTrack(self);
 
     errno_t err = AFDDevice_PrepareIO(self, chs);
     if (err == EOK) {
@@ -873,44 +961,9 @@ static errno_t AFDDevice_WriteTrackBuffer(AFDDeviceRef _Nonnull self, const chs_
     return err;
 }
 
-static errno_t AFDDevice_EnsureTrackBuffered(AFDDeviceRef _Nonnull self, const chs_t* _Nonnull chs)
-{
-    decl_try_err();
-    const uint8_t targetTrack = AFDDevice_TrackFromCylinderAndHead(chs);
-
-    if (self->tbTrackNo == targetTrack) {
-        return EOK;
-    }
-
-    err = AFDDevice_PrepareIO(self, chs);
-    if (err == EOK) {
-        for (int8_t retry = 0; retry < self->params->retryCount; retry++) {
-            err = AFDDevice_DoSyncIO(self, false);
-            if (err == EOK) {
-                err = AFDDevice_DecodeTrack(self, targetTrack);
-            }
-            
-            if (err == EOK || err != EIO) {
-                // Eg OK, disk changed, drive hardware lost
-                break;
-            }
-
-            self->readErrorCount++;
-        }
-    }
-
-    return err;
-}
-
 errno_t AFDDevice_getSector(AFDDeviceRef _Nonnull self, const chs_t* _Nonnull chs, uint8_t* _Nonnull data, size_t secSize)
 {
-    const errno_t err = AFDDevice_EnsureTrackBuffered(self, chs);
-
-    if (err == EOK) {
-        memcpy(data, self->trackBuffer[chs->s].data, ADF_SECTOR_DATA_SIZE);
-    }
-
-    return AFDDevice_FinalizeIO(self, err);
+    return AFDDevice_FinalizeIO(self, AFDDevice_ReadTrack(self, chs, data));
 }
 
 // The drive can only write whole tracks. So we collect the sectors in the track
@@ -919,19 +972,21 @@ errno_t AFDDevice_getSector(AFDDeviceRef _Nonnull self, const chs_t* _Nonnull ch
 errno_t AFDDevice_beginTrackWrite(AFDDeviceRef _Nonnull self, const chs_t* _Nonnull chs, scnt_t count)
 {
     decl_try_err();
-    const uint8_t targetTrack = AFDDevice_TrackFromCylinderAndHead(chs);
 
     if (chs->s == 0 && count == self->sectorsPerTrack) {
-        if (!self->flags.isOnline) {
+        if (self->flags.isOnline) {
+            AFDDevice_InitTrack(self, AFDDevice_TrackFromCylinderAndHead(chs));
+        }
+        else {
             // The track buffer may not exist
             err = ENODEV;
         }
-        else if (self->tbTrackNo != targetTrack) {
-            AFDDevice_InitTrackBuffer(self, targetTrack);
-        }
     }
     else {
-        err = AFDDevice_EnsureTrackBuffered(self, chs);
+        err = AFDDevice_ReadTrack(self, chs, NULL);
+        if (err == EOK) {
+            err = AFDDevice_MakeWriteLayout(self);
+        }
     }
 
     return AFDDevice_FinalizeIO(self, err);
@@ -939,7 +994,7 @@ errno_t AFDDevice_beginTrackWrite(AFDDeviceRef _Nonnull self, const chs_t* _Nonn
 
 errno_t AFDDevice_putSector(AFDDeviceRef _Nonnull self, const chs_t* _Nonnull chs, const uint8_t* _Nonnull data, size_t secSize)
 {
-    memcpy(self->trackBuffer[chs->s].data, data, ADF_SECTOR_DATA_SIZE);
+    AFDDevice_EncodeSector(self, chs->s, data);
 
     return EOK;
 }
@@ -947,7 +1002,7 @@ errno_t AFDDevice_putSector(AFDDeviceRef _Nonnull self, const chs_t* _Nonnull ch
 errno_t AFDDevice_endTrackWrite(AFDDeviceRef _Nonnull self, const chs_t* _Nonnull chs)
 {
     // Drops the track buffer if the write fails
-    return AFDDevice_FinalizeIO(self, AFDDevice_WriteTrackBuffer(self, chs));
+    return AFDDevice_FinalizeIO(self, AFDDevice_WriteTrack(self, chs));
 }
 
 
@@ -957,13 +1012,28 @@ errno_t AFDDevice_endTrackWrite(AFDDeviceRef _Nonnull self, const chs_t* _Nonnul
 
 errno_t AFDDevice_doFormatTrack(AFDDeviceRef _Nonnull self, const chs_t* chs, char fillByte, size_t secSize)
 {
-    AFDDevice_InitTrackBuffer(self, AFDDevice_TrackFromCylinderAndHead(chs));
+    // The odd and even bits of a sector that is filled with a single byte value
+    const uint8_t oddBits = (((uint8_t)fillByte) >> 1) & 0x55;
+    const uint8_t evenBits = ((uint8_t)fillByte) & 0x55;
 
-    for (int i = 0; i < self->sectorsPerTrack; i++) {
-        memset(self->trackBuffer[i].data, fillByte, ADF_SECTOR_DATA_SIZE);
+    if (!self->flags.isOnline) {
+        // The track buffer may not exist
+        return AFDDevice_FinalizeIO(self, ENODEV);
     }
 
-    return AFDDevice_FinalizeIO(self, AFDDevice_WriteTrackBuffer(self, chs));
+    AFDDevice_InitTrack(self, AFDDevice_TrackFromCylinderAndHead(chs));
+
+    for (int i = 0; i < self->sectorsPerTrack; i++) {
+        ADF_MFMSector* mfmSector = AFDDevice_GetMFMSector(self, self->tbSectorOffset[i]);
+
+        // The data checksum is 0 because every long word appears an even number
+        // of times
+        memset(mfmSector->data.odd_bits, oddBits, ADF_SECTOR_DATA_SIZE);
+        memset(mfmSector->data.even_bits, evenBits, ADF_SECTOR_DATA_SIZE);
+        memset(&mfmSector->data_checksum, 0, sizeof(ADF_MFMChecksum));
+    }
+
+    return AFDDevice_FinalizeIO(self, AFDDevice_WriteTrack(self, chs));
 }
 
 
