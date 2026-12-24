@@ -37,6 +37,7 @@ typedef struct image {
     deque_node_t        chain;
     int                 id;
     pid_t               ownerPid;
+    pid_t               mapperPid;  // Process that has the image mapped. Only valid if GD_IMAGE_MAPPED is set
     int                 refCount;
     uint8_t* _Nullable  plane[8];   // plane[0] is the buffer base pointer used for kfree(); plane[1..] are internal pointers into this buffer
     int                 width;

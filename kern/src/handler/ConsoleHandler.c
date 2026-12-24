@@ -12,6 +12,13 @@ errno_t ConsoleHandler_Create(InodeRef _Nonnull ip, fd_flags_t flags, HandlerRef
     return PseudoHandler_Create(class(ConsoleHandler), FD_TYPE_TERMINAL, ip, flags, pOutHandler);
 }
 
+void ConsoleHandler_deinit(struct ConsoleHandler* _Nonnull self)
+{
+    if (self->hasTakenDisplay) {
+        Console_ReturnDisplay(gConsole);
+    }
+}
+
 errno_t ConsoleHandler_read(struct ConsoleHandler* _Nonnull self, void* _Nonnull pBuffer, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead)
 {
     const fd_flags_t flags = Handler_GetFlags(self);
@@ -67,6 +74,19 @@ errno_t ConsoleHandler_control(struct ConsoleHandler* _Nonnull self, int cmd, va
             return EOK;
         }
 
+        case IOCMD_TTY_TAKE_DISPLAY: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
+            const errno_t err = Console_TakeDisplay(gConsole);
+
+            if (err == EOK) {
+                self->hasTakenDisplay = true;
+            }
+            return err;
+        }
+
         default:
             return Handler_Super_Control(ConsoleHandler, cmd, ap);
     }
@@ -74,6 +94,7 @@ errno_t ConsoleHandler_control(struct ConsoleHandler* _Nonnull self, int cmd, va
 
 
 class_func_defs(ConsoleHandler, PseudoHandler,
+override_func_def(deinit, ConsoleHandler, Object)
 override_func_def(read, ConsoleHandler, Handler)
 override_func_def(write, ConsoleHandler, Handler)
 override_func_def(control, ConsoleHandler, Handler)

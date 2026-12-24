@@ -184,16 +184,19 @@ errno_t gdcReleaseSprites(pid_t pid, const int* _Nullable spriteIds, size_t coun
         }
     }
     else {
-        for (size_t i = 0; i < SPRITE_COUNT; i++) {
-            sprite_channel_t* scp = _sprite_channel_for_id(pid, i);
-
-            if (scp) {
-                _release_sprite(scp);
-            }
-        }
+        gdcReleaseSpritesOwnedBy(pid);
     }
 
     return EOK;
+}
+
+void gdcReleaseSpritesOwnedBy(pid_t pid)
+{
+    for (int i = 0; i < SPRITE_COUNT; i++) {
+        if (g_sprite[i].ownerPid == pid) {
+            _release_sprite(&g_sprite[i]);
+        }
+    }
 }
 
 errno_t _gdcBindSpriteImage(pid_t pid, int spriteId, image_t* _Nullable img)

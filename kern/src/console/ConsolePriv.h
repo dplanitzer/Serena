@@ -81,6 +81,14 @@ typedef enum CompatibilityMode {
 //      - (ESC ]) print screen
 
 
+// Who uses the display
+enum {
+    kDisplayState_Active = 0,   // The console
+    kDisplayState_Taken,        // Someone else. See Console_TakeDisplay()
+    kDisplayState_Returned      // Nobody. The console acquires the display at the beginning of the next write
+};
+
+
 typedef enum CursorMovement {
     kCursorMovement_Clamp = 0,      // Insertion point movement is restricted to the screen area. No scrolling our auto-wrap is done.
     kCursorMovement_AutoWrap,       // Move the insertion point to the beginning of the next line if it moves past the right margin and scroll the screen content up a line if it moves past the bottom margin
@@ -206,6 +214,7 @@ final_class_ivars(Console, Object,
     int                         y;
     SavedState                  savedCursorState;
     CompatibilityMode           compatibilityMode;
+    int                         displayState;
     struct {
         unsigned int    isAutoWrapEnabled: 1;   // true if the cursor should move to the next line if printing a character would move it past the right margin
         unsigned int    isInsertionMode: 1;     // true if insertion mode is active; false if replace mode is active
@@ -229,6 +238,8 @@ final_class_ivars(Console, Object,
 
 extern errno_t Console_InitVideo(ConsoleRef _Nonnull self);
 extern void Console_DeinitVideo(ConsoleRef _Nonnull self);
+extern errno_t Console_AcquireDisplay_Locked(ConsoleRef _Nonnull self);
+extern void Console_ReleaseDisplay_Locked(ConsoleRef _Nonnull self);
 
 extern void Console_SetForegroundColor_Locked(ConsoleRef _Nonnull self, Color color);
 extern void Console_SetBackgroundColor_Locked(ConsoleRef _Nonnull self, Color color);

@@ -314,6 +314,7 @@ errno_t gdcMapImage(pid_t pid, int id, int mode, gd_image_data_t* _Nonnull pOutM
     }
 
     self->flags |= GD_IMAGE_MAPPED;
+    self->mapperPid = pid;
 
     return EOK;
 }
@@ -335,6 +336,15 @@ errno_t gdcUnmapImage(pid_t pid, int id)
         // Not mapped
         return EINVAL;
     }
+}
+
+void gdcUnmapImagesMappedBy(pid_t pid)
+{
+    deque_for_each(&g_image_table, image_t, it,
+        if (_gdcIsImageMapped(it) && it->mapperPid == pid) {
+            it->flags &= ~GD_IMAGE_MAPPED;
+        }
+    )
 }
 
 errno_t _gdcWritePixels(image_t* self, const void* _Nonnull planes[], size_t bytesPerRow, gd_pixfmt_t format)

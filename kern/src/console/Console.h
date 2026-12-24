@@ -31,6 +31,15 @@ extern void Console_GetCursorPosition(ConsoleRef _Nonnull self, con_cursor_t* _N
 extern errno_t Console_Read(ConsoleRef _Nonnull self, fd_flags_t flags, void* _Nonnull pBuffer, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead);
 extern errno_t Console_Write(ConsoleRef _Nonnull self, fd_flags_t flags, const void* _Nonnull pBuffer, ssize_t nBytesToWrite, ssize_t* _Nonnull nOutBytesWritten);
 
+// Makes the console give up the display (framebuffer mapping and text cursor).
+// Output is discarded until Console_ReturnDisplay() is called. Fails with EBUSY
+// if the display has already been given up.
+extern errno_t Console_TakeDisplay(ConsoleRef _Nonnull self);
+
+// Allows the console to use the display again. The console acquires the display
+// at the beginning of the next write.
+extern void Console_ReturnDisplay(ConsoleRef _Nonnull self);
+
 // Writes the given bytes to the console without taking the console lock and
 // without updating the text cursor visuals. Only meant to be used by the fatal
 // error path, where the lock may be held by the vcpu that crashed, with IRQs

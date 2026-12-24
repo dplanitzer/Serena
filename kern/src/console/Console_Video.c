@@ -28,6 +28,61 @@ static const gd_rgb32_t gANSIColors[ANSI_COLOR_COUNT] = {
 };
 
 
+// Maps the framebuffer and acquires the text cursor sprite. The text cursor is
+// hidden. Acquires nothing if an error occurs.
+errno_t Console_AcquireDisplay_Locked(ConsoleRef _Nonnull self)
+{
+    decl_try_err();
+    gd_display_mode_t dpy_mode;
+
+    // Get the screen buffer information
+    IOGraphicsDriver_GetDisplayInfo(self->drv, GD_DISPLAY_MODE, &dpy_mode);
+    self->pixelsWidth = dpy_mode.width;
+    self->pixelsHeight = dpy_mode.height;
+
+
+    // Map the console framebuffer
+    try(IOGraphicsDriver_MapImage(self->drv, GD_FRONT_BUFFER, GD_MAP_RW, &self->pixels));
+    self->flags.hasFramebufferMapping = true;
+
+
+    // Allocate the text cursor (sprite)
+    try(IOGraphicsDriver_AcquireSprites(self->drv, 2, 1, &self->textCursorSpriteId));
+    self->flags.hasTextCursorSprite = true;
+
+    void* ip = self->cmdbuf.addr;
+    ip = gdCmdShowSprite(ip, self->textCursorSpriteId, 0);
+    ip = gdCmdBindSpriteImage(ip, self->textCursorSpriteId, self->textCursorBufferId);
+    ip = gdCmdEnd(ip);
+
+    try(IOGraphicsDriver_SubmitCommandBuffer(self->drv, GD_SPRITE_QUEUE, self->cmdbuf.id));
+
+    return EOK;
+
+catch:
+    Console_ReleaseDisplay_Locked(self);
+    return err;
+}
+
+void Console_ReleaseDisplay_Locked(ConsoleRef _Nonnull self)
+{
+    if (self->flags.hasTextCursorSprite) {
+        void* ip = self->cmdbuf.addr;
+        ip = gdCmdShowSprite(ip, self->textCursorSpriteId, false);
+        ip = gdCmdEnd(ip);
+        IOGraphicsDriver_SubmitCommandBuffer(self->drv, GD_SPRITE_QUEUE, self->cmdbuf.id);
+
+        IOGraphicsDriver_ReleaseSprites(self->drv, &self->textCursorSpriteId, 1);
+        self->flags.hasTextCursorSprite = false;
+        self->flags.isTextCursorOn = false;
+    }
+    if (self->flags.hasFramebufferMapping) {
+        IOGraphicsDriver_UnmapImage(self->drv, GD_FRONT_BUFFER);
+        self->flags.hasFramebufferMapping = false;
+    }
+}
+
+
 // Initializes the video subsystem
 errno_t Console_InitVideo(ConsoleRef _Nonnull self)
 {
@@ -59,14 +114,7 @@ errno_t Console_InitVideo(ConsoleRef _Nonnull self)
     try(IOGraphicsDriver_SubmitCommandBuffer(self->drv, GD_BLIT_QUEUE, self->cmdbuf.id));
 
 
-    // Map the console framebuffer
-    try(IOGraphicsDriver_MapImage(self->drv, GD_FRONT_BUFFER, GD_MAP_RW, &self->pixels));
-    self->flags.hasFramebufferMapping = true;
-
-
-    // Allocate the text cursor (sprite)
-    try(IOGraphicsDriver_AcquireSprites(self->drv, 2, 1, &self->textCursorSpriteId));
-    self->flags.hasTextCursorSprite = true;
+    // Create the text cursor image
     self->flags.isTextCursorVisible = false;
     const bool isLace = (self->pixelsHeight > MAX_PAL_HEIGHT) ? true : false;
     const uint16_t* textCursorPlanes[2];
@@ -83,12 +131,8 @@ errno_t Console_InitVideo(ConsoleRef _Nonnull self)
 
     try(IOGraphicsDriver_SubmitCommandBuffer(self->drv, GD_TRANSFER_QUEUE, self->cmdbuf.id));
 
-    ip = self->cmdbuf.addr;
-    ip = gdCmdShowSprite(ip, self->textCursorSpriteId, 0);
-    ip = gdCmdBindSpriteImage(ip, self->textCursorSpriteId, self->textCursorBufferId);
-    ip = gdCmdEnd(ip);
 
-    try(IOGraphicsDriver_SubmitCommandBuffer(self->drv, GD_SPRITE_QUEUE, self->cmdbuf.id));
+    try(Console_AcquireDisplay_Locked(self));
 
 catch:
     // The caller releases the resources acquired so far with Console_DeinitVideo()
@@ -110,24 +154,10 @@ void Console_DeinitVideo(ConsoleRef _Nonnull self)
     }
 
     //XXX just close the driver fd once the console is in user space. Will automatically free all driver resources
-    if (self->flags.hasTextCursorSprite) {
-        if (self->flags.hasCommandBuffer) {
-            void* ip = self->cmdbuf.addr;
-            ip = gdCmdShowSprite(ip, self->textCursorSpriteId, false);
-            ip = gdCmdEnd(ip);
-            IOGraphicsDriver_SubmitCommandBuffer(self->drv, GD_SPRITE_QUEUE, self->cmdbuf.id);
-        }
-        IOGraphicsDriver_ReleaseSprites(self->drv, &self->textCursorSpriteId, 1);
-        self->flags.hasTextCursorSprite = false;
-        self->flags.isTextCursorOn = false;
-    }
+    Console_ReleaseDisplay_Locked(self);
     if (self->flags.hasTextCursorImage) {
         IOGraphicsDriver_DestroyImage(self->drv, self->textCursorBufferId);
         self->flags.hasTextCursorImage = false;
-    }
-    if (self->flags.hasFramebufferMapping) {
-        IOGraphicsDriver_UnmapImage(self->drv, GD_FRONT_BUFFER);
-        self->flags.hasFramebufferMapping = false;
     }
     if (self->flags.hasCommandBuffer) {
         IOGraphicsDriver_DestroyCommandBuffer(self->drv, self->cmdbuf.id);
@@ -173,7 +203,7 @@ static void Console_OnTextCursorBlink(CursorTimer* _Nonnull timer)
     ConsoleRef self = timer->console;
 
     mtx_lock(&self->mtx);
-    if (self->flags.isTextCursorVisible && self->flags.isTextCursorBlinkerEnabled) {
+    if (self->displayState == kDisplayState_Active && self->flags.isTextCursorVisible && self->flags.isTextCursorBlinkerEnabled) {
         if (self->flags.isTextCursorBlinkSkip) {
             // A write happened since the last tick: keep the cursor on
             self->flags.isTextCursorBlinkSkip = false;

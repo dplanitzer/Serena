@@ -765,7 +765,57 @@ static void Console_WriteBytes_Locked(ConsoleRef _Nonnull self, const unsigned c
     }
 }
 
+errno_t Console_TakeDisplay(ConsoleRef _Nonnull self)
+{
+    decl_try_err();
+
+    mtx_lock(&self->mtx);
+    switch (self->displayState) {
+        case kDisplayState_Active:
+            Console_ReleaseDisplay_Locked(self);
+            self->displayState = kDisplayState_Taken;
+            break;
+
+        case kDisplayState_Returned:
+            self->displayState = kDisplayState_Taken;
+            break;
+
+        default:
+            err = EBUSY;
+            break;
+    }
+    mtx_unlock(&self->mtx);
+
+    return err;
+}
+
+void Console_ReturnDisplay(ConsoleRef _Nonnull self)
+{
+    // Don't acquire the display here. A process that gets terminated may still
+    // have the framebuffer mapped at this point
+    mtx_lock(&self->mtx);
+    self->displayState = kDisplayState_Returned;
+    mtx_unlock(&self->mtx);
+}
+
+// Acquires the display again after it was returned and starts out with an empty
+// screen since we don't know what was on it. Tried again on the next write if
+// this fails.
+static void Console_ReclaimDisplay_Locked(ConsoleRef _Nonnull self)
+{
+    if (Console_AcquireDisplay_Locked(self) == EOK) {
+        self->displayState = kDisplayState_Active;
+
+        Console_SetCompatibilityMode_Locked(self, kCompatibilityMode_ANSI);
+        __utf8_state_init(&self->utf8);
+        // Only fails if there's no memory for new tab stops
+        (void)Console_ResetState_Locked(self);
+        Console_ClearScreen_Locked(self, kClearScreenMode_WholeAndScrollback);
+    }
+}
+
 // Writes the given UTF-8 encoded byte sequence of characters to the console.
+// The output is discarded while someone else uses the display.
 // \param self the console
 // \param pBuffer the byte sequence
 // \param nBytesToWrite the number of bytes to write
@@ -775,9 +825,14 @@ errno_t Console_Write(ConsoleRef _Nonnull self, fd_flags_t flags, const void* _N
 {
     mtx_lock(&self->mtx);
     
-    Console_WriteBytes_Locked(self, pBuffer, nBytesToWrite);
+    if (self->displayState == kDisplayState_Returned) {
+        Console_ReclaimDisplay_Locked(self);
+    }
+    if (self->displayState == kDisplayState_Active) {
+        Console_WriteBytes_Locked(self, pBuffer, nBytesToWrite);
+        Console_UpdateCursorVisuals_Locked(self);
+    }
     *nOutBytesWritten = nBytesToWrite;
-    Console_UpdateCursorVisuals_Locked(self);
     
     mtx_unlock(&self->mtx);
 

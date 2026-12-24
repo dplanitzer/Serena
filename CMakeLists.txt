@@ -96,6 +96,7 @@ add_subdirectory(user/lib/libreadline)
 add_subdirectory(kern)
 
 add_subdirectory(user/cmd/bin)
+add_subdirectory(user/cmd/consoled)
 add_subdirectory(user/cmd/disk)
 add_subdirectory(user/cmd/shell)
 add_subdirectory(user/cmd/status)
