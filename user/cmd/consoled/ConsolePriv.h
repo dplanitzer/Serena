@@ -10,7 +10,6 @@
 #include <ext/__utf8.h>
 #include <gd/gd.h>
 #include "Console.h"
-#include "Color.h"
 #include "Font.h"
 #include "Geometry.h"
 #include "TabStops.h"
@@ -28,6 +27,30 @@
 // <https://nvlpubs.nist.gov/nistpubs/Legacy/FIPS/fipspub86.pdf>
 // <https://noah.org/python/pexpect/ANSI-X3.64.htm>
 //
+
+
+typedef enum ColorType {
+    kColorType_RGB32,
+    kColorType_Index
+} ColorType;
+
+
+// A color type
+typedef struct Color {
+    ColorType   tag;
+    union {
+        gd_rgb32_t  rgb32;
+        int         index;
+    }           u;
+} Color;
+
+
+#define Color_MakeRGB32(__r, __g, __b) \
+    ((Color) {kColorType_RGB, .rgb = GD_RGB32_MAKE(__r, __g, __b)})
+
+
+#define Color_MakeIndex(__idx) \
+    ((Color) {kColorType_Index, { .index = __idx}})
 
 
 typedef enum CompatibilityMode {

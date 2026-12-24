@@ -4,15 +4,7 @@
 //
 
 #include "Geometry.h"
-#include <limits.h>
 #include <ext/math.h>
-
-
-const Point Point_Zero = {0, 0};
-const Vector Vector_Zero = {0, 0};
-const Size Size_Zero = {0, 0};
-const Rect Rect_Empty = {0, 0, 0, 0};
-const Rect Rect_Infinite = {INT_MIN, INT_MIN, INT_MAX, INT_MAX};
 
 
 Rect Rect_Union(Rect a, Rect b)
