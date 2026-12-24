@@ -132,6 +132,9 @@ static int start_vcpu(vcpu_func_t _Nonnull func, int qos)
 
 // Starts the program with the application end of terminal 'num' as stdin, stdout
 // and stderr. Returns 0 on success and -1 with errno set on failure.
+// stdin gets a descriptor of its own because a program may turn on O_NONBLOCK for
+// its input. This must not make its output non-blocking too since the program
+// would then lose output whenever the terminal's output buffer is full.
 static int start_program(int num, const char* _Nullable argv[], pid_t* _Nonnull pid)
 {
     char path[16];
@@ -140,8 +143,16 @@ static int start_program(int num, const char* _Nullable argv[], pid_t* _Nonnull 
     proc_spawnres_t res;
 
     sprintf(path, "/term/%d", num);
-    const int fd = fs_open(NULL, path, O_RDWR);
-    if (fd < 0) {
+    const int in_fd = fs_open(NULL, path, O_RDONLY);
+    if (in_fd < 0) {
+        return -1;
+    }
+    const int out_fd = fs_open(NULL, path, O_WRONLY);
+    if (out_fd < 0) {
+        const int err = errno;
+
+        fd_close(in_fd);
+        errno = err;
         return -1;
     }
 
@@ -150,16 +161,17 @@ static int start_program(int num, const char* _Nullable argv[], pid_t* _Nonnull 
     proc_spawn_actions_init(&actions);
 
     int r = -1;
-    if (proc_spawn_actions_share_fd(&actions, fd, FD_STDIN) == 0
-        && proc_spawn_actions_share_fd(&actions, fd, FD_STDOUT) == 0
-        && proc_spawn_actions_share_fd(&actions, fd, FD_STDERR) == 0) {
+    if (proc_spawn_actions_share_fd(&actions, in_fd, FD_STDIN) == 0
+        && proc_spawn_actions_share_fd(&actions, out_fd, FD_STDOUT) == 0
+        && proc_spawn_actions_share_fd(&actions, out_fd, FD_STDERR) == 0) {
         r = proc_spawn(NULL, argv[0], argv, (const char**)environ, &attr, &actions, &res);
     }
 
     const int saved_err = errno;
     proc_spawn_actions_destroy(&actions);
     proc_spawnattr_destroy(&attr);
-    fd_close(fd);
+    fd_close(out_fd);
+    fd_close(in_fd);
     errno = saved_err;
 
     if (r == 0) {
