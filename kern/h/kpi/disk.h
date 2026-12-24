@@ -35,7 +35,7 @@ typedef struct drive_info {
 // is.
 // get_drive_info(drive_info_t* _Nonnull pOutInfo)
 #define IOCMD_DISK_DRIVE \
-IOCMD_MAKE(IOPROTO_DISK, 1, _IOCMD_ACC_RD, 0)
+IOCMD_MAKE(IOPROTO_DISK, 1, _IOCMD_ACC_RDWR, 0)
 
 
 // Disk flags
@@ -55,10 +55,11 @@ typedef struct disk_info {
 } disk_info_t;
 
 // Returns information about the disk that is currently in the drive.
-// ENOMEDIUM is returned if no disk is in the drive.
+// ENOMEDIUM is returned if no disk is in the drive. Also works if the disk was
+// opened for writing only since a writer has to know the sector size.
 // get_disk_info(disk_info_t* _Nonnull pOutInfo)
 #define IOCMD_DISK_MEDIA \
-IOCMD_MAKE(IOPROTO_DISK, 2, _IOCMD_ACC_RD, 0)
+IOCMD_MAKE(IOPROTO_DISK, 2, _IOCMD_ACC_RDWR, 0)
 
 
 // Formats all sectors on the disk. 'The data portion of all sectors is filled

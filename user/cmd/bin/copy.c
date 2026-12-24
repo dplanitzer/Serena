@@ -120,17 +120,20 @@ static int copy_file_to_device(const char* _Nonnull src_path, const char* _Nonnu
     }
 
     if (dfd != -1) {
-        // A disk can only be written in units of whole sectors. Other kinds of
-        // devices don't support this command
+        // A disk can only be written in units of whole sectors. Devices that
+        // aren't disks don't know this command
         if (fd_cntl(dfd, IOCMD_DISK_MEDIA, &info) == 0) {
             blockSize = info.sectorSize;
         }
-
-        if (blockSize > 0 && blockSize <= COPY_BUF_SIZE) {
-            r = copy_file_contents(sfd, dfd, blockSize);
+        else if (errno != ENOTIOCTLCMD) {
+            blockSize = 0;
         }
-        else {
+
+        if (blockSize > COPY_BUF_SIZE) {
             errno = ENOTSUP;
+        }
+        else if (blockSize > 0) {
+            r = copy_file_contents(sfd, dfd, blockSize);
         }
     }
 
