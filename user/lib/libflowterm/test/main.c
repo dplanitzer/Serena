@@ -14,6 +14,7 @@
 
 
 
+extern void caps_test(int argc, char *argv[]);
 extern void curpos_test(int argc, char *argv[]);
 extern void screensize_test(int argc, char *argv[]);
 extern void status_test(int argc, char *argv[]);
@@ -35,6 +36,7 @@ typedef struct test {
 
 
 static const test_t gTests[] = {
+    {"caps", caps_test},
     {"curpos", curpos_test},
     {"getevent", getevent_test},
     {"geteventnb", getevent_nb_test},

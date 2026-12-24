@@ -16,6 +16,21 @@ void curpos_test(int argc, char *argv[])
     printf("r: %d, x: %d, y: %d\n", r, x, y);
 }
 
+// Expected: all 1 for TERM=vt100, all 0 for TERM=vt05 and TERM=vt52
+void caps_test(int argc, char *argv[])
+{
+    printf("style: %d\n", ft_hascap(FT_CAP_STYLE));
+    printf("color: %d\n", ft_hascap(FT_CAP_COLOR));
+    printf("cursor: %d\n", ft_hascap(FT_CAP_CURSOR));
+    printf("autowrap: %d\n", ft_hascap(FT_CAP_AUTOWRAP));
+    printf("save: %d\n", ft_hascap(FT_CAP_SAVE));
+    printf("insert mode: %d\n", ft_hascap(FT_CAP_INSERT_MODE));
+    printf("keypad: %d\n", ft_hascap(FT_CAP_KEYPAD));
+    printf("mouse: %d\n", ft_hascap(FT_CAP_MOUSE));
+    printf("report: %d\n", ft_hascap(FT_CAP_REPORT));
+    printf("style + color: %d\n", ft_hascap(FT_CAP_STYLE | FT_CAP_COLOR));
+}
+
 void screensize_test(int argc, char *argv[])
 {
     int w, h;

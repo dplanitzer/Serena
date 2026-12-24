@@ -7,7 +7,7 @@
 
 void ft_insertmode(int op)
 {
-    if (__ft_hascap(_FT_CAP_INSERT_MODE)) {
+    if (__ft_hascap(FT_CAP_INSERT_MODE)) {
         fputs((op == FT_ON) ? "\033[4h" : "\033[4l", termout);
     }
 }

@@ -7,14 +7,14 @@
 
 void ft_save(void)
 {
-    if (__ft_hascap(_FT_CAP_SAVE)) {
+    if (__ft_hascap(FT_CAP_SAVE)) {
         fputs((__ft_term_type == _FT_TERM_VT52) ? "\033j" : "\0337", termout);
     }
 }
 
 void ft_restore(void)
 {
-    if (__ft_hascap(_FT_CAP_SAVE)) {
+    if (__ft_hascap(FT_CAP_SAVE)) {
         fputs((__ft_term_type == _FT_TERM_VT52) ? "\033k" : "\0338", termout);
     }
 }

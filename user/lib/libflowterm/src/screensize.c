@@ -26,7 +26,7 @@ void ft_screensize(int* _Nonnull width, int* _Nonnull height)
     *width = __ft_term_columns;
     *height = __ft_term_rows;
 
-    if (!__ft_hascap(_FT_CAP_REPORT)) {
+    if (!__ft_hascap(FT_CAP_REPORT)) {
         return;
     }
 

@@ -7,7 +7,7 @@
 
 void ft_autowrap(int op)
 {
-    if (!__ft_hascap(_FT_CAP_AUTOWRAP)) {
+    if (!__ft_hascap(FT_CAP_AUTOWRAP)) {
         return;
     }
 

@@ -10,7 +10,7 @@ void ft_keypadmode(int mode)
 {
     const char* esc_seq;
 
-    if (!__ft_hascap(_FT_CAP_KEYPAD)) {
+    if (!__ft_hascap(FT_CAP_KEYPAD)) {
         return;
     }
 

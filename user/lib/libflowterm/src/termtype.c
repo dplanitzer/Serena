@@ -7,10 +7,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define _FT_CAPS_VT52_ATARI (_FT_CAP_CURSOR | _FT_CAP_AUTOWRAP | _FT_CAP_SAVE)
+#define CAPS_VT52_ATARI (FT_CAP_CURSOR | FT_CAP_AUTOWRAP | FT_CAP_SAVE)
 
-#define _FT_CAPS_VT100 (_FT_CAP_STYLE | _FT_CAP_COLOR | _FT_CAP_CURSOR | _FT_CAP_AUTOWRAP \
-    | _FT_CAP_SAVE | _FT_CAP_INSERT_MODE | _FT_CAP_KEYPAD | _FT_CAP_MOUSE | _FT_CAP_REPORT)
+#define CAPS_VT100 (FT_CAP_STYLE | FT_CAP_COLOR | FT_CAP_CURSOR | FT_CAP_AUTOWRAP \
+    | FT_CAP_SAVE | FT_CAP_INSERT_MODE | FT_CAP_KEYPAD | FT_CAP_MOUSE | FT_CAP_REPORT)
 
 
 struct term_entry {
@@ -26,8 +26,8 @@ struct term_entry {
 static const struct term_entry g_term_table[] = {
     {"vt05",        _FT_TERM_VT05,  72, 20, 0},
     {"vt52",        _FT_TERM_VT52,  80, 24, 0},
-    {"vt52-atari",  _FT_TERM_VT52,  80, 25, _FT_CAPS_VT52_ATARI},
-    {"vt100",       _FT_TERM_VT100, 80, 24, _FT_CAPS_VT100},
+    {"vt52-atari",  _FT_TERM_VT52,  80, 25, CAPS_VT52_ATARI},
+    {"vt100",       _FT_TERM_VT100, 80, 24, CAPS_VT100},
 };
 #define TERM_TABLE_COUNT    (sizeof(g_term_table) / sizeof(g_term_table[0]))
 
@@ -37,6 +37,11 @@ unsigned int    __ft_term_caps;
 int             __ft_term_columns = 40;
 int             __ft_term_rows = 25;
 
+
+int ft_hascap(unsigned int caps)
+{
+    return (__ft_hascap(caps)) ? 1 : 0;
+}
 
 // Figures out what kind of terminal is connected to termout. Falls back to plain
 // text output if termout is not connected to a terminal or if we don't know the

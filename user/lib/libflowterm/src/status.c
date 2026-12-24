@@ -8,7 +8,7 @@
 
 int ft_status(void)
 {
-    if (__ft_hascap(_FT_CAP_REPORT)) {
+    if (__ft_hascap(FT_CAP_REPORT)) {
         ft_event_t evt;
 
         fputs("\033[5n", termout);

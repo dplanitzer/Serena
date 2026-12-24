@@ -127,10 +127,10 @@ static char* _Nonnull __add_color(const ft_color_t* _Nonnull clr, bool isFg, cha
 
 void ft_style(ft_textstyle_t style, const ft_color_t* _Nullable fg, const ft_color_t* _Nullable bg)
 {
-    if (!__ft_hascap(_FT_CAP_STYLE)) {
+    if (!__ft_hascap(FT_CAP_STYLE)) {
         style = FT_IGNORE;
     }
-    if (!__ft_hascap(_FT_CAP_COLOR)) {
+    if (!__ft_hascap(FT_CAP_COLOR)) {
         fg = NULL;
         bg = NULL;
     }

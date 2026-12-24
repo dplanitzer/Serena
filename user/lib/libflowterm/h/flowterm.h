@@ -159,6 +159,18 @@ typedef struct ft_event {
 #define FT_KEYPAD_APP_MODE  1   // Send FT_CHAR_KEYPAD_XXX characters for keypad keys
 
 
+// Terminal capabilities
+#define FT_CAP_STYLE        0x01    // Text styles
+#define FT_CAP_COLOR        0x02    // Foreground and background color
+#define FT_CAP_CURSOR       0x04    // Show/hide the cursor
+#define FT_CAP_AUTOWRAP     0x08    // Turn auto-wrap on/off
+#define FT_CAP_SAVE         0x10    // Save/restore the cursor
+#define FT_CAP_INSERT_MODE  0x20    // Insert mode
+#define FT_CAP_KEYPAD       0x40    // Keypad application mode
+#define FT_CAP_MOUSE        0x80    // Mouse events
+#define FT_CAP_REPORT       0x100   // Reports the cursor position and the status
+
+
 // Terminal status codes
 #define FT_OK   0
 
@@ -285,7 +297,8 @@ typedef struct rectstyle {
 // connected to a terminal. Cursor movement, clearing the screen and the drawing
 // functions work with all terminals. The functions for styles, colors, cursor
 // visibility, auto-wrap, save/restore, insert mode, keypad mode and mouse events do
-// nothing if the terminal doesn't support them.
+// nothing if the terminal doesn't support them. Use ft_hascap() to find out what the
+// terminal supports.
 //
 
 
@@ -320,6 +333,11 @@ extern int ft_settermout(FILE* _Nonnull stream);
 // and a value == 0 if the output is connected to something else like a file
 // or pipe.
 extern int ft_isterm(void);
+
+// Returns a value > 0 if the terminal that is connected to the terminal output
+// supports all of the FT_CAP_XXX capabilities 'caps' and 0 otherwise. No
+// capabilities are supported if the output isn't connected to a terminal.
+extern int ft_hascap(unsigned int caps);
 
 // Drain all buffered events from the terminal input.
 extern void ft_drain(void);

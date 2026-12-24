@@ -37,7 +37,6 @@ rl_t _Nullable rl_create(const rl_create_info_t* _Nonnull info)
         self->isDirty = false;
 
         self->flags.isInsertMode = 1;
-        self->flags.hasTermInsertMode = 1;
         self->flags.isLayoutValid = 0;
     
 
@@ -514,6 +513,10 @@ const char* _Nonnull rl_readline(rl_t _Nonnull self)
     free(self->savedLine);
     self->savedLine = NULL;
 
+
+    // We have to redraw the rest of the line when we insert a character if the
+    // terminal has no insert mode
+    self->flags.hasTermInsertMode = (ft_hascap(FT_CAP_INSERT_MODE)) ? 1 : 0;
 
     // Replace mode, auto-wrap off, cursor on, reset character attributes
     ft_insertmode(FT_OFF);

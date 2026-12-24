@@ -7,7 +7,7 @@
 
 void ft_cursor(int op)
 {
-    if (!__ft_hascap(_FT_CAP_CURSOR)) {
+    if (!__ft_hascap(FT_CAP_CURSOR)) {
         return;
     }
 

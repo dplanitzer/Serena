@@ -13,7 +13,7 @@ int ft_curpos(int* _Nonnull x, int* _Nonnull y)
     *x = 1;
     *y = 1;
 
-    if (!__ft_hascap(_FT_CAP_REPORT)) {
+    if (!__ft_hascap(FT_CAP_REPORT)) {
         errno = ENOTSUP;
         return -1;
     }
