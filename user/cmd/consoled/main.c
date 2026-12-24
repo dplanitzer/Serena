@@ -37,7 +37,7 @@
 
 // Terminal emulator that we start in. This should match the TERM environment
 // variable that login sets up.
-#define EMU_NAME            "vt05"
+#define EMU_NAME            "vt100"
 
 #define CURSOR_BLINK_MS     500
 
