@@ -14,7 +14,7 @@
 #include <serena/proc_wait.h>
 #include <serena/process.h>
 #include <serena/signal.h>
-#include <serena/terminal.h>
+#include <serena/tty.h>
 #include <serena/vcpu.h>
 #include <serena/vcpu_acquire.h>
 #include "asserts.h"
@@ -76,7 +76,7 @@ static void eof_reader(void* _Nullable arg)
 void term_test(int argc, char *argv[])
 {
     char path[16], path2[16], buf[600];
-    tty_screen_t scr;
+    tty_bounds_t scr;
     nanotime_t now, delay, deadline;
     ssize_t nread;
     vcpu_attr_t attr;
@@ -160,13 +160,13 @@ void term_test(int argc, char *argv[])
     scr.columns = 0;
     scr.rows = 10;
     errno = 0;
-    assert_int_eq(-1, fd_cntl(ctl, IOCMD_TTY_SET_SCREEN, &scr));
+    assert_int_eq(-1, fd_cntl(ctl, IOCMD_TTY_SET_BOUNDS, &scr));
     assert_int_eq(EINVAL, errno);
     scr.columns = 77;
-    assert_ok(fd_cntl(ctl, IOCMD_TTY_SET_SCREEN, &scr));
+    assert_ok(fd_cntl(ctl, IOCMD_TTY_SET_BOUNDS, &scr));
     scr.columns = 0;
     scr.rows = 0;
-    assert_ok(fd_cntl(app, IOCMD_TTY_SCREEN, &scr));
+    assert_ok(fd_cntl(app, IOCMD_TTY_BOUNDS, &scr));
     assert_int_eq(77, scr.columns);
     assert_int_eq(10, scr.rows);
 

@@ -59,12 +59,12 @@ errno_t TerminalHandler_write(TerminalHandlerRef _Nonnull self, const void* _Non
 errno_t TerminalHandler_control(TerminalHandlerRef _Nonnull self, int cmd, va_list ap)
 {
     switch (cmd) {
-        case IOCMD_TTY_SCREEN: {
+        case IOCMD_TTY_BOUNDS: {
             if (!Handler_HasCommandAccess(self, cmd)) {
                 return EBADF;
             }
 
-            tty_screen_t* scr = va_arg(ap, tty_screen_t*);
+            tty_bounds_t* scr = va_arg(ap, tty_bounds_t*);
 
             if (scr == NULL) {
                 return EINVAL;

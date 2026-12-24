@@ -94,12 +94,12 @@ errno_t TerminalControllerHandler_control(TerminalControllerHandlerRef _Nonnull 
             return Terminal_ReadOutput(self->term, buf, __min(nbytes, (size_t)SSIZE_MAX), deadline, pnread);
         }
 
-        case IOCMD_TTY_SCREEN: {
+        case IOCMD_TTY_BOUNDS: {
             if (!Handler_HasCommandAccess(self, cmd)) {
                 return EBADF;
             }
 
-            tty_screen_t* scr = va_arg(ap, tty_screen_t*);
+            tty_bounds_t* scr = va_arg(ap, tty_bounds_t*);
 
             if (scr == NULL) {
                 return EINVAL;
@@ -108,12 +108,12 @@ errno_t TerminalControllerHandler_control(TerminalControllerHandlerRef _Nonnull 
             return EOK;
         }
 
-        case IOCMD_TTY_SET_SCREEN: {
+        case IOCMD_TTY_SET_BOUNDS: {
             if (!Handler_HasCommandAccess(self, cmd)) {
                 return EBADF;
             }
 
-            const tty_screen_t* scr = va_arg(ap, const tty_screen_t*);
+            const tty_bounds_t* scr = va_arg(ap, const tty_bounds_t*);
 
             if (scr == NULL) {
                 return EINVAL;

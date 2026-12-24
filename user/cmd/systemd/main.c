@@ -16,7 +16,7 @@
 #include <serena/proc_spawn.h>
 #include <serena/proc_wait.h>
 #include <serena/signal.h>
-#include <serena/terminal.h>
+#include <serena/tty.h>
 #include <serena/vcpu.h>
 
 

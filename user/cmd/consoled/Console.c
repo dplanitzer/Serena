@@ -609,7 +609,7 @@ void Console_Write(ConsoleRef _Nonnull self, const void* _Nonnull pBuffer, size_
     Console_UpdateCursorVisuals(self);
 }
 
-void Console_GetScreenSize(ConsoleRef _Nonnull self, tty_screen_t* _Nonnull scr)
+void Console_GetScreenSize(ConsoleRef _Nonnull self, tty_bounds_t* _Nonnull scr)
 {
     scr->columns = self->bounds.right;
     scr->rows = self->bounds.bottom;

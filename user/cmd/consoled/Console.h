@@ -9,7 +9,7 @@
 #include <_cmndef.h>
 #include <stdbool.h>
 #include <stddef.h>
-#include <kpi/terminal.h>
+#include <kpi/tty.h>
 
 
 // The console implements support for the following standards:
@@ -28,7 +28,7 @@ typedef struct Console* ConsoleRef;
 extern ConsoleRef _Nullable Console_Create(int term_fd);
 extern void Console_Destroy(ConsoleRef _Nullable self);
 
-extern void Console_GetScreenSize(ConsoleRef _Nonnull self, tty_screen_t* _Nonnull scr);
+extern void Console_GetScreenSize(ConsoleRef _Nonnull self, tty_bounds_t* _Nonnull scr);
 
 // Writes the given UTF-8 encoded byte sequence of characters to the console.
 extern void Console_Write(ConsoleRef _Nonnull self, const void* _Nonnull pBuffer, size_t nBytesToWrite);

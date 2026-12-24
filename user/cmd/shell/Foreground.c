@@ -8,7 +8,7 @@
 #include <serena/fd.h>
 #include <serena/process.h>
 #include <serena/signal.h>
-#include <serena/terminal.h>
+#include <serena/tty.h>
 #include <serena/vcpu.h>
 
 

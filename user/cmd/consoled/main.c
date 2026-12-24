@@ -12,7 +12,7 @@
 #include <serena/fd.h>
 #include <serena/file.h>
 #include <serena/hid.h>
-#include <serena/terminal.h>
+#include <serena/tty.h>
 #include <serena/vcpu.h>
 #include <serena/vcpu_acquire.h>
 #include "Console.h"
@@ -126,7 +126,7 @@ static int start_vcpu(vcpu_func_t _Nonnull func, int qos)
 
 int main(int argc, char *argv[])
 {
-    tty_screen_t scr;
+    tty_bounds_t scr;
     int num;
 
     if (fd_cntl(TERM_FD, IOCMD_TTY_NUMBER, &num) != 0) {
@@ -141,7 +141,7 @@ int main(int argc, char *argv[])
         fail("unable to initialize the display");
     }
     Console_GetScreenSize(gConsole, &scr);
-    if (fd_cntl(TERM_FD, IOCMD_TTY_SET_SCREEN, &scr) != 0) {
+    if (fd_cntl(TERM_FD, IOCMD_TTY_SET_BOUNDS, &scr) != 0) {
         fail("unable to set the terminal size");
     }
 
