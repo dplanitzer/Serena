@@ -6,7 +6,7 @@
 #include "console_priv.h"
 #include "keymap.h"
 #include "vt500parse.h"
-#include <stdio.h>
+#include <ext/stdio.h>
 #include <stdlib.h>
 
 
@@ -474,7 +474,7 @@ static void vt100_csi_n(struct vt100* _Nonnull vp)
                     char buf[MAX_MESSAGE_LENGTH];
                     const int y = (cp->flags.is_origin_mode) ? cp->y - cp->margin_top : cp->y;
 
-                    sprintf(buf, "\033[%d;%dR", y + 1, cp->x + 1);
+                    siprintf(buf, "\033[%d;%dR", y + 1, cp->x + 1);
                     con_post_report(cp, buf);
                     break;
                 }

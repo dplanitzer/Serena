@@ -4,7 +4,7 @@
 //
 
 #include <errno.h>
-#include <stdio.h>
+#include <ext/stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <ext/nanotime.h>
@@ -66,7 +66,7 @@ _Noreturn static void fail(const char* _Nonnull what)
         fd_close(g_hid_fd);
     }
 
-    fprintf(stderr, "consoled: %s: %s\n", what, strerror(err));
+    fiprintf(stderr, "consoled: %s: %s\n", what, strerror(err));
     exit(EXIT_FAILURE);
 }
 
