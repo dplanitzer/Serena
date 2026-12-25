@@ -44,6 +44,7 @@ extern void __ft_config_term(void);
 
 
 extern void __ft_config_termin(unsigned int flags);
+extern void __ft_reset_termin(void);
 extern bool __ft_isterm(FILE* _Nullable s);
 
 extern void __ft_init_events(void);

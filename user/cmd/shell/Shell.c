@@ -67,7 +67,7 @@ static int _Shell_ExecuteString(ShellRef _Nonnull self, const char* _Nonnull str
     if (err == EINTERRUPTED) {
         // The terminal has discarded the output that it hadn't shown yet. This may
         // have included changes to the cursor, colors, etc.
-        ft_cleanup();
+        ft_reset();
 
         // The command may also have been in the middle of a line.
         // _Shell_BeginPromptLine() takes care of this if it is able to

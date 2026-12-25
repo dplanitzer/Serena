@@ -312,6 +312,13 @@ extern int ft_init(unsigned int flags);
 // default configuration. Call this function before exiting your app.
 extern void ft_cleanup(void);
 
+// Resets the terminal back to its default configuration: blocking input, mouse
+// tracking off, numeric keypad mode, replace mode, auto-wrap on, cursor on and
+// default style and colors. You may continue to use flowterm after this call. Call
+// this function if e.g. a child process has terminated unexpectedly and may have
+// left the terminal in an unknown state.
+extern void ft_reset(void);
+
 
 // Input stream from the terminal
 extern FILE* _Nonnull   termin;

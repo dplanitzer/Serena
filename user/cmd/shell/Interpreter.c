@@ -274,7 +274,7 @@ static int Interpreter_ExecuteExternalCommand(InterpreterRef _Nonnull self, int 
     if (ps.reason != WAIT_REASON_EXITED) {
         // The command had no chance to clean up the terminal (colors, cursor,
         // non-blocking input, etc)
-        ft_cleanup();
+        ft_reset();
     }
     if (ps.reason == WAIT_REASON_SIGNALED && ps.u.signo == SIG_INTERRUPT) {
         err = EINTERRUPTED;

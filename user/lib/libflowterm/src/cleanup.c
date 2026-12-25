@@ -4,14 +4,11 @@
 //
 
 #include "__flowterm.h"
-#include <serena/fd.h>
 
 
-void ft_cleanup(void)
+void ft_reset(void)
 {
-    if (__ft_termin_fd >= 0) {
-        fd_setflags(__ft_termin_fd, FD_FOP_REMOVE, O_NONBLOCK);
-    }
+    __ft_reset_termin();
 
     if (__ft_term_type != _FT_TERM_NONE) {
         // - turn mouse tracking off
@@ -27,4 +24,9 @@ void ft_cleanup(void)
         ft_resetstyle();
         fflush(termout);
     }
+}
+
+void ft_cleanup(void)
+{
+    ft_reset();
 }
