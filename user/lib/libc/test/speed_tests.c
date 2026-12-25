@@ -201,6 +201,14 @@ void speed_test(int argc, char *argv[])
     free(gSrc);
     free(gDst);
 
+    gStream = open_null_stream("wu");
+    measure("putc(), unlocked", do_putc);
+    fclose(gStream);
+
+    gStream = open_null_stream("ru");
+    measure("getc(), unlocked", do_getc);
+    fclose(gStream);
+
     measure("malloc() and free()", do_malloc);
 
     static void* blocks[NUM_LIVE_BLOCKS];

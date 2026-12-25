@@ -30,7 +30,9 @@ int fclose(FILE * _Nonnull s)
     // A stream that isn't freed (e.g. stdout) keeps its mutex. It is a null
     // stream now and further operations on it fail instead of crashing
     if (s->flags.shouldFreeOnClose) {
-        mtx_destroy(&s->lock);
+        if (!s->flags.isUnlocked) {
+            mtx_destroy(&s->lock);
+        }
         free(s);
     }
 

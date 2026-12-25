@@ -46,6 +46,7 @@ int __fopen_parse_mode(const char* _Nonnull _Restrict mode, __FILE_Mode* _Nonnul
             case 'x':   sm |= __kStreamMode_Exclusive; break;
             case 'b':   sm |= __kStreamMode_Binary; break;
             case 't':   sm |= __kStreamMode_Text; break;
+            case 'u':   sm |= __kStreamMode_NoLocking; break;
             case '+':   sm |= (__kStreamMode_Read | __kStreamMode_Write); break;
             default:    break;
         }

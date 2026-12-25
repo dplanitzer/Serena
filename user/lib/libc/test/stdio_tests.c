@@ -266,3 +266,57 @@ void fopen_memory_edge_cases_test(int argc, char *argv[])
     assert_int_eq(0, strcmp(str, "42"));
     free(str);
 }
+
+
+// An unlocked stream (mode 'u') works like a regular stream
+void unlocked_stream_test(int argc, char *argv[])
+{
+    static char data[64];
+    char buf[16];
+    FILE_Memory mem;
+    int ival;
+
+    mem.base = data;
+    mem.initialEof = 0;
+    mem.initialCapacity = sizeof(data);
+    mem.maximumCapacity = sizeof(data);
+    mem.options = 0;
+
+    FILE* fp = fopen_memory(&mem, "w+u");
+    assert_not_null(fp);
+    assert_int_eq(0, setvbuf(fp, NULL, _IOFBF, 8));
+    assert_not_eof(fputs("Hello\n", fp));
+    assert_int_eq('x', putc('x', fp));
+    assert_int_eq(5, fprintf(fp, " %d\n", 123));
+    assert_size_eq(3, fwrite("abc", 1, 3, fp));
+    assert_int_eq(0, fflush(fp));
+    assert_int_eq(0, memcmp(data, "Hello\nx 123\nabc", 15));
+
+    rewind(fp);
+    assert_not_null(fgets(buf, sizeof(buf), fp));
+    assert_int_eq(0, strcmp(buf, "Hello\n"));
+    assert_int_eq('x', getc(fp));
+    assert_int_eq('x', ungetc('x', fp));
+    assert_int_eq(1, fscanf(fp, "x %d", &ival));
+    assert_int_eq(123, ival);
+    assert_int_eq('\n', getc(fp));
+    assert_size_eq(3, fread(buf, 1, sizeof(buf), fp));
+    assert_int_eq(0, memcmp(buf, "abc", 3));
+    assert_true(feof(fp));
+    assert_false(ferror(fp));
+
+    // fflush(NULL) flushes unlocked streams too
+    assert_int_eq(0, fseek(fp, 0, SEEK_SET));
+    assert_int_eq('J', putc('J', fp));
+    assert_int_eq(0, fflush(NULL));
+    assert_int_eq('J', data[0]);
+    assert_int_eq(0, fclose(fp));
+
+    // The first mode character must be 'r', 'w' or 'a'. The order of the others
+    // doesn't matter
+    fp = fopen_memory(&mem, "ur");
+    assert_null(fp);
+    fp = fopen_memory(&mem, "ru+b");
+    assert_not_null(fp);
+    assert_int_eq(0, fclose(fp));
+}

@@ -46,9 +46,11 @@ int __fopen_init(FILE* _Nonnull _Restrict self, void* _Nullable context, const F
         self->flags.direction = __kStreamDirection_Unknown;
         self->flags.orientation = __kStreamOrientation_Unknown;
         self->flags.shouldFreeOnClose = ((sm & __kStreamMode_FreeOnClose) != 0) ? 1 : 0;
+        self->flags.isUnlocked = ((sm & __kStreamMode_NoLocking) != 0) ? 1 : 0;
     }
     else {
-        // Reinit
+        // Reinit. The caller holds the lock of the stream. That's why the locking
+        // mode ('u') stays the way it is
 
         __fdiscard_buf(self);
         __fdiscard_ugb(self);

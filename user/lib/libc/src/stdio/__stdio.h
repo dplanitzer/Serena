@@ -47,6 +47,7 @@ struct __FILE {
         uint8_t hasError;
         uint8_t hasEof;
         uint8_t shouldFreeOnClose;
+        uint8_t isUnlocked;             // 1 -> stream operations don't lock the stream (mode 'u')
     }                           flags;
 };
 
@@ -66,7 +67,7 @@ enum {
     // Internal flags
     __kStreamMode_FreeOnClose   = 0x1000,   // Call free() on the FILE object when closing with fclose()
     __kStreamMode_Reinit        = 0x2000,   // Re-initialize the provided stream object instead of initializing it from scratch
-    __kStreamMode_NoLocking     = 0x4000,   // Stream operations will not lock the FILE object (does the stream is not concurrency safe)
+    __kStreamMode_NoLocking     = 0x4000,   // Stream operations will not lock the FILE object (thus the stream is not concurrency safe)
 };
 
 enum {
@@ -171,11 +172,21 @@ extern ssize_t __fd_read(__FD_FILE_Vars* _Nonnull self, void* buf, ssize_t nbyte
 extern ssize_t __mem_read(__Memory_FILE_Vars* _Nonnull mp, void* pBuffer, ssize_t nBytesToRead);
 
 
+// An unlocked stream must only be used by one vcpu at a time. 'isUnlocked' never
+// changes while the stream is open. So a lock is always paired with an unlock.
 #define __flock(__self) \
-mtx_lock(&(__self)->lock)
+do { \
+    if (!(__self)->flags.isUnlocked) { \
+        mtx_lock(&(__self)->lock); \
+    } \
+} while(0)
 
 #define __funlock(__self) \
-mtx_unlock(&(__self)->lock)
+do { \
+    if (!(__self)->flags.isUnlocked) { \
+        mtx_unlock(&(__self)->lock); \
+    } \
+} while(0)
 
 
 // Wide oriented streams. Using a byte function on a wide oriented stream and

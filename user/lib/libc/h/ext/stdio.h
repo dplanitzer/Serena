@@ -18,6 +18,13 @@ __CPP_BEGIN
 
 // Serena specific stdio extensions
 
+// All functions that open a stream support the additional mode character 'u', e.g.
+// fopen(path, "ru"). It creates an unlocked stream: the stdio functions don't lock
+// the stream which makes operations like getc() and putc() a lot faster. However it
+// is up to the caller to ensure that only one vcpu at a time uses the stream. Note
+// that fflush(NULL) and exit() flush all open streams, including unlocked ones.
+// freopen() and fdreopen() ignore 'u': the stream stays locked or unlocked.
+
 // A stream defined by a set of callbacks
 typedef ssize_t (*FILE_Read)(void * _Nonnull self, void * _Nonnull buffer, ssize_t nBytesToRead);
 typedef ssize_t (*FILE_Write)(void * _Nonnull self, const void * _Nonnull buffer, ssize_t nBytesToWrite);

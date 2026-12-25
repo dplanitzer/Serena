@@ -133,6 +133,7 @@ extern void fgets_test(int argc, char *argv[]);
 extern void fopen_memory_fixed_size_test(int argc, char *argv[]);
 extern void fopen_memory_variable_size_test(int argc, char *argv[]);
 extern void fopen_memory_edge_cases_test(int argc, char *argv[]);
+extern void unlocked_stream_test(int argc, char *argv[]);
 
 // string
 extern void str_test(int argc, char *argv[]);
@@ -277,6 +278,7 @@ static const test_t gTests[] = {
     {"stdio", fopen_memory_fixed_size_test, false},
     {"stdio2", fopen_memory_variable_size_test, false},
     {"stdio3", fopen_memory_edge_cases_test, false},
+    {"stdio_unlocked", unlocked_stream_test, false},
 
     {"strtod", strtod_test, false},
     {"strtol", strtol_test, false},
