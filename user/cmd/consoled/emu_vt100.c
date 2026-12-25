@@ -361,6 +361,7 @@ static void vt100_csi_m(struct vt100* _Nonnull vp)
 
             case 22:    // Reset Bold/Dimmed
                 cp->rendition.is_bold = 0;
+                cp->rendition.is_dimmed = 0;
                 break;
 
             case 23:    // Reset italic

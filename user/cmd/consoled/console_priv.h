@@ -71,6 +71,7 @@ typedef struct color {
 //      - (DECPEX) printer extent mode
 //      - (DECPFF) print termination character
 //      - (DECLL) keyboard indicator
+//      - (SGR) dimmed, italic, blink and strikethrough are stored but not drawn
 //
 //  VT52:
 //      - (ESC [) enter hold-screen mode

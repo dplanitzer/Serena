@@ -301,6 +301,22 @@ static void con_draw_glyph(struct con* _Nonnull cp, const char* _Nonnull gp, int
     }
 }
 
+// Makes the vertical strokes of a glyph one pixel wider and/or draws a line in the
+// bottom row. The bold style keeps gaps that are a single pixel wide open. Characters
+// like 'M' and '#' would be hard to read otherwise.
+static void con_style_glyph(const char* _Nonnull gp, bool is_bold, bool is_underlined, char* _Nonnull dst)
+{
+    for (int i = 0; i < 8; i++) {
+        const unsigned int row = (unsigned char)gp[i];
+
+        dst[i] = (char)((is_bold) ? row | ((row >> 1) & ~(row << 1)) : row);
+    }
+
+    if (is_underlined) {
+        dst[7] = (char)0xff;
+    }
+}
+
 void con_draw_char(struct con* _Nonnull cp, uint32_t ch, int xc, int yc)
 {
     const int max_x = cp->pixels_width >> 3;
@@ -314,6 +330,12 @@ void con_draw_char(struct con* _Nonnull cp, uint32_t ch, int xc, int yc)
         const color_t* fg_color = (cp->rendition.is_reverse) ? &cp->bg_color : &cp->fg_color;
         const color_t* bg_color = (cp->rendition.is_reverse) ? &cp->fg_color : &cp->bg_color;
         const char* gp = font_glyph(cp->font, ch);
+        char styled_glyph[8];
+
+        if (cp->rendition.is_bold || cp->rendition.is_underlined) {
+            con_style_glyph(gp, cp->rendition.is_bold, cp->rendition.is_underlined, styled_glyph);
+            gp = styled_glyph;
+        }
 
         con_draw_glyph(cp, gp, xc, yc, fg_color, bg_color);
     }
