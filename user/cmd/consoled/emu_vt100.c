@@ -247,6 +247,10 @@ static void vt100_csi_h(struct vt100* _Nonnull vp)
         }
         else {
             switch (p) {
+                case 6: // DECOM
+                    con_set_origin_mode(cp, true);
+                    break;
+
                 case 7: // DECAWM
                     con_set_auto_wrap(cp, true);
                     break;
@@ -284,6 +288,10 @@ static void vt100_csi_l(struct vt100* _Nonnull vp)
             switch (p) {
                 case 2: // VT52ANM
                     (void)con_set_emu(cp, "vt52");
+                    break;
+
+                case 6: // DECOM
+                    con_set_origin_mode(cp, false);
                     break;
 
                 case 7: // DECAWM
@@ -431,8 +439,9 @@ static void vt100_csi_n(struct vt100* _Nonnull vp)
 
                 case 6: { // Request cursor position
                     char buf[MAX_MESSAGE_LENGTH];
+                    const int y = (cp->flags.is_origin_mode) ? cp->y - cp->margin_top : cp->y;
 
-                    sprintf(buf, "\033[%d;%dR", cp->y + 1, cp->x + 1);
+                    sprintf(buf, "\033[%d;%dR", y + 1, cp->x + 1);
                     con_post_report(cp, buf);
                     break;
                 }
@@ -484,7 +493,7 @@ static void vt100_csi(struct vt100* _Nonnull vp, unsigned char ch)
             break;
 
         case 'f':   // HVP
-            con_move_to(cp, get_nth_csi_parameter(vp, 1, 1) - 1, get_nth_csi_parameter(vp, 0, 1) - 1);
+            con_move_to_origin(cp, get_nth_csi_parameter(vp, 1, 1) - 1, get_nth_csi_parameter(vp, 0, 1) - 1);
             break;
 
         case 'g':   // TBC
@@ -505,6 +514,10 @@ static void vt100_csi(struct vt100* _Nonnull vp, unsigned char ch)
 
         case 'n':   // DSR
             vt100_csi_n(vp);
+            break;
+
+        case 'r':   // DECSTBM
+            con_set_margins(cp, get_nth_csi_parameter(vp, 0, 1) - 1, get_nth_csi_parameter(vp, 1, cp->bounds.bottom));
             break;
 
         case 'y':   // DECTST
@@ -528,7 +541,7 @@ static void vt100_csi(struct vt100* _Nonnull vp, unsigned char ch)
             break;
 
         case 'H':   // CUP
-            con_move_to(cp, get_nth_csi_parameter(vp, 1, 1) - 1, get_nth_csi_parameter(vp, 0, 1) - 1);
+            con_move_to_origin(cp, get_nth_csi_parameter(vp, 1, 1) - 1, get_nth_csi_parameter(vp, 0, 1) - 1);
             break;
 
         case 'K':   // EL
@@ -593,7 +606,7 @@ static void vt100_esc(struct vt100* _Nonnull vp, unsigned char ch)
                 case '#':
                     if (ch == '8') {    // DECALN
                         con_fill_rect(cp, cp->bounds, 'E');
-                        con_move_to(cp, 0, 0);
+                        con_set_margins(cp, cp->bounds.top, cp->bounds.bottom);
                     }
                     break;
 

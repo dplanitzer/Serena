@@ -57,8 +57,6 @@ typedef struct color {
 //  VT100:
 //      - answerback message
 //      - (DECSCLM) animated vs non-animated scroll
-//      - (DECSTBM) scroll region
-//      - (DECOM) origin
 //      - (DECCOLM) columns per line (80 vs 132)
 //      - (DECSCNM) screen background
 //      - (LNM) linefeed/new line mode
@@ -86,8 +84,8 @@ typedef struct color {
 
 
 typedef enum move_mode {
-    MOVE_CLAMP = 0,     // Insertion point movement is restricted to the screen area. No scrolling our auto-wrap is done.
-    MOVE_AUTO_SCROLL    // Horizontal insertion pointer is clamped and vertical movement will scroll the screen up/down if the insertion pointer moves past the bottom/top edge of the screen
+    MOVE_CLAMP = 0,     // Insertion point movement stops at the top/bottom margin or at the edge of the screen if the insertion point is outside of the scroll region. No scrolling or auto-wrap is done.
+    MOVE_AUTO_SCROLL    // Horizontal insertion pointer is clamped and vertical movement will scroll the scroll region up/down if the insertion pointer moves past the bottom/top margin
 } move_mode_t;
 
 
@@ -129,6 +127,7 @@ typedef struct saved_cursor {
     int                 x;
     int                 y;
     bool                is_wrap_pending;
+    bool                is_origin_mode;
     color_t             bg_color;
     color_t             fg_color;
     rendition_t         rendition;
@@ -174,6 +173,8 @@ struct con {
     const struct font* _Nonnull font;       // Active font. Selected by the emulator
     struct tabs                 tabs;
     rect_t                      bounds;
+    int                         margin_top;     // First line of the scroll region
+    int                         margin_bottom;  // Line after the last line of the scroll region
     int                         x;
     int                         y;
     saved_cursor_t              saved_cursor;
@@ -183,6 +184,7 @@ struct con {
         unsigned int    is_auto_wrap:1;         // true if the cursor should move to the next line if printing a character would move it past the right margin
         unsigned int    is_wrap_pending:1;      // true if a character was printed in the last column. The cursor stays there and moves to the next line when the next character is printed
         unsigned int    is_insert_mode:1;       // true if insertion mode is active; false if replace mode is active
+        unsigned int    is_origin_mode:1;       // true if line numbers are relative to the top margin and the cursor can not leave the scroll region
         unsigned int    is_app_keypad:1;        // true if the keypad should send escape sequences instead of characters. The input vcpu reads this
 
         unsigned int    is_cursor_blinker_on:1; // true if the text cursor should blink. Visibility is a separate state
@@ -232,6 +234,10 @@ extern void con_set_auto_wrap(struct con* _Nonnull cp, bool on);
 // Moving the cursor cancels a pending wrap, even if the cursor ends up in the same
 // position.
 extern void con_move_to(struct con* _Nonnull cp, int x, int y);
+extern void con_move_to_origin(struct con* _Nonnull cp, int x, int y);
+
+extern void con_set_margins(struct con* _Nonnull cp, int top, int bottom);
+extern void con_set_origin_mode(struct con* _Nonnull cp, bool on);
 extern void con_move_by(struct con* _Nonnull cp, move_mode_t mode, int dx, int dy);
 
 // Switches to the terminal emulator with the given name. May be called by the

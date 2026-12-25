@@ -28,6 +28,7 @@ extern void style_test(int argc, char *argv[]);
 extern void lines_test(int argc, char *argv[]);
 extern void wrap_test(int argc, char *argv[]);
 extern void vt100_test(int argc, char *argv[]);
+extern void vt100_scroll_test(int argc, char *argv[]);
 extern void vt52_test(int argc, char *argv[]);
 extern void vt52_gfx_test(int argc, char *argv[]);
 extern void frame_test(int argc, char *argv[]);
@@ -56,6 +57,7 @@ static const test_t gTests[] = {
     {"status", status_test},
     {"style", style_test},
     {"vt100", vt100_test},
+    {"vt100scroll", vt100_scroll_test},
     {"vt52", vt52_test},
     {"vt52gfx", vt52_gfx_test},
     {"wrap", wrap_test},

@@ -329,6 +329,52 @@ void vt100_test(int argc, char *argv[])
 }
 
 
+// Requires TERM=vt100. The scroll region are the lines 3 - 10. The lines 'above' and
+// 'below' must never move or change. Expected on the pages:
+// 1 'line 24' - 'line 30' and an empty line between 'above' and 'below'
+// 2 'first', 'line 24', 'inserted', 'line 25' - 'line 29'. '<3' in the line of 'first'
+//   and '<10' in the line of 'line 29'
+// 3 'home' in the line of 'first', 'last' in the line of 'line 29' and 'ok' below 'below'
+// 4 numbers scroll by on the whole screen
+void vt100_scroll_test(int argc, char *argv[])
+{
+    ft_cls();
+    ft_puts("\033[2;1Habove\033[11;1Hbelow");
+
+    // Scrolling up
+    ft_puts("\033[3;10r\033[3;1H");
+    for (int i = 1; i <= 30; i++) {
+        printf("line %d\n", i);
+    }
+    ft_moveto(1, 13);
+    wait_key();
+
+    // Scrolling down, inserting a line. Inserting and deleting lines outside of the
+    // scroll region does nothing
+    ft_puts("\033[3;1H\033Mfirst");
+    ft_puts("\033[5;1H\033[Linserted");
+    ft_puts("\033[2;1H\033[M\033[11;1H\033[L");
+    // The cursor stops at the margins
+    ft_puts("\033[6;20H\033[99A<3\033[6;20H\033[99B<10");
+    ft_moveto(1, 13);
+    wait_key();
+
+    // Origin mode: line numbers are relative to the scroll region and the cursor can't
+    // leave it. DECSC and DECRC save and restore the mode
+    ft_puts("\033[?6h\033[1;30Hhome\033[99;30Hlast\033[?6l");
+    ft_puts("\033[12;1H\0337\033[?6h\0338ok");
+    ft_moveto(1, 13);
+    wait_key();
+
+    // Default is the whole screen
+    ft_puts("\033[r\033[99;1H");
+    for (int i = 1; i <= 100; i++) {
+        printf("%d\n", i);
+    }
+    wait_key();
+}
+
+
 // Expected (consoled): the background flashes grey
 // - once
 // - then twice per second at most, for about 5 seconds, while numbers scroll by. The

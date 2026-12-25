@@ -139,7 +139,7 @@ static void vt52_esc(struct vt52* _Nonnull vp, unsigned char ch)
             break;
 
         case 'H':   // Cursor home
-            con_move_to(cp, 0, 0);
+            con_move_to_origin(cp, 0, 0);
             break;
 
         case 'Y': { // Direct cursor address

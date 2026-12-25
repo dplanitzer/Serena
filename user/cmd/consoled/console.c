@@ -64,6 +64,9 @@ int con_reset(struct con* _Nonnull cp)
     cp->char_width = font_width(cp->font);
 
     cp->bounds = rect_make(0, 0, cp->pixels_width / cp->char_width, cp->pixels_height / cp->line_height);
+    cp->margin_top = cp->bounds.top;
+    cp->margin_bottom = cp->bounds.bottom;
+    cp->flags.is_origin_mode = false;
 
     con_reset_rendition(cp);
     con_move_to(cp, 0, 0);
@@ -145,14 +148,14 @@ size_t con_map_key(struct con* _Nonnull cp, char32_t ch, uint32_t flags, char* _
     return ep->ops->map_key(ep, ch, flags, buf);
 }
 
-// Scrolls the content of the console screen. 'clip' defines a viewport
+// Scrolls the content of the scroll region. 'clip' defines a viewport
 // through which a virtual document is visible. This viewport is scrolled by
 // 'dx' / 'dy' character cells. Positive values move the viewport down/right
 // (and scroll the virtual document up/left) and negative values move the
 // viewport up/left (and scroll the virtual document down/right).
 static void con_scroll_by(struct con* _Nonnull cp, int dx, int dy)
 {
-    const rect_t clip = cp->bounds;
+    const rect_t clip = rect_make(cp->bounds.left, cp->margin_top, cp->bounds.right, cp->margin_bottom);
     const int abs_dx = __abs(dx), abs_dy = __abs(dy);
 
     if (abs_dx < rect_width(clip) && abs_dy < rect_height(clip)) {
@@ -195,7 +198,7 @@ static void con_scroll_by(struct con* _Nonnull cp, int dx, int dy)
         }
     }
     else {
-        con_clear_screen(cp, CLEAR_SCREEN_ALL);
+        con_fill_rect(cp, clip, ' ');
     }
 }
 
@@ -276,6 +279,7 @@ void con_save_cursor(struct con* _Nonnull cp)
     cp->saved_cursor.x = cp->x;
     cp->saved_cursor.y = cp->y;
     cp->saved_cursor.is_wrap_pending = cp->flags.is_wrap_pending;
+    cp->saved_cursor.is_origin_mode = cp->flags.is_origin_mode;
     cp->saved_cursor.fg_color = cp->fg_color;
     cp->saved_cursor.bg_color = cp->bg_color;
     cp->saved_cursor.rendition = cp->rendition;
@@ -286,7 +290,14 @@ void con_restore_cursor(struct con* _Nonnull cp)
     cp->rendition = cp->saved_cursor.rendition;
     con_set_fg_color(cp, cp->saved_cursor.fg_color);
     con_set_bg_color(cp, cp->saved_cursor.bg_color);
-    con_move_to(cp, cp->saved_cursor.x, cp->saved_cursor.y);
+    cp->flags.is_origin_mode = cp->saved_cursor.is_origin_mode;
+
+    // The margins may have changed since the cursor was saved
+    int y = cp->saved_cursor.y;
+    if (cp->flags.is_origin_mode) {
+        y = __max(__min(y, cp->margin_bottom - 1), cp->margin_top);
+    }
+    con_move_to(cp, cp->saved_cursor.x, y);
     cp->flags.is_wrap_pending = cp->saved_cursor.is_wrap_pending && cp->flags.is_auto_wrap;
 }
 
@@ -353,13 +364,13 @@ static int con_count_upcoming_scrolls(struct con* _Nonnull cp, int x, int max_co
     return count;
 }
 
-// Scrolls the screen up because the cursor has moved to line 'y', which is below
-// the bottom line. 'x' is the new column of the cursor. Returns the new line of the
-// cursor.
+// Scrolls the scroll region up because the cursor has moved to line 'y', which is
+// below the bottom margin. 'x' is the new column of the cursor. Returns the new line
+// of the cursor.
 static int con_scroll_up_to_line(struct con* _Nonnull cp, int x, int y)
 {
-    const int max_y = cp->bounds.bottom - 1;
-    const int extra_lines = con_count_upcoming_scrolls(cp, x, max_y);
+    const int max_y = cp->margin_bottom - 1;
+    const int extra_lines = con_count_upcoming_scrolls(cp, x, max_y - cp->margin_top);
 
     con_scroll_by(cp, 0, y - max_y + extra_lines);
     return max_y - extra_lines;
@@ -378,10 +389,14 @@ void con_move_by(struct con* _Nonnull cp, move_mode_t mode, int dx, int dy)
         return;
     }
     
+    // A margin only stops the cursor if it comes from inside of the scroll region or
+    // from the other side of it. The cursor stops at the edge of the screen otherwise
+    const bool is_above = cp->y < cp->margin_top;
+    const bool is_below = cp->y >= cp->margin_bottom;
     const int min_x = 0;
-    const int min_y = 0;
+    const int min_y = (is_above) ? 0 : cp->margin_top;
     const int max_x = cp->bounds.right - 1;
-    const int max_y = cp->bounds.bottom - 1;
+    const int max_y = (is_below) ? cp->bounds.bottom - 1 : cp->margin_bottom - 1;
     int x = cp->x + dx;
     int y = cp->y + dy;
 
@@ -395,11 +410,13 @@ void con_move_by(struct con* _Nonnull cp, move_mode_t mode, int dx, int dy)
             x = __max(__min(x, max_x), min_x);
 
             if (y < min_y) {
-                con_scroll_by(cp, 0, y);
+                if (!is_above) {
+                    con_scroll_by(cp, 0, y - min_y);
+                }
                 y = min_y;
             }
             else if (y > max_y) {
-                y = con_scroll_up_to_line(cp, x, y);
+                y = (is_below) ? max_y : con_scroll_up_to_line(cp, x, y);
             }
 
             break;
@@ -414,13 +431,48 @@ void con_move_by(struct con* _Nonnull cp, move_mode_t mode, int dx, int dy)
 }
 
 // Sets the console position. The next print() will start printing at this
-// location.
+// location. The position is relative to the top-left corner of the screen and the
+// margins are ignored.
 // \param cp the console
 // \param x the X position
 // \param y the Y position
 void con_move_to(struct con* _Nonnull cp, int x, int y)
 {
-    con_move_by(cp, MOVE_CLAMP, x - cp->x, y - cp->y);
+    cp->flags.is_wrap_pending = false;
+    cp->x = __max(__min(x, cp->bounds.right - 1), 0);
+    cp->y = __max(__min(y, cp->bounds.bottom - 1), 0);
+}
+
+// Same as con_move_to(), except that the position is relative to the top margin and
+// that the cursor stays inside of the scroll region if origin mode is on.
+void con_move_to_origin(struct con* _Nonnull cp, int x, int y)
+{
+    if (cp->flags.is_origin_mode) {
+        y = __max(__min(y + cp->margin_top, cp->margin_bottom - 1), cp->margin_top);
+    }
+    con_move_to(cp, x, y);
+}
+
+// Sets the scroll region to the lines 'top' up to but not including 'bottom' and
+// moves the cursor to the home position. Does nothing if the scroll region would be
+// smaller than two lines.
+void con_set_margins(struct con* _Nonnull cp, int top, int bottom)
+{
+    top = __max(top, cp->bounds.top);
+    bottom = __min(bottom, cp->bounds.bottom);
+
+    if (bottom - top >= 2) {
+        cp->margin_top = top;
+        cp->margin_bottom = bottom;
+        con_move_to_origin(cp, 0, 0);
+    }
+}
+
+// Turns origin mode on or off and moves the cursor to the new home position.
+void con_set_origin_mode(struct con* _Nonnull cp, bool on)
+{
+    cp->flags.is_origin_mode = on;
+    con_move_to_origin(cp, 0, 0);
 }
 
 
@@ -446,9 +498,13 @@ static void con_wrap(struct con* _Nonnull cp)
 {
     int y = cp->y + 1;
 
-    if (y >= cp->bounds.bottom) {
+    if (y == cp->margin_bottom) {
         // The cursor will be in column 1 once the character has been printed
         y = con_scroll_up_to_line(cp, 1, y);
+    }
+    else if (y >= cp->bounds.bottom) {
+        // Below the scroll region: nothing scrolls
+        y = cp->bounds.bottom - 1;
     }
 
     cp->flags.is_wrap_pending = false;
@@ -554,13 +610,18 @@ void con_delete_chars(struct con* _Nonnull cp, int nchars)
 
 // Inserts 'nlines' blank lines at the cursor line. The cursor line and the
 // lines below it move down and lines that move past the bottom margin are
-// lost. Moves the cursor to the first column.
+// lost. Moves the cursor to the first column. Does nothing if the cursor is
+// outside of the scroll region.
 void con_insert_lines(struct con* _Nonnull cp, int nlines)
 {
-    nlines = __max(__min(nlines, cp->bounds.bottom - cp->y), 0);
+    if (cp->y < cp->margin_top || cp->y >= cp->margin_bottom) {
+        return;
+    }
+
+    nlines = __max(__min(nlines, cp->margin_bottom - cp->y), 0);
 
     if (nlines > 0) {
-        con_copy_rect(cp, rect_make(0, cp->y, cp->bounds.right, cp->bounds.bottom - nlines), point_make(0, cp->y + nlines));
+        con_copy_rect(cp, rect_make(0, cp->y, cp->bounds.right, cp->margin_bottom - nlines), point_make(0, cp->y + nlines));
         con_fill_rect(cp, rect_make(0, cp->y, cp->bounds.right, cp->y + nlines), ' ');
     }
     con_move_to(cp, 0, cp->y);
@@ -568,14 +629,18 @@ void con_insert_lines(struct con* _Nonnull cp, int nlines)
 
 // Deletes 'nlines' lines starting at the cursor line. The lines below them move
 // up and blank lines are added at the bottom margin. Moves the cursor to the
-// first column.
+// first column. Does nothing if the cursor is outside of the scroll region.
 void con_delete_lines(struct con* _Nonnull cp, int nlines)
 {
-    nlines = __max(__min(nlines, cp->bounds.bottom - cp->y), 0);
+    if (cp->y < cp->margin_top || cp->y >= cp->margin_bottom) {
+        return;
+    }
+
+    nlines = __max(__min(nlines, cp->margin_bottom - cp->y), 0);
 
     if (nlines > 0) {
-        con_copy_rect(cp, rect_make(0, cp->y + nlines, cp->bounds.right, cp->bounds.bottom), point_make(0, cp->y));
-        con_fill_rect(cp, rect_make(0, cp->bounds.bottom - nlines, cp->bounds.right, cp->bounds.bottom), ' ');
+        con_copy_rect(cp, rect_make(0, cp->y + nlines, cp->bounds.right, cp->margin_bottom), point_make(0, cp->y));
+        con_fill_rect(cp, rect_make(0, cp->margin_bottom - nlines, cp->bounds.right, cp->margin_bottom), ' ');
     }
     con_move_to(cp, 0, cp->y);
 }
