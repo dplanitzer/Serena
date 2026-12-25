@@ -241,6 +241,10 @@ static void vt100_csi_h(struct vt100* _Nonnull vp)
                     cp->flags.is_insert_mode = true;
                     break;
 
+                case 20: // LNM
+                    cp->flags.is_newline_mode = true;
+                    break;
+
                 default:
                     break;
             }
@@ -249,6 +253,10 @@ static void vt100_csi_h(struct vt100* _Nonnull vp)
             switch (p) {
                 case 1: // DECCKM
                     cp->flags.is_app_cursor_keys = true;
+                    break;
+
+                case 5: // DECSCNM
+                    con_set_reverse_screen(cp, true);
                     break;
 
                 case 6: // DECOM
@@ -284,6 +292,10 @@ static void vt100_csi_l(struct vt100* _Nonnull vp)
                     cp->flags.is_insert_mode = false;
                     break;
 
+                case 20: // LNM
+                    cp->flags.is_newline_mode = false;
+                    break;
+
                 default:
                     break;
             }
@@ -296,6 +308,10 @@ static void vt100_csi_l(struct vt100* _Nonnull vp)
 
                 case 2: // VT52ANM
                     (void)con_set_emu(cp, "vt52");
+                    break;
+
+                case 5: // DECSCNM
+                    con_set_reverse_screen(cp, false);
                     break;
 
                 case 6: // DECOM

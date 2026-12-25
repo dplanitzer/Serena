@@ -128,6 +128,41 @@ void con_deinit_video(struct con* _Nonnull cp)
 }
 
 
+// Returns the RGB color that is currently shown for the color 'idx'.
+static gd_rgb32_t con_get_rgb(struct con* _Nonnull cp, int idx)
+{
+    if (cp->flags.is_reverse_screen) {
+        if (idx == DEFAULT_FG_COLOR_INDEX) {
+            idx = DEFAULT_BG_COLOR_INDEX;
+        }
+        else if (idx == DEFAULT_BG_COLOR_INDEX) {
+            idx = DEFAULT_FG_COLOR_INDEX;
+        }
+    }
+    return g_ansi_colors[idx];
+}
+
+// Swaps the colors in the CLUT. This is fast and the framebuffer doesn't change. Note
+// that this affects all cells with these colors, no matter whether an application has
+// selected the colors explicitly.
+void con_set_reverse_screen(struct con* _Nonnull cp, bool on)
+{
+    gd_rgb32_t clr[ANSI_COLOR_COUNT];
+
+    if (cp->flags.is_reverse_screen == on) {
+        return;
+    }
+    cp->flags.is_reverse_screen = on;
+
+    for (int i = 0; i < ANSI_COLOR_COUNT; i++) {
+        clr[i] = con_get_rgb(cp, i);
+    }
+    (void)gdClut(cp->dev, 0, ANSI_COLOR_COUNT, clr);
+
+    // Update the color of the cursor
+    con_set_fg_color(cp, cp->fg_color);
+}
+
 // Sets the console's foreground color to the given color
 void con_set_fg_color(struct con* _Nonnull cp, color_t color)
 {
@@ -142,7 +177,7 @@ void con_set_fg_color(struct con* _Nonnull cp, color_t color)
     clr[3] = 0xff000000;
     
     clr[4] = 0xff000000;
-    clr[5] = g_ansi_colors[color.u.index];
+    clr[5] = con_get_rgb(cp, color.u.index);
     clr[6] = clr[5];
     clr[7] = clr[5];
 
@@ -205,7 +240,9 @@ void con_update_bell(struct con* _Nonnull cp)
 
     clock_time(CLOCK_MONOTONIC, &now);
     if (nanotime_ge(&now, &cp->bell_off_time)) {
-        (void)gdClut(cp->dev, 0, 1, &g_ansi_colors[0]);
+        const gd_rgb32_t bg_color = con_get_rgb(cp, 0);
+
+        (void)gdClut(cp->dev, 0, 1, &bg_color);
 
         nanotime_from_ms(&duration, BELL_PAUSE_MS);
         nanotime_add(&cp->bell_next_time, &now, &duration);

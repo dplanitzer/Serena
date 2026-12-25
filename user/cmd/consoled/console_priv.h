@@ -58,8 +58,6 @@ typedef struct color {
 //      - answerback message
 //      - (DECSCLM) animated vs non-animated scroll
 //      - (DECCOLM) columns per line (80 vs 132)
-//      - (DECSCNM) screen background
-//      - (LNM) linefeed/new line mode
 //      - (KAM) keyboard action mode (questionable)
 //      - (DECARM) auto repeat mode
 //      - (SRM) local echo
@@ -185,6 +183,8 @@ struct con {
         unsigned int    is_wrap_pending:1;      // true if a character was printed in the last column. The cursor stays there and moves to the next line when the next character is printed
         unsigned int    is_insert_mode:1;       // true if insertion mode is active; false if replace mode is active
         unsigned int    is_origin_mode:1;       // true if line numbers are relative to the top margin and the cursor can not leave the scroll region
+        unsigned int    is_newline_mode:1;      // true if a line feed moves the cursor to the first column of the next line; false if it stays in its column
+        unsigned int    is_reverse_screen:1;    // true if the default foreground and background colors are swapped
         unsigned int    is_app_keypad:1;        // true if the keypad should send escape sequences instead of characters. The input vcpu reads this
         unsigned int    is_app_cursor_keys:1;   // true if the VT100 cursor keys should send 'ESC O x' instead of 'ESC [ x'. The input vcpu reads this
 
@@ -205,11 +205,19 @@ extern void con_deinit_video(struct con* _Nonnull cp);
 extern void con_set_fg_color(struct con* _Nonnull cp, color_t color);
 extern void con_set_bg_color(struct con* _Nonnull cp, color_t color);
 
+// Default colors
+#define DEFAULT_FG_COLOR_INDEX  2   /* Green */
+#define DEFAULT_BG_COLOR_INDEX  0   /* Black */
+
 #define con_set_default_fg_color(__cp) \
-    con_set_fg_color(__cp, color_make_index(2)); /* Green */
+    con_set_fg_color(__cp, color_make_index(DEFAULT_FG_COLOR_INDEX));
 
 #define con_set_default_bg_color(__cp) \
-    con_set_bg_color(__cp, color_make_index(0)); /* Black */
+    con_set_bg_color(__cp, color_make_index(DEFAULT_BG_COLOR_INDEX));
+
+// Turns reverse screen mode on or off. The default foreground and background colors
+// trade places on the whole screen, including the text that is already there.
+extern void con_set_reverse_screen(struct con* _Nonnull cp, bool on);
 
 extern void con_update_cursor(struct con* _Nonnull cp);
 

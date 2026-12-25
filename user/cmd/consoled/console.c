@@ -67,8 +67,10 @@ int con_reset(struct con* _Nonnull cp)
     cp->margin_top = cp->bounds.top;
     cp->margin_bottom = cp->bounds.bottom;
     cp->flags.is_origin_mode = false;
+    cp->flags.is_newline_mode = true;
 
     con_reset_rendition(cp);
+    con_set_reverse_screen(cp, false);
     con_move_to(cp, 0, 0);
 
     // The saved cursor state must always be valid, since a restore (DECRC)
@@ -345,7 +347,7 @@ static int con_count_upcoming_scrolls(struct con* _Nonnull cp, int x, int max_co
             }
         }
         else if (ch == '\n') {
-            x = 0;
+            x = (cp->flags.is_newline_mode) ? 0 : __min(x, max_x);
             count++;
         }
         else if (ch == '\r') {
@@ -564,10 +566,12 @@ void con_tab_fixed(struct con* _Nonnull cp)
     con_move_to(cp, x, cp->y);
 }
 
-// Line feed may be IND or NEL depending on a setting (that doesn't exist yet)
+// Moves the cursor to the next line. It also moves to the first column if new line mode
+// is on. This mode is on by default, because our applications end a line with just a
+// line feed.
 void con_linefeed(struct con* _Nonnull cp)
 {
-    con_move_by(cp, MOVE_AUTO_SCROLL, -cp->x, 1);
+    con_move_by(cp, MOVE_AUTO_SCROLL, (cp->flags.is_newline_mode) ? -cp->x : 0, 1);
 }
 
 void con_backspace(struct con* _Nonnull cp)

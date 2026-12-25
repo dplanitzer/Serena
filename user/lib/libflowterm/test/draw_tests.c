@@ -363,6 +363,37 @@ void vt100_gfx_test(int argc, char *argv[])
 }
 
 
+// Requires TERM=vt100. Expected on the pages:
+// 1 a staircase of 4 words, then 'five' and 'left' in the first column
+// 2 many short lines scroll by. Each one starts where the line above it ends and
+//   continues in the first column after it has reached the right margin
+// 3 green screen with black text and a black cursor. Red text stays red. The screen
+//   flashes grey once and is green again after that
+// 4 back to a black screen with green text
+void vt100_modes_test(int argc, char *argv[])
+{
+    // New line mode off
+    ft_cls();
+    ft_puts("\033[20lone\ntwo\nthree\nfour\r\n\033[20hfive\nleft\n");
+    wait_key();
+
+    ft_puts("\033[20l");
+    for (int i = 0; i < 200; i++) {
+        ft_puts("ab\n");
+    }
+    ft_puts("\033[20h");
+    wait_key();
+
+    // Reverse screen
+    ft_cls();
+    ft_puts("normal \033[31mred\033[39m \033[7mreverse\033[0m\n");
+    ft_puts("\033[?5h\007");
+    wait_key();
+    ft_puts("\033[?5l");
+    wait_key();
+}
+
+
 // Requires TERM=vt100. The scroll region are the lines 3 - 10. The lines 'above' and
 // 'below' must never move or change. Expected on the pages:
 // 1 'line 24' - 'line 30' and an empty line between 'above' and 'below'
