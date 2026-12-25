@@ -4,6 +4,7 @@
 //
 
 #include "console_priv.h"
+#include "keymap.h"
 #include <stdlib.h>
 
 
@@ -170,6 +171,20 @@ static bool vt05_is_plain_text(const struct emu* _Nonnull ep)
     return ((const struct vt05*)ep)->state == VT05_STATE_GROUND;
 }
 
+// The VT05 has cursor keys and a home key. Cursor left and backspace generate the
+// same code.
+static size_t vt05_map_key(const struct emu* _Nonnull ep, char32_t ch, uint32_t flags, char* _Nonnull buf)
+{
+    switch (ch) {
+        case KEY_CHAR_CURSOR_UP:    return emu_key_seq(buf, "\032");
+        case KEY_CHAR_CURSOR_DOWN:  return emu_key_seq(buf, "\013");
+        case KEY_CHAR_CURSOR_RIGHT: return emu_key_seq(buf, "\030");
+        case KEY_CHAR_CURSOR_LEFT:  return emu_key_seq(buf, "\010");
+        case KEY_CHAR_HOME:         return emu_key_seq(buf, "\035");
+        default:                    return emu_key_char(buf, ch);
+    }
+}
+
 
 const struct emu_ops emu_vt05_ops = {
     "vt05",
@@ -177,5 +192,6 @@ const struct emu_ops emu_vt05_ops = {
     vt05_destroy,
     vt05_activate,
     vt05_put_char,
-    vt05_is_plain_text
+    vt05_is_plain_text,
+    vt05_map_key
 };

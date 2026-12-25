@@ -31,15 +31,9 @@ typedef struct SourceLocation {
     int column;
 } SourceLocation;
 
-// Longest possible byte sequence that a key can produce and that keymap_map()
-// will return.
-// The max length is chosen such that a single key stroke can be mapped to
-// 4 UTF-32 characters.
-#define kKeyMap_MaxByteSequenceLength   16
-
-// A small string. This is the kind of string we are willing to store in a string
-// based key trap. Max length including the trailing \0 is 17 bytes for now.
-typedef char        SmallString[kKeyMap_MaxByteSequenceLength+1];
+// Longest possible identifier, including the trailing \0
+#define kMaxIdentifierLength    16
+typedef char    Identifier[kMaxIdentifierLength];
 
 
 // Key Map Types:
@@ -49,22 +43,29 @@ typedef enum KeyMapType {
 } KeyMapType;
 
 // Key (Range/Trap) Types:
-// 0    -> key(usb_key_code, char, char, char, char)    [unmodified, shift, alt, shift+alt]
-// 1    -> key(usb_key_code, string)
+// key(usb_key_code, char, char, char, char)    [unmodified, shift, alt, shift+alt]
+// The compiler picks the smallest type that is able to hold all 4 characters.
+// 0    -> ASCII, 8 bits per character
+// 1    -> UTF-16, 16 bits per character (no surrogate pairs)
+// 2    -> UTF-32, 32 bits per character
 typedef enum KeyType {
-    kKeyType_4Bytes = 0,
-    kKeyType_String = 3
+    kKeyType_Ascii = 0,
+    kKeyType_Utf16 = 1,
+    kKeyType_Utf32 = 2
 } KeyType;
+
+// Number of characters per key
+#define kCharsPerKey    4
+
+// Size of a key trap in bytes
+#define sizeofKeyTrap(__type) (kCharsPerKey << (__type))
 
 
 typedef struct Key {
     KeyType         type;
     USBKeyCode      keyCode;
     SourceLocation  loc;        // Location of the key statement in the .keys file
-    union {
-        char    b[4];
-        size_t  stringIdx;
-    }       u;
+    uint32_t        ch[kCharsPerKey];
 } Key;
 
 typedef struct KeysTable {
@@ -90,17 +91,9 @@ typedef struct RangesTable {
 } RangesTable;
 
 
-typedef struct StringTable {
-    SmallString*    table;
-    size_t          count;
-    size_t          capacity;
-} StringTable;
-
-
 typedef struct KeyMap {
     KeysTable   keys;
     RangesTable ranges;
-    StringTable strings;
 } KeyMap;
 
 
@@ -253,7 +246,6 @@ typedef enum TokenType {
     kTokenType_Comma,
     kTokenType_NumberLiteral,        // number
     kTokenType_CharacterLiteral,     // character
-    kTokenType_StringLiteral,        // SmallString
     kTokenType_Other                 // character
 } TokenType;
 
@@ -262,8 +254,8 @@ typedef struct Token {
     SourceLocation  loc;
     union {
         long        number;
-        char        character;
-        SmallString string;
+        int         character;
+        Identifier  string;
     }           u;
 } Token;
 
@@ -312,12 +304,12 @@ static void skipLineComment(FILE *s)
     }
 }
 
-static void readIdentifier(FILE *s, int firstChar, SmallString id)
+static void readIdentifier(FILE *s, int firstChar, Identifier id)
 {
     int i = 0;
 
     id[i++] = (char) firstChar;
-    while (i < kKeyMap_MaxByteSequenceLength - 1) {
+    while (i < kMaxIdentifierLength - 1) {
         const int ch = km_getc(s);
 
         if (ch == EOF || !isalpha(ch)) {
@@ -408,7 +400,7 @@ static int hexDigitValue(int ch)
     return -1;
 }
 
-static char readEscapedCharacter(FILE *s)
+static int readEscapedCharacter(FILE *s)
 {
     const int ch = km_getc(s);
 
@@ -431,19 +423,23 @@ static char readEscapedCharacter(FILE *s)
                 parse_error(gCurrentLoc, "expected two hexadecimal digits after \\x");
                 // NOT REACHED
             }
-            return (char) ((d1 << 4) | d0);
+            return (d1 << 4) | d0;
         }
 
         default:    parse_error(gCurrentLoc, "expected a valid escaped character"); return 0;
     }
 }
 
-static char readCharacterLiteral(FILE *s)
+static int readCharacterLiteral(FILE *s)
 {
     int ch = km_getc(s);
 
     if (ch == '\\') {
         ch = readEscapedCharacter(s);
+    }
+    else if (ch > 0x7f) {
+        parse_error(gCurrentLoc, "expected an ASCII character. Use a number instead");
+        // NOT REACHED
     }
     if (km_getc(s) != '\'') {
         parse_error(gCurrentLoc, "expected a ' character");
@@ -452,38 +448,7 @@ static char readCharacterLiteral(FILE *s)
     return ch;
 }
 
-static void readStringLiteral(FILE *s, SmallString str, SourceLocation loc)
-{
-    int i = 0;
-
-    for (;;) {
-        int ch = km_getc(s);
-
-        if (ch == '\"') {
-            break;
-        }
-        else if (ch == EOF || ch == '\n') {
-            parse_error(loc, "unterminated string literal");
-            // NOT REACHED
-        }
-        else if (ch == '\\') {
-            ch = readEscapedCharacter(s);
-            if (ch == '\0') {
-                parse_error(gCurrentLoc, "a string may not contain a NUL character");
-                // NOT REACHED
-            }
-        }
-
-        if (i == kKeyMap_MaxByteSequenceLength) {
-            parse_error(loc, "string literal is longer than 16 bytes");
-            // NOT REACHED
-        }
-        str[i++] = (char) ch;
-    }
-    str[i] = '\0';
-}
-
-static Token xGetNextToken(FILE *s)
+static Token getNextToken(FILE *s)
 {
     Token t;
 
@@ -517,12 +482,6 @@ static Token xGetNextToken(FILE *s)
                 t.u.character = readCharacterLiteral(s);
                 return t;
 
-            case '\"':
-                t.type = kTokenType_StringLiteral;
-                t.loc = gCurrentLoc;
-                readStringLiteral(s, t.u.string, t.loc);
-                return t;
-
             case '/': {
                 const int ch2 = km_getc(s);
 
@@ -532,7 +491,7 @@ static Token xGetNextToken(FILE *s)
                     km_ungetc(ch2, s);
                     t.type = kTokenType_Other;
                     t.loc = gCurrentLoc;
-                    t.u.character = (char) ch;
+                    t.u.character = ch;
                     return t;
                 }
                 break;
@@ -557,7 +516,7 @@ static Token xGetNextToken(FILE *s)
                             t.type = kTokenType_Key;
                         } else {
                             t.type = kTokenType_Other;
-                            t.u.character = (char) ch;
+                            t.u.character = ch;
                         }
                     }
                     return t;
@@ -566,35 +525,6 @@ static Token xGetNextToken(FILE *s)
         }
     }
 }
-
-typedef struct TokenBuffer {
-    Token   t;
-    bool    isValid;
-} TokenBuffer;
-
-static TokenBuffer  gTokenBuffer = {0};
-
-
-static Token getNextToken(FILE *s)
-{
-    if (gTokenBuffer.isValid) {
-        gTokenBuffer.isValid = false;
-        return gTokenBuffer.t;
-    } else {
-        return xGetNextToken(s);
-    }
-}
-
-static Token peekNextToken(FILE *s)
-{
-    assert(!gTokenBuffer.isValid);
-
-    gTokenBuffer.t = xGetNextToken(s);
-    gTokenBuffer.isValid = true;
-
-    return gTokenBuffer.t;
-}
-
 
 ////////////////////////////////////////////////////////////////////////////////
 // Parser
@@ -607,53 +537,50 @@ static Token peekNextToken(FILE *s)
 #define expectComma() \
     expectToken(kTokenType_Comma, "expected a comma")
 
-static char parseCharacter(FILE *s)
+static uint32_t parseCharacter(FILE *s)
 {
     Token t = getNextToken(s);
 
     if (t.type == kTokenType_NumberLiteral) {
-        // A character is stored as an unsigned byte
-        if (t.u.number < 0 || t.u.number > UCHAR_MAX) {
-            parse_error(t.loc, "character value is out of range (0..255)");
+        if (t.u.number < 0 || t.u.number > 0x10ffff) {
+            parse_error(t.loc, "character value is out of range (0..0x10ffff)");
             // NOT REACHED
         }
-        return (char) t.u.number;
+        if (t.u.number >= 0xd800 && t.u.number <= 0xdfff) {
+            parse_error(t.loc, "a surrogate is not a valid character");
+            // NOT REACHED
+        }
+        return (uint32_t) t.u.number;
     }
     else if (t.type == kTokenType_CharacterLiteral) {
-        return t.u.character;
+        return (uint32_t) t.u.character;
     }
     else {
-        parse_error(t.loc, "expected a character literal");
+        parse_error(t.loc, "expected a character literal or a number");
         // NOT REACHED
         return 0;
     }
 }
 
-static size_t addAndUniqueString(KeyMap* kmap, SmallString str)
+// Returns the smallest type that is able to hold all characters of the key
+static KeyType getKeyType(const Key* pKey)
 {
-    // Check whether we already got this string and return the index to this
-    // string, if so.
-    for (size_t i = 0; i < kmap->strings.count; i++) {
-        if (!strcmp(kmap->strings.table[i], str)) {
-            return i;
+    KeyType type = kKeyType_Ascii;
+
+    for (int i = 0; i < kCharsPerKey; i++) {
+        if (pKey->ch[i] > 0xffff) {
+            return kKeyType_Utf32;
+        }
+        else if (pKey->ch[i] > 0x7f) {
+            type = kKeyType_Utf16;
         }
     }
 
-
-    // A new string. Add it to our table
-    if (kmap->strings.count == kmap->strings.capacity) {
-        const size_t newCapacity = kmap->strings.capacity + 8;
-
-        kmap->strings.table = (SmallString*) xrealloc(kmap->strings.table, newCapacity * sizeof(SmallString));
-        kmap->strings.capacity = newCapacity;
-    }
-
-    strcpy(kmap->strings.table[kmap->strings.count++], str);
-    return kmap->strings.count - 1;
+    return type;
 }
 
 // key(0x0004, 'a', 'A', 0, 0)
-// key(0x003a, "\e[11~")
+// key(0x003a, 0xf704, 0, 0, 0)
 static void parseKeyStatement(FILE* s, KeyMap* kmap)
 {
     Token t;
@@ -679,26 +606,14 @@ static void parseKeyStatement(FILE* s, KeyMap* kmap)
 
     expectComma();
 
-    if (peekNextToken(s).type == kTokenType_StringLiteral) {
-        // key(0x003a, "\e[11~")
-        t = getNextToken(s);
-        pKey->u.stringIdx = addAndUniqueString(kmap, t.u.string);
-        pKey->type = kKeyType_String;
-    } else {
-        // key(0x0004, 'a', 'A', 0, 0)
-        // unmodified
-        pKey->u.b[0] = parseCharacter(s);
-        expectComma();
-        // shift
-        pKey->u.b[1] = parseCharacter(s);
-        expectComma();
-        // alt
-        pKey->u.b[2] = parseCharacter(s);
-        expectComma();
-        // shift+alt
-        pKey->u.b[3] = parseCharacter(s);
-        pKey->type = kKeyType_4Bytes;
+    // unmodified, shift, alt, shift+alt
+    for (int i = 0; i < kCharsPerKey; i++) {
+        if (i > 0) {
+            expectComma();
+        }
+        pKey->ch[i] = parseCharacter(s);
     }
+    pKey->type = getKeyType(pKey);
 
     expectToken(kTokenType_ClosingPara, "expected a ) character");
     kmap->keys.count++;
@@ -734,7 +649,6 @@ static void parseKeysFile(FILE* s, KeyMap* kmap)
 static void freeKeyMap(KeyMap* kmap)
 {
     if (kmap) {
-        free(kmap->strings.table);
         free(kmap->keys.table);
         free(kmap->ranges.table);
         memset(kmap, 0, sizeof(KeyMap));
@@ -912,13 +826,10 @@ static void write8(CompiledKeyMap* ckmap, uint8_t b)
     ckmap->data.bytes[ckmap->data.count++] = b;
 }
 
-static void writeString(CompiledKeyMap* ckmap, const char* str)
+static void write32(CompiledKeyMap* ckmap, uint32_t l)
 {
-    ensureCompiledKeyMapSize(ckmap, strlen(str) + 1);
-    while (*str != '\0') {
-        ckmap->data.bytes[ckmap->data.count++] = *str++;
-    }
-    ckmap->data.bytes[ckmap->data.count++] = '\0';
+    write16(ckmap, (uint16_t) (l >> 16));
+    write16(ckmap, (uint16_t) (l & 0xffff));
 }
 
 static void compileKeyMap_Type0(KeyMap* kmap, CompiledKeyMap* ckmap)
@@ -963,32 +874,27 @@ static void compileKeyMap_Type0(KeyMap* kmap, CompiledKeyMap* ckmap)
             for (size_t k = pCurRange->lowerKeyIndex; k <= pCurRange->upperKeyIndex; k++) {
                 const Key* pCurKey = &kmap->keys.table[k];
 
-                switch (pCurKey->type) {
-                    case kKeyType_4Bytes:
-                        write8(ckmap, pCurKey->u.b[0]);
-                        write8(ckmap, pCurKey->u.b[1]);
-                        write8(ckmap, pCurKey->u.b[2]);
-                        write8(ckmap, pCurKey->u.b[3]);
-                        break;
+                for (int i = 0; i < kCharsPerKey; i++) {
+                    switch (pCurKey->type) {
+                        case kKeyType_Ascii:
+                            write8(ckmap, (uint8_t) pCurKey->ch[i]);
+                            break;
 
-                    case kKeyType_String:
-                        addPatchLocation(ckmap, write16(ckmap, 0), &kmap->strings.table[pCurKey->u.stringIdx]);
-                        break;
+                        case kKeyType_Utf16:
+                            write16(ckmap, (uint16_t) pCurKey->ch[i]);
+                            break;
 
-                    default:
-                        abort();
-                        break;
+                        case kKeyType_Utf32:
+                            write32(ckmap, pCurKey->ch[i]);
+                            break;
+
+                        default:
+                            abort();
+                            break;
+                    }
                 }
             }
         }
-
-
-        // Write the string table
-        for (size_t i = 0; i < kmap->strings.count; i++) {
-            const uint16_t offsetToString = getLocationCounter(ckmap);
-            writeString(ckmap, kmap->strings.table[i]);
-            patchLabeled16(ckmap, kmap->strings.table[i], offsetToString);
-        }        
     }
 
 
@@ -1029,7 +935,8 @@ static void writeKeyMap_C_Source(CompiledKeyMap* ckmap, const char *pathToKeysFi
 {
     char* pathToKeymapsFile = createPathWithReplacedExtension(pathToKeysFile, "c");
     char* filename = createFilenameFromPath(pathToKeymapsFile);
-    FILE* s = km_open_output(pathToKeymapsFile, "w");
+    // Binary mode because we want LF line endings on every host
+    FILE* s = km_open_output(pathToKeymapsFile, "wb");
     const size_t nBytesToWrite = ckmap->data.count;
     const size_t nBytesPerRow = 16;
     size_t nBytesWritten = 0;
@@ -1159,97 +1066,57 @@ static uint16_t read16(const Data* data, uint16_t* offset)
     return (uint16_t)((hb << 8) | lb);
 }
 
-// Writes the character 'ch' as the body of a character or string literal,
-// escaping it if necessary. Non-printable characters are written as \xNN.
-static void writeEscapedCharacter(uint8_t ch, FILE* s)
+static uint32_t read32(const Data* data, uint16_t* offset)
+{
+    const uint32_t hw = read16(data, offset);
+    const uint32_t lw = read16(data, offset);
+
+    return (hw << 16) | lw;
+}
+
+// Writes the character 'ch' of a key. A 0 is written as a plain 0 to make it stand
+// out. Non-printable and non-ASCII characters without a named escape are written as
+// a hex number.
+static void writeFormattedCharacter(uint32_t ch, FILE* s)
 {
     switch (ch) {
-        case '\\':  fputs("\\\\", s); break;
-        case '\'':  fputs("\\'", s); break;
-        case '\"':  fputs("\\\"", s); break;
-        case '\n':  fputs("\\n", s); break;
-        case '\r':  fputs("\\r", s); break;
-        case '\t':  fputs("\\t", s); break;
-        case '\b':  fputs("\\b", s); break;
-        case 0x1b:  fputs("\\e", s); break;
+        case 0:     fputc('0', s); break;
+        case '\\':  fputs("'\\\\'", s); break;
+        case '\'':  fputs("'\\''", s); break;
+        case '\n':  fputs("'\\n'", s); break;
+        case '\r':  fputs("'\\r'", s); break;
+        case '\t':  fputs("'\\t'", s); break;
+        case '\b':  fputs("'\\b'", s); break;
+        case 0x1b:  fputs("'\\e'", s); break;
 
         default:
-            if (isprint(ch)) {
-                fputc(ch, s);
+            if (ch >= 0x20 && ch < 0x7f) {
+                fprintf(s, "'%c'", (int) ch);
             }
             else {
-                fprintf(s, "\\x%02x", (unsigned) ch);
+                fprintf(s, (ch > 0xff) ? "0x%04x" : "0x%02x", (unsigned) ch);
             }
             break;
     }
 }
 
-// Writes the character 'ch' of a 4 byte key. A 0 is written as a plain 0 to
-// make it stand out. Other non-printable characters without a named escape are
-// written as a hex number.
-static void writeFormattedCharacter(uint8_t ch, FILE* s)
-{
-    if (ch == 0) {
-        fputc('0', s);
-    }
-    else if (isprint(ch) || ch == '\n' || ch == '\r' || ch == '\t' || ch == '\b' || ch == 0x1b) {
-        fputc('\'', s);
-        writeEscapedCharacter(ch, s);
-        fputc('\'', s);
-    }
-    else {
-        fprintf(s, "0x%02x", (unsigned) ch);
-    }
-}
-
-static void writeFormattedString(SmallString str, FILE* s)
-{
-    const char* p = str;
-
-    fputc('\"', s);
-    while (*p != '\0') {
-        writeEscapedCharacter((uint8_t) *p++, s);
-    }
-    fputc('\"', s);
-}
-
-static void decompileKeyTrap_Type0(uint16_t keyTrapOffset, uint16_t usbKeyCode, const Data* data, FILE* out)
+static void decompileKeyTrap(KeyType type, uint16_t keyTrapOffset, uint16_t usbKeyCode, const Data* data, FILE* out)
 {
     uint16_t offset = keyTrapOffset;
-    const uint8_t unshifted = read8(data, &offset);
-    const uint8_t shifted = read8(data, &offset);
-    const uint8_t alted = read8(data, &offset);
-    const uint8_t shiftedAlted = read8(data, &offset);
 
-    fprintf(out, "key(0x%04x, ", (unsigned) usbKeyCode);
-    writeFormattedCharacter(unshifted, out);
-    fputs(", ", out);
-    writeFormattedCharacter(shifted, out);
-    fputs(", ", out);
-    writeFormattedCharacter(alted, out);
-    fputs(", ", out);
-    writeFormattedCharacter(shiftedAlted, out);
-    fputs(")\n", out);
-}
+    fprintf(out, "key(0x%04x", (unsigned) usbKeyCode);
+    for (int i = 0; i < kCharsPerKey; i++) {
+        uint32_t ch;
 
-static void decompileKeyTrap_Type3(uint16_t keyTrapOffset, uint16_t usbKeyCode, const Data* data, FILE* out)
-{
-    uint16_t offset = keyTrapOffset;
-    uint16_t stringOffset = read16(data, &offset);
-    SmallString str;
-    int i = 0;
-
-    while (i < kKeyMap_MaxByteSequenceLength) {
-        str[i] = (char) read8(data, &stringOffset);
-        if (str[i] == '\0') {
-            break;
+        switch (type) {
+            case kKeyType_Ascii:    ch = read8(data, &offset); break;
+            case kKeyType_Utf16:    ch = read16(data, &offset); break;
+            default:                ch = read32(data, &offset); break;
         }
-        i++;
-    }
-    str[i] = '\0';
 
-    fprintf(out, "key(0x%04x, ", (unsigned) usbKeyCode);
-    writeFormattedString(str, out);
+        fputs(", ", out);
+        writeFormattedCharacter(ch, out);
+    }
     fputs(")\n", out);
 }
 
@@ -1267,19 +1134,13 @@ static void decompileKeyRange(uint16_t keyRangeOffset, const Data* data, FILE* o
     }
     const unsigned nKeyTraps = (unsigned) upperUsbKeyCode - lowerUsbKeyCode + 1;
 
+    if (type > kKeyType_Utf32) {
+        fatal("Unknown key trap type: 0x%x", (unsigned) type);
+        // NOT REACHED
+    }
+
     for (unsigned i = 0; i < nKeyTraps; i++) {
-        switch (type) {
-            case kKeyType_4Bytes:
-                decompileKeyTrap_Type0(keyTrapsOffset + i * 4, lowerUsbKeyCode + i, data, out);
-                break;
-
-            case kKeyType_String:
-                decompileKeyTrap_Type3(keyTrapsOffset + i * 2, lowerUsbKeyCode + i, data, out);
-                break;
-
-            default:
-                fatal("Unknown key trap type: 0x%x", (unsigned) type);
-        }
+        decompileKeyTrap((KeyType) type, (uint16_t) (keyTrapsOffset + i * sizeofKeyTrap(type)), (uint16_t) (lowerUsbKeyCode + i), data, out);
     }
 }
 

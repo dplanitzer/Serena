@@ -76,6 +76,7 @@ int con_reset(struct con* _Nonnull cp)
     cp->flags.is_cursor_visible = true;
     con_set_auto_wrap(cp, true);
     cp->flags.is_insert_mode = false;
+    cp->flags.is_app_keypad = false;
 
     // Keep the old tab stops if we can't allocate the new ones
     struct tabs new_tabs;
@@ -133,6 +134,15 @@ int con_set_emu(struct con* _Nonnull cp, const char* _Nonnull name)
     ops->activate(ep);
 
     return 0;
+}
+
+size_t con_map_key(struct con* _Nonnull cp, char32_t ch, uint32_t flags, char* _Nonnull buf)
+{
+    // The main vcpu may switch to another emulator at any time. Old emulators stay
+    // around until the console is destroyed.
+    const struct emu* ep = cp->emu;
+
+    return ep->ops->map_key(ep, ch, flags, buf);
 }
 
 // Scrolls the content of the console screen. 'clip' defines a viewport

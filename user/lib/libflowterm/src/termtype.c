@@ -25,7 +25,7 @@ struct term_entry {
 // default colors. So we don't use its colors.
 static const struct term_entry g_term_table[] = {
     {"vt05",        _FT_TERM_VT05,  72, 20, 0},
-    {"vt52",        _FT_TERM_VT52,  80, 24, 0},
+    {"vt52",        _FT_TERM_VT52,  80, 24, FT_CAP_KEYPAD},
     {"vt52-atari",  _FT_TERM_VT52,  80, 25, CAPS_VT52_ATARI},
     {"vt100",       _FT_TERM_VT100, 80, 24, CAPS_VT100},
 };

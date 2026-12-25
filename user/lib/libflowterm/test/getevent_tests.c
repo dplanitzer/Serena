@@ -74,6 +74,16 @@ void getevent_test(int argc, char *argv[])
     getevent_loop(0);
 }
 
+// Requires TERM=vt100 or TERM=vt52. Expected: the digits, '.' and Enter on the keypad
+// generate the characters 0xf754 - 0xf761. The same keys on the main keyboard
+// generate ordinary characters.
+void keypad_test(int argc, char *argv[])
+{
+    ft_keypadmode(FT_KEYPAD_APP_MODE);
+    getevent_loop(0);
+    ft_keypadmode(FT_KEYPAD_NUMERIC);
+}
+
 void getevent_nb_test(int argc, char *argv[])
 {
     getevent_loop(FT_NONBLOCKING);

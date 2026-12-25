@@ -4,6 +4,7 @@
 //
 
 #include "console_priv.h"
+#include "keymap.h"
 #include "vt500parse.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -595,6 +596,14 @@ static void vt100_esc(struct vt100* _Nonnull vp, unsigned char ch)
             vt100_set_gl(vp, vp->saved_gl);
             break;
 
+        case '=':   // DEC: DECKPAM
+            cp->flags.is_app_keypad = true;
+            break;
+
+        case '>':   // DEC: DECKPNM
+            cp->flags.is_app_keypad = false;
+            break;
+
         case 'D':   // ANSI: IND
             con_move_by(cp, MOVE_AUTO_SCROLL, 0, 1);
             break;
@@ -729,6 +738,60 @@ static bool vt100_is_plain_text(const struct emu* _Nonnull ep)
     return ((const struct vt100*)ep)->parser.state == VT500PARSE_STATE_GROUND;
 }
 
+static size_t vt100_map_key(const struct emu* _Nonnull ep, char32_t ch, uint32_t flags, char* _Nonnull buf)
+{
+    char kpch = emu_app_keypad_char(ep, ch, flags);
+
+    if (kpch == 0 && ep->cp->flags.is_app_keypad && (flags & HID_MODIFIER_KEY_PAD)) {
+        // The VT52 doesn't have these keys
+        switch (ch) {
+            case '-':   kpch = 'm'; break;
+            case ',':   kpch = 'l'; break;
+            default:    break;
+        }
+    }
+    if (kpch) {
+        buf[0] = '\033';
+        buf[1] = 'O';
+        buf[2] = kpch;
+        return 3;
+    }
+
+    switch (ch) {
+        case KEY_CHAR_CURSOR_UP:    return emu_key_seq(buf, "\033[A");
+        case KEY_CHAR_CURSOR_DOWN:  return emu_key_seq(buf, "\033[B");
+        case KEY_CHAR_CURSOR_RIGHT: return emu_key_seq(buf, "\033[C");
+        case KEY_CHAR_CURSOR_LEFT:  return emu_key_seq(buf, "\033[D");
+        case KEY_CHAR_INSERT:       return emu_key_seq(buf, "\033[2~");
+        case KEY_CHAR_HOME:         return emu_key_seq(buf, "\033[1~");
+        case KEY_CHAR_PAGE_UP:      return emu_key_seq(buf, "\033[5~");
+        case KEY_CHAR_DELETE:       return emu_key_seq(buf, "\033[3~");
+        case KEY_CHAR_END:          return emu_key_seq(buf, "\033[8~");
+        case KEY_CHAR_PAGE_DOWN:    return emu_key_seq(buf, "\033[6~");
+        case KEY_CHAR_F1:           return emu_key_seq(buf, "\033[11~");
+        case KEY_CHAR_F2:           return emu_key_seq(buf, "\033[12~");
+        case KEY_CHAR_F3:           return emu_key_seq(buf, "\033[13~");
+        case KEY_CHAR_F4:           return emu_key_seq(buf, "\033[14~");
+        case KEY_CHAR_F5:           return emu_key_seq(buf, "\033[15~");
+        case KEY_CHAR_F6:           return emu_key_seq(buf, "\033[17~");
+        case KEY_CHAR_F7:           return emu_key_seq(buf, "\033[18~");
+        case KEY_CHAR_F8:           return emu_key_seq(buf, "\033[19~");
+        case KEY_CHAR_F9:           return emu_key_seq(buf, "\033[20~");
+        case KEY_CHAR_F10:          return emu_key_seq(buf, "\033[21~");
+        case KEY_CHAR_F11:          return emu_key_seq(buf, "\033[23~");
+        case KEY_CHAR_F12:          return emu_key_seq(buf, "\033[24~");
+        case KEY_CHAR_F13:          return emu_key_seq(buf, "\033[25~");
+        case KEY_CHAR_F14:          return emu_key_seq(buf, "\033[26~");
+        case KEY_CHAR_F15:          return emu_key_seq(buf, "\033[28~");
+        case KEY_CHAR_F16:          return emu_key_seq(buf, "\033[29~");
+        case KEY_CHAR_F17:          return emu_key_seq(buf, "\033[31~");
+        case KEY_CHAR_F18:          return emu_key_seq(buf, "\033[32~");
+        case KEY_CHAR_F19:          return emu_key_seq(buf, "\033[33~");
+        case KEY_CHAR_F20:          return emu_key_seq(buf, "\033[34~");
+        default:                    return emu_key_char(buf, ch);
+    }
+}
+
 
 const struct emu_ops emu_vt100_ops = {
     "vt100",
@@ -736,5 +799,6 @@ const struct emu_ops emu_vt100_ops = {
     vt100_destroy,
     vt100_activate,
     vt100_put_char,
-    vt100_is_plain_text
+    vt100_is_plain_text,
+    vt100_map_key
 };

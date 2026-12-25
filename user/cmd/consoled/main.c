@@ -25,12 +25,14 @@
 // applications that use it live on if consoled terminates and is restarted.
 //
 // consoled uses two vcpus:
-// - input:  /dev/hid -> key map -> terminal
+// - input:  /dev/hid -> key map -> terminal emulator -> terminal
 // - main:   terminal -> escape sequence parser -> framebuffer. Blinks the cursor
 //
-// The vcpus don't share any state and thus no locks are needed. The main vcpu
-// writes its terminal reports directly to the terminal. The terminal ensures that
-// a report and a key press don't mix.
+// The input vcpu only reads which terminal emulator is active and whether the keypad
+// is in application mode. Both are single words and emulators are not freed before
+// consoled terminates. Thus no locks are needed. The main vcpu writes its terminal
+// reports directly to the terminal. The terminal ensures that a report and a key
+// press don't mix.
 
 // Controller end of the terminal
 #define TERM_FD             FD_STDIN
@@ -69,19 +71,23 @@ _Noreturn static void fail(const char* _Nonnull what)
 }
 
 
-// Turns key presses into characters.
+// Turns key presses into the byte sequences that the terminal emulator defines.
 static void input_loop(void* _Nullable arg)
 {
     const struct keymap* map = (const struct keymap*)gKeyMap_usa;
-    char buf[KEYMAP_MAX_SEQ_LENGTH];
+    char buf[CON_MAX_KEY_SEQ_LENGTH];
     hid_event_t evt;
 
     while (fd_cntl(g_hid_fd, HID_CMD_GET_EVENT, &NANOTIME_INF, &evt) == 0) {
         if (evt.type == HID_EVENT_KEY_DOWN) {
-            const ssize_t len = keymap_map(map, &evt.data.key, buf, sizeof(buf));
+            const char32_t ch = keymap_map(map, &evt.data.key);
 
-            if (len > 0) {
-                (void)fd_write(TERM_FD, buf, len);
+            if (ch != KEYMAP_NO_CHAR) {
+                const size_t len = con_map_key(g_con, ch, evt.data.key.flags, buf);
+
+                if (len > 0) {
+                    (void)fd_write(TERM_FD, buf, len);
+                }
             }
         }
     }

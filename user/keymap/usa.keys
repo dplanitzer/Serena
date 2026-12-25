@@ -6,6 +6,14 @@
 // USA keyboard layout
 // key format:
 // unshifted, shift, alt, shift + alt
+//
+// A 0 means that the key generates the unshifted character. A key generates nothing
+// if the unshifted character is 0.
+//
+// Function keys generate the Unicode private use characters 0xf700 - 0xf747 of
+// OpenStep/macOS. The characters starting at 0xf750 are specific to Serena. See the
+// KEY_CHAR_XXX definitions in user/cmd/consoled/keymap.h. The terminal emulators turn
+// them into escape sequences.
 
 key(0x0004, 'a', 'A', 0, 0)
 key(0x0005, 'b', 'B', 0, 0)
@@ -64,32 +72,32 @@ key(0x0037, '.', '>', 0, 0)
 key(0x0038, '/', '?', 0, 0)
 key(0x0039, 0, 0, 0, 0)         // Caps Lock
 
-key(0x003a, "\e[11~")           // F1
-key(0x003b, "\e[12~")           // F2
-key(0x003c, "\e[13~")           // F3
-key(0x003d, "\e[14~")           // F4
-key(0x003e, "\e[15~")           // F5
-key(0x003f, "\e[17~")           // F6
-key(0x0040, "\e[18~")           // F7
-key(0x0041, "\e[19~")           // F8
-key(0x0042, "\e[20~")           // F9
-key(0x0043, "\e[21~")           // F10
-key(0x0044, "\e[23~")           // F11
-key(0x0045, "\e[24~")           // F12
+key(0x003a, 0xf704, 0, 0, 0)    // F1
+key(0x003b, 0xf705, 0, 0, 0)    // F2
+key(0x003c, 0xf706, 0, 0, 0)    // F3
+key(0x003d, 0xf707, 0, 0, 0)    // F4
+key(0x003e, 0xf708, 0, 0, 0)    // F5
+key(0x003f, 0xf709, 0, 0, 0)    // F6
+key(0x0040, 0xf70a, 0, 0, 0)    // F7
+key(0x0041, 0xf70b, 0, 0, 0)    // F8
+key(0x0042, 0xf70c, 0, 0, 0)    // F9
+key(0x0043, 0xf70d, 0, 0, 0)    // F10
+key(0x0044, 0xf70e, 0, 0, 0)    // F11
+key(0x0045, 0xf70f, 0, 0, 0)    // F12
 
-key(0x0046, 0, 0, 0, 0)         // Print Screen
-key(0x0047, 0, 0, 0, 0)         // Scroll Lock
-key(0x0048, 0, 0, 0, 0)         // Pause
-key(0x0049, "\e[2~")            // Insert
-key(0x004a, "\e[1~")            // Home
-key(0x004b, "\e[5~")            // Page Up
-key(0x004c, "\e[3~")            // Delete Forward
-key(0x004d, "\e[8~")            // End
-key(0x004e, "\e[6~")            // Page Down
-key(0x004f, "\e[C")             // Right Arrow
-key(0x0050, "\e[D")             // Left Arrow
-key(0x0051, "\e[B")             // Down Arrow
-key(0x0052, "\e[A")             // Up Arrow
+key(0x0046, 0xf72e, 0, 0, 0)    // Print Screen
+key(0x0047, 0xf72f, 0, 0, 0)    // Scroll Lock
+key(0x0048, 0xf730, 0, 0, 0)    // Pause
+key(0x0049, 0xf727, 0, 0, 0)    // Insert
+key(0x004a, 0xf729, 0, 0, 0)    // Home
+key(0x004b, 0xf72c, 0, 0, 0)    // Page Up
+key(0x004c, 0xf728, 0, 0, 0)    // Delete Forward
+key(0x004d, 0xf72b, 0, 0, 0)    // End
+key(0x004e, 0xf72d, 0, 0, 0)    // Page Down
+key(0x004f, 0xf703, 0, 0, 0)    // Right Arrow
+key(0x0050, 0xf702, 0, 0, 0)    // Left Arrow
+key(0x0051, 0xf701, 0, 0, 0)    // Down Arrow
+key(0x0052, 0xf700, 0, 0, 0)    // Up Arrow
 
 key(0x0053, 0, 0, 0, 0)         // Num Lock and Clear
 key(0x0054, '/', '/', 0, 0)     // Keypad
@@ -114,30 +122,30 @@ key(0x0065, 0, 0, 0, 0)         // Compose / Application
 key(0x0066, 0, 0, 0, 0)         // Power
 key(0x0067, '=', '=', 0, 0)
 
-key(0x0068, "\e[25~")           // F13
-key(0x0069, "\e[26~")           // F14
-key(0x006a, "\e[28~")           // F15
-key(0x006b, "\e[29~")           // F16
-key(0x006c, "\e[31~")           // F17
-key(0x006d, "\e[32~")           // F18
-key(0x006e, "\e[33~")           // F19
-key(0x006f, "\e[34~")           // F20
-key(0x0070, 0, 0, 0, 0)         // F21
-key(0x0071, 0, 0, 0, 0)         // F22
-key(0x0072, 0, 0, 0, 0)         // F23
-key(0x0073, 0, 0, 0, 0)         // F24
+key(0x0068, 0xf710, 0, 0, 0)    // F13
+key(0x0069, 0xf711, 0, 0, 0)    // F14
+key(0x006a, 0xf712, 0, 0, 0)    // F15
+key(0x006b, 0xf713, 0, 0, 0)    // F16
+key(0x006c, 0xf714, 0, 0, 0)    // F17
+key(0x006d, 0xf715, 0, 0, 0)    // F18
+key(0x006e, 0xf716, 0, 0, 0)    // F19
+key(0x006f, 0xf717, 0, 0, 0)    // F20
+key(0x0070, 0xf718, 0, 0, 0)    // F21
+key(0x0071, 0xf719, 0, 0, 0)    // F22
+key(0x0072, 0xf71a, 0, 0, 0)    // F23
+key(0x0073, 0xf71b, 0, 0, 0)    // F24
 
-key(0x0074, 0, 0, 0, 0)         // Execute / Open
-key(0x0075, 0, 0, 0, 0)         // Help
-key(0x0076, 0, 0, 0, 0)         // Menu
-key(0x0077, 0, 0, 0, 0)         // Select
-key(0x0078, 0, 0, 0, 0)         // Stop
+key(0x0074, 0xf742, 0, 0, 0)    // Execute / Open
+key(0x0075, 0xf746, 0, 0, 0)    // Help
+key(0x0076, 0xf735, 0, 0, 0)    // Menu
+key(0x0077, 0xf741, 0, 0, 0)    // Select
+key(0x0078, 0xf734, 0, 0, 0)    // Stop
 key(0x0079, 0, 0, 0, 0)         // Again
-key(0x007a, 0, 0, 0, 0)         // Undo
+key(0x007a, 0xf743, 0, 0, 0)    // Undo
 key(0x007b, 0, 0, 0, 0)         // Cut
 key(0x007c, 0, 0, 0, 0)         // Copy
 key(0x007d, 0, 0, 0, 0)         // Paste
-key(0x007e, 0, 0, 0, 0)         // Find
+key(0x007e, 0xf745, 0, 0, 0)    // Find
 key(0x007f, 0, 0, 0, 0)         // Mute
 key(0x0080, 0, 0, 0, 0)         // Volume Up
 key(0x0081, 0, 0, 0, 0)         // Volume Down
@@ -166,7 +174,7 @@ key(0x0096, 0, 0, 0, 0)         // Lang7
 key(0x0097, 0, 0, 0, 0)         // Lang8
 key(0x0098, 0, 0, 0, 0)         // Lang9
 key(0x0099, 0, 0, 0, 0)         // Alternate Erase
-key(0x009a, 0, 0, 0, 0)         // SysReq / Attention
+key(0x009a, 0xf731, 0, 0, 0)    // SysReq / Attention
 key(0x009b, 0, 0, 0, 0)         // Cancel
 key(0x009c, 0, 0, 0, 0)         // Clear
 key(0x009d, 0, 0, 0, 0)         // Prior
@@ -178,8 +186,8 @@ key(0x00a2, 0, 0, 0, 0)         // Clear / Again
 key(0x00a3, 0, 0, 0, 0)         // CrSel / Props
 key(0x00a4, 0, 0, 0, 0)         // ExSel
 
-key(0x00b0, "00")               // Keypad 00
-key(0x00b1, "000")              // Keypad 000
+key(0x00b0, 0xf764, 0, 0, 0)    // Keypad 00
+key(0x00b1, 0xf765, 0, 0, 0)    // Keypad 000
 key(0x00b2, ',', ',', 0, 0)     // Thousands Separator
 key(0x00b3, '.', '.', 0, 0)     // Decimal Separator
 key(0x00b4, 0, 0, 0, 0)         // Currency Unit
@@ -202,9 +210,9 @@ key(0x00c4, '%', '%', 0, 0)     // Keypad %
 key(0x00c5, '<', '<', 0, 0)     // Keypad <
 key(0x00c6, '>', '>', 0, 0)     // Keypad >
 key(0x00c7, '&', '&', 0, 0)     // Keypad &
-key(0x00c8, "&&")               // Keypad &&
+key(0x00c8, 0xf766, 0, 0, 0)    // Keypad &&
 key(0x00c9, '|', '|', 0, 0)     // Keypad |
-key(0x00ca, "||")               // Keypad ||
+key(0x00ca, 0xf767, 0, 0, 0)    // Keypad ||
 key(0x00cb, ':', ':', 0, 0)     // Keypad :
 key(0x00cc, '#', '#', 0, 0)     // Keypad #
 key(0x00cd, ' ', ' ', 0, 0)     // Keypad Space

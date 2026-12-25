@@ -202,7 +202,7 @@ The <path> specifies the list of paths to files and directories inside the disk 
 
 ## Keymap
 
-You use the keymap tool to create key maps for the Serena HID (human interface devices) system. A key map maps a USB standard key code to the character or string that should be delivered on a key press. Key maps allow you to specify separate mappings for key presses without a key modifier active and key presses with one or more modifier keys pressed at the same time.
+You use the keymap tool to create key maps for the Serena HID (human interface devices) system. A key map maps a USB standard key code to the character that should be delivered on a key press. Key maps allow you to specify separate mappings for key presses without a key modifier active and key presses with one or more modifier keys pressed at the same time.
 
 Key maps are text files that describe a key mapping with the help of a domain specific language. Here is an example of a command that maps the USB key code 0x0004 (hexadecimal) to the lower- and upper-case 'A' character:
 
@@ -211,11 +211,13 @@ key(0x0004, 'a', 'A', 0, 0)
 ```
 The first argument of the "key" command represents a standard USB key code. The second argument is the character that should be generated if the key is pressed without any modifier keys being pressed at the same time. The third argument is the character that should be generated if the key is pressed while just the Shift key is down. The fourth and fifth argument is the character that should be generated if the key is pressed together with the Alt key and the Alt plus Shift keys, respectively.
 
-The character that is generated if the user presses the key together with the Control key is the character with the top 3 bits cleared.
+A 0 in one of the last three positions means that the key generates the same character as without a modifier key. A key whose second argument is 0 generates nothing.
 
-You can specify a character literally by enclosing it in single quotes or you can specify it as a decimal number, hexadecimal number (with a leading 0x) or an octal number (with a leading 0). A character number must be in the range 0 to 255 and a USB key code must be in the range 0 to 0xffff. Each USB key code may only be mapped once per key map file.
+The character that is generated if the user presses the key together with the Control key is the character with the top 3 bits cleared. The Control key has no effect on characters outside of the ASCII range.
 
-Character and string literals support escape sequences to allow you to specify certain characters that would otherwise be awkward to express in a literal. An escape sequence starts with a backlash and is followed by a specific character or a number sequence. The following escape sequences are supported at this time:
+You can specify a character literally by enclosing it in single quotes or you can specify it as a decimal number, hexadecimal number (with a leading 0x) or an octal number (with a leading 0). A character number is a Unicode code point and must be in the range 0 to 0x10ffff. A character that is enclosed in single quotes must be an ASCII character. A USB key code must be in the range 0 to 0xffff. Each USB key code may only be mapped once per key map file.
+
+Character literals support escape sequences to allow you to specify certain characters that would otherwise be awkward to express in a literal. An escape sequence starts with a backlash and is followed by a specific character or a number sequence. The following escape sequences are supported at this time:
 
 * \\n generate a newline character
 * \\r generate a carriage return character
@@ -239,15 +241,15 @@ And here is an example of how to use a hexadecimal number to define a key mappin
 key(0x0028, 0x0a, 0x0a, 0, 0)
 ```
 
-A key may also be mapped to a string. Note that the length of a string is very limited and may not exceed 16 bytes. A string must end on the line on which it starts and it may not contain a NUL character (\\x00). Here is an example of a key that is mapped to a string:
+Function keys, cursor keys and similar keys are mapped to characters in the Unicode private use area. The characters 0xf700 to 0xf747 have the same meaning as in OpenStep and macOS. Here is an example that maps the left cursor key:
 
 ```
-key(0x0050, "\e[D")
+key(0x0050, 0xf702, 0, 0, 0)
 ```
 
-This mapping binds the USB key code that represents a left cursor key to the escape sequence that a VT100 terminal is expected to send for a left cursor key.
+It is up to the receiver of the character to decide what it does with it. A terminal emulator for example sends the escape sequence that a VT100 terminal is expected to send for a left cursor key.
 
-Note that key mappings which map a key to a string do not support modifier keys at this time. The same string is generated whether a modifier key is pressed at the same time or not. Also pressing the Control key while pressing a key that is bound to a string will not change the string that is generated for the key press.
+The compiled key map stores the characters of a key with 8, 16 or 32 bits per character. The tool picks the smallest size that is sufficient for all characters of a key.
 
 Compile a key map text file to a binary keymap file by invoking the keymap tool like this:
 
@@ -267,4 +269,4 @@ An existing binary key map file can be decompiled and its contents listed with t
 keymap decompile path/to/keymaps_file
 ```
 
-The decompiled listing uses the same syntax as a key map text file and can be compiled again. A 0 character is listed as a plain 0, non-printable characters in a key mapping as hexadecimal numbers and non-printable characters in a string with the \\xNN escape sequence.
+The decompiled listing uses the same syntax as a key map text file and can be compiled again. A 0 character is listed as a plain 0, non-printable characters without a named escape sequence and non-ASCII characters are listed as hexadecimal numbers.

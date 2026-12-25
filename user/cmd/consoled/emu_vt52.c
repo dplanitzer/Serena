@@ -4,6 +4,7 @@
 //
 
 #include "console_priv.h"
+#include "keymap.h"
 #include "vt52parse.h"
 #include <stdlib.h>
 
@@ -172,6 +173,14 @@ static void vt52_esc(struct vt52* _Nonnull vp, unsigned char ch)
             cp->font = &font_vt100_us;
             break;
 
+        case '=':   // Enter alternate keypad mode
+            cp->flags.is_app_keypad = true;
+            break;
+
+        case '>':   // Exit alternate keypad mode
+            cp->flags.is_app_keypad = false;
+            break;
+
         case 'Z':   // Identify terminal type
             con_post_report(cp, "\033/K");  // VT52 without copier
             break;
@@ -279,6 +288,31 @@ static bool vt52_is_plain_text(const struct emu* _Nonnull ep)
     return ((const struct vt52*)ep)->parser.state == VT52PARSE_STATE_GROUND;
 }
 
+// The VT52 has cursor keys and a keypad with three blank keys. F1 - F3 stand in for
+// the blank keys. The alternate keypad mode has no effect on the blank keys.
+static size_t vt52_map_key(const struct emu* _Nonnull ep, char32_t ch, uint32_t flags, char* _Nonnull buf)
+{
+    const char kpch = emu_app_keypad_char(ep, ch, flags);
+
+    if (kpch) {
+        buf[0] = '\033';
+        buf[1] = '?';
+        buf[2] = kpch;
+        return 3;
+    }
+
+    switch (ch) {
+        case KEY_CHAR_CURSOR_UP:    return emu_key_seq(buf, "\033A");
+        case KEY_CHAR_CURSOR_DOWN:  return emu_key_seq(buf, "\033B");
+        case KEY_CHAR_CURSOR_RIGHT: return emu_key_seq(buf, "\033C");
+        case KEY_CHAR_CURSOR_LEFT:  return emu_key_seq(buf, "\033D");
+        case KEY_CHAR_F1:           return emu_key_seq(buf, "\033P");
+        case KEY_CHAR_F2:           return emu_key_seq(buf, "\033Q");
+        case KEY_CHAR_F3:           return emu_key_seq(buf, "\033R");
+        default:                    return emu_key_char(buf, ch);
+    }
+}
+
 
 const struct emu_ops emu_vt52_ops = {
     "vt52",
@@ -286,7 +320,8 @@ const struct emu_ops emu_vt52_ops = {
     vt52_destroy,
     vt52_activate,
     vt52_put_char,
-    vt52_is_plain_text
+    vt52_is_plain_text,
+    vt52_map_key
 };
 
 const struct emu_ops emu_vt52_atari_ops = {
@@ -295,5 +330,6 @@ const struct emu_ops emu_vt52_atari_ops = {
     vt52_destroy,
     vt52_activate,
     vt52_put_char,
-    vt52_is_plain_text
+    vt52_is_plain_text,
+    vt52_map_key
 };

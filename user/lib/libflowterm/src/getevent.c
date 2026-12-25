@@ -23,6 +23,7 @@ struct ft_event_node {
 #define STATE_ESC           1
 #define STATE_BRACKET_CSI   2   // Inside an 'ESC [' escape sequence payload [payload length: N chars]
 #define STATE_APP_MODE_CSI  3   // Inside an 'ESC O' escape sequence payload (keypad app mode) [payload length: 1 char]
+#define STATE_VT52_KEYPAD   4   // Inside an 'ESC ?' escape sequence payload (VT52 alternate keypad mode) [payload length: 1 char]
 
 
 static queue_t              g_evt_queue;
@@ -312,6 +313,35 @@ if (g_csi_buffer_index < CSI_BUFFER_CAPACITY) { \
 }
 
 
+// Returns the function key that a VT05 represents with the control character 'ch';
+// 'ch' if it is not a function key. Note that cursor left and backspace are the same
+// character on a VT05.
+static unsigned int _map_vt05_char(unsigned char ch)
+{
+    switch (ch) {
+        case 0x0b:  return FT_CHAR_CURSOR_DOWN;
+        case 0x18:  return FT_CHAR_CURSOR_RIGHT;
+        case 0x1a:  return FT_CHAR_CURSOR_UP;
+        case 0x1d:  return FT_CHAR_HOME;
+        default:    return ch;
+    }
+}
+
+// Returns the function key for the VT52 sequence 'ESC ch'; 0 if there is none.
+static unsigned int _map_vt52_esc(int ch)
+{
+    switch (ch) {
+        case 'A':   return FT_CHAR_CURSOR_UP;
+        case 'B':   return FT_CHAR_CURSOR_DOWN;
+        case 'C':   return FT_CHAR_CURSOR_RIGHT;
+        case 'D':   return FT_CHAR_CURSOR_LEFT;
+        case 'P':   return FT_CHAR_KEYPAD_PF1;
+        case 'Q':   return FT_CHAR_KEYPAD_PF2;
+        case 'R':   return FT_CHAR_KEYPAD_PF3;
+        default:    return 0;
+    }
+}
+
 static int _read_lookahead_byte(void)
 {
     //XXX should really use a small timeout instead so that lookahead can
@@ -371,7 +401,11 @@ static int _wait_event(void)
             case STATE_TEXT: {
                 const unsigned char ch = g_termin_buffer[g_termin_buffer_index++];
 
-                if (ch == '\033') {
+                if (__ft_term_type == _FT_TERM_VT05) {
+                    // A VT05 doesn't send escape sequences
+                    _put_char_event(evt, _map_vt05_char(ch));
+                }
+                else if (ch == '\033') {
                     g_termin_state = STATE_ESC;
                 }
                 else {
@@ -391,7 +425,23 @@ static int _wait_event(void)
                 }
 
 
-                if (ch == '[') {
+                if (__ft_term_type == _FT_TERM_VT52) {
+                    const unsigned int uch = _map_vt52_esc(ch);
+
+                    if (ch == '?') {
+                        g_termin_state = STATE_VT52_KEYPAD;
+                    }
+                    else if (uch) {
+                        _put_char_event(evt, uch);
+                        g_termin_state = STATE_TEXT;
+                    }
+                    else {
+                        // not a function key
+                        _put_char_event(evt, (ch == EOF) ? '\033' : ch);
+                        g_termin_state = STATE_TEXT;
+                    }
+                }
+                else if (ch == '[') {
                     g_termin_state = STATE_BRACKET_CSI;
                 }
                 else if (ch == 'O') {
@@ -424,6 +474,7 @@ static int _wait_event(void)
                 break;
             }
 
+            case STATE_VT52_KEYPAD:
             case STATE_APP_MODE_CSI: {
                 // payload length: 1 character
                 evt = _put_app_mode_event(g_termin_buffer[g_termin_buffer_index++]);

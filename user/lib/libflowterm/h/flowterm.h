@@ -152,6 +152,7 @@ typedef struct ft_event {
 #define FT_CHAR_KEYPAD_PERIOD   0xf761
 #define FT_CHAR_KEYPAD_MUL      0xf762
 #define FT_CHAR_KEYPAD_DIV      0xf763
+// 0xf764 - 0xf767 are used by key maps. Terminals send ordinary characters for them
 
 
 // Keypad modes

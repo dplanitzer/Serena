@@ -16,7 +16,7 @@ void curpos_test(int argc, char *argv[])
     printf("r: %d, x: %d, y: %d\n", r, x, y);
 }
 
-// Expected: all 1 for TERM=vt100, all 0 for TERM=vt05 and TERM=vt52
+// Expected: all 1 for TERM=vt100, all 0 for TERM=vt05, all 0 except keypad for TERM=vt52
 void caps_test(int argc, char *argv[])
 {
     printf("style: %d\n", ft_hascap(FT_CAP_STYLE));

@@ -20,6 +20,7 @@ extern void screensize_test(int argc, char *argv[]);
 extern void status_test(int argc, char *argv[]);
 
 extern void getevent_test(int argc, char *argv[]);
+extern void keypad_test(int argc, char *argv[]);
 extern void getevent_nb_test(int argc, char *argv[]);
 
 extern void style_test(int argc, char *argv[]);
@@ -45,6 +46,7 @@ static const test_t gTests[] = {
     {"frame", frame_test},
     {"getevent", getevent_test},
     {"geteventnb", getevent_nb_test},
+    {"keypad", keypad_test},
     {"getcharnb", getchar_nb_test},
     {"lines", lines_test},
     {"screensize", screensize_test},

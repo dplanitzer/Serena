@@ -9,6 +9,8 @@
 #include <_cmndef.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
+#include <uchar.h>
 #include <serena/tty.h>
 
 
@@ -34,6 +36,17 @@ extern void con_get_bounds(struct con* _Nonnull cp, tty_bounds_t* _Nonnull scr);
 
 // Writes the given UTF-8 encoded byte sequence of characters to the console.
 extern void con_write(struct con* _Nonnull cp, const void* _Nonnull buf, size_t nbytes);
+
+// Longest byte sequence that a key press generates. This is enough for the longest
+// UTF-8 sequence and for the longest escape sequence of all terminal emulators.
+#define CON_MAX_KEY_SEQ_LENGTH  16
+
+// Converts the character 'ch' of a key press into the byte sequence that the current
+// terminal emulator sends for it. 'ch' is what keymap_map() has returned and 'flags'
+// are the modifier flags of the key event. 'buf' must be CON_MAX_KEY_SEQ_LENGTH bytes
+// big. Returns the length of the sequence; 0 if there's nothing to send. This is the
+// only function that may be called while another vcpu is executing con_write().
+extern size_t con_map_key(struct con* _Nonnull cp, char32_t ch, uint32_t flags, char* _Nonnull buf);
 
 // Returns true if the text cursor should blink. con_blink_cursor() should
 // be called every blink interval in this case. con_write() turns the cursor

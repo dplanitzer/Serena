@@ -67,8 +67,6 @@ typedef struct color {
 //      - (DECARM) auto repeat mode
 //      - (SRM) local echo
 //      - (DECCKM) cursor key mode
-//      - (DECKPAM) application key mode
-//      - (DECKPNM) numeric keypad mode
 //      - (SCS) select character set
 //      - (DECDHL) double-height line
 //      - (DECSWL) single-width line
@@ -80,8 +78,8 @@ typedef struct color {
 //      - (DECLL) keyboard indicator
 //
 //  VT52:
-//      - (ESC =) keypad character selection
-//      - (ESC >) keypad character selection
+//      - (ESC [) enter hold-screen mode
+//      - (ESC \) exit hold-screen mode
 //      - (ESC ^) auto print on
 //      - (ESC _) auto print off
 //      - (ESC W) print controller on
@@ -186,6 +184,7 @@ struct con {
         unsigned int    is_auto_wrap:1;         // true if the cursor should move to the next line if printing a character would move it past the right margin
         unsigned int    is_wrap_pending:1;      // true if a character was printed in the last column. The cursor stays there and moves to the next line when the next character is printed
         unsigned int    is_insert_mode:1;       // true if insertion mode is active; false if replace mode is active
+        unsigned int    is_app_keypad:1;        // true if the keypad should send escape sequences instead of characters. The input vcpu reads this
 
         unsigned int    is_cursor_blinker_on:1; // true if the text cursor should blink. Visibility is a separate state
         unsigned int    is_cursor_visible:1;    // global text cursor visibility switch
