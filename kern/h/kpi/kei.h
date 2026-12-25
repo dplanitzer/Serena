@@ -36,7 +36,17 @@
 #define KEI_flt64touint64   16  // unsigned long long _flt64touint64(double x)
 #define KEI_flt64tosint64   17  // long long _flt64tosint64(double x)
 
-#define KEI_Count           18
+// Atomic with respect to all other vcpus. See kern/src/hal/hw/m68k/atomic_user.s
+#define KEI_atomic_int_exchange                 18  // int atomic_int_exchange(volatile atomic_int* p, int val)
+#define KEI_atomic_int_compare_exchange_strong  19  // bool atomic_int_compare_exchange_strong(volatile atomic_int* p, int* expected, int desired)
+#define KEI_atomic_int_fetch_add                20  // int atomic_int_fetch_add(volatile atomic_int* p, int op)
+#define KEI_atomic_int_fetch_sub                21  // int atomic_int_fetch_sub(volatile atomic_int* p, int op)
+#define KEI_atomic_int_fetch_or                 22  // int atomic_int_fetch_or(volatile atomic_int* p, int op)
+#define KEI_atomic_int_fetch_xor                23  // int atomic_int_fetch_xor(volatile atomic_int* p, int op)
+#define KEI_atomic_int_fetch_and                24  // int atomic_int_fetch_and(volatile atomic_int* p, int op)
+#define KEI_rc_release                          25  // bool rc_release(volatile ref_count_t* rc)
+
+#define KEI_Count           26
 
 
 typedef void (*kei_func_t)(void);

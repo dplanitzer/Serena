@@ -14,6 +14,7 @@
 
 // atomic
 extern void atomic_test(int argc, char *argv[]);
+extern void atomic_mt_test(int argc, char *argv[]);
 
 // bit
 extern void bit_test(int argc, char *argv[]);
@@ -183,6 +184,7 @@ typedef struct test {
 
 static const test_t gTests[] = {
     {"atomic", atomic_test, false},
+    {"atomic_mt", atomic_mt_test, false},
 
     {"bit", bit_test, false},
 

@@ -3,7 +3,7 @@
 ; Copyright (c) 2025 Dietmar Planitzer
 ;
 
-    include <machine/m68k/kei.i>
+    include "../m68k-vbcc/__kei.i"
 
 
     xdef _rc_release
@@ -15,9 +15,4 @@
 ; accordingly. Returns true if the retain count has reached zero and the caller
 ; should destroy the associated resources.
 _rc_release:
-    inline
-    cargs release_rc_ptr.l
-        move.l  release_rc_ptr(sp), a0
-        dc.w    RC_RELEASE
-        rts
-    einline
+    KEI_JMP KEI_rc_release

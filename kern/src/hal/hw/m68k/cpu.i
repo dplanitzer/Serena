@@ -57,6 +57,34 @@ CACR_FIC_BIT        equ 13
 ; RESTORE_PREEMPTION d7
 ;
 
+; Moves the PC of an interrupted user atomic operation back to the start of the
+; operation if the operation was interrupted before it has written its result. See
+; atomic_user.s. An interrupt handler must do this before it does anything that may
+; look at the PC, let another virtual processor run or inject a call into the
+; interrupted virtual processor.
+; \1: offset from the stack pointer to the saved PC in the exception frame
+; Trashes d0, d1 and a1.
+URAS_SLOT_SIZE      equ 32
+URAS_COMMIT_OFFSET  equ URAS_SLOT_SIZE - 2
+URAS_SLOT_COUNT     equ 7
+
+    macro RESTART_USER_ATOMIC
+    move.l  \1(sp), d0
+    sub.l   #__uras_start, d0
+    cmp.l   #URAS_SLOT_COUNT * URAS_SLOT_SIZE, d0
+    bhs.s   .\@done
+    moveq.l #URAS_SLOT_SIZE - 1, d1
+    and.l   d0, d1                      ; d1 := offset of the interrupted instruction in its slot
+    sub.l   d1, d0
+    lea     __uras_start, a1
+    add.l   d0, a1                      ; a1 := start of the slot
+    cmp.w   URAS_COMMIT_OFFSET(a1), d1
+    bhi.s   .\@done                     ; the write was already executed
+    move.l  a1, \1(sp)
+.\@done:
+    endm
+
+
 ; Disable context switches triggered by preemption (IRQs and quantum interrupts).
 ; This will stop IRQs from being serviced which turns off scheduling and context
 ; switching in interrupt contexts until they are reenabled.

@@ -4,6 +4,7 @@
 ;
 
     include "chipset.i"
+    include <hal/hw/m68k/cpu.i>
     include <hal/hw/m68k/lowmem.i>
 
     xref _g_irq_clock_func
@@ -20,6 +21,7 @@
     xref _g_sched
     xref _sched_on_any_irq
     xref __sched_switch_context
+    xref __uras_start
 
 
     xdef _irq_disable
@@ -524,6 +526,8 @@ irq_handler_done:
     move.w  20(sp), d0          ; saved SR; d0 - d1 / d7 / a0 - a1
     and.w   #$0700, d0
     bne.s   irq_handler_done_nested
+
+    RESTART_USER_ATOMIC 22      ; saved PC
 
     pea     20(sp)              ; d0 - d1 / d7 / a0 - a1
     move.l  a0, -(sp)

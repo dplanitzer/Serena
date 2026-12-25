@@ -25,6 +25,14 @@ KEI_uint64toflt64   equ 14
 KEI_sint64toflt64   equ 15
 KEI_flt64touint64   equ 16
 KEI_flt64tosint64   equ 17
+KEI_atomic_int_exchange                 equ 18
+KEI_atomic_int_compare_exchange_strong  equ 19
+KEI_atomic_int_fetch_add                equ 20
+KEI_atomic_int_fetch_sub                equ 21
+KEI_atomic_int_fetch_or                 equ 22
+KEI_atomic_int_fetch_xor                equ 23
+KEI_atomic_int_fetch_and                equ 24
+KEI_rc_release                          equ 25
 
 
 ; KEI_JMP <index>
