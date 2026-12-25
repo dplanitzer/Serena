@@ -3,6 +3,7 @@
 // Copyright (c) 2021 Dietmar Planitzer
 //
 
+#if !defined(__M68K__)
 #include "__string.h"
 
 
@@ -126,3 +127,4 @@ void* _Nonnull memmove(void* _Nonnull dst, const void* _Nonnull src, size_t n)
 
     return dst;
 }
+#endif

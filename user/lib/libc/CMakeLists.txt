@@ -23,7 +23,7 @@ serena_add_library(libc
 )
 
 serena_add_package(libc DIR src/arch/m68k
-    EXCLUDE memcpy.s memset.s
+    EXCLUDE memcpy.s memmove.s memset.s
 )
 serena_add_package(libc DIR src/arch/m68k-vbcc
     FILES
@@ -138,6 +138,7 @@ serena_add_package(libsc DIR src/arch/m68k
         div.s
         llabs.s
         memcpy.s
+        memmove.s
         memset.s
         rc.s
         strcat.s

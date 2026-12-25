@@ -117,6 +117,17 @@ static void do_memcpy_misaligned(void)
     memcpy(gDst, gSrc + 1, COPY_SIZE);
 }
 
+// Moving to a higher address in the same block requires a back to front copy
+static void do_memmove_79(void)
+{
+    memmove(gDst + 1, gDst, 79);
+}
+
+static void do_memmove_large(void)
+{
+    memmove(gDst + 1, gDst, COPY_SIZE);
+}
+
 static void do_memset_12(void)
 {
     memset(gDst, 0, 12);
@@ -233,6 +244,8 @@ void speed_test(int argc, char *argv[])
     measure("memcpy(), 5 bytes", do_memcpy_small);
     measure("memcpy(), 4 KB", do_memcpy_large);
     measure("memcpy(), 4 KB, odd src", do_memcpy_misaligned);
+    measure("memmove(), 79 bytes up", do_memmove_79);
+    measure("memmove(), 4 KB up", do_memmove_large);
     measure("memset(), 12 bytes", do_memset_12);
     measure("memset(), 80 bytes", do_memset_80);
     measure("memset(), 4 KB", do_memset_large);
