@@ -16,6 +16,10 @@
 // precise. So this should not be much shorter
 #define MIN_TIME_MS     1000
 
+// Every measurement is done this many times. Something else that runs in the background
+// makes a run slower but never faster. So the fastest run is the most accurate one
+#define NUM_RUNS        3
+
 #define STREAM_BUFFER_SIZE  512
 
 static mtx_t        gLock;
@@ -95,8 +99,8 @@ static void do_malloc(void)
 }
 
 
-// Prints how long a single call of 'func' takes on average.
-static void measure(const char* name, void (*func)(void))
+// Returns how long a single call of 'func' takes on average in 1/100 microseconds.
+static long measure_run(void (*func)(void))
 {
     nanotime_t start, now, elapsed;
     long count = 0;
@@ -116,9 +120,28 @@ static void measure(const char* name, void (*func)(void))
         ms = (long)nanotime_ms(&elapsed);
     } while (ms < MIN_TIME_MS);
 
-    // In 1/100 microseconds
-    const long t = (long)(((long long)ms * 100000ll) / (long long)count);
-    printf("%-24s %6ld.%02ld us\n", name, t / 100, t % 100);
+    return (long)(((long long)ms * 100000ll) / (long long)count);
+}
+
+// Prints the average time of a single call of 'func' for the fastest and the slowest run.
+static void measure(const char* name, void (*func)(void))
+{
+    long fastest = 0;
+    long slowest = 0;
+
+    for (int i = 0; i < NUM_RUNS; i++) {
+        const long t = measure_run(func);
+
+        if (i == 0 || t < fastest) {
+            fastest = t;
+        }
+        if (i == 0 || t > slowest) {
+            slowest = t;
+        }
+    }
+
+    printf("%-24s %6ld.%02ld us  (slowest %ld.%02ld us)\n", name,
+        fastest / 100, fastest % 100, slowest / 100, slowest % 100);
     fflush(stdout);
 }
 
