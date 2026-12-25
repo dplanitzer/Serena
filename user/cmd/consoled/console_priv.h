@@ -59,7 +59,6 @@ typedef struct color {
 //      - (DECSCLM) animated vs non-animated scroll
 //      - (DECCOLM) columns per line (80 vs 132)
 //      - (KAM) keyboard action mode (questionable)
-//      - (DECARM) auto repeat mode
 //      - (SRM) local echo
 //      - (DECDHL) double-height line
 //      - (DECSWL) single-width line
@@ -185,6 +184,7 @@ struct con {
         unsigned int    is_origin_mode:1;       // true if line numbers are relative to the top margin and the cursor can not leave the scroll region
         unsigned int    is_newline_mode:1;      // true if a line feed moves the cursor to the first column of the next line; false if it stays in its column
         unsigned int    is_reverse_screen:1;    // true if the default foreground and background colors are swapped
+        unsigned int    is_auto_repeat:1;       // true if a key repeats while it is held down. The input vcpu reads this
         unsigned int    is_app_keypad:1;        // true if the keypad should send escape sequences instead of characters. The input vcpu reads this
         unsigned int    is_app_cursor_keys:1;   // true if the VT100 cursor keys should send 'ESC O x' instead of 'ESC [ x'. The input vcpu reads this
 

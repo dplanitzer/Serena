@@ -267,6 +267,10 @@ static void vt100_csi_h(struct vt100* _Nonnull vp)
                     con_set_auto_wrap(cp, true);
                     break;
 
+                case 8: // DECARM
+                    cp->flags.is_auto_repeat = true;
+                    break;
+
                 case 25:
                     cp->flags.is_cursor_visible = true;
                     break;
@@ -320,6 +324,10 @@ static void vt100_csi_l(struct vt100* _Nonnull vp)
 
                 case 7: // DECAWM
                     con_set_auto_wrap(cp, false);
+                    break;
+
+                case 8: // DECARM
+                    cp->flags.is_auto_repeat = false;
                     break;
 
                 case 25:

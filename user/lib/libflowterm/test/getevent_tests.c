@@ -116,15 +116,21 @@ static void print_raw_keys(void)
 // - 'ESC O P' - 'ESC O S' for F1 - F4
 // - 'ESC [ A' - 'ESC [ D' for the cursor keys in the first part
 // - 'ESC O A' - 'ESC O D' for the cursor keys in the second part
+// - a key that is held down is shown just once in the third part
 void rawkeys_test(int argc, char *argv[])
 {
     puts("Normal cursor keys. Continue with 'q'");
     print_raw_keys();
 
     ft_puts("\033[?1h");
-    puts("Application cursor keys. Exit with 'q'");
+    puts("Application cursor keys. Continue with 'q'");
     print_raw_keys();
     ft_puts("\033[?1l");
+
+    ft_puts("\033[?8l");
+    puts("No auto-repeat. Exit with 'q'");
+    print_raw_keys();
+    ft_puts("\033[?8h");
 }
 
 void getevent_nb_test(int argc, char *argv[])

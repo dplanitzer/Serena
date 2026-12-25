@@ -45,9 +45,13 @@ extern void con_write(struct con* _Nonnull cp, const void* _Nonnull buf, size_t 
 // Converts the character 'ch' of a key press into the byte sequence that the current
 // terminal emulator sends for it. 'ch' is what keymap_map() has returned and 'flags'
 // are the modifier flags of the key event. 'buf' must be CON_MAX_KEY_SEQ_LENGTH bytes
-// big. Returns the length of the sequence; 0 if there's nothing to send. This is the
-// only function that may be called while another vcpu is executing con_write().
+// big. Returns the length of the sequence; 0 if there's nothing to send. This function
+// and con_is_auto_repeat() are the only ones that may be called while another vcpu is
+// executing con_write().
 extern size_t con_map_key(struct con* _Nonnull cp, char32_t ch, uint32_t flags, char* _Nonnull buf);
+
+// Returns true if automatically repeated key presses should be sent.
+extern bool con_is_auto_repeat(struct con* _Nonnull cp);
 
 // Returns true if the text cursor should blink. con_blink_cursor() should
 // be called every blink interval in this case. con_write() turns the cursor

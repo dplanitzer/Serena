@@ -81,6 +81,7 @@ int con_reset(struct con* _Nonnull cp)
     cp->flags.is_cursor_visible = true;
     con_set_auto_wrap(cp, true);
     cp->flags.is_insert_mode = false;
+    cp->flags.is_auto_repeat = true;
     cp->flags.is_app_keypad = false;
     cp->flags.is_app_cursor_keys = false;
 
@@ -140,6 +141,11 @@ int con_set_emu(struct con* _Nonnull cp, const char* _Nonnull name)
     ops->activate(ep);
 
     return 0;
+}
+
+bool con_is_auto_repeat(struct con* _Nonnull cp)
+{
+    return cp->flags.is_auto_repeat;
 }
 
 size_t con_map_key(struct con* _Nonnull cp, char32_t ch, uint32_t flags, char* _Nonnull buf)

@@ -28,11 +28,11 @@
 // - input:  /dev/hid -> key map -> terminal emulator -> terminal
 // - main:   terminal -> escape sequence parser -> framebuffer. Blinks the cursor
 //
-// The input vcpu only reads which terminal emulator is active and whether the keypad
-// is in application mode. Both are single words and emulators are not freed before
-// consoled terminates. Thus no locks are needed. The main vcpu writes its terminal
-// reports directly to the terminal. The terminal ensures that a report and a key
-// press don't mix.
+// The input vcpu only reads which terminal emulator is active and the flags that affect
+// the keyboard: keypad and cursor key mode and auto-repeat. These are single words and
+// emulators are not freed before consoled terminates. Thus no locks are needed. The
+// main vcpu writes its terminal reports directly to the terminal. The terminal ensures
+// that a report and a key press don't mix.
 
 // Controller end of the terminal
 #define TERM_FD             FD_STDIN
@@ -79,7 +79,7 @@ static void input_loop(void* _Nullable arg)
     hid_event_t evt;
 
     while (fd_cntl(g_hid_fd, HID_CMD_GET_EVENT, &NANOTIME_INF, &evt) == 0) {
-        if (evt.type == HID_EVENT_KEY_DOWN) {
+        if (evt.type == HID_EVENT_KEY_DOWN && (!evt.data.key.isRepeat || con_is_auto_repeat(g_con))) {
             const char32_t ch = keymap_map(map, &evt.data.key);
 
             if (ch != KEYMAP_NO_CHAR) {
