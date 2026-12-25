@@ -87,6 +87,7 @@ extern void pipe2_test(int argc, char *argv[]);
 
 // printf
 extern void printf_test(int argc, char *argv[]);
+extern void printf_fp_test(int argc, char *argv[]);
 
 // proc
 extern void proc_exec_test(int argc, char *argv[]);
@@ -104,6 +105,7 @@ extern void rc_test(int argc, char *argv[]);
 
 // scanf
 extern void scanf_test(int argc, char *argv[]);
+extern void scanf_fp_test(int argc, char *argv[]);
 
 // sem
 extern void sem_test(int argc, char *argv[]);
@@ -238,6 +240,7 @@ static const test_t gTests[] = {
     {"pipe2", pipe2_test, true},
 
     {"printf", printf_test, false},
+    {"printf_fp", printf_fp_test, false},
 
     {"proc_exec", proc_exec_test, false},
     {"proc_exec_vcpu", proc_exec_vcpu_test, true},
@@ -253,6 +256,7 @@ static const test_t gTests[] = {
     {"rdir", rdir_test, false},
 
     {"scanf", scanf_test, false},
+    {"scanf_fp", scanf_fp_test, false},
     
     {"sem", sem_test, true},
 

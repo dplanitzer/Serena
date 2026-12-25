@@ -15,7 +15,6 @@ void scanf_test(int argc, char *argv[])
 {
     char ch[8];
     int ival, ival2;
-    double dval;
 
     assert_int_eq(0, sscanf("hello", "hello"));
     assert_int_eq(0, sscanf("hello", ""));
@@ -72,12 +71,6 @@ void scanf_test(int argc, char *argv[])
     assert_int_eq(1, sscanf("0877", "%i", &ival));   // parsing needs to stop after 0
     assert_int_eq(0, ival);
 
-    assert_int_eq(1, sscanf("3.1415", "%lf", &dval));
-    assert_double_eq(3.1415, dval);
-
-    assert_int_eq(1, sscanf("1e3", "%lf", &dval));
-    assert_double_eq(1000.0, dval);
-
 
     // Suppressed conversions don't consume an argument
     char buf[96];
@@ -129,12 +122,13 @@ void scanf_test(int argc, char *argv[])
     // Return value: 0 for an early matching failure, EOF for an input failure
     // before the first conversion
     char buf2[16];
+    float fval;
     assert_int_eq(0, sscanf("abc 12", "%d %s", &ival, buf));
     assert_int_eq(0, sscanf("-", "%d", &ival));
     assert_int_eq(0, sscanf("x", "%[0-9]", buf));
     assert_int_eq(EOF, sscanf("", "%d", &ival));
     assert_int_eq(EOF, sscanf("   ", "%d", &ival));
-    assert_int_eq(0, siscanf("1.5", "%f", &dval));      // no floating point with siscanf()
+    assert_int_eq(0, siscanf("1.5", "%f", &fval));      // no floating point with siscanf()
 
 
     // %s leaves the character that ends it unread. %n at the end of the input
@@ -167,6 +161,22 @@ void scanf_test(int argc, char *argv[])
     assert_false(ferror(fp));
     assert_true(feof(fp));
     fclose(fp);
+}
+
+
+// Floating point formats. Separate from scanf_test() because these tests need a FPU
+// that implements all instructions that the compiler generates
+void scanf_fp_test(int argc, char *argv[])
+{
+    char buf[96];
+    int ival;
+    double dval;
+
+    assert_int_eq(1, sscanf("3.1415", "%lf", &dval));
+    assert_double_eq(3.1415, dval);
+
+    assert_int_eq(1, sscanf("1e3", "%lf", &dval));
+    assert_double_eq(1000.0, dval);
 
 
     // Floating point: all of a, e, f, g accept the strtod() format
