@@ -25,6 +25,7 @@ extern void getevent_nb_test(int argc, char *argv[]);
 extern void style_test(int argc, char *argv[]);
 extern void lines_test(int argc, char *argv[]);
 extern void wrap_test(int argc, char *argv[]);
+extern void vt52_test(int argc, char *argv[]);
 extern void frame_test(int argc, char *argv[]);
 extern void getchar_nb_test(int argc, char *argv[]);
 
@@ -48,6 +49,7 @@ static const test_t gTests[] = {
     {"screensize", screensize_test},
     {"status", status_test},
     {"style", style_test},
+    {"vt52", vt52_test},
     {"wrap", wrap_test},
 
     {"", NULL}

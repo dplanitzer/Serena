@@ -491,6 +491,18 @@ void con_tab(struct con* _Nonnull cp)
     con_move_to(cp, tabs_next(&cp->tabs, cp->x, rect_width(cp->bounds)), cp->y);
 }
 
+// Tab function of terminals with fixed tab stops: there's one every 8 columns. A tab
+// moves the cursor by a single column once it has reached the last tab stop. Note
+// that con_count_upcoming_scrolls() doesn't know about this. So this function should
+// only be used by emulators that don't support auto-wrap.
+void con_tab_fixed(struct con* _Nonnull cp)
+{
+    const int last_stop = ((cp->bounds.right - 1) / 8) * 8;
+    const int x = (cp->x < last_stop) ? (cp->x / 8 + 1) * 8 : cp->x + 1;
+
+    con_move_to(cp, x, cp->y);
+}
+
 // Line feed may be IND or NEL depending on a setting (that doesn't exist yet)
 void con_linefeed(struct con* _Nonnull cp)
 {

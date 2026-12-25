@@ -28,16 +28,6 @@ struct vt05 {
 };
 
 
-// The tab stops are fixed: there's one every 8 columns. A tab moves the cursor by
-// a single column once it has reached the last tab stop.
-static void vt05_tab(struct con* _Nonnull cp)
-{
-    const int last_stop = ((cp->bounds.right - 1) / 8) * 8;
-    const int x = (cp->x < last_stop) ? (cp->x / 8 + 1) * 8 : cp->x + 1;
-
-    con_move_to(cp, x, cp->y);
-}
-
 static void vt05_execute_c0(struct vt05* _Nonnull vp, unsigned char ch)
 {
     struct con* cp = vp->emu.cp;
@@ -52,7 +42,7 @@ static void vt05_execute_c0(struct vt05* _Nonnull vp, unsigned char ch)
             break;
 
         case 0x09:  // TAB
-            vt05_tab(cp);
+            con_tab_fixed(cp);
             break;
 
         case 0x0a:  // LF (Line Feed)

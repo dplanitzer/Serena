@@ -243,6 +243,7 @@ extern void con_post_report(struct con* _Nonnull cp, const char* msg);
 extern void con_print_char(struct con* _Nonnull cp, uint32_t ch);
 extern void con_bell(struct con* _Nonnull cp);
 extern void con_tab(struct con* _Nonnull cp);
+extern void con_tab_fixed(struct con* _Nonnull cp);
 extern void con_linefeed(struct con* _Nonnull cp);
 extern void con_backspace(struct con* _Nonnull cp);
 extern void con_delete_char(struct con* _Nonnull cp);

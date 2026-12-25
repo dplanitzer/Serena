@@ -238,6 +238,35 @@ void frame_test(int argc, char *argv[])
 }
 
 
+// Requires TERM=vt100 and a 80 columns wide screen. Switches the terminal to VT52
+// mode and back.
+// Expected: the lines 1 to 3 end with 'ok'. The two '^' in line 5 are directly below
+// the two '|' in line 4.
+void vt52_test(int argc, char *argv[])
+{
+    ft_cls();
+    ft_puts("\033[?2l");
+
+    // The line is out of range: moves to the column and stays in the same line
+    ft_puts("\033Y  1 column only:\033Y~4ok");
+
+    // BS inside of an escape sequence is executed and doesn't cancel the sequence:
+    // moves left and then right
+    ft_puts("\033Y! 2 control character in ESC: o\033\bCk");
+
+    ft_puts("\033Y\" 3 DEL is ignored: o\177k");
+
+    // The last tab stop is column 73. A tab moves by one column after that
+    ft_puts("\033Y# 4 tab:\033Y#h| |");
+    ft_puts("\033Y$ 5\033Y$f\t^\t^");
+
+    ft_puts("\033<");
+    ft_autowrap(FT_ON);
+    ft_moveto(1, 7);
+    wait_key();
+}
+
+
 void getchar_nb_test(int argc, char *argv[])
 {
     nanotime_t delay;

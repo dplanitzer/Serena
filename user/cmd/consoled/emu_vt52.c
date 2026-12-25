@@ -32,7 +32,7 @@ static void vt52_execute_c0(struct vt52* _Nonnull vp, unsigned char ch)
             break;
 
         case 0x09:  // HT (Tab)
-            con_tab(cp);
+            con_tab_fixed(cp);
             break;
 
         case 0x0a:  // LF (Line Feed)
@@ -145,10 +145,10 @@ static void vt52_esc(struct vt52* _Nonnull vp, unsigned char ch)
             const int y = vp->parser.params[0] - 040;
             const int x = vp->parser.params[1] - 040;
 
-            // Y and X are treated differently. See: <https://vt100.net/dec/ek-vt5x-op-001.pdf>
-            if (y >= cp->bounds.top && y < cp->bounds.bottom) {
-                con_move_to(cp, x, y);
-            }
+            // Y and X are treated differently: the cursor stays in its line if Y is
+            // out of range and it moves to the last column if X is out of range.
+            // See: <https://vt100.net/dec/ek-vt5x-op-001.pdf>
+            con_move_to(cp, x, (y >= cp->bounds.top && y < cp->bounds.bottom) ? y : cp->y);
         }
             break;
 
