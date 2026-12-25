@@ -5,6 +5,7 @@
 
 #include "console_priv.h"
 #include <assert.h>
+#include <stdlib.h>
 #include <string.h>
 #include <ext/math.h>
 #include <gd/display.h>
@@ -72,6 +73,14 @@ int con_init_video(struct con* _Nonnull cp)
     }
 
 
+    // We don't know what is on the screen
+    cp->line_planes = malloc(cp->pixels_height >> 3);
+    if (cp->line_planes == NULL) {
+        return -1;
+    }
+    memset(cp->line_planes, 0xff, cp->pixels_height >> 3);
+
+
     // Set up the colors. Someone else may have changed them
     if (gdClut(cp->dev, 0, ANSI_COLOR_COUNT, g_ansi_colors) != 0) {
         return -1;
@@ -122,12 +131,14 @@ void con_deinit_video(struct con* _Nonnull cp)
     }
     gdDestroyCommandBuffer(cp->cmdbuf);
     gdDestroyDevice(cp->dev);
+    free(cp->line_planes);
 
     cp->cursor_sprite = NULL;
     cp->cursor_image = NULL;
     cp->framebuffer = NULL;
     cp->cmdbuf = NULL;
     cp->dev = NULL;
+    cp->line_planes = NULL;
 }
 
 
@@ -291,6 +302,8 @@ void con_update_cursor(struct con* _Nonnull cp)
 
 static void con_draw_glyph(struct con* _Nonnull cp, const char* _Nonnull gp, int xc, int yc, const color_t* _Nonnull fg_color, const color_t* _Nonnull bg_color)
 {
+    cp->line_planes[yc] |= (uint8_t)(fg_color->u.index | bg_color->u.index);
+
     for (size_t p = 0; p < cp->pixels.planeCount; p++) {
         const int_fast8_t fg_one = fg_color->u.index & (1 << p);
         const int_fast8_t bg_one = bg_color->u.index & (1 << p);
@@ -389,6 +402,12 @@ void con_draw_char(struct con* _Nonnull cp, uint32_t ch, int xc, int yc)
 // Sets all pixels of 'nchars' character cells in a single plane to 0 or 1.
 static void con_fill_cells(uint8_t* _Nonnull dp, size_t bytesPerRow, int val, size_t nchars)
 {
+    if (nchars == bytesPerRow) {
+        // The rows are contiguous in memory
+        memset(dp, val, nchars << 3);
+        return;
+    }
+
     for (int i = 0; i < 8; i++) {
         if (nchars >= 16) {
             memset(dp, val, nchars);
@@ -495,9 +514,13 @@ static void con_draw_run(struct con* _Nonnull cp, const unsigned char* _Nonnull 
         }
         else {
             // The glyphs are invisible in this plane
-            con_fill_cells(dp, bytesPerRow, (fg_one) ? 0xff : 0x00, nchars);
+            if (fg_one || (cp->line_planes[yc] & (1 << p))) {
+                con_fill_cells(dp, bytesPerRow, (fg_one) ? 0xff : 0x00, nchars);
+            }
         }
     }
+
+    cp->line_planes[yc] |= (uint8_t)(fg_idx | bg_idx);
 }
 
 // Does the same as con_draw_char() for every character, but does the work that doesn't
@@ -514,62 +537,62 @@ void con_draw_text(struct con* _Nonnull cp, const unsigned char* _Nonnull chars,
     }
 }
 
+// Copies 'nchars' character cells of a line in a single plane.
+static void con_copy_cells(uint8_t* _Nonnull dp, const uint8_t* _Nonnull sp, size_t bytesPerRow, size_t nchars)
+{
+    if (nchars == bytesPerRow) {
+        // The rows are contiguous in memory
+        memmove(dp, sp, nchars << 3);
+        return;
+    }
+
+    for (int i = 0; i < 8; i++) {
+        memmove(dp, sp, nchars);
+        dp += bytesPerRow;
+        sp += bytesPerRow;
+    }
+}
+
 // Copies the content of 'src' to 'dst'. Does not change the cursor
-// position.
+// position. Skips bitplanes that are blank in the source and destination line.
 void con_copy_rect(struct con* _Nonnull cp, rect_t src, point_t dst)
 {
-    rect_t src_r = rect_intersection(src, cp->bounds);
-    rect_t dst_r = rect_intersection(rect_make(dst.x, dst.y, dst.x + rect_width(src), dst.y + rect_height(src)), cp->bounds);
-    int x_offset = dst_r.left - src_r.left;
-    int y_offset = dst_r.top - src_r.top;
-    const size_t rowbytes = cp->pixels.bytesPerRow;
+    const rect_t src_r = rect_intersection(src, cp->bounds);
+    const rect_t dst_r = rect_intersection(rect_make(dst.x, dst.y, dst.x + rect_width(src), dst.y + rect_height(src)), cp->bounds);
+    const int x_offset = dst_r.left - src_r.left;
+    const int y_offset = dst_r.top - src_r.top;
+    const size_t bytesPerRow = cp->pixels.bytesPerRow;
 
     // Note that a clipped rectangle may end up with a negative width or height
     if (rect_is_empty(src_r) || rect_is_empty(dst_r) || (x_offset == 0 && y_offset == 0)) {
         return;
     }
 
-    src_r.left <<= 3;
-    src_r.right <<= 3;
-    src_r.top <<= 3;
-    src_r.bottom <<= 3;
+    const int w = __min(rect_width(src_r), rect_width(dst_r));
+    const int h = __min(rect_height(src_r), rect_height(dst_r));
+    const bool is_full_line = (w == rect_width(cp->bounds)) ? true : false;
 
-    dst_r.left <<= 3;
-    dst_r.right <<= 3;
-    dst_r.top <<= 3;
-    dst_r.bottom <<= 3;
+    for (int i = 0; i < h; i++) {
+        // Copy the lines bottom up if they move down. Otherwise a line would be
+        // overwritten before it is copied if source and destination overlap
+        const int src_y = src_r.top + ((y_offset > 0) ? h - 1 - i : i);
+        const int dst_y = src_y + y_offset;
+        const uint8_t src_planes = cp->line_planes[src_y];
+        const uint8_t used_planes = src_planes | cp->line_planes[dst_y];
 
-    x_offset <<= 3;
-    y_offset <<= 3;
+        for (size_t p = 0; p < cp->pixels.planeCount; p++) {
+            uint8_t* plane = cp->pixels.plane[p];
+            uint8_t* dp = plane + (dst_y << 3) * bytesPerRow + dst_r.left;
 
-    // Copy the rows bottom up if they move down. Otherwise a row would be
-    // overwritten before it is copied if source and destination overlap
-    const int dst_y0 = (y_offset > 0) ? dst_r.bottom - 1 : dst_r.top;
-    const int dst_y1 = (y_offset > 0) ? dst_r.top - 1 : dst_r.bottom;
-    const int dst_dy = (y_offset > 0) ? -1 : 1;
-
-    for(size_t p = 0; p < cp->pixels.planeCount; p++) {
-        for (int dst_y = dst_y0; dst_y != dst_y1; dst_y += dst_dy) {
-            const int src_y = dst_y - y_offset;
-
-            if (src_y < src_r.top || src_y >= src_r.bottom) {
-                continue;
+            if (src_planes & (1 << p)) {
+                con_copy_cells(dp, plane + (src_y << 3) * bytesPerRow + src_r.left, bytesPerRow, w);
             }
-
-            const int src_lx = __max(dst_r.left - x_offset, src_r.left);
-            const int src_rx = __min(dst_r.right - x_offset, src_r.right);
-            const int src_w = (src_rx - src_lx) >> 3;
-            const int dst_w = (dst_r.right - dst_r.left) >> 3;
-            const int w = __min(src_w, dst_w);
-
-            if (w <= 0) {
-                continue;
+            else if (used_planes & (1 << p)) {
+                con_fill_cells(dp, bytesPerRow, 0x00, w);
             }
-            const uint8_t* sp = (const uint8_t*)cp->pixels.plane[p] + src_y * rowbytes + (src_lx >> 3);
-            uint8_t* dp = (uint8_t*)cp->pixels.plane[p] + dst_y * rowbytes + (dst_r.left >> 3);
-
-            memmove(dp, sp, w);
         }
+
+        cp->line_planes[dst_y] = (is_full_line) ? src_planes : used_planes;
     }
 }
 
@@ -586,7 +609,7 @@ void con_fill_rect(struct con* _Nonnull cp, rect_t rect, char ch)
     // video attribute (VT100/xterm behavior). Scrolling, ED, EL, DCH, etc. all
     // erase with this function
     const color_t* bg_color = &cp->bg_color;
-    rect_t r = rect_intersection(rect, cp->bounds);
+    const rect_t r = rect_intersection(rect, cp->bounds);
 
     // Note that a clipped rectangle may end up with a negative width or height
     if (rect_is_empty(r)) {
@@ -594,22 +617,24 @@ void con_fill_rect(struct con* _Nonnull cp, rect_t rect, char ch)
     }
 
     if (ch == ' ') {
-        const size_t rowbytes = cp->pixels.bytesPerRow;
+        const uint8_t bg_planes = (uint8_t)bg_color->u.index;
+        const size_t bytesPerRow = cp->pixels.bytesPerRow;
+        const int w = rect_width(r);
+        const bool is_full_line = (w == rect_width(cp->bounds)) ? true : false;
 
-        r.left <<= 3;
-        r.right <<= 3;
-        r.top <<= 3;
-        r.bottom <<= 3;
+        for (int y = r.top; y < r.bottom; y++) {
+            const uint8_t used_planes = cp->line_planes[y] | bg_planes;
 
-        for (size_t p = 0; p < cp->pixels.planeCount; p++) {
-            const int bg_one = (bg_color->u.index & (1 << p)) ? 0xff : 0;
-            const size_t w = (r.right - r.left) >> 3;
-            uint8_t* lp = (uint8_t*)cp->pixels.plane[p] + r.top * rowbytes + (r.left >> 3);
+            for (size_t p = 0; p < cp->pixels.planeCount; p++) {
+                // Nothing to do if the plane is already blank
+                if (used_planes & (1 << p)) {
+                    uint8_t* dp = (uint8_t*)cp->pixels.plane[p] + (y << 3) * bytesPerRow + r.left;
 
-            for (int y = r.top; y < r.bottom; y++) {
-                memset(lp, bg_one, w);
-                lp += rowbytes;
+                    con_fill_cells(dp, bytesPerRow, (bg_planes & (1 << p)) ? 0xff : 0x00, w);
+                }
             }
+
+            cp->line_planes[y] = (is_full_line) ? bg_planes : used_planes;
         }
 
         return;

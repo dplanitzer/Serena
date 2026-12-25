@@ -159,6 +159,12 @@ struct con {
     gd_image_data_t             pixels;
     int                         pixels_width;
     int                         pixels_height;
+
+    // One entry per line. Bit N is set if bitplane N may contain pixels that are 1 in
+    // this line. The plane is known to be blank there if the bit is not set, which means
+    // that there is no need to copy or erase it. Everyone who draws has to update this.
+    uint8_t* _Nullable          line_planes;
+
     gd_image_t _Nullable        cursor_image;
     gd_sprite_t _Nullable       cursor_sprite;
     

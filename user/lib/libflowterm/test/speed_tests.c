@@ -95,15 +95,24 @@ static long time_lines(void)
     return stop_timer();
 }
 
-// Scrolls the whole screen by a single line at a time
-static long time_scroll_down(void)
+// Scrolls the whole screen by a single line at a time. Every line contains text in the
+// given style, because the console may be able to scroll blank lines faster.
+static long time_scroll_down(const char* style, int nchars)
 {
+    ft_cls();
+    ft_puts(style);
+    ft_puts("\033[H");
+    fflush(stdout);
+    write_all(g_text, nchars);
     ft_puts("\033[H");
     start_timer();
     for (int i = 0; i < SCROLL_DOWNS; i++) {
-        ft_puts("\033M");
+        ft_puts("\033MNew line\r");
     }
-    return stop_timer();
+
+    const long t = stop_timer();
+    ft_puts("\033[0m");
+    return t;
 }
 
 // Doesn't draw anything
@@ -144,7 +153,8 @@ void speed_test(int argc, char *argv[])
     const long t_styled = time_text("\033[1;4m", nchars);
     const long t_color = time_text("\033[37;44m", nchars);
     const long t_lines = time_lines();
-    const long t_scroll = time_scroll_down();
+    const long t_scroll = time_scroll_down("", nchars);
+    const long t_scroll_color = time_scroll_down("\033[37;44m", nchars);
     const long t_cpu = time_cpu();
 
     ft_cls();
@@ -155,6 +165,7 @@ void speed_test(int argc, char *argv[])
     printf("White on blue, %d pages:    %6ld ms\n", TEXT_PAGES, t_color);
     printf("Short lines, %d:           %6ld ms\n", SCROLL_LINES, t_lines);
     printf("Scroll by one line, %d:     %6ld ms\n", SCROLL_DOWNS, t_scroll);
+    printf("Same, white on blue, %d:    %6ld ms\n", SCROLL_DOWNS, t_scroll_color);
     printf("CPU loop, no drawing:       %6ld ms\n", t_cpu);
 
     free(g_text);
