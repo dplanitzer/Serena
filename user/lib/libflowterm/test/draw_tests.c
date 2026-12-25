@@ -267,6 +267,32 @@ void vt52_test(int argc, char *argv[])
 }
 
 
+// Requires TERM=vt100. Switches the terminal to VT52 mode and back.
+// Expected: each line shows the symbols that are named at its start. The bars go
+// down like a staircase. The last line shows 'ABC abc'.
+void vt52_gfx_test(int argc, char *argv[])
+{
+    ft_cls();
+    ft_puts("\033[?2l");
+
+    ft_puts("solid rectangle:      \033Fa\033G\n\n");
+    ft_puts("1/ 3/ 5/ 7/:          \033Fb c d e\033G\n\n");
+    ft_puts("1/8 1/4 3/8 1/2:      \033Fb| bx c| bv\033G\n\n");
+    ft_puts("5/8 3/4 7/8:          \033Fd| cx e|\033G\n\n");
+    ft_puts("degrees, +/-, divide: \033Ff g j\033G\n\n");
+    ft_puts("right, down arrow:    \033Fh k\033G\n\n");
+    ft_puts("line of dots:         \033Fiiiiiiii\033G\n\n");
+    ft_puts("bars 0 to 7:          \033Flmnopqrs\033G\n\n");
+    ft_puts("subscripts 0 to 9:    \033FXtXuXvXwXxXyXzX{X|X}\033G\n\n");
+    ft_puts("paragraph:            \033F~\033G\n\n");
+    ft_puts("ABC abc:              \033FABC\033G abc\n");
+
+    ft_puts("\033<");
+    ft_autowrap(FT_ON);
+    wait_key();
+}
+
+
 void getchar_nb_test(int argc, char *argv[])
 {
     nanotime_t delay;

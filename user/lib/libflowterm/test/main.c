@@ -26,6 +26,7 @@ extern void style_test(int argc, char *argv[]);
 extern void lines_test(int argc, char *argv[]);
 extern void wrap_test(int argc, char *argv[]);
 extern void vt52_test(int argc, char *argv[]);
+extern void vt52_gfx_test(int argc, char *argv[]);
 extern void frame_test(int argc, char *argv[]);
 extern void getchar_nb_test(int argc, char *argv[]);
 
@@ -50,6 +51,7 @@ static const test_t gTests[] = {
     {"status", status_test},
     {"style", style_test},
     {"vt52", vt52_test},
+    {"vt52gfx", vt52_gfx_test},
     {"wrap", wrap_test},
 
     {"", NULL}

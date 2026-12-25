@@ -82,8 +82,6 @@ typedef struct color {
 //  VT52:
 //      - (ESC =) keypad character selection
 //      - (ESC >) keypad character selection
-//      - (ESC F) enter graphics mode
-//      - (ESC G) exit graphics mode
 //      - (ESC ^) auto print on
 //      - (ESC _) auto print off
 //      - (ESC W) print controller on

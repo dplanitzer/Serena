@@ -21,6 +21,7 @@ struct font {
 extern const struct font font_vt100_us;
 extern const struct font font_vt100_uk;
 extern const struct font font_vt100_ldcs;
+extern const struct font font_vt52_gfx;
 
 // Returns the glyph for the Unicode code point 'ch'. Code points U+0000 -
 // U+007F are mapped through the font's encoding (the character set). The

@@ -164,6 +164,14 @@ static void vt52_esc(struct vt52* _Nonnull vp, unsigned char ch)
             con_clear_screen(cp, CLEAR_SCREEN_TO_END);
             break;
 
+        case 'F':   // Enter graphics mode
+            cp->font = &font_vt52_gfx;
+            break;
+
+        case 'G':   // Exit graphics mode
+            cp->font = &font_vt100_us;
+            break;
+
         case 'Z':   // Identify terminal type
             con_post_report(cp, "\033/K");  // VT52 without copier
             break;
