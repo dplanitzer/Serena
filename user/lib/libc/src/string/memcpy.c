@@ -3,6 +3,7 @@
 // Copyright (c) 2021 Dietmar Planitzer
 //
 
+#if !defined(__M68K__)
 #include "__string.h"
 
 
@@ -98,3 +99,4 @@ void* _Nonnull memcpy(void* _Nonnull _Restrict dst, const void* _Nonnull _Restri
     __memcpy_fwd(dst, src, n);
     return dst;
 }
+#endif

@@ -21,6 +21,9 @@ KEI_divmods64       equ 7
 KEI_divmodu64       equ 8
 KEI_muls64_64       equ 9
 KEI_mulu64_64       equ 10
+KEI_memcpy          equ 11
+KEI_memmove         equ 12
+KEI_memset          equ 13
 KEI_uint64toflt64   equ 14
 KEI_sint64toflt64   equ 15
 KEI_flt64touint64   equ 16

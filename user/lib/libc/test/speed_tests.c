@@ -5,6 +5,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <ext/atomic.h>
 #include <ext/nanotime.h>
 #include <ext/stdio.h>
@@ -22,10 +23,14 @@
 
 #define STREAM_BUFFER_SIZE  512
 
+#define COPY_SIZE           4096
+
 static mtx_t        gLock;
 static atomic_int   gAtomic;
 static FILE*        gStream;
 static char         gLine[81];
+static char*        gSrc;
+static char*        gDst;
 
 
 // The other end of the stream. It costs next to no time
@@ -91,6 +96,21 @@ static void do_fputs(void)
 static void do_fprintf(void)
 {
     fprintf(gStream, "Line %d\n", 1234);
+}
+
+static void do_memcpy_small(void)
+{
+    memcpy(gDst, gSrc, 5);
+}
+
+static void do_memcpy_large(void)
+{
+    memcpy(gDst, gSrc, COPY_SIZE);
+}
+
+static void do_memcpy_misaligned(void)
+{
+    memcpy(gDst, gSrc + 1, COPY_SIZE);
 }
 
 static void do_malloc(void)
@@ -167,6 +187,16 @@ void speed_test(int argc, char *argv[])
     gStream = open_null_stream("r");
     measure("getc()", do_getc);
     fclose(gStream);
+
+    gSrc = calloc(COPY_SIZE + 4, 1);
+    gDst = calloc(COPY_SIZE + 4, 1);
+    assert_not_null(gSrc);
+    assert_not_null(gDst);
+    measure("memcpy(), 5 bytes", do_memcpy_small);
+    measure("memcpy(), 4 KB", do_memcpy_large);
+    measure("memcpy(), 4 KB, odd src", do_memcpy_misaligned);
+    free(gSrc);
+    free(gDst);
 
     measure("malloc() and free()", do_malloc);
 

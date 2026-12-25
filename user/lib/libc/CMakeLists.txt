@@ -22,7 +22,9 @@ serena_add_library(libc
     PRIVATE_INCLUDES src
 )
 
-serena_add_package(libc DIR src/arch/m68k)
+serena_add_package(libc DIR src/arch/m68k
+    EXCLUDE memcpy.s
+)
 serena_add_package(libc DIR src/arch/m68k-vbcc
     FILES
         divmod64_kei.s
@@ -135,6 +137,7 @@ serena_add_package(libsc DIR src/arch/m68k
         ckd_llong.s
         div.s
         llabs.s
+        memcpy.s
         rc.s
         strcat.s
         strcat_x.s

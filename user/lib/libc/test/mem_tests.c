@@ -82,14 +82,14 @@ void memcmp_test(int argc, char *argv[])
 
 
 // Checks memcpy() for every combination of source alignment, destination
-// alignment and byte count. Equal alignments exercise the word copy, unequal
-// ones the byte copy. The bytes in front of and behind the destination must
-// stay 0 and the source must not change.
+// alignment and byte count. The byte counts cover several rounds of the unrolled
+// loop. The bytes in front of and behind the destination must stay 0 and the
+// source must not change.
 void memcpy_test(int argc, char *argv[])
 {
     const size_t MEMBLK_SIZE = 256;
     const size_t GUARD_SIZE = 16;
-    const size_t MAX_COUNT = 40;
+    const size_t MAX_COUNT = 70;
     char* p = calloc(MEMBLK_SIZE, 1);
 
     for (size_t salign = 0; salign < 4; salign++) {
@@ -127,7 +127,7 @@ void memmove_test(int argc, char *argv[])
     const size_t MEMBLK_SIZE = 256;
     const size_t GUARD_SIZE = 16;
     const size_t MAX_SHIFT = 9;
-    const size_t MAX_COUNT = 40;
+    const size_t MAX_COUNT = 70;
     static const size_t shifts[] = {1, 2, 3, 4, 5, 8, 9};
     const size_t nshifts = sizeof(shifts) / sizeof(shifts[0]);
     char* p = calloc(MEMBLK_SIZE, 1);

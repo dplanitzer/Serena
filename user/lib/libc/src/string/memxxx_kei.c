@@ -3,6 +3,7 @@
 // Copyright (c) 2025 Dietmar Planitzer
 //
 
+#if !defined(__M68K__)
 #include <__kei.h>
 #include <stddef.h>
 
@@ -20,3 +21,4 @@ void * _Nonnull memset(void * _Nonnull dst, int c, size_t count)
 {
     return ((void* (*)(void*, int, size_t))__gKeiTab[KEI_memset])(dst, c, count);
 }
+#endif
