@@ -125,7 +125,8 @@ static int close_input(FILE* _Nonnull s, bool* _Nonnull pIsWriteError)
 
 static int type_hex(const char* _Nonnull path, bool* _Nonnull pIsWriteError)
 {
-    FILE* s = fopen(path, "rb");
+    // Unlocked stream because no other vcpu uses it
+    FILE* s = fopen(path, "rbu");
     size_t addr = 0;
     
     if (s == NULL) {

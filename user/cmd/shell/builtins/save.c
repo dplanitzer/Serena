@@ -30,13 +30,14 @@ static CLAP_DECL(params,
 static int do_save(const char* _Nonnull text, const char* _Nonnull path, const char* _Nonnull proc_name)
 {
     const size_t textLen = strlen(text);
-    char mode[3] = {'w', '\0', '\0'};
+    // Unlocked stream ('u') because no other vcpu uses it
+    char mode[4] = {'w', 'u', '\0', '\0'};
 
     if (is_append) {
         mode[0] = 'a';
     }
     if (is_raw) {
-        mode[1] = 'b';
+        mode[2] = 'b';
     }
 
     FILE* fp = fopen(path, mode);
