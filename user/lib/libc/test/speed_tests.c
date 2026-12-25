@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (c) 2026 Dietmar Planitzer
+//
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <ext/atomic.h>
+#include <ext/nanotime.h>
+#include <ext/stdio.h>
+#include <serena/clock.h>
+#include <serena/mtx.h>
+#include "asserts.h"
+
+// Every operation is repeated until this much time has passed. The clock isn't very
+// precise. So this should not be much shorter
+#define MIN_TIME_MS     1000
+
+#define STREAM_BUFFER_SIZE  512
+
+static mtx_t        gLock;
+static atomic_int   gAtomic;
+static FILE*        gStream;
+static char         gLine[81];
+
+
+// The other end of the stream. It costs next to no time
+static ssize_t null_read(void* self, void* buf, ssize_t nbytes)
+{
+    return nbytes;
+}
+
+static ssize_t null_write(void* self, const void* buf, ssize_t nbytes)
+{
+    return nbytes;
+}
+
+static const FILE_Callbacks gNullCallbacks = {
+    null_read,
+    null_write,
+    NULL,
+    NULL
+};
+
+static FILE* open_null_stream(const char* mode)
+{
+    FILE* s = fopen_callbacks(NULL, &gNullCallbacks, mode);
+
+    assert_not_null(s);
+    assert_int_eq(0, setvbuf(s, NULL, _IOFBF, STREAM_BUFFER_SIZE));
+    return s;
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+
+static void do_nothing(void)
+{
+}
+
+static void do_atomic(void)
+{
+    (void)atomic_int_fetch_add(&gAtomic, 1);
+}
+
+static void do_mtx(void)
+{
+    mtx_lock(&gLock);
+    mtx_unlock(&gLock);
+}
+
+static void do_putc(void)
+{
+    putc('x', gStream);
+}
+
+static void do_getc(void)
+{
+    (void)getc(gStream);
+}
+
+static void do_fputs(void)
+{
+    fputs(gLine, gStream);
+}
+
+static void do_fprintf(void)
+{
+    fprintf(gStream, "Line %d\n", 1234);
+}
+
+static void do_malloc(void)
+{
+    free(malloc(32));
+}
+
+
+// Prints how long a single call of 'func' takes on average.
+static void measure(const char* name, void (*func)(void))
+{
+    nanotime_t start, now, elapsed;
+    long count = 0;
+    long batch = 100;
+    long ms;
+
+    clock_time(CLOCK_MONOTONIC, &start);
+    do {
+        for (long i = 0; i < batch; i++) {
+            func();
+        }
+        count += batch;
+        batch = count;
+
+        clock_time(CLOCK_MONOTONIC, &now);
+        nanotime_sub(&elapsed, &now, &start);
+        ms = (long)nanotime_ms(&elapsed);
+    } while (ms < MIN_TIME_MS);
+
+    // In 1/100 microseconds
+    const long t = (long)(((long long)ms * 100000ll) / (long long)count);
+    printf("%-24s %6ld.%02ld us\n", name, t / 100, t % 100);
+    fflush(stdout);
+}
+
+// Measures what locks and stdio functions cost if nobody else uses the lock. All times
+// include the time for a function call and the loop, which is what the first line shows.
+void speed_test(int argc, char *argv[])
+{
+    assert_int_eq(0, mtx_init(&gLock, mtx_plain));
+    for (int i = 0; i < 80; i++) {
+        gLine[i] = 'x';
+    }
+
+    measure("Empty function", do_nothing);
+    measure("Atomic add", do_atomic);
+    measure("Lock and unlock", do_mtx);
+
+    gStream = open_null_stream("w");
+    measure("putc()", do_putc);
+    measure("fputs(), 80 characters", do_fputs);
+    measure("fprintf(\"Line %d\\n\")", do_fprintf);
+    fclose(gStream);
+
+    gStream = open_null_stream("r");
+    measure("getc()", do_getc);
+    fclose(gStream);
+
+    measure("malloc() and free()", do_malloc);
+
+    mtx_destroy(&gLock);
+}

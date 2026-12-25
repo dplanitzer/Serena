@@ -118,6 +118,9 @@ extern void signal_test(int argc, char *argv[]);
 extern void signal_abort_test(int argc, char *argv[]);
 extern void signal_excpt_test(int argc, char *argv[]);
 
+// speed
+extern void speed_test(int argc, char *argv[]);
+
 // stdarg
 extern void stdarg_test(int argc, char *argv[]);
 
@@ -258,6 +261,8 @@ static const test_t gTests[] = {
     {"signal", signal_test, false},
     {"signal_abort", signal_abort_test, false},
     {"signal_excpt", signal_excpt_test, false},
+
+    {"speed", speed_test, false},
 
     {"stdarg", stdarg_test, false},
 
