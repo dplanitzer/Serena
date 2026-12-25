@@ -44,6 +44,10 @@ typedef enum ia_sign_format_t {
 extern char* _Nonnull __i32toa(int32_t val, ia_sign_format_t sign_mode, i32a_t* _Nonnull out);
 extern char* _Nonnull __i64toa(int64_t val, ia_sign_format_t sign_mode, i64a_t* _Nonnull out);
 
+// Writes the decimal digits of 'val' right aligned such that the last digit is stored
+// right before 'ep'. Returns a pointer to the first digit.
+extern char* _Nonnull __u32toa10(uint32_t val, char* _Nonnull ep);
+
 // 'radix' must be 8, 10 or 16
 extern char* _Nonnull __u32toa(uint32_t val, int base, bool isUppercase, i32a_t* _Nonnull out);
 extern char* _Nonnull __u64toa(uint64_t val, int base, bool isUppercase, i64a_t* _Nonnull out);

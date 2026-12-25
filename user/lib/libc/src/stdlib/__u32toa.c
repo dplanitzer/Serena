@@ -31,6 +31,11 @@ char* _Nonnull __u32toa(uint32_t val, int base, bool isUppercase, i32a_t* _Nonnu
             } while (val);
             break;
 
+        case 10:
+            // 'p' points to the character before the first digit in all cases
+            p = __u32toa10(val, ep) - 1;
+            break;
+
         default:
             do {
                 const udiv_t r = udiv(val, base);

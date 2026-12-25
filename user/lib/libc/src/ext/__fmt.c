@@ -162,6 +162,13 @@ static const char* _Nonnull _parse_conv_spec(fmt_t* _Nonnull _Restrict self, con
     spec->lm = FMT_LM_none;
     spec->flags = 0;
 
+    // Fast path: nothing but the conversion specifier. All flags, digits, '.', '*' and
+    // 'L' come before 'a'
+    ch = *format;
+    if (ch >= 'a' && ch != 'l' && ch != 'h' && ch != 'z' && ch != 'j' && ch != 't') {
+        return format;
+    }
+
     // Flags
     bool done = false;
     while (!done) {
@@ -235,6 +242,17 @@ static const char* _Nonnull _parse_conv_spec(fmt_t* _Nonnull _Restrict self, con
 static void _format_int_field(fmt_t* _Nonnull _Restrict self, const char* _Nonnull _Restrict buf, size_t len)
 {
     const fmt_cspec_t* spec = &self->spec;
+
+    // Fast path: no flags, precision or field width. Only a '-' sign is printed
+    if (spec->flags == 0 && spec->min_field_width == 0) {
+        if (*buf == '+') {
+            buf++;
+            len--;
+        }
+        __fmt_write_string(self, buf, (ssize_t)len);
+        return;
+    }
+
     const char* sign = buf;
     const char* digits = &buf[1];
     const int nAllDigits = (int)len - 1;
@@ -284,6 +302,13 @@ static void _format_int_field(fmt_t* _Nonnull _Restrict self, const char* _Nonnu
 static void _format_uint_field(fmt_t* _Nonnull _Restrict self, int base, bool isUppercase, bool forcePrefix, const char* _Nonnull _Restrict buf, size_t len)
 {
     const fmt_cspec_t* spec = &self->spec;
+
+    // Fast path: no flags, precision or field width
+    if (spec->flags == 0 && spec->min_field_width == 0) {
+        __fmt_write_string(self, buf, (ssize_t)len);
+        return;
+    }
+
     const bool isZero = (len == 1 && buf[0] == '0');
     // C99: a value of 0 with a precision of 0 prints no digits
     bool isEmpty = FMT_IS_HASPREC(spec->flags) && spec->prec == 0 && isZero;
@@ -731,7 +756,13 @@ int __fmt_print(fmt_t* _Nonnull _Restrict self, const char* _Nonnull _Restrict f
     // Formatting continues after a write error in "continue counting" mode so
     // that snprintf() learns the length of the complete output.
     while (!FMT_HAS_ERROR(self->flags) || FMT_CONT_COUNTING_ON_ERROR(self->flags)) {
-        switch (*format) {
+        // Find the end of the literal text
+        char ch;
+        while ((ch = *format) != '\0' && ch != '%') {
+            format++;
+        }
+
+        switch (ch) {
             case '\0':
                 if (format != pformat) {
                     __fmt_write_string(self, pformat, format - pformat);
@@ -745,10 +776,6 @@ int __fmt_print(fmt_t* _Nonnull _Restrict self, const char* _Nonnull _Restrict f
 
                 format = _format_arg(self, _parse_conv_spec(self, ++format, &ap), &ap);
                 pformat = format;
-                break;
-
-            default:
-                format++;
                 break;
         }
     }

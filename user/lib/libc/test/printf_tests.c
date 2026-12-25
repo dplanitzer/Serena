@@ -17,6 +17,24 @@
 } while(0)
 
 
+static void printf_int_test(void)
+{
+    char buf[32];
+
+    // Plain integers. 655360 is the first value whose division by 10 needs 32 bits
+    assert_fmt_eq("0", "%d", 0);
+    assert_fmt_eq("-1", "%d", -1);
+    assert_fmt_eq("65535 65536", "%d %u", 65535, 65536);
+    assert_fmt_eq("655359 655360", "%d %u", 655359, 655360);
+    assert_fmt_eq("2147483647", "%d", INT32_MAX);
+    assert_fmt_eq("-2147483648", "%d", INT32_MIN);
+    assert_fmt_eq("4294967295", "%u", UINT32_MAX);
+    assert_fmt_eq("[1234|ff|FF|17]", "[%d|%x|%X|%o]", 1234, 255, 255, 15);
+    assert_fmt_eq("+5| 5|005|  5|5  |", "%+d|% d|%03d|%3d|%-3d|", 5, 5, 5, 5, 5);
+    assert_int_eq(5, snprintf(buf, 3, "%d", -1234));
+    assert_int_eq(0, strcmp(buf, "-1"));
+}
+
 void printf_test(int argc, char *argv[])
 {
     char buf[32];
@@ -28,6 +46,9 @@ void printf_test(int argc, char *argv[])
     assert_int_eq(11, snprintf(buf, 4, "%d-%s", 12345, "abcde"));
     assert_int_eq(0, strcmp(buf, "123"));
     assert_int_eq(5, snprintf(NULL, 0, "%d", 12345));
+
+
+    printf_int_test();
 
 
     // An incomplete conversion at the end of the format string
@@ -44,12 +65,14 @@ void printf_test(int argc, char *argv[])
 
 
     // Infinity and NaN
+    // Note that vbcc replaces x / x with 1.0, even if x is volatile
     volatile double zero = 0.0;
+    volatile double zero2 = 0.0;
     snprintf(buf, sizeof(buf), "%f", 1.0 / zero);
     assert_int_eq(0, strcmp(buf, "inf"));
     snprintf(buf, sizeof(buf), "%e", -1.0 / zero);
     assert_int_eq(0, strcmp(buf, "-inf"));
-    snprintf(buf, sizeof(buf), "%G", zero / zero);
+    snprintf(buf, sizeof(buf), "%G", zero / zero2);
     assert_true(strcmp(buf, "NAN") == 0 || strcmp(buf, "-NAN") == 0);
 
 
@@ -101,4 +124,5 @@ void printf_test(int argc, char *argv[])
     assert_fmt_eq("[      0x1p+0]", "[%12a]", 1.0);
     assert_fmt_eq("0x00000001p+0", "%013a", 1.0);
     assert_fmt_eq("0x1p-1074", "%a", denorm.d);
+    assert_fmt_eq("0x0.00p+0", "%.2a", 0.0);
 }

@@ -144,6 +144,7 @@ serena_add_package(libsc DIR src/arch/m68k
         strcpy_x.s
         strlen.s
         syscall.s
+        u32toa10.s
         udiv.s
 )
 serena_add_package(libsc DIR src/arch/m68k-vbcc

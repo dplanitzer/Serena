@@ -4,14 +4,13 @@
 //
 
 #include <__itoa.h>
-#include <_absdiv.h>
 #include <string.h>
 
 
 char* _Nonnull __i32toa(int32_t val, ia_sign_format_t sign_mode, i32a_t* _Nonnull out)
 {
     char *ep = &out->buffer[I32A_BUFFER_SIZE - 1];
-    char *p = ep;
+    char *p;
     char sign;
 
     if (val < 0) {
@@ -35,18 +34,11 @@ char* _Nonnull __i32toa(int32_t val, ia_sign_format_t sign_mode, i32a_t* _Nonnul
         sign = (sign_mode == ia_sign_plus_minus) ? '+' : '\0';
     }
 
-    *p-- = '\0';
-    do {
-        const div_t r = div(val, 10);
-
-        *p-- = '0' + (char)r.rem;
-        val = r.quot;
-    } while (val);
+    *ep = '\0';
+    p = __u32toa10((uint32_t)val, ep);
 
     if (sign) {
-        *p = sign;
-    } else {
-        p++;
+        *--p = sign;
     }
 
     out->length = ep - p;

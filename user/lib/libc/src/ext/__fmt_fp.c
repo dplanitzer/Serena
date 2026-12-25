@@ -68,30 +68,23 @@
 }
 
 
-static int __fmt_isinf(double x)
+// These functions work on the bits of a double. The 68040 and 68060 trap if a
+// denormal is loaded into a FPU register
+static int __fmt_isinf(uint64_t u)
 {
-    union { uint64_t u; double f; } fp;
-    
-    fp.f = x;
-    return ((unsigned)(fp.u >> 32) & 0x7fffffff) == 0x7ff00000 &&
-           ((unsigned)fp.u == 0);
+    return ((unsigned)(u >> 32) & 0x7fffffff) == 0x7ff00000 &&
+           ((unsigned)u == 0);
 }
 
-static int __fmt_isnan(double x)
+static int __fmt_isnan(uint64_t u)
 {
-    union { uint64_t u; double f; } fp;
-
-    fp.f = x;
-    return ((unsigned)(fp.u >> 32) & 0x7fffffff) +
-           ((unsigned)fp.u != 0) > 0x7ff00000;
+    return ((unsigned)(u >> 32) & 0x7fffffff) +
+           ((unsigned)u != 0) > 0x7ff00000;
 }
 
-static int __fmt_signbit(double x)
+static int __fmt_signbit(uint64_t u)
 {
-    union double_union tmp;
-
-    tmp.d = x;
-    return (word0 (tmp) & Sign_bit) ? 1 : 0;
+    return ((unsigned)(u >> 32) & 0x80000000) ? 1 : 0;
 }
 
 
@@ -238,8 +231,8 @@ exponent(char *p0, int exp, int fmtch)
     return p - p0;
 }
 
-// Converts the finite value 'value' to the digits of the C99 %a/%A format. It
-// works on the bits of the value and doesn't need dtoa() or the FPU, which makes
+// Converts a finite value to the digits of the C99 %a/%A format. 'u' are the bits
+// of the value. The function doesn't need dtoa() or the FPU, which makes
 // it exact. 'buf' receives the leading digit followed by the fraction digits.
 // 'prec' is the number of fraction digits or -1 for the exact number of digits
 // (trailing zeros removed). A rounded fraction is rounded to nearest, ties to
@@ -248,19 +241,17 @@ exponent(char *p0, int exp, int fmtch)
 // instead of being stored in 'buf' (16 bytes). '*pexp' receives the binary
 // exponent and '*psign' a '-' if the value is negative and '\0' otherwise.
 // Returns the number of digits in 'buf'.
-static int __fmt_hexfloat(double value, int prec, bool isUppercase, char* _Nonnull buf, int* _Nonnull pexp, char* _Nonnull psign, int* _Nonnull pTrailingZeros)
+static int __fmt_hexfloat(uint64_t u, int prec, bool isUppercase, char* _Nonnull buf, int* _Nonnull pexp, char* _Nonnull psign, int* _Nonnull pTrailingZeros)
 {
-    union { uint64_t u; double f; } v;
     const char* digits = (isUppercase) ? "0123456789ABCDEF" : "0123456789abcdef";
     const uint64_t fracMask = 0x000fffffffffffffull;
     int e, lead, nfrac = 13;
 
-    v.f = value;
-    *psign = ((v.u >> 63) != 0) ? '-' : '\0';
+    *psign = ((u >> 63) != 0) ? '-' : '\0';
     *pTrailingZeros = 0;
 
-    e = (int)((v.u >> 52) & 0x7ff);
-    uint64_t m = v.u & fracMask;        // 52 fraction bits = 13 hex digits
+    e = (int)((u >> 52) & 0x7ff);
+    uint64_t m = u & fracMask;        // 52 fraction bits = 13 hex digits
 
     if (e == 0) {
         if (m == 0) {
@@ -325,7 +316,8 @@ static int __fmt_hexfloat(double value, int prec, bool isUppercase, char* _Nonnu
 static const char* _Nonnull __fmt_format_fp(fmt_t* _Nonnull _Restrict self, const char* _Nonnull _Restrict format, va_list* _Nonnull _Restrict ap)
 {
     register char *cp = NULL; /* handy char pointer (short term usage) */
-    _PRINTF_FLOAT_TYPE _fpvalue = 0;
+    _PRINTF_FLOAT_TYPE _fpvalue = 0;    /* not set for inf, nan and %a/%A */
+    union { uint64_t u; double f; } fpbits;     /* the value as a double */
     char sign = '\0';       /* sign prefix (' ', '+', '-', or \0) */
     char softsign;          /* temporary negative sign for floats */
     int expt = 0;           /* integer value of exponent */
@@ -364,19 +356,17 @@ static const char* _Nonnull __fmt_format_fp(fmt_t* _Nonnull _Restrict self, cons
         case 'g':
         case 'G':
 #ifdef _NO_LONGDBL
-            if (self->spec.lm == FMT_LM_L) {
-                _fpvalue = (double) fmt_arg(ap, _LONG_DOUBLE);
-            } else {
-                _fpvalue = fmt_arg(ap, double);
-            }
+            /* long double is the same as double. Get the bits of the value
+               since it may be a denormal (see __fmt_isinf()) */
+            fpbits.u = fmt_arg(ap, uint64_t);
 
             /* do this before tricky precision changes
                If the output is infinite or NaN, leading
                zeros are not permitted.  Otherwise, scanf
                could not read what printf wrote.
             */
-            if (__fmt_isinf (_fpvalue)) {
-                if (_fpvalue < 0)
+            if (__fmt_isinf (fpbits.u)) {
+                if (__fmt_signbit (fpbits.u))
                     sign = '-';
                 if (ch <= 'G') /* 'A', 'E', 'F', or 'G' */
                     cp = "INF";
@@ -387,8 +377,8 @@ static const char* _Nonnull __fmt_format_fp(fmt_t* _Nonnull _Restrict self, cons
                 self->spec.flags &= ~__FMT_PADZEROS;
                 break;
             }
-            if (__fmt_isnan (_fpvalue)) {
-                if (__fmt_signbit (_fpvalue))
+            if (__fmt_isnan (fpbits.u)) {
+                if (__fmt_signbit (fpbits.u))
                     sign = '-';
                 if (ch <= 'G') /* 'A', 'E', 'F', or 'G' */
                     cp = "NAN";
@@ -434,6 +424,7 @@ static const char* _Nonnull __fmt_format_fp(fmt_t* _Nonnull _Restrict self, cons
                 self->spec.flags &= ~__FMT_PADZEROS;
                 break;
             }
+            fpbits.f = (double)_fpvalue;
 #endif /* !_NO_LONGDBL */
 
             if (ch == 'a' || ch == 'A') {
@@ -441,7 +432,7 @@ static const char* _Nonnull __fmt_format_fp(fmt_t* _Nonnull _Restrict self, cons
                 ox[0] = '0';
                 ox[1] = (ch == 'a') ? 'x' : 'X';
                 doHexPrefix = 1;
-                ndig = __fmt_hexfloat((double)_fpvalue, FMT_IS_HASPREC(self->spec.flags) ? self->spec.prec : -1, ch == 'A', hexbuf, &expt, &softsign, &trailingZeros);
+                ndig = __fmt_hexfloat(fpbits.u, FMT_IS_HASPREC(self->spec.flags) ? self->spec.prec : -1, ch == 'A', hexbuf, &expt, &softsign, &trailingZeros);
                 cp = hexbuf;
                 if (softsign) {
                     sign = '-';
@@ -453,6 +444,9 @@ static const char* _Nonnull __fmt_format_fp(fmt_t* _Nonnull _Restrict self, cons
                 }
                 break;
             }
+#ifdef _NO_LONGDBL
+            _fpvalue = fpbits.f;
+#endif
             if (!FMT_IS_HASPREC(self->spec.flags)) {
                 self->spec.prec = DEFPREC;
             } else if ((ch == 'g' || ch == 'G') && self->spec.prec == 0) {
@@ -647,7 +641,7 @@ static const char* _Nonnull __fmt_format_fp(fmt_t* _Nonnull _Restrict self, cons
             __fmt_write_string (self, cp, 1);
             cp++;
             __fmt_write_string (self, decimal_point, decp_len);
-            if (_fpvalue) {
+            if (doHexPrefix || _fpvalue) {
                 __fmt_write_string (self, cp, ndig - 1);
             } else {  /* 0.[0..] */
                 /* __dtoa irregularity */

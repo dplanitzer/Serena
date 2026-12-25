@@ -124,6 +124,13 @@ static ssize_t __fwrite_lbf(FILE * _Nonnull _Restrict s, const void * _Restrict 
 // - 's' is byte-oriented
 ssize_t __fwrite(FILE * _Nonnull _Restrict s, const void * _Restrict buffer, ssize_t nbytes)
 {
+    // Fast path: the data fits in the buffer and doesn't fill it up
+    if (s->flags.bufferMode == _IOFBF && nbytes < s->bufferCapacity - s->bufferCount) {
+        memcpy(&s->buffer[s->bufferCount], buffer, nbytes);
+        s->bufferCount += nbytes;
+        return nbytes;
+    }
+
     if (nbytes == 0) {
         return 0;
     }
