@@ -515,14 +515,8 @@ void con_linefeed(struct con* _Nonnull cp)
 
 void con_backspace(struct con* _Nonnull cp)
 {
+    // BS only moves the cursor. It never changes the text, not even in insert mode
     if (cp->x > 0) {
-        // BS moves 1 cell to the left. It moves all characters in the line and
-        // to the right of the cursor one column to the left if insertion mode
-        // is enabled.
-        if (cp->flags.is_insert_mode) {
-            con_copy_rect(cp, rect_make(cp->x, cp->y, cp->bounds.right, cp->y + 1), point_make(cp->x - 1, cp->y));
-            con_fill_rect(cp, rect_make(cp->bounds.right - 1, cp->y, cp->bounds.right, cp->y + 1), ' ');
-        }
         con_move_by(cp, MOVE_CLAMP, -1, 0);
     }
 }

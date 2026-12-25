@@ -27,6 +27,7 @@ struct vt100 {
     const struct font* _Nonnull g[CHARSET_COUNT];
     int                         gl;         // Active character set for the GL plane
     int                         gl_ss23;    // GL saved by SS2/SS3 code (< 0 -> no GL saved; >= 0 GL saved)
+    const struct font* _Nonnull saved_g[CHARSET_COUNT]; // Gx saved by DECSC
     int                         saved_gl;   // GL saved by DECSC
 };
 
@@ -39,14 +40,42 @@ static void vt100_set_gl(struct vt100* _Nonnull vp, int gl)
     vp->emu.cp->font = vp->g[gl];
 }
 
+static void vt100_save_charsets(struct vt100* _Nonnull vp)
+{
+    for (int i = 0; i < CHARSET_COUNT; i++) {
+        vp->saved_g[i] = vp->g[i];
+    }
+    // A single shift isn't saved
+    vp->saved_gl = (vp->gl_ss23 >= 0) ? vp->gl_ss23 : vp->gl;
+}
+
+static void vt100_restore_charsets(struct vt100* _Nonnull vp)
+{
+    for (int i = 0; i < CHARSET_COUNT; i++) {
+        vp->g[i] = vp->saved_g[i];
+    }
+    vt100_set_gl(vp, vp->saved_gl);
+}
+
 static void vt100_reset_charsets(struct vt100* _Nonnull vp)
 {
     vp->g[CHARSET_G0] = &font_vt100_us;
     vp->g[CHARSET_G1] = &font_vt100_uk;
     vp->g[CHARSET_G2] = &font_vt100_uk;
     vp->g[CHARSET_G3] = &font_vt100_ldcs;
-    vp->saved_gl = CHARSET_G0;
     vt100_set_gl(vp, CHARSET_G0);
+    vt100_save_charsets(vp);
+}
+
+// Resets the modes, attributes, character sets and tab stops, then clears the
+// screen and homes the cursor.
+static void vt100_reset(struct vt100* _Nonnull vp)
+{
+    struct con* cp = vp->emu.cp;
+
+    con_reset(cp);
+    vt100_reset_charsets(vp);
+    con_clear_screen(cp, CLEAR_SCREEN_ALL_AND_SCROLLBACK);
 }
 
 
@@ -427,26 +456,10 @@ static void vt100_csi_n(struct vt100* _Nonnull vp)
 
 static void vt100_csi_y(struct vt100* _Nonnull vp)
 {
-    struct con* cp = vp->emu.cp;
-
-    if (get_nth_csi_parameter(vp, 0, 0) != 2) {
-        return;
-    }
-
-    switch (get_nth_csi_parameter(vp, 1, 0)) {
-        case 1:
-        case 2:
-        case 4:
-        case 9:
-        case 10:
-        case 12:
-        case 16:
-        case 24:
-            con_post_report(cp, "\033[0n");   // OK
-            break;
-
-        default:
-            break;
+    // Resets the terminal no matter which test is requested. There's nothing to
+    // test and there's no reply.
+    if (get_nth_csi_parameter(vp, 0, 0) == 2) {
+        vt100_reset(vp);
     }
 }
 
@@ -551,8 +564,8 @@ static void vt100_esc_scs(struct vt100* _Nonnull vp, int cset, unsigned char ch)
         case 'A':   vp->g[cset] = &font_vt100_uk; break;
         case 'B':   vp->g[cset] = &font_vt100_us; break;
         case '0':   vp->g[cset] = &font_vt100_ldcs; break;
-        case '1':   vp->g[cset] = &font_vt100_uk; break;
-        case '2':   vp->g[cset] = &font_vt100_us; break;
+        case '1':   vp->g[cset] = &font_vt100_us; break;    // Alternate character ROM: standard characters
+        case '2':   vp->g[cset] = &font_vt100_ldcs; break;  // Alternate character ROM: special graphics
         default:    break;
     }
 
@@ -564,8 +577,8 @@ static void vt100_esc(struct vt100* _Nonnull vp, unsigned char ch)
     struct con* cp = vp->emu.cp;
     const vt500parse_t* p = &vp->parser;
 
-    // Sequences with intermediate characters. Only SCS is supported. Ignore
-    // everything else, e.g. ESC # 8 (DECALN)
+    // Sequences with intermediate characters. Only SCS and DECALN are supported.
+    // Ignore everything else, e.g. ESC # 6 (DECDWL)
     if (p->num_intermediate_chars > 0) {
         if (p->num_intermediate_chars == 1) {
             switch (p->intermediate_chars[0]) {
@@ -575,6 +588,13 @@ static void vt100_esc(struct vt100* _Nonnull vp, unsigned char ch)
 
                 case ')':   // SCS: G1
                     vt100_esc_scs(vp, CHARSET_G1, ch);
+                    break;
+
+                case '#':
+                    if (ch == '8') {    // DECALN
+                        con_fill_rect(cp, cp->bounds, 'E');
+                        con_move_to(cp, 0, 0);
+                    }
                     break;
 
                 default:
@@ -588,12 +608,12 @@ static void vt100_esc(struct vt100* _Nonnull vp, unsigned char ch)
     switch (ch) {
         case '7':   // ANSI: DECSC
             con_save_cursor(cp);
-            vp->saved_gl = vp->gl;
+            vt100_save_charsets(vp);
             break;
 
         case '8':   // ANSI: DECRC
             con_restore_cursor(cp);
-            vt100_set_gl(vp, vp->saved_gl);
+            vt100_restore_charsets(vp);
             break;
 
         case '=':   // DEC: DECKPAM
@@ -634,11 +654,7 @@ static void vt100_esc(struct vt100* _Nonnull vp, unsigned char ch)
             break;
 
         case 'c':   // ANSI: RIS
-            // Resets the modes, attributes, character sets and tab stops, then
-            // clears the screen and homes the cursor
-            con_reset(cp);
-            vt100_reset_charsets(vp);
-            con_clear_screen(cp, CLEAR_SCREEN_ALL_AND_SCROLLBACK);
+            vt100_reset(vp);
             break;
 
         default:
@@ -720,10 +736,14 @@ static void vt100_activate(struct emu* _Nonnull ep)
 // C0 controls and ASCII characters go through the escape sequence parser. All
 // other code points are printed if the parser is in its ground state and are
 // ignored inside of an escape sequence. The C1 controls U+0080 - U+009F are not
-// supported and ignored.
+// supported and ignored. DEL is always ignored.
 static void vt100_put_char(struct emu* _Nonnull ep, uint32_t ch)
 {
     struct vt100* vp = (struct vt100*)ep;
+
+    if (ch == 0x7f) {
+        return;
+    }
 
     if (ch < 0x80) {
         vt500parse_do_state_change(&vp->parser, (unsigned char)ch);

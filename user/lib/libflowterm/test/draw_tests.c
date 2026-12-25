@@ -293,6 +293,42 @@ void vt52_gfx_test(int argc, char *argv[])
 }
 
 
+// Requires TERM=vt100. Expected on the first page:
+// 1 ok
+// 2 the upper half of a box, drawn with lines
+// 3 '#' and not a pound sign
+// 4 a horizontal line and not 'qqq'
+// 5 ok
+//
+// The second page shows a single line of text in the normal style. It must not go away
+// before a key is pressed. The third page is filled with 'E's.
+void vt100_test(int argc, char *argv[])
+{
+    ft_cls();
+
+    ft_puts("\033[1;1H1 DEL is ignored: o\177k");
+    ft_puts("\033[2;1H2 graphics from ROM: \033(2lqqqk\033(B");
+    ft_puts("\033[3;1H3 standard from ROM: \033)1\016#\017\033)B");
+
+    // DECSC saves the special graphics set in G0
+    ft_puts("\033[4;1H4 saved character set: \033(0\0337\033(B\0338qqq\033(B");
+
+    // Moves back to the 'k' and inserts the 'o'
+    ft_puts("\033[5;1H5 BS in insert mode: k\033[4h\bo\033[4l");
+    ft_moveto(1, 7);
+    wait_key();
+
+    // DECTST resets the terminal
+    ft_puts("\033[7mreverse\033[2;1yThe terminal was reset");
+    wait_key();
+
+    // DECALN
+    ft_puts("\033#8");
+    wait_key();
+    ft_cls();
+}
+
+
 // Expected (consoled): the background flashes grey
 // - once
 // - then twice per second at most, for about 5 seconds, while numbers scroll by. The

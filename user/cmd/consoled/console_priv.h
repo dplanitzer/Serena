@@ -66,14 +66,12 @@ typedef struct color {
 //      - (DECARM) auto repeat mode
 //      - (SRM) local echo
 //      - (DECCKM) cursor key mode
-//      - (SCS) select character set
 //      - (DECDHL) double-height line
 //      - (DECSWL) single-width line
 //      - (DECDWL) double-width line
 //      - (MC) media copy
 //      - (DECPEX) printer extent mode
 //      - (DECPFF) print termination character
-//      - (DECALN) screen alignment display
 //      - (DECLL) keyboard indicator
 //
 //  VT52:
