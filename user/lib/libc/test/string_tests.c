@@ -22,6 +22,27 @@ static bool str_equ(const char * _Nonnull lhs, const char * _Nonnull rhs)
 }
 
 
+// Checks strlen() for all 4 alignments and lengths up to MAX_LEN. The string is
+// surrounded by 0 bytes in front and by non-0 bytes after the terminating NUL.
+// strlen() checks bytes in groups and treats 0x01 and bytes >= 0x80 specially.
+static void test_strlen(void)
+{
+    static const unsigned char fill[] = {0x01, 'a', 0x7f, 0x80, 0x81, 0xff};
+    const size_t MAX_LEN = 40;
+    static char buf[56];
+
+    for (size_t f = 0; f < sizeof(fill); f++) {
+        for (size_t offset = 4; offset < 8; offset++) {
+            for (size_t len = 0; len <= MAX_LEN; len++) {
+                memset(buf, 0, offset);
+                memset(&buf[offset], fill[f], sizeof(buf) - offset);
+                buf[offset + len] = '\0';
+                assert_size_eq(len, strlen(&buf[offset]));
+            }
+        }
+    }
+}
+
 void str_test(int argc, char *argv[])
 {
     char buf_8[8];
@@ -30,6 +51,7 @@ void str_test(int argc, char *argv[])
     assert_int_eq(0, strlen(""));
     assert_int_eq(3, strlen("foo"));
     assert_int_eq(6, strlen("foobar"));
+    test_strlen();
 
 
     // strcpy

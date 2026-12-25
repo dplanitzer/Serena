@@ -34,6 +34,7 @@ static FILE*        gStream;
 static char         gLine[81];
 static char*        gSrc;
 static char*        gDst;
+static size_t       gLength;
 
 
 // The other end of the stream. It costs next to no time
@@ -116,6 +117,21 @@ static void do_memcpy_misaligned(void)
     memcpy(gDst, gSrc + 1, COPY_SIZE);
 }
 
+static void do_strlen_5(void)
+{
+    gLength = strlen(&gLine[80 - 5]);
+}
+
+static void do_strlen_12(void)
+{
+    gLength = strlen(&gLine[80 - 12]);
+}
+
+static void do_strlen_80(void)
+{
+    gLength = strlen(&gLine[80 - 80]);
+}
+
 static void do_malloc(void)
 {
     free(malloc(32));
@@ -190,6 +206,10 @@ void speed_test(int argc, char *argv[])
     gStream = open_null_stream("r");
     measure("getc()", do_getc);
     fclose(gStream);
+
+    measure("strlen(), 5 characters", do_strlen_5);
+    measure("strlen(), 12 characters", do_strlen_12);
+    measure("strlen(), 80 characters", do_strlen_80);
 
     gSrc = calloc(COPY_SIZE + 4, 1);
     gDst = calloc(COPY_SIZE + 4, 1);
