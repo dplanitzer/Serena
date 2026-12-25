@@ -6,7 +6,7 @@
 #include "font.h"
 
 #define _O(x) ((x) << 3)
-extern const char glyphs_8x8_latin_boxes[384][8];
+extern const char glyphs_8x8_latin_boxes[388][8];
 
 
 // Glyph indexes of the Unicode blocks in glyphs_8x8_latin_boxes
@@ -313,8 +313,7 @@ const struct font font_vt100_uk = {
     }
 };
 
-//XXX
-// Align this better with <https://teratermproject.github.io/manual/5/en/about/emulations_dec_special.html>
+// DEC special graphics. See table 3-9 in the VT100 User Guide, EK-VT100-UG-002
 const struct font font_vt100_ldcs = {
     (const char*)glyphs_8x8_latin_boxes,
     8, 8,
@@ -414,38 +413,38 @@ const struct font font_vt100_ldcs = {
         _O(60),     // U+005C
         _O(61),     // U+005D
         _O(62),     // U+005E
-        _O(96),     // U+005F
-        _O(100),    // U+0060   XXX
-        _O(338),    // U+0061
-        _O(100),    // U+0062   XXX
-        _O(100),    // U+0063   XXX
-        _O(100),    // U+0064   XXX
-        _O(100),    // U+0065   XXX
-        _O(112),    // U+0066
-        _O(113),    // U+0067
-        _O(100),    // U+0068   XXX
-        _O(100),    // U+0069   XXX
-        _O(216),    // U+006A
-        _O(208),    // U+006B
-        _O(204),    // U+006C
-        _O(212),    // U+006D
-        _O(252),    // U+006E
-        _O(100),    // U+006F   XXX
-        _O(100),    // U+0070   XXX
-        _O(192),    // U+0071
-        _O(100),    // U+0072   XXX
-        _O(100),    // U+0073   XXX
-        _O(220),    // U+0074
-        _O(228),    // U+0075
-        _O(244),    // U+0076
-        _O(236),    // U+0077
-        _O(194),    // U+0078
-        _O(100),    // U+0079   XXX
-        _O(100),    // U+007A   XXX
-        _O(100),    // U+007B   XXX
-        _O(100),    // U+007C   XXX
-        _O(99),     // U+007D
-        _O(119),    // U+007E
+        _O(96),     // U+005F  blank
+        _O(377),    // U+0060  diamond
+        _O(338),    // U+0061  checkerboard
+        _O(378),    // U+0062  HT
+        _O(379),    // U+0063  FF
+        _O(380),    // U+0064  CR
+        _O(381),    // U+0065  LF
+        _O(112),    // U+0066  degrees
+        _O(113),    // U+0067  plus or minus
+        _O(382),    // U+0068  NL
+        _O(383),    // U+0069  VT
+        _O(216),    // U+006A  lower-right corner
+        _O(208),    // U+006B  upper-right corner
+        _O(204),    // U+006C  upper-left corner
+        _O(212),    // U+006D  lower-left corner
+        _O(252),    // U+006E  crossing lines
+        _O(359),    // U+006F  horizontal line - scan 1
+        _O(361),    // U+0070  horizontal line - scan 3
+        _O(192),    // U+0071  horizontal line - scan 5
+        _O(365),    // U+0072  horizontal line - scan 7
+        _O(366),    // U+0073  horizontal line - scan 9
+        _O(220),    // U+0074  left T
+        _O(228),    // U+0075  right T
+        _O(244),    // U+0076  bottom T
+        _O(236),    // U+0077  top T
+        _O(194),    // U+0078  vertical bar
+        _O(384),    // U+0079  less than or equal to
+        _O(385),    // U+007A  greater than or equal to
+        _O(386),    // U+007B  pi
+        _O(387),    // U+007C  not equal to
+        _O(99),     // U+007D  UK pound sign
+        _O(119),    // U+007E  centered dot
         _O(0),      // U+007F
     }
 };

@@ -329,6 +329,34 @@ void vt100_test(int argc, char *argv[])
 }
 
 
+// Requires TERM=vt100. Expected: every graphics character matches its description. The
+// box has no gaps and is divided into four parts.
+void vt100_gfx_test(int argc, char *argv[])
+{
+    static const char* const names[] = {
+        "diamond", "checkerboard", "HT", "FF", "CR", "LF", "degrees", "plus/minus",
+        "NL", "VT", "lower-right corner", "upper-right corner", "upper-left corner",
+        "lower-left corner", "crossing lines", "line, scan 1", "line, scan 3",
+        "line, scan 5", "line, scan 7", "line, scan 9", "left T", "right T",
+        "bottom T", "top T", "vertical bar", "less or equal", "greater or equal",
+        "pi", "not equal", "pound sign", "centered dot"
+    };
+
+    ft_cls();
+    for (int i = 0; i < 31; i++) {
+        ft_moveto((i / 16) * 26 + 1, i % 16 + 1);
+        printf("%c \033(0%c\033(B %s", '`' + i, '`' + i, names[i]);
+    }
+
+    ft_puts("\033(0");
+    ft_puts("\033[3;56Hlqqqwqqqk\033[4;56Hx   x   x\033[5;56Htqqqnqqqu");
+    ft_puts("\033[6;56Hx   x   x\033[7;56Hmqqqvqqqj\033[9;56Hooopppqqqrrrsss");
+    ft_puts("\033(B");
+    ft_moveto(1, 18);
+    wait_key();
+}
+
+
 // Requires TERM=vt100. The scroll region are the lines 3 - 10. The lines 'above' and
 // 'below' must never move or change. Expected on the pages:
 // 1 'line 24' - 'line 30' and an empty line between 'above' and 'below'
