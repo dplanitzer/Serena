@@ -66,16 +66,56 @@ static int _Shell_ExecuteString(ShellRef _Nonnull self, const char* _Nonnull str
 
     if (err == EINTERRUPTED) {
         // The terminal has discarded the output that it hadn't shown yet. This may
-        // have included changes to the cursor, colors, etc. The command may also
-        // have been in the middle of a line
+        // have included changes to the cursor, colors, etc.
         ft_cleanup();
-        putchar('\n');
+
+        // The command may also have been in the middle of a line.
+        // _Shell_BeginPromptLine() takes care of this if it is able to
+        if (!isInteractive || !ft_hascap(FT_CAP_AUTOWRAP)) {
+            putchar('\n');
+        }
     }
     else if (err != 0) {
         iprintf("Error: %s.\n", shell_strerror(err));
     }
 
     return err;
+}
+
+// Moves the cursor to the first column of an empty line. Stays in the current line
+// if the last command has finished its output with a newline. Otherwise marks the
+// end of the output with an inverse '%' and moves on to the next line.
+//
+// This works without asking the terminal for the cursor position, which would be
+// slow. We print exactly as many characters as fit in a line:
+// - cursor is in the first column: the characters fill the current line. The
+//   terminal doesn't wrap before the next character is printed and thus the CR takes
+//   us back to the start of the same line. The prompt then replaces the '%'
+// - cursor is in any other column: the characters wrap around to the next line and
+//   the CR takes us to the start of that line
+//
+// Does nothing if the terminal isn't able to wrap lines. The spaces would erase the
+// end of the output in this case.
+static void _Shell_BeginPromptLine(void)
+{
+    int w, h;
+
+    if (!ft_hascap(FT_CAP_AUTOWRAP)) {
+        return;
+    }
+
+    ft_screensize(&w, &h);
+
+    // The command may have left the terminal in a different state
+    ft_insertmode(FT_OFF);
+    ft_autowrap(FT_ON);
+    ft_resetstyle();
+
+    ft_style(FT_INVERSE, NULL, NULL);
+    ft_putc('%');
+    ft_resetstyle();
+    ft_hline(' ', w - 1);
+    ft_putc('\r');
 }
 
 int Shell_Run(ShellRef _Nonnull self)
@@ -88,6 +128,7 @@ int Shell_Run(ShellRef _Nonnull self)
     Script* script = Script_Create();
 
     while (true) {
+        _Shell_BeginPromptLine();
         const char* line = rl_readline(self->lineReader);
 
         putchar('\n');

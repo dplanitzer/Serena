@@ -30,6 +30,10 @@ The line editor supports a number of editing functions which are described in th
 
 Not all key combinations are supported on all platforms. Eg the Home and End keys are not available on standard Amiga keyboards.
 
+## Unfinished Lines
+
+The prompt always appears at the start of a line. If a command doesn't end its output with a newline, then the shell marks the end of the output with an inverse `%` character and shows the prompt in the next line. The `%` is not part of the output of the command. Note that this requires a terminal that is able to wrap lines. VT05 and VT52 terminals are not able to do this.
+
 ## Stopping a Command
 
 Press Ctrl-c while a command is running to terminate it. This also stops the rest of the line that you have entered, including any loop or script that has started the command. Built-in commands which don't take long, like `list`, complete first.
