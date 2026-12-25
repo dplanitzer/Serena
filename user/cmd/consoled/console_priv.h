@@ -55,7 +55,6 @@ typedef struct color {
 
 // Unimplemented functionality:
 //  VT100:
-//      - bell
 //      - answerback message
 //      - (DECSCLM) animated vs non-animated scroll
 //      - (DECSTBM) scroll region
@@ -180,6 +179,8 @@ struct con {
     int                         x;
     int                         y;
     saved_cursor_t              saved_cursor;
+    nanotime_t                  bell_off_time;  // When the current flash of the visual bell ends
+    nanotime_t                  bell_next_time; // Bells before this time are ignored
     struct {
         unsigned int    is_auto_wrap:1;         // true if the cursor should move to the next line if printing a character would move it past the right margin
         unsigned int    is_wrap_pending:1;      // true if a character was printed in the last column. The cursor stays there and moves to the next line when the next character is printed
@@ -189,6 +190,8 @@ struct con {
         unsigned int    is_cursor_blinker_on:1; // true if the text cursor should blink. Visibility is a separate state
         unsigned int    is_cursor_visible:1;    // global text cursor visibility switch
         unsigned int    is_cursor_on:1;         // true if text cursor blinking mode is/was enabled and the cursor is currently turned on
+
+        unsigned int    is_bell_on:1;           // true while the visual bell flashes the screen
     }                           flags;
 };
 
@@ -208,6 +211,9 @@ extern void con_set_bg_color(struct con* _Nonnull cp, color_t color);
     con_set_bg_color(__cp, color_make_index(0)); /* Black */
 
 extern void con_update_cursor(struct con* _Nonnull cp);
+
+// Rings the bell. This is a visual bell: it flashes the background of the screen.
+extern void con_bell(struct con* _Nonnull cp);
 
 extern void con_draw_char(struct con* _Nonnull cp, uint32_t ch, int x, int y);
 extern void con_copy_rect(struct con* _Nonnull cp, rect_t src, point_t dst);
@@ -238,7 +244,6 @@ extern int con_set_emu(struct con* _Nonnull cp, const char* _Nonnull name);
 extern void con_post_report(struct con* _Nonnull cp, const char* msg);
 
 extern void con_print_char(struct con* _Nonnull cp, uint32_t ch);
-extern void con_bell(struct con* _Nonnull cp);
 extern void con_tab(struct con* _Nonnull cp);
 extern void con_tab_fixed(struct con* _Nonnull cp);
 extern void con_linefeed(struct con* _Nonnull cp);

@@ -293,6 +293,29 @@ void vt52_gfx_test(int argc, char *argv[])
 }
 
 
+// Expected (consoled): the background flashes grey
+// - once
+// - then twice per second at most, for about 5 seconds, while numbers scroll by. The
+//   text color doesn't change
+// - the background is black again at the end
+void bell_test(int argc, char *argv[])
+{
+    nanotime_t delay;
+
+    ft_puts("One bell\n\007");
+    wait_key();
+
+    nanotime_from_ms(&delay, 20);
+    ft_putc('\n');
+    for (int i = 0; i < 250; i++) {
+        printf("%d\007\n", i);
+        ft_flush();
+        clock_sleep(CLOCK_MONOTONIC, 0, &delay);
+    }
+    wait_key();
+}
+
+
 void getchar_nb_test(int argc, char *argv[])
 {
     nanotime_t delay;

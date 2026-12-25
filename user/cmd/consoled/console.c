@@ -484,12 +484,6 @@ void con_print_char(struct con* _Nonnull cp, uint32_t ch)
     }
 }
 
-void con_bell(struct con* _Nonnull cp)
-{
-    // XXX implement me
-    // XXX flash screen?
-}
-
 void con_tab(struct con* _Nonnull cp)
 {
     // We are already in the last column. Keep the pending wrap. Otherwise the next

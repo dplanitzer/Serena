@@ -8,6 +8,7 @@
 #include <string.h>
 #include <ext/math.h>
 #include <gd/display.h>
+#include <serena/clock.h>
 
 // The display is interlaced if it has more lines than this
 #define MAX_PAL_HEIGHT      283
@@ -24,6 +25,16 @@ static const gd_rgb32_t g_ansi_colors[ANSI_COLOR_COUNT] = {
     0xff00ffff,     // Cyan
     0xffffffff,     // White
 };
+
+
+// Visual bell: how long the flash lasts and how long new bells are ignored after it
+// has ended. This limits the bell to two flashes per second. Don't make it faster and
+// don't use a bright color: quickly flashing screens are dangerous for people with
+// photosensitive epilepsy.
+#define BELL_FLASH_MS   100
+#define BELL_PAUSE_MS   400
+
+static const gd_rgb32_t g_bell_color = 0xff606060;
 
 
 // Initializes the video subsystem. The caller releases the resources acquired so
@@ -149,6 +160,57 @@ void con_set_bg_color(struct con* _Nonnull cp, color_t color)
 bool con_is_cursor_blinking(struct con* _Nonnull cp)
 {
     return (cp->flags.is_cursor_visible && cp->flags.is_cursor_blinker_on) ? true : false;
+}
+
+// Changes the color of the CLUT entry that is used for the default background. This
+// is fast and doesn't touch the framebuffer. So output can go on during the flash.
+void con_bell(struct con* _Nonnull cp)
+{
+    nanotime_t now, duration;
+
+    if (cp->flags.is_bell_on) {
+        return;
+    }
+
+    clock_time(CLOCK_MONOTONIC, &now);
+    if (nanotime_lt(&now, &cp->bell_next_time)) {
+        return;
+    }
+
+    if (gdClut(cp->dev, 0, 1, &g_bell_color) == 0) {
+        nanotime_from_ms(&duration, BELL_FLASH_MS);
+        nanotime_add(&cp->bell_off_time, &now, &duration);
+        cp->flags.is_bell_on = true;
+    }
+}
+
+bool con_get_bell_deadline(struct con* _Nonnull cp, nanotime_t* _Nonnull deadline)
+{
+    if (cp->flags.is_bell_on) {
+        *deadline = cp->bell_off_time;
+        return true;
+    }
+    else {
+        return false;
+    }
+}
+
+void con_update_bell(struct con* _Nonnull cp)
+{
+    nanotime_t now, duration;
+
+    if (!cp->flags.is_bell_on) {
+        return;
+    }
+
+    clock_time(CLOCK_MONOTONIC, &now);
+    if (nanotime_ge(&now, &cp->bell_off_time)) {
+        (void)gdClut(cp->dev, 0, 1, &g_ansi_colors[0]);
+
+        nanotime_from_ms(&duration, BELL_PAUSE_MS);
+        nanotime_add(&cp->bell_next_time, &now, &duration);
+        cp->flags.is_bell_on = false;
+    }
 }
 
 void con_blink_cursor(struct con* _Nonnull cp)

@@ -11,6 +11,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <uchar.h>
+#include <ext/nanotime.h>
 #include <serena/tty.h>
 
 
@@ -53,5 +54,12 @@ extern size_t con_map_key(struct con* _Nonnull cp, char32_t ch, uint32_t flags, 
 // on, so the blink interval starts over with every write.
 extern bool con_is_cursor_blinking(struct con* _Nonnull cp);
 extern void con_blink_cursor(struct con* _Nonnull cp);
+
+// Returns true and the time at which the current flash of the visual bell ends, if the
+// bell is ringing. con_update_bell() should be called at this time.
+extern bool con_get_bell_deadline(struct con* _Nonnull cp, nanotime_t* _Nonnull deadline);
+
+// Ends the flash of the visual bell if it is time to do so.
+extern void con_update_bell(struct con* _Nonnull cp);
 
 #endif /* console_h */

@@ -96,29 +96,43 @@ static void input_loop(void* _Nullable arg)
 // Draws the output of the applications.
 static void output_loop(void)
 {
-    nanotime_t interval, now, deadline;
+    nanotime_t interval, now, blink_deadline, deadline;
+    bool is_bell_next;
 
     nanotime_from_ms(&interval, CURSOR_BLINK_MS);
+    blink_deadline = NANOTIME_ZERO;
 
     for (;;) {
-        if (con_is_cursor_blinking(g_con)) {
-            clock_time(CLOCK_MONOTONIC, &now);
-            nanotime_add(&deadline, &now, &interval);
+        // The blink interval starts over with every write
+        if (!con_is_cursor_blinking(g_con)) {
+            blink_deadline = NANOTIME_INF;
         }
-        else {
-            deadline = NANOTIME_INF;
+        else if (!nanotime_isset(&blink_deadline) || nanotime_eq(&blink_deadline, &NANOTIME_INF)) {
+            clock_time(CLOCK_MONOTONIC, &now);
+            nanotime_add(&blink_deadline, &now, &interval);
+        }
+
+        // Turn the bell off or turn the cursor on/off, whatever comes first
+        is_bell_next = con_get_bell_deadline(g_con, &deadline) && nanotime_lt(&deadline, &blink_deadline);
+        if (!is_bell_next) {
+            deadline = blink_deadline;
         }
 
         const ssize_t nread = tty_read_output(TERM_FD, &deadline, g_output_buffer, sizeof(g_output_buffer));
         if (nread >= 0) {
             con_write(g_con, g_output_buffer, nread);
+            blink_deadline = NANOTIME_ZERO;
         }
-        else if (errno == ETIMEDOUT) {
-            con_blink_cursor(g_con);
-        }
-        else {
+        else if (errno != ETIMEDOUT) {
             break;
         }
+        else if (!is_bell_next) {
+            con_blink_cursor(g_con);
+            blink_deadline = NANOTIME_ZERO;
+        }
+
+        // The read doesn't time out while there is output. So always check the bell
+        con_update_bell(g_con);
     }
 }
 
