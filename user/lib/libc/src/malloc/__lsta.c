@@ -183,6 +183,14 @@ static inline void mem_region_relink(block_header_t* _Nonnull bhdr, block_header
     }
 }
 
+// Returns true if a block belongs to the same free list after it has grown from
+// 'old_size' to 'new_size'. May return false although the list is the same.
+static inline bool is_same_free_list(word_t old_size, word_t new_size)
+{
+    // A list covers a power of two: the most significant bit must not change
+    return old_size >= SMALL_BLOCK_LIMIT && (new_size ^ old_size) < old_size;
+}
+
 // Initializes a new mem region structure in the given memory region. Assumes
 // that the memory region structure is placed at the very bottom of the region
 // and that all memory following the memory region header up to the top of the
@@ -243,61 +251,28 @@ static void mem_region_error(mem_region_t* _Nonnull self, int err, const char* _
 
 // Returns true if the given memory address is managed by this memory region
 // and false otherwise.
-static bool mem_region_manages(const mem_region_t* _Nonnull mr, char* _Nullable addr)
+static inline bool mem_region_manages(const mem_region_t* _Nonnull mr, char* _Nullable addr)
 {
     return (addr >= mr->lower && addr < mr->upper) ? true : false;
 }
 
 // Returns the trailer of the block with the header 'bhdr'. Returns NULL if the
 // header or trailer is corrupted or the block extends past the end of the region.
-static block_trailer_t* _Nullable mem_region_trailer(const mem_region_t* _Nonnull mr, block_header_t* _Nonnull bhdr)
+static inline block_trailer_t* _Nullable mem_region_trailer(const mem_region_t* _Nonnull mr, block_header_t* _Nonnull bhdr)
 {
-    if (!__validate_block_header(bhdr) || bhdr->size == 0) {
-        return NULL;
-    }
+    const word_t size = bhdr->size;
+    const word_t gross_size = __abs(size);
 
-    const word_t gross_size = __abs(bhdr->size);
-    if (gross_size < MIN_GROSS_BLOCK_SIZE || gross_size > (mr->upper - (char*)bhdr)) {
+    if (!__validate_block_header(bhdr) || gross_size < MIN_GROSS_BLOCK_SIZE || gross_size > (mr->upper - (char*)bhdr)) {
         return NULL;
     }
 
     block_trailer_t* btrl = (block_trailer_t*)((char*)bhdr + gross_size - sizeof(block_trailer_t));
-    if (!__validate_block_trailer(btrl) || btrl->size != bhdr->size) {
+    if (!__validate_block_trailer(btrl) || btrl->size != size) {
         return NULL;
     }
 
     return btrl;
-}
-
-// Returns the header of the block in front of the block with the header 'bhdr'.
-// '*pOutPredHdr' is set to NULL if 'bhdr' is the first block in the region.
-// Returns false if the predecessor block is corrupted.
-static bool mem_region_pred(const mem_region_t* _Nonnull mr, block_header_t* _Nonnull bhdr, block_header_t* _Nullable * _Nonnull pOutPredHdr)
-{
-    *pOutPredHdr = NULL;
-
-    if ((char*)bhdr <= mr->lower) {
-        // First block in the region. The memory in front of it is the mem_region_t
-        return true;
-    }
-
-    block_trailer_t* pred_trl = (block_trailer_t*)((char*)bhdr - sizeof(block_trailer_t));
-    if (!__validate_block_trailer(pred_trl) || pred_trl->size == 0) {
-        return false;
-    }
-
-    const word_t gross_pred_size = __abs(pred_trl->size);
-    if (gross_pred_size > ((char*)bhdr - mr->lower)) {
-        return false;
-    }
-
-    block_header_t* pred_hdr = (block_header_t*)((char*)bhdr - gross_pred_size);
-    if (mem_region_trailer(mr, pred_hdr) != pred_trl) {
-        return false;
-    }
-
-    *pOutPredHdr = pred_hdr;
-    return true;
 }
 
 // Returns the header of the block following the block with the trailer 'btrl'.
@@ -523,69 +498,104 @@ corruption:
 // \param ptr pointer to the block of the memory to free
 static bool mem_region_free(mem_region_t* _Nonnull mr, void* _Nonnull ptr)
 {
-    char* p = ptr;
+    block_header_t* bhdr = (block_header_t*)((char*)ptr - sizeof(block_header_t));
 
-    // Calculate the 'ptr' block header, trailer & gross block size
-    block_header_t* bhdr = (block_header_t*)(p - sizeof(block_header_t));
-    if (!__validate_block_header(bhdr)) {
-        goto corruption;
-    }
-
-    if (bhdr->size >= 0) {
-        mem_region_error(mr, MERR_DOUBLE_FREE, "free", p);
+    if (__validate_block_header(bhdr) && bhdr->size >= 0) {
+        mem_region_error(mr, MERR_DOUBLE_FREE, "free", ptr);
         return false;
     }
-    
+
     block_trailer_t* btrl = mem_region_trailer(mr, bhdr);
     if (btrl == NULL) {
         goto corruption;
     }
 
 
-    // Get the block in front of 'ptr' and the block following 'ptr'. They may be
-    // freed or allocated. The first block in the region has no predecessor and
-    // the last block in the region has no successor.
-    block_header_t* pred_hdr;
-    block_header_t* succ_hdr;
-    if (!mem_region_pred(mr, bhdr, &pred_hdr) || !mem_region_succ(mr, btrl, &succ_hdr)) {
-        goto corruption;
+    // Check the block following 'ptr'. The last block in the region has no
+    // successor. Only a free successor is of interest later on.
+    block_header_t* succ_hdr = (block_header_t*)((char*)btrl + sizeof(block_trailer_t));
+    block_trailer_t* succ_trl = NULL;
+    if ((char*)succ_hdr < mr->upper) {
+        succ_trl = mem_region_trailer(mr, succ_hdr);
+        if (succ_trl == NULL) {
+            goto corruption;
+        }
+        if (succ_hdr->size < 0) {
+            succ_trl = NULL;
+        }
+        else if (!mem_region_check_links(succ_hdr)) {
+            goto corruption;
+        }
     }
 
-    // Only a neighbor that is free is of interest from here on
-    if (succ_hdr && succ_hdr->size < 0) {
-        succ_hdr = NULL;
-    }
-    if (pred_hdr && pred_hdr->size < 0) {
-        pred_hdr = NULL;
-    }
-    if ((succ_hdr && !mem_region_check_links(succ_hdr)) || (pred_hdr && !mem_region_check_links(pred_hdr))) {
-        goto corruption;
+
+    // Check the block in front of 'ptr'. The first block in the region has no
+    // predecessor. Only a free predecessor is of interest later on.
+    block_header_t* pred_hdr = NULL;
+    block_trailer_t* pred_trl = (block_trailer_t*)((char*)bhdr - sizeof(block_trailer_t));
+    if ((char*)bhdr > mr->lower) {
+        const word_t pred_size = pred_trl->size;
+        const word_t gross_pred_size = __abs(pred_size);
+
+        if (!__validate_block_trailer(pred_trl) || gross_pred_size < MIN_GROSS_BLOCK_SIZE || gross_pred_size > ((char*)bhdr - mr->lower)) {
+            goto corruption;
+        }
+
+        pred_hdr = (block_header_t*)((char*)bhdr - gross_pred_size);
+        if (!__validate_block_header(pred_hdr) || pred_hdr->size != pred_size) {
+            goto corruption;
+        }
+        if (pred_size < 0) {
+            pred_hdr = NULL;
+        }
+        else if (!mem_region_check_links(pred_hdr)) {
+            goto corruption;
+        }
     }
 
 
     // Merge the block with its free neighbors. The patterns of the headers and
     // trailers that end up inside of the merged block are cleared so that a stale
-    // pointer to one of the old blocks is detected.
+    // pointer to one of the old blocks is detected. A neighbor stays in its free
+    // list or it is replaced there with the merged block whenever possible.
     word_t gross_size = -bhdr->size;
+    bool isLinked = false;
 
-    if (succ_hdr) {
-        mem_region_unlink(mr, succ_hdr);
-        gross_size += succ_hdr->size;
+    if (succ_trl) {
+        const word_t gross_succ_size = succ_hdr->size;
+
+        gross_size += gross_succ_size;
+        if (pred_hdr == NULL && is_same_free_list(gross_succ_size, gross_size)) {
+            mem_region_relink(succ_hdr, bhdr);
+            isLinked = true;
+        }
+        else {
+            mem_region_unlink(mr, succ_hdr);
+        }
         btrl->pat = 0;
         succ_hdr->pat = 0;
-        btrl = (block_trailer_t*)((char*)succ_hdr + succ_hdr->size - sizeof(block_trailer_t));
+        btrl = succ_trl;
     }
     if (pred_hdr) {
-        mem_region_unlink(mr, pred_hdr);
-        gross_size += pred_hdr->size;
-        ((block_trailer_t*)((char*)bhdr - sizeof(block_trailer_t)))->pat = 0;
+        const word_t gross_pred_size = pred_hdr->size;
+
+        gross_size += gross_pred_size;
+        if (is_same_free_list(gross_pred_size, gross_size)) {
+            isLinked = true;
+        }
+        else {
+            mem_region_unlink(mr, pred_hdr);
+        }
+        pred_trl->pat = 0;
         bhdr->pat = 0;
         bhdr = pred_hdr;
     }
 
     bhdr->size = gross_size;
     btrl->size = gross_size;
-    mem_region_link(mr, bhdr);
+    if (!isLinked) {
+        mem_region_link(mr, bhdr);
+    }
 
     return true;
 
@@ -625,7 +635,7 @@ lsta_t _Nullable __lsta_create(const mem_desc_t* _Nonnull md, lsta_grow_func_t _
 
 // Returns the MemRegion managing the given address. NULL is returned if this
 // allocator does not manage the given address.
-static mem_region_t* _Nullable __lsta_getmemregion(lsta_t _Nonnull self, void* _Nullable addr)
+static inline mem_region_t* _Nullable __lsta_getmemregion(lsta_t _Nonnull self, void* _Nullable addr)
 {
     mem_region_t* mr = self->first_region;
 
