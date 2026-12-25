@@ -187,6 +187,16 @@ _Noreturn void _vcpu_unexpected_relinquish(void)
     abort();
 }
 
+// Assigns one of the two priorities that are reserved for the scheduler to a newly
+// initialized virtual processor. vcpu_set_policy() rejects these priorities.
+static void set_reserved_priority(vcpu_t _Nonnull self, int pri)
+{
+    self->base_priority = (int8_t)pri;
+    vcpu_on_sched_param_changed_np(self);
+    vcpu_reset_quantum_np(self);
+    assert(self->cur_priority == pri);
+}
+
 // Initializes a boot virtual processor. This is the virtual processor which
 // is used to grandfather in the initial thread of execution at boot time. It is
 // the first VP that is created for a physical processor. It then takes over
@@ -201,12 +211,12 @@ static vcpu_t _Nonnull boot_vcpu_create(BootAllocator* _Nonnull bap, vcpu_func_t
 
 
     // Create the VP
-    vcpu_policy_t policy;
-    policy.version = sizeof(vcpu_policy_t);
-    policy.qos.grade = VCPU_QOS_REALTIME;
-    policy.qos.priority = VCPU_PRI_HIGHEST;
     vcpu_init(self);
-    vcpu_set_policy(self, &policy);
+
+    // Nothing else should run while we bring up the system, except if we wait for it.
+    // The boot VP drops to background priority once it takes over the reaper duties
+    // (see vcpu_pool_reaper_main()).
+    set_reserved_priority(self, SCHED_PRI_HIGHEST);
 
     self->kernel_stack.size = min_vcpu_kernel_stack_size();
     self->kernel_stack.base = BootAllocator_Allocate(bap, self->kernel_stack.size);
@@ -236,14 +246,10 @@ static vcpu_t _Nonnull idle_vcpu_create(BootAllocator* _Nonnull bap)
     // Create the VP
     vcpu_init(self);
 
-    // The idle priority is reserved for this VP and vcpu_set_policy() rejects it. So
-    // set it directly. No other VP can ever drop to this priority (see
-    // vcpu_on_sched_param_changed_np()). This guarantees that the idle VP never takes
-    // CPU time away from a VP that has work to do.
-    self->base_priority = SCHED_PRI_LOWEST;
-    vcpu_on_sched_param_changed_np(self);
-    vcpu_reset_quantum_np(self);
-    assert(self->cur_priority == SCHED_PRI_LOWEST);
+    // No other VP can ever drop to this priority (see vcpu_on_sched_param_changed_np()).
+    // This guarantees that the idle VP never takes CPU time away from a VP that has
+    // work to do.
+    set_reserved_priority(self, SCHED_PRI_LOWEST);
 
     self->kernel_stack.size = min_vcpu_kernel_stack_size();
     self->kernel_stack.base = BootAllocator_Allocate(bap, self->kernel_stack.size);
