@@ -199,27 +199,42 @@ void memmove_test(int argc, char *argv[])
 }
 
 
-// Checks memset() for every combination of destination alignment and byte
-// count. The bytes in front of and behind the destination must stay 0.
+// Checks memset() for every combination of fill value, destination alignment and
+// byte count. The byte counts cover several rounds of the unrolled loop. The bytes
+// in front of and behind the destination must not change. Only the lowest byte of
+// the fill value counts.
 void memset_test(int argc, char *argv[])
 {
-    const size_t MEMBLK_SIZE = 256;
+    static const int fill[] = {0xaa, 0, -1, 0x1234, 0x100};
+    const size_t nfill = sizeof(fill) / sizeof(fill[0]);
+    const size_t MEMBLK_SIZE = 144;
     const size_t GUARD_SIZE = 16;
-    const size_t MAX_COUNT = 40;
-    char* p = calloc(MEMBLK_SIZE, 1);
+    const size_t MAX_COUNT = 100;
+    const char GUARD = 0x55;
+    char* p = malloc(MEMBLK_SIZE);
 
-    for (size_t align = 0; align < 4; align++) {
-        for (size_t count = 0; count <= MAX_COUNT; count++) {
-            char* dst = p + GUARD_SIZE + align;
-            void* r = memset(dst, 0xaa, count);
+    assert_not_null(p);
+    for (size_t i = 0; i < MEMBLK_SIZE; i++) {
+        p[i] = GUARD;
+    }
 
-            if (r != dst
-                || !has_value(p, 0, GUARD_SIZE + align)
-                || !has_value(dst, 0xaa, count)
-                || !has_value(dst + count, 0, GUARD_SIZE)) {
-                Assert(__func__, __LINE__, "align: %d, count: %d", (int)align, (int)count);
+    for (size_t f = 0; f < nfill; f++) {
+        for (size_t align = 0; align < 4; align++) {
+            for (size_t count = 0; count <= MAX_COUNT; count++) {
+                char* dst = p + GUARD_SIZE + align;
+                void* r = memset(dst, fill[f], count);
+
+                if (r != dst
+                    || !has_value(p, GUARD, GUARD_SIZE + align)
+                    || !has_value(dst, (char)fill[f], count)
+                    || !has_value(dst + count, GUARD, GUARD_SIZE)) {
+                    Assert(__func__, __LINE__, "fill: %d, align: %d, count: %d", fill[f], (int)align, (int)count);
+                }
+
+                for (size_t i = 0; i < count; i++) {
+                    dst[i] = GUARD;
+                }
             }
-            memset(p, 0, MEMBLK_SIZE);
         }
     }
 

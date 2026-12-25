@@ -3,6 +3,7 @@
 // Copyright (c) 2021 Dietmar Planitzer
 //
 
+#if !defined(__M68K__)
 #include "__string.h"
 
 
@@ -69,3 +70,4 @@ void* _Nonnull memset(void* _Nonnull dst, int c, size_t n)
 
     return dst;
 }
+#endif
