@@ -25,6 +25,9 @@
 
 #define COPY_SIZE           4096
 
+// Number of blocks that are allocated while malloc() is measured a second time
+#define NUM_LIVE_BLOCKS     200
+
 static mtx_t        gLock;
 static atomic_int   gAtomic;
 static FILE*        gStream;
@@ -199,6 +202,16 @@ void speed_test(int argc, char *argv[])
     free(gDst);
 
     measure("malloc() and free()", do_malloc);
+
+    static void* blocks[NUM_LIVE_BLOCKS];
+    for (int i = 0; i < NUM_LIVE_BLOCKS; i++) {
+        blocks[i] = malloc(32);
+        assert_not_null(blocks[i]);
+    }
+    measure("same, 200 live blocks", do_malloc);
+    for (int i = 0; i < NUM_LIVE_BLOCKS; i++) {
+        free(blocks[i]);
+    }
 
     mtx_destroy(&gLock);
 }

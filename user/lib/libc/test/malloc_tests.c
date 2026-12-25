@@ -160,3 +160,70 @@ void malloc_test(int argc, char *argv[])
     free(q);
     free(p);
 }
+
+
+#define NUM_BLOCKS  100
+#define NUM_ROUNDS  10000
+
+// Most blocks are small and a few are big, like in a real program
+static size_t random_size(unsigned int* seed)
+{
+    const int r = rand_r(seed);
+
+    switch (r & 15) {
+        case 0:     return (r >> 4) % 4000;
+        case 1:
+        case 2:     return (r >> 4) % 500;
+        default:    return (r >> 4) % 70;
+    }
+}
+
+// Allocates, resizes and frees blocks in random order. Every block is filled with
+// a value that depends on its index. Blocks that overlap each other or the data
+// structures of the allocator are detected because of this.
+void malloc_random_test(int argc, char *argv[])
+{
+    static char* ptr[NUM_BLOCKS];
+    static size_t size[NUM_BLOCKS];
+    unsigned int seed = 1234;
+
+    for (int i = 0; i < NUM_ROUNDS; i++) {
+        const int k = rand_r(&seed) % NUM_BLOCKS;
+        const size_t newSize = random_size(&seed);
+
+        if (!check(ptr[k], size[k], (char)k)) {
+            Assert(__func__, __LINE__, "round: %d, block: %d", i, k);
+        }
+
+        if (ptr[k] == NULL) {
+            ptr[k] = malloc(newSize);
+            assert_not_null(ptr[k]);
+            size[k] = newSize;
+        }
+        else if ((rand_r(&seed) & 3) == 0) {
+            const size_t oldSize = size[k];
+
+            ptr[k] = realloc(ptr[k], newSize);
+            assert_not_null(ptr[k]);
+            size[k] = newSize;
+            if (!check(ptr[k], (oldSize < newSize) ? oldSize : newSize, (char)k)) {
+                Assert(__func__, __LINE__, "realloc, round: %d, block: %d", i, k);
+            }
+        }
+        else {
+            free(ptr[k]);
+            ptr[k] = NULL;
+            size[k] = 0;
+        }
+
+        assert_int_eq(0, (uintptr_t)ptr[k] & 3);
+        fill(ptr[k], size[k], (char)k);
+    }
+
+    for (int k = 0; k < NUM_BLOCKS; k++) {
+        if (!check(ptr[k], size[k], (char)k)) {
+            Assert(__func__, __LINE__, "end, block: %d", k);
+        }
+        free(ptr[k]);
+    }
+}

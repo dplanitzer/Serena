@@ -64,6 +64,7 @@ extern void kern_test(int argc, char *argv[]);
 
 // malloc
 extern void malloc_test(int argc, char *argv[]);
+extern void malloc_random_test(int argc, char *argv[]);
 
 // mb
 extern void mb_test(int argc, char *argv[]);
@@ -221,6 +222,7 @@ static const test_t gTests[] = {
     {"kern", kern_test, false},
 
     {"malloc", malloc_test, false},
+    {"malloc_random", malloc_random_test, false},
 
     {"mb", mb_test, false},
 

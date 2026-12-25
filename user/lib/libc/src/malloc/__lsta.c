@@ -7,6 +7,7 @@
 #include <limits.h>
 #include <stdint.h>
 #include <string.h>
+#include <ext/bit.h>
 #include <ext/math.h>
 
 
@@ -30,7 +31,8 @@ typedef int64_t word_t;
 #error "unknown data model"
 #endif
 
-#define MIN_GROSS_BLOCK_SIZE    (sizeof(block_header_t) + sizeof(word_t) + sizeof(block_trailer_t))
+// A block must be big enough to hold a free_block_t and a trailer once it's freed
+#define MIN_GROSS_BLOCK_SIZE    ((word_t)(sizeof(free_block_t) + sizeof(block_trailer_t)))
 #define MAX_NET_BLOCK_SIZE      (WORD_MAX - sizeof(block_header_t) - sizeof(block_trailer_t))
 
 
@@ -51,6 +53,29 @@ typedef struct block_trailer {
     word_t  size;       // < 0 -> allocated block; > 0 -> free block; == 0 -> invalid; gross block size in bytes := |size|
 } block_trailer_t;
 
+// A free block. The links are stored in the part of the block that belongs to the
+// user while the block is allocated.
+typedef struct free_block {
+    block_header_t                  hdr;
+    struct free_block* _Nullable    next;
+    struct free_block** _Nonnull    pprev;  // The pointer that points to this block: 'next' of the previous block or the list head
+} free_block_t;
+
+
+// Every memory region keeps its free blocks in a number of lists. All blocks in a
+// list are of a similar gross size. There is one list per size for the sizes
+// below SMALL_BLOCK_LIMIT. Above that, every list covers a power of two:
+// [64, 128), [128, 256), ... The last list holds all blocks that are even bigger.
+#define FREE_LIST_COUNT         32
+#define SMALL_BLOCK_LIMIT_LOG2  6
+#define SMALL_BLOCK_LIMIT       ((word_t)1 << SMALL_BLOCK_LIMIT_LOG2)
+#define SMALL_FREE_LIST_COUNT   ((int)((SMALL_BLOCK_LIMIT - MIN_GROSS_BLOCK_SIZE) / WORD_SIZE))
+
+// The bit in 'free_mask' for the list with index 'i'. The lowest index is the most
+// significant bit. So the number of leading zeros is the index of the first list
+// that isn't empty.
+#define FREE_LIST_BIT(__i)      (0x80000000ul >> (__i))
+
 
 // A memory region manages a contiguous range of memory.
 typedef struct mem_region {
@@ -58,6 +83,8 @@ typedef struct mem_region {
     char* _Nonnull                  lower;  // Lowest address from which to allocate (word aligned)
     char* _Nonnull                  upper;  // Address just beyond the last allocatable address (word aligned)
     lsta_error_func_t _Nonnull      error_func;
+    uint32_t                        free_mask;                      // Bit is set if the corresponding free list isn't empty
+    free_block_t* _Nullable         free_list[FREE_LIST_COUNT];
 } mem_region_t;
 
 
@@ -79,6 +106,82 @@ struct lsta {
 
 unsigned int    __g_lsta_debug;
 
+
+// Returns the index of the free list for blocks of the given gross size.
+static inline int free_list_index(word_t gross_size)
+{
+    if (gross_size < SMALL_BLOCK_LIMIT) {
+        return (int)((gross_size - MIN_GROSS_BLOCK_SIZE) / WORD_SIZE);
+    }
+
+#if WORD_SIZE == 4
+    const int log2_size = 31 - (int)leading_zeros_ul(gross_size);
+#else
+    const int log2_size = 63 - (int)leading_zeros_ull(gross_size);
+#endif
+    const int idx = SMALL_FREE_LIST_COUNT + log2_size - SMALL_BLOCK_LIMIT_LOG2;
+
+    return __min(idx, FREE_LIST_COUNT - 1);
+}
+
+// Adds a free block to the free list that matches its size. The block size must
+// already be set.
+static inline void mem_region_link(mem_region_t* _Nonnull mr, block_header_t* _Nonnull bhdr)
+{
+    const int idx = free_list_index(bhdr->size);
+    free_block_t* fb = (free_block_t*)bhdr;
+    free_block_t* next = mr->free_list[idx];
+
+    fb->next = next;
+    fb->pprev = &mr->free_list[idx];
+    if (next) {
+        next->pprev = &fb->next;
+    }
+    mr->free_list[idx] = fb;
+    mr->free_mask |= FREE_LIST_BIT(idx);
+}
+
+// Returns false if the links of the free block or of one of its neighbors in the
+// free list were overwritten. This is usually the result of a write to memory
+// that was already freed.
+static inline bool mem_region_check_links(const block_header_t* _Nonnull bhdr)
+{
+    const free_block_t* fb = (const free_block_t*)bhdr;
+
+    return *fb->pprev == fb && (fb->next == NULL || fb->next->pprev == &fb->next);
+}
+
+// Removes a free block from its free list.
+static inline void mem_region_unlink(mem_region_t* _Nonnull mr, block_header_t* _Nonnull bhdr)
+{
+    free_block_t* fb = (free_block_t*)bhdr;
+
+    *fb->pprev = fb->next;
+    if (fb->next) {
+        fb->next->pprev = fb->pprev;
+    }
+    else if (fb->pprev < &mr->free_list[FREE_LIST_COUNT]) {
+        // This was the only block in the list. Note that the list heads are at a
+        // lower address than all blocks of the region
+        mr->free_mask &= ~FREE_LIST_BIT(fb->pprev - mr->free_list);
+    }
+}
+
+// Replaces the free block 'bhdr' with the free block 'new_bhdr'. Both blocks must
+// belong to the same free list.
+static inline void mem_region_relink(block_header_t* _Nonnull bhdr, block_header_t* _Nonnull new_bhdr)
+{
+    free_block_t* next = ((free_block_t*)bhdr)->next;
+    free_block_t** pprev = ((free_block_t*)bhdr)->pprev;
+    free_block_t* new_fb = (free_block_t*)new_bhdr;
+
+    new_fb->next = next;
+    new_fb->pprev = pprev;
+    *pprev = new_fb;
+    if (next) {
+        next->pprev = &new_fb->next;
+    }
+}
 
 // Initializes a new mem region structure in the given memory region. Assumes
 // that the memory region structure is placed at the very bottom of the region
@@ -105,6 +208,8 @@ static mem_region_t* mem_region_create(const mem_desc_t* _Nonnull md, lsta_error
     mr->lower = __Ceil_Ptr_PowerOf2(bptr + sizeof(mem_region_t), WORD_SIZE);
     mr->upper = tptr;
     mr->error_func = errFunc;
+    mr->free_mask = 0;
+    memset(mr->free_list, 0, sizeof(mr->free_list));
 
     if ((mr->upper - mr->lower) < MIN_GROSS_BLOCK_SIZE) {
         return NULL;
@@ -119,6 +224,8 @@ static mem_region_t* mem_region_create(const mem_desc_t* _Nonnull md, lsta_error
     block_trailer_t* btrl = (block_trailer_t*)(mr->upper - sizeof(block_trailer_t));
     btrl->size = mr->upper - mr->lower;
     btrl->pat = TRAILER_PATTERN;
+
+    mem_region_link(mr, bhdr);
 
     return mr;
 }
@@ -232,67 +339,88 @@ static size_t mem_region_block_size(mem_region_t* _Nonnull mr, void* _Nonnull pt
     }
 }
 
-// Allocates 'nbytes' from the given memory region.
-static void* _Nullable mem_region_alloc(mem_region_t* _Nonnull mr, size_t nbytes)
+// Returns the gross size of a block that can hold 'nbytes'. 'nbytes' must not be
+// bigger than MAX_NET_BLOCK_SIZE.
+static inline word_t gross_block_size(size_t nbytes)
 {
-    if (nbytes > MAX_NET_BLOCK_SIZE) {
-        return NULL;
-    }
+    const word_t gross_size = sizeof(block_header_t) + __Ceil_PowerOf2(nbytes, WORD_SIZE) + sizeof(block_trailer_t);
 
-    // Find a suitable free block.
-    const word_t gross_nbytes = sizeof(block_header_t) + __Ceil_PowerOf2(nbytes, WORD_SIZE) + sizeof(block_trailer_t);
-    char* p = mr->lower;
-    bool success = false;
+    return __max(gross_size, MIN_GROSS_BLOCK_SIZE);
+}
 
-    while (p < mr->upper) {
-        if (((block_header_t*)p)->size >= gross_nbytes) {
-            success = true;
-            break;
+// Allocates a block with a gross size of at least 'gross_nbytes' from the given
+// memory region. 'idx' is the index of the free list for 'gross_nbytes'.
+static void* _Nullable mem_region_alloc(mem_region_t* _Nonnull mr, word_t gross_nbytes, int idx)
+{
+    block_header_t* bhdr = NULL;
+
+    // The blocks in the list 'idx' may be too small. Take the first one that fits.
+    if ((mr->free_mask & FREE_LIST_BIT(idx)) != 0) {
+        free_block_t* fb = mr->free_list[idx];
+
+        while (fb && fb->hdr.size < gross_nbytes) {
+            fb = fb->next;
         }
-
-        p += __abs(((block_header_t*)p)->size);
+        bhdr = (block_header_t*)fb;
     }
-    if (!success) {
+
+    // All blocks in the lists above 'idx' are big enough. Take the first block of
+    // the first list that isn't empty.
+    if (bhdr == NULL) {
+        const uint32_t mask = mr->free_mask & (FREE_LIST_BIT(idx) - 1);
+
+        if (mask == 0) {
+            return NULL;
+        }
+        idx = (int)leading_zeros_ul(mask);
+        bhdr = (block_header_t*)mr->free_list[idx];
+    }
+
+
+    const word_t gross_bsize = bhdr->size;
+    block_trailer_t* btrl = (block_trailer_t*)((char*)bhdr + gross_bsize - sizeof(block_trailer_t));
+    if (!__validate_block_header(bhdr) || gross_bsize < gross_nbytes || btrl->size != gross_bsize || !mem_region_check_links(bhdr)) {
+        mem_region_error(mr, MERR_CORRUPTION, "alloc", (char*)bhdr + sizeof(block_header_t));
         return NULL;
     }
-    
+
 
     // We found a suitable free block. Split the front portion off for our new
     // allocated block. However, the remainder of the free block might not be
     // big enough to hold a new free block. We simply turn the whole free block
     // into the allocated block in this case.
-    const word_t gross_fsize = ((block_header_t*)p)->size - gross_nbytes;
+    const word_t gross_fsize = gross_bsize - gross_nbytes;
 
     if (gross_fsize >= MIN_GROSS_BLOCK_SIZE) {
-        block_header_t* bhdr = (block_header_t*)p;
-        block_trailer_t* btrl = (block_trailer_t*)(p + gross_nbytes - sizeof(block_trailer_t));
-        block_header_t* fhdr = (block_header_t*)(p + gross_nbytes);
-        block_trailer_t* ftrl = (block_trailer_t*)(p + ((block_header_t*)p)->size - sizeof(block_trailer_t));
-
-        bhdr->size = -gross_nbytes;
-        bhdr->pat = HEADER_PATTERN;
-        btrl->size = -gross_nbytes;
-        btrl->pat = TRAILER_PATTERN;
+        block_header_t* fhdr = (block_header_t*)((char*)bhdr + gross_nbytes);
 
         fhdr->size = gross_fsize;
         fhdr->pat = HEADER_PATTERN;
-        ftrl->size = gross_fsize;
-        ftrl->pat = TRAILER_PATTERN;
+        btrl->size = gross_fsize;
 
-        return ((char*)bhdr) + sizeof(block_header_t);
+        if (idx >= SMALL_FREE_LIST_COUNT && gross_fsize >= (SMALL_BLOCK_LIMIT << (idx - SMALL_FREE_LIST_COUNT))) {
+            // The remainder is big enough to stay in the same list. This is what
+            // happens most of the time
+            mem_region_relink(bhdr, fhdr);
+        }
+        else {
+            mem_region_unlink(mr, bhdr);
+            mem_region_link(mr, fhdr);
+        }
+
+        btrl = (block_trailer_t*)((char*)fhdr - sizeof(block_trailer_t));
+        btrl->pat = TRAILER_PATTERN;
     }
     else {
         // Turn the whole free block into our allocated block
-        block_header_t* bhdr = (block_header_t*)p;
-        block_trailer_t* btrl = (block_trailer_t*)(p + bhdr->size - sizeof(block_trailer_t));
-
-        bhdr->size = -bhdr->size;
-        bhdr->pat = HEADER_PATTERN;
-        btrl->size = -btrl->size;
-        btrl->pat = TRAILER_PATTERN;
-
-        return ((char*)bhdr) + sizeof(block_header_t);
+        mem_region_unlink(mr, bhdr);
+        gross_nbytes = gross_bsize;
     }
+
+    bhdr->size = -gross_nbytes;
+    btrl->size = -gross_nbytes;
+
+    return ((char*)bhdr) + sizeof(block_header_t);
 }
 
 // Attempts to change the size of the given memory block to 'new_size' bytes in
@@ -320,7 +448,7 @@ static bool mem_region_grow_block(mem_region_t* _Nonnull mr, void* _Nonnull ptr,
     }
 
     const word_t gross_bsize = __abs(bhdr->size);
-    const word_t gross_new_size = sizeof(block_header_t) + __Ceil_PowerOf2(new_size, WORD_SIZE) + sizeof(block_trailer_t);
+    const word_t gross_new_size = gross_block_size(new_size);
     if (gross_new_size <= gross_bsize) {
         // The block is already big enough
         return true;
@@ -350,6 +478,11 @@ static bool mem_region_grow_block(mem_region_t* _Nonnull mr, void* _Nonnull ptr,
     // suitably shrinking the freed block.
     const word_t gross_fsize = avail_gross_size - gross_new_size;
 
+    if (!mem_region_check_links(succ_hdr)) {
+        goto corruption;
+    }
+    mem_region_unlink(mr, succ_hdr);
+
     btrl->pat = 0;
     succ_hdr->pat = 0;
 
@@ -366,6 +499,7 @@ static bool mem_region_grow_block(mem_region_t* _Nonnull mr, void* _Nonnull ptr,
         new_fhdr->pat = HEADER_PATTERN;
         succ_trl->size = gross_fsize;
         succ_trl->pat = TRAILER_PATTERN;
+        mem_region_link(mr, new_fhdr);
     }
     else {
         // The allocated block swallows all of the successor free block
@@ -417,56 +551,41 @@ static bool mem_region_free(mem_region_t* _Nonnull mr, void* _Nonnull ptr)
         goto corruption;
     }
 
-    block_trailer_t* pred_trl = (block_trailer_t*)((char*)bhdr - sizeof(block_trailer_t));
-    block_trailer_t* succ_trl = (succ_hdr) ? (block_trailer_t*)((char*)succ_hdr + __abs(succ_hdr->size) - sizeof(block_trailer_t)) : NULL;
-
-
-    // Figure out the memory configuration:
-    // 0x00 -> pred & succ are allocated or don't exist
-    // 0x01 -> pred allocated or doesn't exist; succ freed
-    // 0x10 -> pred freed; succ allocated or doesn't exist
-    // 0x11 -> pred & succ freed
-    unsigned int config = 0;
-    if (succ_hdr && succ_hdr->size > 0) {
-        config |= 0x01;
+    // Only a neighbor that is free is of interest from here on
+    if (succ_hdr && succ_hdr->size < 0) {
+        succ_hdr = NULL;
     }
-    if (pred_hdr && pred_hdr->size > 0) {
-        config |= 0x10;
+    if (pred_hdr && pred_hdr->size < 0) {
+        pred_hdr = NULL;
+    }
+    if ((succ_hdr && !mem_region_check_links(succ_hdr)) || (pred_hdr && !mem_region_check_links(pred_hdr))) {
+        goto corruption;
     }
 
-    switch (config) {
-        case 0x00:
-            // Pred & succ are allocated. Just mark the block as free
-            bhdr->size = -bhdr->size;
-            btrl->size = -btrl->size;
-            break;
 
-        case 0x01:
-            // Successor is free
-            bhdr->size = ((char*)succ_trl) - ((char*)bhdr) + sizeof(block_trailer_t);
-            btrl->pat = 0;
-            succ_hdr->pat = 0;
-            succ_trl->size = bhdr->size;
-            break;
+    // Merge the block with its free neighbors. The patterns of the headers and
+    // trailers that end up inside of the merged block are cleared so that a stale
+    // pointer to one of the old blocks is detected.
+    word_t gross_size = -bhdr->size;
 
-        case 0x10:
-            // Predecessor is free
-            pred_hdr->size = ((char*)btrl) - ((char*)pred_hdr) + sizeof(block_trailer_t);
-            pred_trl->pat = 0;
-            bhdr->pat = 0;
-            btrl->size = pred_hdr->size;
-            break;
-
-        case 0x11:
-            // Pred & succ are free
-            pred_hdr->size = ((char*)succ_trl) - ((char*)pred_hdr) + sizeof(block_trailer_t);
-            pred_trl->pat = 0;
-            bhdr->pat = 0;
-            btrl->pat = 0;
-            succ_hdr->pat = 0;
-            succ_trl->size = pred_hdr->size;
-            break;
+    if (succ_hdr) {
+        mem_region_unlink(mr, succ_hdr);
+        gross_size += succ_hdr->size;
+        btrl->pat = 0;
+        succ_hdr->pat = 0;
+        btrl = (block_trailer_t*)((char*)succ_hdr + succ_hdr->size - sizeof(block_trailer_t));
     }
+    if (pred_hdr) {
+        mem_region_unlink(mr, pred_hdr);
+        gross_size += pred_hdr->size;
+        ((block_trailer_t*)((char*)bhdr - sizeof(block_trailer_t)))->pat = 0;
+        bhdr->pat = 0;
+        bhdr = pred_hdr;
+    }
+
+    bhdr->size = gross_size;
+    btrl->size = gross_size;
+    mem_region_link(mr, bhdr);
 
     return true;
 
@@ -490,7 +609,9 @@ lsta_t _Nullable __lsta_create(const mem_desc_t* _Nonnull md, lsta_grow_func_t _
     mem_region_t* mr = mem_region_create(md, errFunc);
 
     if (mr) {
-        self = mem_region_alloc(mr, sizeof(struct lsta));
+        const word_t gross_nbytes = gross_block_size(sizeof(struct lsta));
+
+        self = mem_region_alloc(mr, gross_nbytes, free_list_index(gross_nbytes));
         if (self) {
             self->first_region = mr;
             self->last_region = mr;
@@ -568,11 +689,13 @@ void* _Nullable __lsta_alloc(lsta_t _Nonnull self, size_t nbytes)
     
     // Go through the available memory region trying to allocate the memory block
     // until it works.
+    const word_t gross_nbytes = gross_block_size(nbytes);
+    const int idx = free_list_index(gross_nbytes);
     void* ptr = NULL;
     mem_region_t* mr = self->first_region;
 
     while (mr) {
-        ptr = mem_region_alloc(mr, nbytes);
+        ptr = mem_region_alloc(mr, gross_nbytes, idx);
         if (ptr != NULL) {
             break;
         }
@@ -584,7 +707,7 @@ void* _Nullable __lsta_alloc(lsta_t _Nonnull self, size_t nbytes)
     // Try expanding the backing store if we've exhausted our existing memory regions
     if (ptr == NULL) {
         if (__lsta_trygrowstore(self, MEM_REGION_SIZE_FOR(nbytes)) == 0) {
-            ptr = mem_region_alloc(self->last_region, nbytes);
+            ptr = mem_region_alloc(self->last_region, gross_nbytes, idx);
         }
     }
 
