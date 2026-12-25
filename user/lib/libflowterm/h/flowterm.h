@@ -131,7 +131,8 @@ typedef struct ft_event {
 #define FT_CHAR_PAGE_UP         0xf72c
 #define FT_CHAR_PAGE_DOWN       0xf72d
 
-// Unicode PUA code points for application mode keypad keys
+// Unicode PUA code points for application mode keypad keys. Note that the keys PF1 - PF4
+// of DEC terminals are reported as F1 - F4 and not as FT_CHAR_KEYPAD_PFx
 #define FT_CHAR_KEYPAD_PF1      0xf750
 #define FT_CHAR_KEYPAD_PF2      0xf751
 #define FT_CHAR_KEYPAD_PF3      0xf752

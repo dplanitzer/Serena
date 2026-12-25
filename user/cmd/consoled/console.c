@@ -80,6 +80,7 @@ int con_reset(struct con* _Nonnull cp)
     con_set_auto_wrap(cp, true);
     cp->flags.is_insert_mode = false;
     cp->flags.is_app_keypad = false;
+    cp->flags.is_app_cursor_keys = false;
 
     // Keep the old tab stops if we can't allocate the new ones
     struct tabs new_tabs;

@@ -247,6 +247,10 @@ static void vt100_csi_h(struct vt100* _Nonnull vp)
         }
         else {
             switch (p) {
+                case 1: // DECCKM
+                    cp->flags.is_app_cursor_keys = true;
+                    break;
+
                 case 6: // DECOM
                     con_set_origin_mode(cp, true);
                     break;
@@ -286,6 +290,10 @@ static void vt100_csi_l(struct vt100* _Nonnull vp)
         }
         else {
             switch (p) {
+                case 1: // DECCKM
+                    cp->flags.is_app_cursor_keys = false;
+                    break;
+
                 case 2: // VT52ANM
                     (void)con_set_emu(cp, "vt52");
                     break;
@@ -774,6 +782,9 @@ static bool vt100_is_plain_text(const struct emu* _Nonnull ep)
 
 static size_t vt100_map_key(const struct emu* _Nonnull ep, char32_t ch, uint32_t flags, char* _Nonnull buf)
 {
+    // DEC's manual says that this mode only works together with the keypad application
+    // mode. xterm and others don't require this and so do we
+    const bool is_app_cursor_keys = ep->cp->flags.is_app_cursor_keys;
     char kpch = emu_app_keypad_char(ep, ch, flags);
 
     if (kpch == 0 && ep->cp->flags.is_app_keypad && (flags & HID_MODIFIER_KEY_PAD)) {
@@ -792,20 +803,20 @@ static size_t vt100_map_key(const struct emu* _Nonnull ep, char32_t ch, uint32_t
     }
 
     switch (ch) {
-        case KEY_CHAR_CURSOR_UP:    return emu_key_seq(buf, "\033[A");
-        case KEY_CHAR_CURSOR_DOWN:  return emu_key_seq(buf, "\033[B");
-        case KEY_CHAR_CURSOR_RIGHT: return emu_key_seq(buf, "\033[C");
-        case KEY_CHAR_CURSOR_LEFT:  return emu_key_seq(buf, "\033[D");
+        case KEY_CHAR_CURSOR_UP:    return emu_key_seq(buf, (is_app_cursor_keys) ? "\033OA" : "\033[A");
+        case KEY_CHAR_CURSOR_DOWN:  return emu_key_seq(buf, (is_app_cursor_keys) ? "\033OB" : "\033[B");
+        case KEY_CHAR_CURSOR_RIGHT: return emu_key_seq(buf, (is_app_cursor_keys) ? "\033OC" : "\033[C");
+        case KEY_CHAR_CURSOR_LEFT:  return emu_key_seq(buf, (is_app_cursor_keys) ? "\033OD" : "\033[D");
         case KEY_CHAR_INSERT:       return emu_key_seq(buf, "\033[2~");
         case KEY_CHAR_HOME:         return emu_key_seq(buf, "\033[1~");
         case KEY_CHAR_PAGE_UP:      return emu_key_seq(buf, "\033[5~");
         case KEY_CHAR_DELETE:       return emu_key_seq(buf, "\033[3~");
         case KEY_CHAR_END:          return emu_key_seq(buf, "\033[8~");
         case KEY_CHAR_PAGE_DOWN:    return emu_key_seq(buf, "\033[6~");
-        case KEY_CHAR_F1:           return emu_key_seq(buf, "\033[11~");
-        case KEY_CHAR_F2:           return emu_key_seq(buf, "\033[12~");
-        case KEY_CHAR_F3:           return emu_key_seq(buf, "\033[13~");
-        case KEY_CHAR_F4:           return emu_key_seq(buf, "\033[14~");
+        case KEY_CHAR_F1:           return emu_key_seq(buf, "\033OP");    // PF1 - PF4
+        case KEY_CHAR_F2:           return emu_key_seq(buf, "\033OQ");
+        case KEY_CHAR_F3:           return emu_key_seq(buf, "\033OR");
+        case KEY_CHAR_F4:           return emu_key_seq(buf, "\033OS");
         case KEY_CHAR_F5:           return emu_key_seq(buf, "\033[15~");
         case KEY_CHAR_F6:           return emu_key_seq(buf, "\033[17~");
         case KEY_CHAR_F7:           return emu_key_seq(buf, "\033[18~");

@@ -268,10 +268,18 @@ static ft_event_t* _Nullable _put_app_mode_event(char ch)
     }
 
     switch (ch) {
-        case 'P':   uch = FT_CHAR_KEYPAD_PF1; break;
-        case 'Q':   uch = FT_CHAR_KEYPAD_PF2; break;
-        case 'R':   uch = FT_CHAR_KEYPAD_PF3; break;
-        case 'S':   uch = FT_CHAR_KEYPAD_PF4; break;
+        // Cursor keys in application mode
+        case 'A':   uch = FT_CHAR_CURSOR_UP; break;
+        case 'B':   uch = FT_CHAR_CURSOR_DOWN; break;
+        case 'C':   uch = FT_CHAR_CURSOR_RIGHT; break;
+        case 'D':   uch = FT_CHAR_CURSOR_LEFT; break;
+
+        // PF1 - PF4
+        case 'P':   uch = FT_CHAR_FKEY_F1; break;
+        case 'Q':   uch = FT_CHAR_FKEY_F2; break;
+        case 'R':   uch = FT_CHAR_FKEY_F3; break;
+        case 'S':   uch = FT_CHAR_FKEY_F4; break;
+
         case 'w':   uch = FT_CHAR_KEYPAD_7; break;
         case 'x':   uch = FT_CHAR_KEYPAD_8; break;
         case 'y':   uch = FT_CHAR_KEYPAD_9; break;
@@ -335,9 +343,9 @@ static unsigned int _map_vt52_esc(int ch)
         case 'B':   return FT_CHAR_CURSOR_DOWN;
         case 'C':   return FT_CHAR_CURSOR_RIGHT;
         case 'D':   return FT_CHAR_CURSOR_LEFT;
-        case 'P':   return FT_CHAR_KEYPAD_PF1;
-        case 'Q':   return FT_CHAR_KEYPAD_PF2;
-        case 'R':   return FT_CHAR_KEYPAD_PF3;
+        case 'P':   return FT_CHAR_FKEY_F1;
+        case 'Q':   return FT_CHAR_FKEY_F2;
+        case 'R':   return FT_CHAR_FKEY_F3;
         default:    return 0;
     }
 }

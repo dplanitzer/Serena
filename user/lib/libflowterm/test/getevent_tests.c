@@ -7,6 +7,7 @@
 #include <ctype.h>
 #include <errno.h>
 #include <stdbool.h>
+#include <serena/fd.h>
 
 
 static void getevent_loop(unsigned int flags)
@@ -82,6 +83,48 @@ void keypad_test(int argc, char *argv[])
     ft_keypadmode(FT_KEYPAD_APP_MODE);
     getevent_loop(0);
     ft_keypadmode(FT_KEYPAD_NUMERIC);
+}
+
+static void print_raw_keys(void)
+{
+    char buf[32];
+
+    for (;;) {
+        const ssize_t r = fd_read(FD_STDIN, buf, sizeof(buf));
+
+        if (r <= 0 || buf[0] == 'q') {
+            break;
+        }
+
+        for (ssize_t i = 0; i < r; i++) {
+            if (buf[i] == '\033') {
+                printf("ESC ");
+            }
+            else if (isprint((unsigned char)buf[i])) {
+                printf("%c ", buf[i]);
+            }
+            else {
+                printf("0x%x ", (unsigned char)buf[i]);
+            }
+        }
+        putchar('\n');
+        fflush(stdout);
+    }
+}
+
+// Requires TERM=vt100. Shows the characters that the terminal sends for a key. Expected:
+// - 'ESC O P' - 'ESC O S' for F1 - F4
+// - 'ESC [ A' - 'ESC [ D' for the cursor keys in the first part
+// - 'ESC O A' - 'ESC O D' for the cursor keys in the second part
+void rawkeys_test(int argc, char *argv[])
+{
+    puts("Normal cursor keys. Continue with 'q'");
+    print_raw_keys();
+
+    ft_puts("\033[?1h");
+    puts("Application cursor keys. Exit with 'q'");
+    print_raw_keys();
+    ft_puts("\033[?1l");
 }
 
 void getevent_nb_test(int argc, char *argv[])

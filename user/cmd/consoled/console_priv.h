@@ -63,7 +63,6 @@ typedef struct color {
 //      - (KAM) keyboard action mode (questionable)
 //      - (DECARM) auto repeat mode
 //      - (SRM) local echo
-//      - (DECCKM) cursor key mode
 //      - (DECDHL) double-height line
 //      - (DECSWL) single-width line
 //      - (DECDWL) double-width line
@@ -187,6 +186,7 @@ struct con {
         unsigned int    is_insert_mode:1;       // true if insertion mode is active; false if replace mode is active
         unsigned int    is_origin_mode:1;       // true if line numbers are relative to the top margin and the cursor can not leave the scroll region
         unsigned int    is_app_keypad:1;        // true if the keypad should send escape sequences instead of characters. The input vcpu reads this
+        unsigned int    is_app_cursor_keys:1;   // true if the VT100 cursor keys should send 'ESC O x' instead of 'ESC [ x'. The input vcpu reads this
 
         unsigned int    is_cursor_blinker_on:1; // true if the text cursor should blink. Visibility is a separate state
         unsigned int    is_cursor_visible:1;    // global text cursor visibility switch
