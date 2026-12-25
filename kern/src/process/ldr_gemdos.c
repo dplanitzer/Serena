@@ -7,6 +7,8 @@
 #include <string.h>
 #include <ext/limits.h>
 #include <ext/math.h>
+#include <hal/cpu.h>
+#include <hal/sys_desc.h>
 #include <handler/Handler.h>
 #include <machine/cpu.h>
 
@@ -168,6 +170,11 @@ errno_t ldr_gemdos_load(proc_img_t* _Nonnull self)
 
     // Initialize the BSS segment
     memset(img_base + nbytes_to_read, 0, hdr->bss_size);
+
+
+    // The instruction cache may still hold code of a process that has used the same
+    // memory before
+    cpu_flush_instruction_cache(cpu_68k_family(g_sys_desc->cpu_subtype));
 
 
     // Return the result pointers

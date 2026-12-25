@@ -17,6 +17,7 @@
 extern void bell_test(int argc, char *argv[]);
 extern void caps_test(int argc, char *argv[]);
 extern void curpos_test(int argc, char *argv[]);
+extern void speed_test(int argc, char *argv[]);
 extern void screensize_test(int argc, char *argv[]);
 extern void status_test(int argc, char *argv[]);
 
@@ -57,6 +58,7 @@ static const test_t gTests[] = {
     {"getcharnb", getchar_nb_test},
     {"lines", lines_test},
     {"screensize", screensize_test},
+    {"speed", speed_test},
     {"status", status_test},
     {"rawkeys", rawkeys_test},
     {"style", style_test},

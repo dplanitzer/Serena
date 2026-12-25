@@ -29,6 +29,13 @@ extern int cpu_guarded_write(void* _Nonnull dst, const void* _Nonnull buffer, si
 extern void cpu_sleep(void);
 extern void cpu_halt(void);
 
+// Enables the instruction cache
+extern void cpu_enable_instruction_cache(int cpu_family);
+
+// Flushes the instruction and branch caches. Must be called after new code was written
+// to memory and before it is executed.
+extern void cpu_flush_instruction_cache(int cpu_family);
+
 extern void cpu_enable_branch_cache(int flag);
 extern void cpu_clear_branch_cache(void);
 

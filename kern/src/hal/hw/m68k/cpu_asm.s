@@ -18,6 +18,8 @@
     xdef _cpu68k_as_write_byte
     xdef _cpu_sleep
     xdef _cpu_halt
+    xdef _cpu_enable_instruction_cache
+    xdef _cpu_flush_instruction_cache
     xdef _cpu_enable_branch_cache
     xdef _cpu_clear_branch_cache
     xdef _cpu060_set_pcr_bits
@@ -347,6 +349,64 @@ _cpu_halt:
     inline
         stop    #$2700
         bra.s   _cpu_halt
+    einline
+
+
+;-------------------------------------------------------------------------------
+; void cpu_enable_instruction_cache(int cpu_family)
+; Enables the instruction cache. The MMU and the transparent translation registers
+; are off. This means that instructions are cached no matter where they are located
+; in memory. The data cache stays off.
+_cpu_enable_instruction_cache:
+    inline
+    cargs ceic_cpu_family.l
+        move.l  ceic_cpu_family(sp), d0
+        cmp.l   #CPU_FAMILY_68040, d0
+        bge.s   .enable_040_060
+
+        movec   cacr, d0
+        bset    #CACR020_CI_BIT, d0
+        bset    #CACR020_EI_BIT, d0
+        movec   d0, cacr        ; clear and enable the cache
+        rts
+
+.enable_040_060:
+        ; a reset doesn't invalidate the cache entries
+        nop
+        cinva   bc
+        movec   cacr, d0
+        bset    #CACR_EIC_BIT, d0
+        movec   d0, cacr
+        rts
+    einline
+
+
+;-------------------------------------------------------------------------------
+; void cpu_flush_instruction_cache(int cpu_family)
+; Removes all entries from the instruction cache and the branch cache. This must
+; be called after new code was written to memory and before it is executed.
+_cpu_flush_instruction_cache:
+    inline
+    cargs cfic_cpu_family.l
+        move.l  cfic_cpu_family(sp), d1
+        cmp.l   #CPU_FAMILY_68040, d1
+        bge.s   .flush_040_060
+
+        movec   cacr, d0
+        bset    #CACR020_CI_BIT, d0
+        movec   d0, cacr
+        rts
+
+.flush_040_060:
+        nop
+        cpusha  bc              ; writes modified data back to memory first if the data cache is on
+        cmp.l   #CPU_FAMILY_68060, d1
+        bne.s   .done
+        movec   cacr, d0
+        bset    #CACR_CABC_BIT, d0
+        movec   d0, cacr
+.done:
+        rts
     einline
 
 
