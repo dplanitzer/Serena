@@ -36,16 +36,17 @@ struct __FILE {
     char                        reserved;
     unsigned int                wugb;           // pushed back wide character (wide oriented streams)
     __mbstate_t                 mbstate;
+    // Not a bit field because these are used by every single stream operation and
+    // accessing a bit field takes many more instructions than accessing a byte
     struct FILE_Flags {
-        unsigned int mode:3;
-        unsigned int direction:2;
-        unsigned int orientation:2;
-        unsigned int bufferMode:2;
-        unsigned int bufferOwned:1;     // 1 -> buffer owned by stream; 0 -> buffer owned by user
-        unsigned int hasError:1;
-        unsigned int hasEof:1;
-        unsigned int shouldFreeOnClose:1;
-        unsigned int reserved:19;
+        uint8_t mode;                   // __kStreamMode_Read, __kStreamMode_Write and __kStreamMode_Append only
+        uint8_t direction;
+        uint8_t orientation;
+        uint8_t bufferMode;
+        uint8_t bufferOwned;            // 1 -> buffer owned by stream; 0 -> buffer owned by user
+        uint8_t hasError;
+        uint8_t hasEof;
+        uint8_t shouldFreeOnClose;
     }                           flags;
 };
 

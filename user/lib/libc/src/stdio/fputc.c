@@ -50,6 +50,19 @@ int fputc(int ch, FILE * _Nonnull s)
     int r = EOF;
 
     __flock(s);
+
+    // Fast path: the last operation was a byte oriented write too, which means that the
+    // stream is writeable, and the character just goes into the buffer. An unbuffered
+    // stream has a buffer capacity of 0.
+    if (s->flags.direction == __kStreamDirection_Out
+        && s->flags.orientation == __kStreamOrientation_Byte
+        && s->bufferCount < s->bufferCapacity
+        && (ch8 != '\n' || s->flags.bufferMode == _IOFBF)) {
+        s->buffer[s->bufferCount++] = ch8;
+        r = (int)(unsigned char)ch8;
+        goto catch;
+    }
+
     __fensure_writeable(s);
     __fensure_byte_oriented(s);
     __fensure_direction(s, __kStreamDirection_Out);

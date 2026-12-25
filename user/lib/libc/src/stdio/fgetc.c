@@ -41,6 +41,18 @@ int fgetc(FILE * _Nonnull s)
     int r = EOF;
 
     __flock(s);
+
+    // Fast path: the last operation was a byte oriented read too, which means that the
+    // stream is readable, and the next character is in the buffer
+    if (s->flags.direction == __kStreamDirection_In
+        && s->flags.orientation == __kStreamOrientation_Byte
+        && s->bufferIndex < s->bufferCount
+        && s->ugbCount == 0
+        && !s->flags.hasEof) {
+        r = s->buffer[s->bufferIndex++];
+        goto catch;
+    }
+
     __fensure_no_eof(s);
     __fensure_readable(s);
     __fensure_byte_oriented(s);
