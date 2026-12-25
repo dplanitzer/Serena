@@ -234,13 +234,17 @@ static vcpu_t _Nonnull idle_vcpu_create(BootAllocator* _Nonnull bap)
 
 
     // Create the VP
-    vcpu_policy_t policy;
-    policy.version = sizeof(vcpu_policy_t);
-    policy.qos.grade = VCPU_QOS_BACKGROUND;
-    policy.qos.priority = VCPU_PRI_LOWEST;
     vcpu_init(self);
-    vcpu_set_policy(self, &policy);
-    
+
+    // The idle priority is reserved for this VP and vcpu_set_policy() rejects it. So
+    // set it directly. No other VP can ever drop to this priority (see
+    // vcpu_on_sched_param_changed_np()). This guarantees that the idle VP never takes
+    // CPU time away from a VP that has work to do.
+    self->base_priority = SCHED_PRI_LOWEST;
+    vcpu_on_sched_param_changed_np(self);
+    vcpu_reset_quantum_np(self);
+    assert(self->cur_priority == SCHED_PRI_LOWEST);
+
     self->kernel_stack.size = min_vcpu_kernel_stack_size();
     self->kernel_stack.base = BootAllocator_Allocate(bap, self->kernel_stack.size);
 
