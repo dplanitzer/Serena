@@ -799,6 +799,20 @@ static void vt100_put_char(struct emu* _Nonnull ep, uint32_t ch)
     }
 }
 
+static void vt100_put_text(struct emu* _Nonnull ep, const unsigned char* _Nonnull chars, size_t nchars)
+{
+    struct vt100* vp = (struct vt100*)ep;
+
+    // A single shift changes the character set after the first character
+    if (vp->gl_ss23 >= 0 && nchars > 0) {
+        con_print_text(ep->cp, chars, 1);
+        vt100_set_gl(vp, vp->gl_ss23);
+        chars++;
+        nchars--;
+    }
+    con_print_text(ep->cp, chars, nchars);
+}
+
 static bool vt100_is_plain_text(const struct emu* _Nonnull ep)
 {
     return ((const struct vt100*)ep)->parser.state == VT500PARSE_STATE_GROUND;
@@ -868,6 +882,7 @@ const struct emu_ops emu_vt100_ops = {
     vt100_destroy,
     vt100_activate,
     vt100_put_char,
+    vt100_put_text,
     vt100_is_plain_text,
     vt100_map_key
 };

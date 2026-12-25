@@ -5,8 +5,10 @@
 
 #include <flowterm.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <ext/nanotime.h>
 #include <serena/clock.h>
+#include <serena/fd.h>
 
 #define TEXT_PAGES      10
 #define SCROLL_LINES    300
@@ -15,6 +17,7 @@
 
 static nanotime_t       g_start_time;
 static volatile long    g_result;
+static char*            g_text;     // Text that fills the screen except for the last line
 
 
 static void start_timer(void)
@@ -35,24 +38,50 @@ static long stop_timer(void)
     return (long)nanotime_ms(&elapsed);
 }
 
-// Fills the screen with text except for the last line. Nothing scrolls.
-static long time_text(const char* style, int columns, int rows)
+// Writes directly to the terminal
+static void write_all(const char* buf, size_t nbytes)
 {
-    const int nchars = columns * (rows - 1);
+    while (nbytes > 0) {
+        const ssize_t nwritten = fd_write(FD_STDOUT, buf, nbytes);
 
+        if (nwritten <= 0) {
+            break;
+        }
+        buf += nwritten;
+        nbytes -= nwritten;
+    }
+}
+
+// Fills the screen with text except for the last line. Nothing scrolls. The text is
+// already in memory. Thus most of the time is spent in the console.
+static long time_text(const char* style, int nchars)
+{
     ft_cls();
     ft_puts(style);
     start_timer();
     for (int p = 0; p < TEXT_PAGES; p++) {
-        ft_puts("\033[H");
-        for (int i = 0; i < nchars; i++) {
-            ft_putc('!' + (i + p) % 94);
-        }
+        write_all("\033[H", 3);
+        write_all(&g_text[p], nchars);
     }
 
     const long t = stop_timer();
     ft_puts("\033[0m");
     return t;
+}
+
+// Draws the same as the plain text test, but prints every character separately. The
+// difference between the two is the time that the application needs for its output.
+static long time_putc(int nchars)
+{
+    ft_cls();
+    start_timer();
+    for (int p = 0; p < TEXT_PAGES; p++) {
+        ft_puts("\033[H");
+        for (int i = 0; i < nchars; i++) {
+            ft_putc(g_text[p + i]);
+        }
+    }
+    return stop_timer();
 }
 
 // Prints short lines. The console is able to combine scrolls.
@@ -99,9 +128,21 @@ void speed_test(int argc, char *argv[])
 
     ft_screensize(&columns, &rows);
 
-    const long t_plain = time_text("", columns, rows);
-    const long t_styled = time_text("\033[1;4m", columns, rows);
-    const long t_color = time_text("\033[37;44m", columns, rows);
+    // Every page starts with a different character
+    const int nchars = columns * (rows - 1);
+    g_text = malloc(nchars + TEXT_PAGES);
+    if (g_text == NULL) {
+        puts("Out of memory");
+        return;
+    }
+    for (int i = 0; i < nchars + TEXT_PAGES; i++) {
+        g_text[i] = '!' + i % 94;
+    }
+
+    const long t_plain = time_text("", nchars);
+    const long t_putc = time_putc(nchars);
+    const long t_styled = time_text("\033[1;4m", nchars);
+    const long t_color = time_text("\033[37;44m", nchars);
     const long t_lines = time_lines();
     const long t_scroll = time_scroll_down();
     const long t_cpu = time_cpu();
@@ -109,9 +150,13 @@ void speed_test(int argc, char *argv[])
     ft_cls();
     printf("Screen: %d x %d\n\n", columns, rows);
     printf("Plain text, %d pages:       %6ld ms\n", TEXT_PAGES, t_plain);
+    printf("Same with ft_putc(), %d:   %6ld ms\n", TEXT_PAGES, t_putc);
     printf("Bold, underlined, %d pages: %6ld ms\n", TEXT_PAGES, t_styled);
     printf("White on blue, %d pages:    %6ld ms\n", TEXT_PAGES, t_color);
     printf("Short lines, %d:           %6ld ms\n", SCROLL_LINES, t_lines);
     printf("Scroll by one line, %d:     %6ld ms\n", SCROLL_DOWNS, t_scroll);
     printf("CPU loop, no drawing:       %6ld ms\n", t_cpu);
+
+    free(g_text);
+    g_text = NULL;
 }

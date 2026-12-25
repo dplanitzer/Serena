@@ -13,6 +13,9 @@
 // The display is interlaced if it has more lines than this
 #define MAX_PAL_HEIGHT      283
 
+// Longest run of characters that is drawn in one go. Limits the stack usage
+#define MAX_RUN_LENGTH      40
+
 #define ANSI_COLOR_COUNT    8
 
 static const gd_rgb32_t g_ansi_colors[ANSI_COLOR_COUNT] = {
@@ -340,18 +343,23 @@ static void con_draw_glyph(struct con* _Nonnull cp, const char* _Nonnull gp, int
 
 // Makes the vertical strokes of a glyph one pixel wider and/or draws a line in the
 // bottom row. The bold style keeps gaps that are a single pixel wide open. Characters
-// like 'M' and '#' would be hard to read otherwise.
-static void con_style_glyph(const char* _Nonnull gp, bool is_bold, bool is_underlined, char* _Nonnull dst)
+// like 'M' and '#' would be hard to read otherwise. Processes 4 rows at once.
+static void con_style_glyph(const char* _Nonnull gp, bool is_bold, bool is_underlined, uint32_t dst[2])
 {
-    for (int i = 0; i < 8; i++) {
-        const unsigned int row = (unsigned char)gp[i];
+    uint32_t r0 = ((const uint32_t*)gp)[0];
+    uint32_t r1 = ((const uint32_t*)gp)[1];
 
-        dst[i] = (char)((is_bold) ? row | ((row >> 1) & ~(row << 1)) : row);
+    if (is_bold) {
+        // The masks keep the pixels of a row from moving to the next row
+        r0 |= ((r0 >> 1) & 0x7f7f7f7ful) & ~((r0 << 1) & 0xfefefefeul);
+        r1 |= ((r1 >> 1) & 0x7f7f7f7ful) & ~((r1 << 1) & 0xfefefefeul);
     }
-
     if (is_underlined) {
-        dst[7] = (char)0xff;
+        r1 |= 0xfful;
     }
+
+    dst[0] = r0;
+    dst[1] = r1;
 }
 
 void con_draw_char(struct con* _Nonnull cp, uint32_t ch, int xc, int yc)
@@ -367,14 +375,142 @@ void con_draw_char(struct con* _Nonnull cp, uint32_t ch, int xc, int yc)
         const color_t* fg_color = (cp->rendition.is_reverse) ? &cp->bg_color : &cp->fg_color;
         const color_t* bg_color = (cp->rendition.is_reverse) ? &cp->fg_color : &cp->bg_color;
         const char* gp = font_glyph(cp->font, ch);
-        char styled_glyph[8];
+        uint32_t styled_glyph[2];
 
         if (cp->rendition.is_bold || cp->rendition.is_underlined) {
             con_style_glyph(gp, cp->rendition.is_bold, cp->rendition.is_underlined, styled_glyph);
-            gp = styled_glyph;
+            gp = (const char*)styled_glyph;
         }
 
         con_draw_glyph(cp, gp, xc, yc, fg_color, bg_color);
+    }
+}
+
+// Sets all pixels of 'nchars' character cells in a single plane to 0 or 1.
+static void con_fill_cells(uint8_t* _Nonnull dp, size_t bytesPerRow, int val, size_t nchars)
+{
+    for (int i = 0; i < 8; i++) {
+        if (nchars >= 16) {
+            memset(dp, val, nchars);
+        }
+        else {
+            // Not worth a function call
+            register uint8_t* p = dp;
+
+            for (register size_t n = nchars; n > 0; n--) {
+                *p++ = val;
+            }
+        }
+        dp += bytesPerRow;
+    }
+}
+
+// Draws 'nglyphs' glyphs next to each other in a single plane. This is the innermost loop
+// of all text output. It is a separate function so that everything fits in registers.
+static void con_draw_glyphs(register uint8_t* _Nonnull dst, register size_t bytesPerRow, register const char* const* _Nonnull glyphs, register size_t nglyphs)
+{
+    while (nglyphs-- > 0) {
+        register const char* sp = *glyphs++;
+        register uint8_t* dp = dst++;
+
+        *dp = *sp++;    dp += bytesPerRow;
+        *dp = *sp++;    dp += bytesPerRow;
+        *dp = *sp++;    dp += bytesPerRow;
+        *dp = *sp++;    dp += bytesPerRow;
+        *dp = *sp++;    dp += bytesPerRow;
+        *dp = *sp++;    dp += bytesPerRow;
+        *dp = *sp++;    dp += bytesPerRow;
+        *dp = *sp++;
+    }
+}
+
+// Same as con_draw_glyphs() but draws the glyphs inverted
+static void con_draw_inverse_glyphs(register uint8_t* _Nonnull dst, register size_t bytesPerRow, register const char* const* _Nonnull glyphs, register size_t nglyphs)
+{
+    while (nglyphs-- > 0) {
+        register const char* sp = *glyphs++;
+        register uint8_t* dp = dst++;
+
+        *dp = ~(*sp++); dp += bytesPerRow;
+        *dp = ~(*sp++); dp += bytesPerRow;
+        *dp = ~(*sp++); dp += bytesPerRow;
+        *dp = ~(*sp++); dp += bytesPerRow;
+        *dp = ~(*sp++); dp += bytesPerRow;
+        *dp = ~(*sp++); dp += bytesPerRow;
+        *dp = ~(*sp++); dp += bytesPerRow;
+        *dp = ~(*sp++);
+    }
+}
+
+// Looks up the glyphs of 'nchars' ASCII characters.
+static void con_get_glyphs(const struct font* _Nonnull fp, register const unsigned char* _Nonnull chars, register size_t nchars, register const char** _Nonnull glyphs)
+{
+    register const char* const base = fp->glyphs;
+    register const uint16_t* const encoding = fp->encoding;
+
+    while (nchars-- > 0) {
+        *glyphs++ = base + encoding[*chars++];
+    }
+}
+
+// Draws at most MAX_RUN_LENGTH characters
+static void con_draw_run(struct con* _Nonnull cp, const unsigned char* _Nonnull chars, size_t nchars, int xc, int yc)
+{
+    const rendition_t* rp = &cp->rendition;
+    const size_t bytesPerRow = cp->pixels.bytesPerRow;
+    const size_t offset = (yc << 3) * bytesPerRow + xc;
+    const int fg_idx = (rp->is_reverse) ? cp->bg_color.u.index : cp->fg_color.u.index;
+    const int bg_idx = (rp->is_reverse) ? cp->fg_color.u.index : cp->bg_color.u.index;
+    const char* glyphs[MAX_RUN_LENGTH];
+    uint32_t styled_glyphs[MAX_RUN_LENGTH][2];
+
+    if (rp->is_hidden) {
+        const char* gp = font_glyph(cp->font, ' ');
+
+        for (size_t i = 0; i < nchars; i++) {
+            glyphs[i] = gp;
+        }
+    }
+    else {
+        con_get_glyphs(cp->font, chars, nchars, glyphs);
+    }
+
+    if (rp->is_bold || rp->is_underlined) {
+        for (size_t i = 0; i < nchars; i++) {
+            con_style_glyph(glyphs[i], rp->is_bold, rp->is_underlined, styled_glyphs[i]);
+            glyphs[i] = (const char*)styled_glyphs[i];
+        }
+    }
+
+    for (size_t p = 0; p < cp->pixels.planeCount; p++) {
+        const int fg_one = fg_idx & (1 << p);
+        const int bg_one = bg_idx & (1 << p);
+        uint8_t* dp = (uint8_t*)cp->pixels.plane[p] + offset;
+
+        if (fg_one && !bg_one) {
+            con_draw_glyphs(dp, bytesPerRow, glyphs, nchars);
+        }
+        else if (!fg_one && bg_one) {
+            con_draw_inverse_glyphs(dp, bytesPerRow, glyphs, nchars);
+        }
+        else {
+            // The glyphs are invisible in this plane
+            con_fill_cells(dp, bytesPerRow, (fg_one) ? 0xff : 0x00, nchars);
+        }
+    }
+}
+
+// Does the same as con_draw_char() for every character, but does the work that doesn't
+// depend on the character only once per run.
+void con_draw_text(struct con* _Nonnull cp, const unsigned char* _Nonnull chars, size_t nchars, int xc, int yc)
+{
+    while (nchars > 0) {
+        const size_t n = __min(nchars, MAX_RUN_LENGTH);
+
+        con_draw_run(cp, chars, n, xc, yc);
+        chars += n;
+        nchars -= n;
+        xc += n;
     }
 }
 

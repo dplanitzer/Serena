@@ -166,6 +166,13 @@ static void vt05_put_char(struct emu* _Nonnull ep, uint32_t ch)
     }
 }
 
+static void vt05_put_text(struct emu* _Nonnull ep, const unsigned char* _Nonnull chars, size_t nchars)
+{
+    while (nchars-- > 0) {
+        vt05_put_char(ep, *chars++);
+    }
+}
+
 static bool vt05_is_plain_text(const struct emu* _Nonnull ep)
 {
     return ((const struct vt05*)ep)->state == VT05_STATE_GROUND;
@@ -192,6 +199,7 @@ const struct emu_ops emu_vt05_ops = {
     vt05_destroy,
     vt05_activate,
     vt05_put_char,
+    vt05_put_text,
     vt05_is_plain_text,
     vt05_map_key
 };

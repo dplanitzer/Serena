@@ -283,6 +283,11 @@ static void vt52_put_char(struct emu* _Nonnull ep, uint32_t ch)
     }
 }
 
+static void vt52_put_text(struct emu* _Nonnull ep, const unsigned char* _Nonnull chars, size_t nchars)
+{
+    con_print_text(ep->cp, chars, nchars);
+}
+
 static bool vt52_is_plain_text(const struct emu* _Nonnull ep)
 {
     return ((const struct vt52*)ep)->parser.state == VT52PARSE_STATE_GROUND;
@@ -320,6 +325,7 @@ const struct emu_ops emu_vt52_ops = {
     vt52_destroy,
     vt52_activate,
     vt52_put_char,
+    vt52_put_text,
     vt52_is_plain_text,
     vt52_map_key
 };
@@ -330,6 +336,7 @@ const struct emu_ops emu_vt52_atari_ops = {
     vt52_destroy,
     vt52_activate,
     vt52_put_char,
+    vt52_put_text,
     vt52_is_plain_text,
     vt52_map_key
 };

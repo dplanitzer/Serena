@@ -549,6 +549,38 @@ void con_print_char(struct con* _Nonnull cp, uint32_t ch)
     }
 }
 
+void con_print_text(struct con* _Nonnull cp, const unsigned char* _Nonnull chars, size_t nchars)
+{
+    while (nchars > 0) {
+        size_t n = 1;
+
+        // What comes after the next character. con_wrap() may scroll
+        cp->ahead = &chars[1];
+
+        if (cp->flags.is_insert_mode) {
+            con_print_char(cp, *chars);
+        }
+        else {
+            if (cp->flags.is_wrap_pending) {
+                con_wrap(cp);
+            }
+
+            // Draw everything that fits on the line in one go
+            n = __min(nchars, (size_t)(cp->bounds.right - cp->x));
+            con_draw_text(cp, chars, n, cp->x, cp->y);
+
+            cp->x += n;
+            if (cp->x == cp->bounds.right) {
+                cp->x--;
+                cp->flags.is_wrap_pending = cp->flags.is_auto_wrap;
+            }
+        }
+
+        chars += n;
+        nchars -= n;
+    }
+}
+
 void con_tab(struct con* _Nonnull cp)
 {
     // We are already in the last column. Keep the pending wrap. Otherwise the next
@@ -666,7 +698,22 @@ static void con_write_bytes(struct con* _Nonnull cp, const unsigned char* _Nonnu
     for (ssize_t i = 0; i < nbytes; i++) {
         const unsigned char by = chars[i];
 
-        // Fast path for ASCII
+        // Fast path for text: print all characters up to the next control or non-ASCII
+        // character in one go
+        if (by >= 0x20 && by < 0x7f && __utf8_state_isinitial(&cp->utf8) && cp->emu->ops->is_plain_text(cp->emu)) {
+            ssize_t end = i + 1;
+
+            while (end < nbytes && chars[end] >= 0x20 && chars[end] < 0x7f) {
+                end++;
+            }
+
+            cp->ahead_end = &chars[nbytes];
+            cp->emu->ops->put_text(cp->emu, &chars[i], end - i);
+            i = end - 1;
+            continue;
+        }
+
+        // Fast path for ASCII controls and escape sequences
         if (by < 0x80 && __utf8_state_isinitial(&cp->utf8)) {
             cp->ahead = &chars[i + 1];
             cp->ahead_end = &chars[nbytes];

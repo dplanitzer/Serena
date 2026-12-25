@@ -225,6 +225,10 @@ extern void con_update_cursor(struct con* _Nonnull cp);
 extern void con_bell(struct con* _Nonnull cp);
 
 extern void con_draw_char(struct con* _Nonnull cp, uint32_t ch, int x, int y);
+
+// Draws 'nchars' ASCII characters next to each other. All of them must be inside of the
+// screen.
+extern void con_draw_text(struct con* _Nonnull cp, const unsigned char* _Nonnull chars, size_t nchars, int x, int y);
 extern void con_copy_rect(struct con* _Nonnull cp, rect_t src, point_t dst);
 extern void con_fill_rect(struct con* _Nonnull cp, rect_t rect, char ch);
 
@@ -257,6 +261,11 @@ extern int con_set_emu(struct con* _Nonnull cp, const char* _Nonnull name);
 extern void con_post_report(struct con* _Nonnull cp, const char* msg);
 
 extern void con_print_char(struct con* _Nonnull cp, uint32_t ch);
+
+// Prints 'nchars' ASCII characters. Does the same as con_print_char(). 'chars' must point
+// into the output that con_write() is processing, because a scroll looks ahead in it.
+extern void con_print_text(struct con* _Nonnull cp, const unsigned char* _Nonnull chars, size_t nchars);
+
 extern void con_tab(struct con* _Nonnull cp);
 extern void con_tab_fixed(struct con* _Nonnull cp);
 extern void con_linefeed(struct con* _Nonnull cp);

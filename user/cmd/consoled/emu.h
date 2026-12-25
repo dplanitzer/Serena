@@ -40,6 +40,12 @@ struct emu_ops {
     // decoded the UTF-8 encoding.
     void                    (*put_char)(struct emu* _Nonnull ep, uint32_t ch);
 
+    // Prints a run of 'nchars' printable ASCII characters (0x20 - 0x7E). This is the
+    // same as calling put_char() for every one of them, but a lot faster. The console
+    // only calls this if is_plain_text() returns true. 'chars' is the next part of
+    // the output stream. See con_print_text().
+    void                    (*put_text)(struct emu* _Nonnull ep, const unsigned char* _Nonnull chars, size_t nchars);
+
     // Returns true if the emulator is not inside of an escape sequence and it
     // would print upcoming printable ASCII characters and execute upcoming
     // LF, CR and HT characters with con_linefeed(), a move to column 0 and
