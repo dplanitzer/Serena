@@ -95,6 +95,7 @@ extern void proc_exec_test(int argc, char *argv[]);
 extern void proc_exec_vcpu_test(int argc, char *argv[]);
 extern void proc_exit_test(int argc, char *argv[]);
 extern void proc_setowner_test(int argc, char *argv[]);
+extern void host_shutdown_test(int argc, char *argv[]);
 extern void proc_wd_test(int argc, char *argv[]);
 extern void proc_wd_child_test(int argc, char *argv[]);
 extern void proc_wd_script_test(int argc, char *argv[]);
@@ -218,6 +219,8 @@ static const test_t gTests[] = {
 
     {"hid", hid_test, false},
     {"hid_last", hid_last_test, false},
+
+    {"host_shutdown", host_shutdown_test, false},
 
     {"int32", int32_test, false},
 

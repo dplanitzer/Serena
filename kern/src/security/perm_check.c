@@ -132,4 +132,12 @@ errno_t perm_check_proc_set_owner(uid_t uid)
     // XXX probably temporary until we're getting around to designing a full permission model
     return (uid == UID_ROOT) ? EOK : EPERM;
 }
+
+errno_t perm_check_host_shutdown(pid_t pid)
+{
+    // XXX probably temporary until we're getting around to designing a full permission model
+    // Only the system systemd may do this. It ends all user sessions and syncs the disks
+    // first. Everyone else has to ask it to shut down the machine
+    return (pid == PID_SYSTEMD) ? EOK : EPERM;
+}
 #endif

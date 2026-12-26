@@ -28,6 +28,10 @@ extern errno_t perm_check_proc_control(uid_t uid, pid_t rcv_pid, uid_t rcv_uid);
 // group identity or create a process that runs under a different identity. Returns
 // EOK if so and EPERM otherwise.
 extern errno_t perm_check_proc_set_owner(uid_t uid);
+
+// Checks whether the process 'pid' may shut down or restart the machine. Returns EOK if
+// so and EPERM otherwise.
+extern errno_t perm_check_host_shutdown(pid_t pid);
 #endif
 
 #endif /* PERM_CHECK_H_ */

@@ -5,12 +5,16 @@
 
 #include "syscalldecls.h"
 #include <hal/clock.h>
+#include <hal/sched.h>
 #include <hal/sys_desc.h>
+#include <kern/sigset.h>
 #include <kpi/host.h>
 #include <driver/IOPlatformExpert.h>
 #include <filemanager/FilesystemManager.h>
 #include <process/ProcessManager.h>
+#include <sched/waitqueue.h>
 #include <sched/vcpu_pool.h>
+#include <security/perm_check.h>
 
 
 SYSCALL_2(host_info, int flavor, host_info_ref _Nonnull info)
@@ -111,4 +115,35 @@ SYSCALL_3(cpu_info, cpuid_t cpuid, int flavor, cpu_info_ref _Nonnull info)
     }
 
     return err;
+}
+
+// Only returns if the caller isn't allowed to shut down the machine. There's no way back
+// after the permission check. Filesystems should have been synced before this is called.
+SYSCALL_1(host_shutdown, int flags)
+{
+    decl_try_err();
+    ProcessRef pp = vp->proc;
+    const sigset_t sigs = SIGSET_EMPTY;
+    int signo;
+
+    err = perm_check_host_shutdown(pp->pid);
+    if (err != EOK) {
+        return err;
+    }
+
+
+    // XXX 'flags' is ignored for now. Implement HOST_REBOOT
+    // XXX Notify the driver subsystem of the shutdown here so that drivers get a chance
+    // XXX to e.g. park the heads of a hard disk
+    // XXX Turn the machine off or restart it here if the hardware is able to do this
+
+
+    // The hardware can't be turned off by software (e.g. Amiga). Wait until the user
+    // turns it off. Not even a termination of the calling process ends this wait.
+    for (;;) {
+        (void)vcpu_sigwait(&pp->clk_wait_queue, &sigs, SIGWAIT_NOABORT, TICKS_MAX, &signo);
+    }
+
+    /* NOT REACHED */
+    return EOK;
 }

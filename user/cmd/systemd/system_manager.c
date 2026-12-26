@@ -6,6 +6,7 @@
 #include "systemd.h"
 #include <errno.h>
 #include <stdarg.h>
+#include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
 #include <ext/nanotime.h>
@@ -14,6 +15,7 @@
 #include <serena/fd.h>
 #include <serena/file.h>
 #include <serena/filesystem.h>
+#include <serena/host.h>
 #include <serena/process.h>
 #include <serena/proc_spawn.h>
 #include <serena/proc_wait.h>
@@ -216,16 +218,20 @@ static void reclaim_terminal(void)
 
 // The login session has ended. The login process was either still login or it has turned
 // itself into the systemd of the user. All its child processes are gone too at this
-// point.
-static void on_login_terminated(const proc_waitres_t* _Nonnull res)
+// point. Returns true if a new login should be started and false if the user wants to shut
+// down the machine.
+static bool on_login_terminated(const proc_waitres_t* _Nonnull res)
 {
     gLoginPid = 0;
     reclaim_terminal();
 
-    if (res->reason == WAIT_REASON_EXITED && res->u.status == EXIT_SUCCESS) {
+    if (res->reason == WAIT_REASON_EXITED && res->u.status == SESSION_EXIT_SHUTDOWN) {
+        return false;
+    }
+    if (res->reason == WAIT_REASON_EXITED && res->u.status == SESSION_EXIT_LOGOUT) {
         // The user has ended the session
         gLoginFailCount = 0;
-        return;
+        return true;
     }
 
 
@@ -244,6 +250,50 @@ static void on_login_terminated(const proc_waitres_t* _Nonnull res)
     }
 
     sleep_secs(1);
+    return true;
+}
+
+// Shows the message 'msg' on the terminal. No one else is using the terminal anymore
+// once the login session has ended.
+static void show_msg(const char* _Nonnull msg)
+{
+    const int fd = fs_open(NULL, gTermPath, O_RDWR);
+
+    if (fd < 0) {
+        log_msg("unable to open %s: %s", gTermPath, strerror(errno));
+        return;
+    }
+
+    // The user may have paused the output. Turning the hot keys off resumes it
+    (void)tty_enablehotkeys(fd, 0);
+    if (fd_write(fd, msg, strlen(msg)) < 0) {
+        log_msg("unable to write to %s: %s", gTermPath, strerror(errno));
+    }
+    (void)fd_close(fd);
+}
+
+// Shuts the system down. No one is logged in anymore at this point and we don't start
+// login again. So there is no one left who could start new programs or write to a disk.
+_Noreturn static void shutdown_system(void)
+{
+    // Consoled keeps running because it has to display the message
+#if 1
+    fs_sync();
+    show_msg("It is now safe to turn power to your computer off.\n");
+#else
+    //XXX not yet. Fix fs_sync() to return a status
+    if (fs_sync() == 0) {
+        show_msg("It is now safe to turn power to your computer off.\n");
+    }
+    else {
+        log_msg("unable to sync the disks: %s", strerror(errno));
+        show_msg("Some data could not be written to disk.\n");
+    }
+#endif
+
+    // Never returns because we are allowed to do this
+    (void)host_shutdown(0);
+    /* NOT REACHED */
 }
 
 _Noreturn void run_system_manager(void)
@@ -306,7 +356,10 @@ _Noreturn void run_system_manager(void)
             on_consoled_terminated();
         }
         else if (res.pid == gLoginPid) {
-            on_login_terminated(&res);
+            if (!on_login_terminated(&res)) {
+                shutdown_system();
+                /* NOT REACHED */
+            }
         }
     }
     /* NOT REACHED */

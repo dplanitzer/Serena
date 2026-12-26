@@ -48,7 +48,7 @@ int main(int argc, char *argv[])
     if (isInteractive) {
         Foreground_Init();
     }
-    ShellRef sh = Shell_Create(isInteractive);
+    ShellRef sh = Shell_Create(isInteractive, arg_isLogin);
     bool hasError = false;
 
     if (isInteractive) {

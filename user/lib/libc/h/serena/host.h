@@ -56,10 +56,15 @@ extern int host_info(int flavor, host_info_ref _Nonnull info);
 extern int cpu_info(cpuid_t cpuid, int flavor, cpu_info_ref _Nonnull info);
 
 
-//XXX NOT YET
-//extern int host_reboot();
-//extern int host_shutdown();
-//XXX
+// Shuts the machine down. This is the very last step of a system shutdown: it does not
+// notify any processes and it does not write cached data to disk. Call fs_sync() first.
+// Waits forever if the machine can not be turned off by software. Pass HOST_REBOOT in
+// 'flags' to restart the machine instead. Note that HOST_REBOOT is not implemented yet
+// and that it is ignored.
+//
+// Only the system systemd may do this. Fails with EPERM for every other process. This is
+// the only error: the function never returns once the shutdown has started.
+extern int host_shutdown(int flags);
 
 __CPP_END
 

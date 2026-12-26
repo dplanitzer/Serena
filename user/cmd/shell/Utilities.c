@@ -4,14 +4,19 @@
 //
 
 #include "Utilities.h"
+#include "Foreground.h"
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <clap.h>
+#include <readline.h>
 #include <ext/limits.h>
+#include <ext/nanotime.h>
+#include <serena/clock.h>
 #include <serena/file.h>
 #include <serena/process.h>
+#include <serena/signal.h>
 
 
 void print_error(const char* _Nonnull proc_name, const char* _Nullable path, int err)
@@ -90,4 +95,80 @@ int read_contents_of_file(const char* _Nonnull path, char* _Nullable * _Nonnull 
     fd_close(fd);
 
     return r;
+}
+
+bool confirm_prompt(const char* _Nonnull prompt)
+{
+    static const char suffix[] = " (y/n) ";
+    rl_create_info_t info;
+    bool isDone = false;
+    bool isConfirmed = false;
+    const size_t promptLen = strlen(prompt);
+    char* text = malloc(promptLen + sizeof(suffix));
+
+    memcpy(text, prompt, promptLen);
+    memcpy(&text[promptLen], suffix, sizeof(suffix));
+
+    info.tag = RL_CREATE_STRUCT_TAG;
+    info.flags = RL_FLAG_EOF_ALWAYS;
+    info.x = 0;
+    info.width = RL_SCREEN_WIDTH;
+    info.max_history_count = 0;
+    info.prompt = text;
+
+    rl_t lineReader = rl_create(&info);
+
+    // Ctrl-C and Ctrl-D have to reach the line reader. A signal wouldn't wake it up
+    Foreground_Suspend();
+    while (!isDone) {
+        const char* line = rl_readline(lineReader);
+
+        switch (rl_status(lineReader)) {
+            case RL_STATUS_OK:
+                if (!strcmp(line, "y") || !strcmp(line, "Y")) {
+                    isConfirmed = true;
+                    isDone = true;
+                }
+                else if (!strcmp(line, "n") || !strcmp(line, "N")) {
+                    isDone = true;
+                }
+                break;
+
+            case RL_STATUS_CANCELLED:
+                Foreground_Interrupt();
+                isDone = true;
+                break;
+
+            default:
+                isDone = true;
+                break;
+        }
+        putchar('\n');
+    }
+    Foreground_Resume();
+
+    rl_destroy(lineReader);
+    free(text);
+
+    return isConfirmed;
+}
+
+int signal_session_leader(int signo)
+{
+    proc_ids_info_t info;
+
+    if (proc_info(PROC_SELF, PROC_INFO_IDS, &info) != 0) {
+        return -1;
+    }
+
+    // A session is identified by the pid of its leader. Note that SIG_TARGET_SESSION
+    // would send the signal to every process in the session
+    return sig_send(SIG_TARGET_PROC, info.sid, signo);
+}
+
+_Noreturn void wait_forever(void)
+{
+    for (;;) {
+        (void)clock_sleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &NANOTIME_INF);
+    }
 }

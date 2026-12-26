@@ -42,6 +42,9 @@ typedef struct host_rescounts_info {
 } host_rescounts_info_t;
 
 
+// host_shutdown() flags
+#define HOST_REBOOT 1   /* Restart the machine instead of turning it off */
+
 
 // Information about a logical CPU
 typedef void* cpu_info_ref;
