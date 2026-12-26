@@ -279,3 +279,27 @@ void proc_wd_test(int argc, char *argv[])
     proc_exec(wd, "ctest", argv2, NULL);
     assert_true(false);
 }
+
+
+// A regular user isn't able to change the identity of a process
+void proc_setowner_test(int argc, char *argv[])
+{
+    proc_user_info_t before, after;
+
+    assert_ok(proc_info(PROC_SELF, PROC_INFO_USER, &before));
+    assert_true(before.uid != 0);
+
+    errno = 0;
+    assert_int_eq(-1, proc_setowner(0, 0));
+    assert_int_eq(EPERM, errno);
+    errno = 0;
+    assert_int_eq(-1, proc_setowner(before.uid, before.gid));
+    assert_int_eq(EPERM, errno);
+    errno = 0;
+    assert_int_eq(-1, proc_setowner((uid_t)-1, 0));
+    assert_int_eq(EINVAL, errno);
+
+    assert_ok(proc_info(PROC_SELF, PROC_INFO_USER, &after));
+    assert_true(after.uid == before.uid);
+    assert_true(after.gid == before.gid);
+}

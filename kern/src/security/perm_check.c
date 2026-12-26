@@ -126,4 +126,10 @@ errno_t perm_check_proc_control(uid_t uid, pid_t rcv_pid, uid_t rcv_uid)
 
     return (uid == rcv_uid) ? EOK : EPERM;
 }
+
+errno_t perm_check_proc_set_owner(uid_t uid)
+{
+    // XXX probably temporary until we're getting around to designing a full permission model
+    return (uid == UID_ROOT) ? EOK : EPERM;
+}
 #endif

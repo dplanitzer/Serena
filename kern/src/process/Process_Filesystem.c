@@ -9,6 +9,7 @@
 #include <handler/InodeHandler.h>
 #include <kpi/dir.h>
 #include <kpi/fd.h>
+#include <security/perm_check.h>
 
 
 uid_t Process_GetUserId(ProcessRef _Nonnull self)
@@ -27,6 +28,28 @@ gid_t Process_GetGroupId(ProcessRef _Nonnull self)
     mtx_unlock(&self->fs_mtx);
 
     return gid;
+}
+
+errno_t Process_SetOwner(ProcessRef _Nonnull self, uid_t uid, gid_t gid)
+{
+    decl_try_err();
+
+    if (uid == (uid_t)-1 || gid == (gid_t)-1) {
+        // -1 means "leave unchanged" in fs_setowner() and is not a valid id
+        return EINVAL;
+    }
+
+    // Check and change the identity in one go. Otherwise two vcpus that call us at
+    // the same time could both pass the check
+    mtx_lock(&self->fs_mtx);
+    err = perm_check_proc_set_owner(self->ruid);
+    if (err == EOK) {
+        self->ruid = uid;
+        self->rgid = gid;
+    }
+    mtx_unlock(&self->fs_mtx);
+
+    return err;
 }
 
 errno_t Process_AcquireWorkingDirectory(ProcessRef _Nonnull self, int wd, InodeRef _Nullable * _Nonnull pOutDir)

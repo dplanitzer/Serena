@@ -7,32 +7,36 @@
 #include <ext/limits.h>
 #include <ext/math.h>
 #include <ext/nanotime.h>
+#include <filesystem/Filesystem.h>
+#include <filesystem/Inode.h>
 #include <terminal/termfs.h>
 
 
-errno_t TerminalControllerHandler_Create(InodeRef _Nonnull ip, fd_flags_t flags, HandlerRef _Nullable * _Nonnull pOutHandler)
+errno_t TerminalControllerHandler_Create(fs_perms_t perms, uid_t uid, gid_t gid, HandlerRef _Nullable * _Nonnull pOutHandler)
 {
     decl_try_err();
+    TerminalRef term = NULL;
+    InodeRef node = NULL;
     TerminalControllerHandlerRef self;
 
-    // A controller has to handle the input and the output. This also makes sure
-    // that e.g. 'type /tty/new' doesn't create a terminal.
-    // Not EACCESS because this has nothing to do with the permissions of the caller
-    if ((flags & O_RDWR) != O_RDWR) {
-        return EINVAL;
+    *pOutHandler = NULL;
+
+    err = termfs_create_terminal(perms, uid, gid, &term, &node);
+    if (err != EOK) {
+        return err;
     }
 
-    err = PseudoHandler_Create(class(TerminalControllerHandler), FD_TYPE_DEVICE, ip, flags, (HandlerRef*)&self);
+    // A controller has to handle the input and the output
+    err = PseudoHandler_Create(class(TerminalControllerHandler), FD_TYPE_DEVICE, node, O_RDWR | O_USERSPACE, (HandlerRef*)&self);
     if (err == EOK) {
-        err = termfs_create_terminal(&self->term);
-
-        if (err == EOK) {
-            *pOutHandler = (HandlerRef)self;
-        }
-        else {
-            Object_Release(self);
-        }
+        self->term = term;
+        *pOutHandler = (HandlerRef)self;
     }
+    else {
+        termfs_remove_terminal(term);
+        Object_Release(term);
+    }
+    Inode_Relinquish(node);
 
     return err;
 }

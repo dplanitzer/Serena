@@ -23,6 +23,11 @@ extern errno_t perm_check_send_signal(const sig_sndr_t* _Nonnull sndr, int rcv_s
 // the scheduling parameters) of the process 'rcv_pid' that runs as user
 // 'rcv_uid'. Returns EOK if so and EPERM otherwise.
 extern errno_t perm_check_proc_control(uid_t uid, pid_t rcv_pid, uid_t rcv_uid);
+
+// Checks whether a process running as user 'uid' may assume a different user and
+// group identity or create a process that runs under a different identity. Returns
+// EOK if so and EPERM otherwise.
+extern errno_t perm_check_proc_set_owner(uid_t uid);
 #endif
 
 #endif /* PERM_CHECK_H_ */

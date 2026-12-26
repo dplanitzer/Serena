@@ -34,6 +34,16 @@ extern int proc_name(char* _Nonnull buf, size_t bufSize);
 // @Concurrency: Safe
 extern void proc_setumask(fs_perms_t umask);
 
+// Changes the user and group identity of the process. The process must be the
+// superuser (XXX for now). There is no way back: a process that has given up the
+// superuser identity can not change its identity anymore. The process may continue
+// to use the descriptors that are already open. The new identity stays in effect
+// after a proc_exec() and new child processes inherit it. Returns 0 on success and
+// -1 with errno set on an error. Fails with EPERM if the process is not allowed to
+// change its identity and with EINVAL if 'uid' or 'gid' is -1.
+// @Concurrency: Safe
+extern int proc_setowner(uid_t uid, gid_t gid);
+
 
 extern int proc_schedparam(pid_t pid, int type, int* _Nonnull param);
 extern int proc_setschedparam(pid_t pid, int type, const int* _Nonnull param);

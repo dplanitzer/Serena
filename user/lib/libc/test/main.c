@@ -94,6 +94,7 @@ extern void printf_fp_test(int argc, char *argv[]);
 extern void proc_exec_test(int argc, char *argv[]);
 extern void proc_exec_vcpu_test(int argc, char *argv[]);
 extern void proc_exit_test(int argc, char *argv[]);
+extern void proc_setowner_test(int argc, char *argv[]);
 extern void proc_wd_test(int argc, char *argv[]);
 extern void proc_wd_child_test(int argc, char *argv[]);
 extern void proc_wd_script_test(int argc, char *argv[]);
@@ -151,6 +152,7 @@ extern void synch_test(int argc, char *argv[]);
 extern void term_child_test(int argc, char *argv[]);
 extern void term_hotkeys_test(int argc, char *argv[]);
 extern void term_int_test(int argc, char *argv[]);
+extern void term_perms_test(int argc, char *argv[]);
 extern void term_test(int argc, char *argv[]);
 extern void time_test(int argc, char *argv[]);
 
@@ -249,6 +251,7 @@ static const test_t gTests[] = {
     {"proc_exec", proc_exec_test, false},
     {"proc_exec_vcpu", proc_exec_vcpu_test, true},
     {"proc_exit", proc_exit_test, true},
+    {"proc_setowner", proc_setowner_test, false},
     {"proc_wd", proc_wd_test, false},
     {"proc_wd_child", proc_wd_child_test, false},     // executed by proc_wd
     {"proc_wd_script", proc_wd_script_test, false},   // executed by proc_wd
@@ -292,6 +295,7 @@ static const test_t gTests[] = {
     {"term_child", term_child_test, true},
     {"term_hotkeys", term_hotkeys_test, false},
     {"term_int", term_int_test, false},
+    {"term_perms", term_perms_test, false},
     {"time", time_test, false},
 
     {"tgmath", tgmath_test, false},

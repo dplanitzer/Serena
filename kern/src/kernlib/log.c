@@ -149,6 +149,36 @@ ssize_t log_read(void* _Nonnull buf, ssize_t nBytesToRead)
     return nbytes;
 }
 
+void log_copy_tail(char* _Nonnull buf, size_t bufSize)
+{
+    _log_lock();
+
+    const size_t end = gRingBuffer.writeIdx;
+    const size_t nreadable = cbuf_readable(&gRingBuffer);
+    const size_t maxCount = bufSize - 1;
+    size_t idx = end - __min(nreadable, maxCount);
+
+    if (nreadable > maxCount) {
+        // Skip the line that doesn't fit completely, unless it's the only one
+        for (size_t i = idx; i != end; i++) {
+            if (gRingBuffer.data[__cbuf_mask_index(&gRingBuffer, i)] == '\n') {
+                if (i + 1 != end) {
+                    idx = i + 1;
+                }
+                break;
+            }
+        }
+    }
+
+    while (idx != end) {
+        *buf++ = gRingBuffer.data[__cbuf_mask_index(&gRingBuffer, idx)];
+        idx++;
+    }
+    *buf = '\0';
+
+    _log_unlock();
+}
+
 const char* _Nonnull log_buffer(void)
 {
     return gLogBuffer;

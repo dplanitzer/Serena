@@ -89,6 +89,10 @@ extern errno_t Process_SetRootDirectoryPath(ProcessRef _Nonnull self, const char
 // Sets the file creation mask of the process.
 extern void Process_SetUMask(ProcessRef _Nonnull self, fs_perms_t umask);
 
+// Changes the user and group identity of the process. Requires the permission to
+// change the identity of a process. Descriptors that are already open stay usable.
+extern errno_t Process_SetOwner(ProcessRef _Nonnull self, uid_t uid, gid_t gid);
+
 
 // Terminates the calling process and stores 'reason' and 'arg' as the exit
 // reason and associated argument (i.e. exit code) respectively. Note that this

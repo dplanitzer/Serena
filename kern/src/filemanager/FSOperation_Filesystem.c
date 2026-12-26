@@ -208,6 +208,11 @@ catch:
     return err;
 }
 
+errno_t FSOperation_GetPathForNode(FSOperationRef _Nonnull self, InodeRef _Nonnull node, char* _Nonnull buf, size_t bufSize)
+{
+    return FileHierarchy_GetPath(self->fileHierarchy, node, self->rootDirectory, self->ruid, self->rgid, buf, bufSize);
+}
+
 errno_t FSOperation_GetPathForDriver(FSOperationRef _Nonnull self, IODriverRef _Nonnull driver, char* _Nonnull buf, size_t bufSize)
 {
     decl_try_err();
@@ -215,7 +220,7 @@ errno_t FSOperation_GetPathForDriver(FSOperationRef _Nonnull self, IODriverRef _
 
     try(devfs_acquire_node_for_handle(IODriver_GetDFSHandle(driver), &ip));
     
-    try(FileHierarchy_GetPath(self->fileHierarchy, ip, self->rootDirectory, self->ruid, self->rgid, buf, bufSize));
+    err = FSOperation_GetPathForNode(self, ip, buf, bufSize);
 
 catch:
     Inode_Relinquish(ip);

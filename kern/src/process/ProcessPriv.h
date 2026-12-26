@@ -116,7 +116,7 @@ typedef struct Process {
     InodeRef _Nullable              fs_root_dir;
     InodeRef _Nullable              fs_cwd;
     fs_perms_t                      fs_umask;       // Mask of file permissions that are filtered out from user supplied permissions when creating a filesystem object
-    uid_t                           ruid;           // Real user identity inherited from the parent process / set at spawn time
+    uid_t                           ruid;           // Real user identity inherited from the parent process / set at spawn time or by Process_SetOwner()
     gid_t                           rgid;
 
     // Times stats

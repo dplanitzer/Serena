@@ -80,16 +80,16 @@ void term_test(int argc, char *argv[])
     pid_t pgrp;
 
 
-    // A controller needs read and write access
+    // tty_create() is the only way to create a terminal
     errno = 0;
-    assert_int_eq(-1, fs_open(NULL, "/tty/new", O_RDONLY));
-    assert_int_eq(EINVAL, errno);
+    assert_int_eq(-1, fs_open(NULL, "/tty/new", O_RDWR));
+    assert_int_eq(ENOENT, errno);
 
 
     // Every open creates another terminal
-    const int ctl = tty_create(path, sizeof(path));
+    const int ctl = tty_create(path, sizeof(path), TTY_DFLT_PERMS);
     assert_int_ge(0, ctl);
-    const int ctl2 = tty_create(path2, sizeof(path2));
+    const int ctl2 = tty_create(path2, sizeof(path2), TTY_DFLT_PERMS);
     assert_int_ge(0, ctl2);
     assert_true(strcmp(path, path2) != 0);
     assert_ok(fd_close(ctl2));
@@ -108,11 +108,11 @@ void term_test(int argc, char *argv[])
 
     // The path must fit in the buffer including the trailing '\0'
     errno = 0;
-    assert_int_eq(-1, tty_create(path2, 0));
+    assert_int_eq(-1, tty_create(path2, 0, TTY_DFLT_PERMS));
     assert_int_eq(ERANGE, errno);
     path2[0] = 'x';
     errno = 0;
-    assert_int_eq(-1, tty_create(path2, 6));
+    assert_int_eq(-1, tty_create(path2, 6, TTY_DFLT_PERMS));
     assert_int_eq(ERANGE, errno);
     assert_char_eq('\0', path2[0]);
 
@@ -367,13 +367,69 @@ static pid_t start_child(int ctl, int app)
     return res.pid;
 }
 
+// Checks the owner and the permissions of the application end of a terminal
+static void expect_perms(const char* _Nonnull path, fs_perms_t perms)
+{
+    proc_user_info_t info;
+    fs_attr_t attr;
+
+    assert_ok(proc_info(PROC_SELF, PROC_INFO_USER, &info));
+    assert_ok(fs_attr(NULL, path, &attr));
+    assert_true(attr.uid == info.uid);
+    assert_true(attr.gid == info.gid);
+    assert_true(attr.permissions == perms);
+}
+
+void term_perms_test(int argc, char *argv[])
+{
+    char path[16];
+
+    // The terminal belongs to its creator
+    int ctl = tty_create(path, sizeof(path), TTY_DFLT_PERMS);
+    assert_int_ge(0, ctl);
+    expect_perms(path, fs_perms_from_octal(0600));
+    int app = fs_open(NULL, path, O_RDWR);
+    assert_int_ge(0, app);
+
+
+    // The permissions are only checked at open time
+    assert_ok(fs_setperms(NULL, path, 0));
+    errno = 0;
+    assert_int_eq(-1, fs_open(NULL, path, O_RDONLY));
+    assert_int_eq(EACCESS, errno);
+    assert_ssize_eq(2, fd_write(ctl, "ab", 2));
+    expect_input(app, "ab");
+    assert_ok(fd_close(app));
+    assert_ok(fd_close(ctl));
+
+
+    // Permissions that are tighter than the default ones apply from the start too
+    ctl = tty_create(path, sizeof(path), fs_perms_from_octal(0400));
+    assert_int_ge(0, ctl);
+    expect_perms(path, fs_perms_from_octal(0400));
+    errno = 0;
+    assert_int_eq(-1, fs_open(NULL, path, O_RDWR));
+    assert_int_eq(EACCESS, errno);
+    app = fs_open(NULL, path, O_RDONLY);
+    assert_int_ge(0, app);
+    assert_ok(fd_close(app));
+    assert_ok(fd_close(ctl));
+
+
+    // Other permissions. The umask does not apply
+    ctl = tty_create(path, sizeof(path), fs_perms_from_octal(0622));
+    assert_int_ge(0, ctl);
+    expect_perms(path, fs_perms_from_octal(0622));
+    assert_ok(fd_close(ctl));
+}
+
 void term_int_test(int argc, char *argv[])
 {
     char path[16], buf[64];
     proc_waitres_t ps;
     pid_t pgrp;
 
-    const int ctl = tty_create(path, sizeof(path));
+    const int ctl = tty_create(path, sizeof(path), TTY_DFLT_PERMS);
     assert_int_ge(0, ctl);
     const int app = fs_open(NULL, path, O_RDWR);
     assert_int_ge(0, app);
@@ -488,7 +544,7 @@ void term_hotkeys_test(int argc, char *argv[])
     proc_basic_info_t info;
     proc_waitres_t ps;
 
-    const int ctl = tty_create(path, sizeof(path));
+    const int ctl = tty_create(path, sizeof(path), TTY_DFLT_PERMS);
     assert_int_ge(0, ctl);
     const int app = fs_open(NULL, path, O_RDWR);
     assert_int_ge(0, app);

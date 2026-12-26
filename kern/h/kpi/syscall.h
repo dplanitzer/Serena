@@ -56,9 +56,9 @@ enum {
     SC_fs_settimes,         // int fs_settimes(int wd, const char* _Nonnull path, const nanotime_t* _Nullable times)
     SC_vcpu_yield,          // void vcpu_yield(void)
     SC_fd_type,             // int fd_type(int fd, int* _Nonnull type)
-    SC_unused_3,            // UNUSED
+    SC_tty_create,          // int tty_create(char* _Nonnull buf, size_t bufsiz, fs_perms_t perms, int* _Nonnull fd)
     SC_unused_4,            // UNUSED
-    SC_unused_5,            // UNUSED
+    SC_proc_setowner,       // int proc_setowner(uid_t uid, gid_t gid)
     SC_proc_info,           // int proc_info(pid_t id, int flavor, proc_info_ref _Nonnull info)
     SC_sig_route,           // int sig_route(int op, int signo, int target, id_t id)
     SC_vcpu_getdata,        // intptr_t __vcpu_getdata(void)

@@ -7,6 +7,7 @@
 #include "ProcessManager.h"
 #include <assert.h>
 #include <kern/kernlib.h>
+#include <kern/log.h>
 
 
 // Operations that are mutual exclusive in the context of terminating a process:
@@ -129,9 +130,12 @@ _Noreturn void Process_Terminate(ProcessRef _Nonnull self, int reason, int arg)
     // user space part of the OS
     if (self->pid == PID_SYSTEMD) {
         static const char* what[3] = {"exit code", "signal", "exception"};
+        static char log_tail[512];
         const int idx = (reason == WAIT_REASON_SIGNALED) ? 1 : (reason == WAIT_REASON_EXCEPTION) ? 2 : 0;
 
-        fatal("Fatal Error: systemd terminated: %s %d", what[idx], arg);
+        // systemd explains in the log why it has given up
+        log_copy_tail(log_tail, sizeof(log_tail));
+        fatal("Fatal Error: systemd terminated: %s %d\n\n%s", what[idx], arg, log_tail);
         /* NOT REACHED */
     }
 

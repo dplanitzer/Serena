@@ -23,8 +23,14 @@ __CPP_BEGIN
 // the last descriptor for its controller end is closed. Returns -1 and sets errno
 // on an error. Fails with ERANGE if the buffer is too small. The buffer holds an
 // empty string in this case, provided that it isn't empty itself.
+//
+// The application end belongs to the user and group of the calling process and has the
+// access permissions 'perms' from the moment that it exists. Use TTY_DFLT_PERMS unless
+// there is a good reason not to: only the owner (and root) may open the terminal. The
+// umask of the process is ignored. Fails with EBUSY if there are too many terminals and
+// with ENOENT if the terminal catalog isn't mounted.
 // @Concurrency: Safe
-extern int tty_create(char* _Nonnull buf, size_t bufsiz);
+extern int tty_create(char* _Nonnull buf, size_t bufsiz, fs_perms_t perms);
 
 // Returns 1 if 'fd' refers to the controller end of a terminal. Otherwise returns 0
 // and sets errno.

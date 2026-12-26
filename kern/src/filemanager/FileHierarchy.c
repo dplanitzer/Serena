@@ -664,6 +664,13 @@ errno_t FileHierarchy_GetPath(FileHierarchyRef _Nonnull self, InodeRef _Nonnull 
         err = FileHierarchy_AcquireParentDirectory(self, pCurDir, rootDir, uid, gid, &childInodeIdToLookup, &pParentDir);
         Inode_Unlock(pCurDir);
         throw_iferr(err);
+
+        if (Inode_Equals(pParentDir, pCurDir)) {
+            // 'pCurDir' is the root directory of a filesystem that isn't attached
+            // to this file hierarchy. 'node' is not reachable from 'rootDir'.
+            Inode_Relinquish(pParentDir);
+            throw(ENOENT);
+        }
         Inode_Relinquish(pCurDir);
         pCurDir = pParentDir; pParentDir = NULL;
 

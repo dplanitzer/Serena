@@ -13,7 +13,8 @@
 
 // Initialize the log package. It's save to call this before kalloc is initialized.
 // All log messages go to the log ring buffer, which can be read through
-// /dev/klog. The oldest messages are dropped if the ring buffer is full.
+// /dev/klog. systemd, consoled and login write their error messages to /dev/klog
+// too. The oldest messages are dropped if the ring buffer is full.
 extern void log_init(void);
 
 // Enables the log lock. The log package doesn't lock before this function has
@@ -42,6 +43,11 @@ extern void log_write(const char* _Nonnull buf, ssize_t nbytes);
 // number of bytes actually read. This number will be 0 if the log buffer is
 // empty.
 extern ssize_t log_read(void* _Nonnull buf, ssize_t nbytes);
+
+// Copies the newest messages in the log buffer to 'buf' as a NUL terminated
+// string. 'bufSize' must be > 0. Starts with a complete line if there are more
+// messages than what fits in 'buf'. Does not remove anything from the log buffer.
+extern void log_copy_tail(char* _Nonnull buf, size_t bufSize);
 
 // Returns a pointer to the log buffer.
 extern const char* _Nonnull log_buffer(void);

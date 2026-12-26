@@ -19,6 +19,9 @@ open_class_funcs(TerminalControllerHandler, PseudoHandler,
 );
 
 
-extern errno_t TerminalControllerHandler_Create(InodeRef _Nonnull ip, fd_flags_t flags, HandlerRef _Nullable * _Nonnull pOutHandler);
+// Creates a new terminal and returns its controller end. 'perms', 'uid' and 'gid' are
+// the permissions and the owner of the application end. PseudoHandler_GetNode() returns
+// the node of the application end.
+extern errno_t TerminalControllerHandler_Create(fs_perms_t perms, uid_t uid, gid_t gid, HandlerRef _Nullable * _Nonnull pOutHandler);
 
 #endif /* TerminalControllerHandler_h */

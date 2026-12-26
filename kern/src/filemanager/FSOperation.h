@@ -106,6 +106,10 @@ extern errno_t FSOperation_Rename(FSOperationRef _Nonnull self, const char* pOld
 extern errno_t FSOperation_Mount(FSOperationRef _Nonnull self, const char* _Nonnull objectType, const char* _Nonnull objectName, const char* _Nonnull atDirPath, const char* _Nonnull params);
 extern errno_t FSOperation_Unmount(FSOperationRef _Nonnull self, const char* _Nonnull atDirPath, int flags);
 
+// Returns the path of 'node' relative to the root directory of the operation. The
+// filesystem of the node must be able to do this for the type of the node. See
+// FileHierarchy_GetPath().
+extern errno_t FSOperation_GetPathForNode(FSOperationRef _Nonnull self, InodeRef _Nonnull node, char* _Nonnull buf, size_t bufSize);
 extern errno_t FSOperation_GetPathForDriver(FSOperationRef _Nonnull self, IODriverRef _Nonnull driver, char* _Nonnull buf, size_t bufSize);
 #endif  /* __DISKIMAGE__ */
 

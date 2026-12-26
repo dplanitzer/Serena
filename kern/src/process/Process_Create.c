@@ -9,7 +9,7 @@
 #include <filemanager/FileHierarchy.h>
 #include <kern/kalloc.h>
 #include <kpi/dir.h>
-#include <kpi/uid.h>
+#include <security/perm_check.h>
 
 
 void Process_Init(ProcessRef _Nonnull self, ProcessRef _Locked _Nullable parent, bool isUser, FileHierarchyRef _Nonnull fh, InodeRef _Nonnull pRootDir, InodeRef _Nonnull pWorkingDir, uid_t uid, gid_t gid, fs_perms_t umask)
@@ -96,8 +96,8 @@ errno_t Process_CreateUserChild(ProcessRef _Nonnull self, const proc_spawnattr_t
     try(Process_CaptureFSOperationState(self, FD_CWD, &pfsop));
     hasPfsop = true;
 
-    if ((attr->flags & (_SPAWN_UID|_SPAWN_GID)) != 0 && FSOperation_GetRealUserId(&pfsop) != UID_ROOT) {
-        throw(EPERM);
+    if ((attr->flags & (_SPAWN_UID|_SPAWN_GID)) != 0) {
+        try(perm_check_proc_set_owner(FSOperation_GetRealUserId(&pfsop)));
     }
     if (((attr->flags & _SPAWN_UID) == _SPAWN_UID && attr->uid == (uid_t)-1)
         || ((attr->flags & _SPAWN_GID) == _SPAWN_GID && attr->gid == (gid_t)-1)) {

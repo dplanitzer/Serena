@@ -49,7 +49,7 @@ void readline_test(int argc, char *argv[])
     tty_bounds_t scr;
     rl_create_info_t info;
 
-    const int ctl = tty_create(path, sizeof(path));
+    const int ctl = tty_create(path, sizeof(path), TTY_DFLT_PERMS);
     assert_int_ge(0, ctl);
     scr.columns = 20;
     scr.rows = 5;

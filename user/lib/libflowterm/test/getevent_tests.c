@@ -179,7 +179,7 @@ void utf8_test(int argc, char *argv[])
 {
     char path[16];
 
-    const int ctl = tty_create(path, sizeof(path));
+    const int ctl = tty_create(path, sizeof(path), TTY_DFLT_PERMS);
     assert_int_ge(0, ctl);
     FILE* in = fopen(path, "r");
     assert_not_null(in);

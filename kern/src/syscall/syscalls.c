@@ -59,6 +59,8 @@ SYSCALL_REF(fd_cntl);
 
 SYSCALL_REF(pipe_create);
 
+SYSCALL_REF(tty_create);
+
 SYSCALL_REF(proc_exit);
 SYSCALL_REF(proc_spawn);
 SYSCALL_REF(proc_property);
@@ -70,6 +72,7 @@ SYSCALL_REF(proc_setschedparam);
 SYSCALL_REF(proc_info);
 SYSCALL_REF(proc_vcpus);
 SYSCALL_REF(proc_setumask);
+SYSCALL_REF(proc_setowner);
 SYSCALL_REF(proc_self);
 
 
@@ -149,9 +152,9 @@ static const syscall_entry_t g_syscall_table[] = {
     SYSCALL_ENTRY(fs_settimes, SC_ERRNO),
     SYSCALL_ENTRY(vcpu_yield, SC_VOID),
     SYSCALL_ENTRY(fd_type, SC_ERRNO),
+    SYSCALL_ENTRY(tty_create, SC_ERRNO),
     SYSCALL_ENTRY(nosys, SC_ERRNO),             // UNUSED
-    SYSCALL_ENTRY(nosys, SC_ERRNO),             // UNUSED
-    SYSCALL_ENTRY(nosys, SC_ERRNO),             // UNUSED
+    SYSCALL_ENTRY(proc_setowner, SC_ERRNO),
     SYSCALL_ENTRY(proc_info, SC_ERRNO),
     SYSCALL_ENTRY(sig_route, SC_ERRNO),
     SYSCALL_ENTRY(vcpu_getdata, SC_PTR),

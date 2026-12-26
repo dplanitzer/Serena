@@ -6,11 +6,9 @@
 #include "termfs.h"
 #include <filemanager/FilesystemManager.h>
 #include <filesystem/kernfs/KernFS.h>
-#include <handler/TerminalControllerHandler.h>
 #include <handler/TerminalHandler.h>
 #include <kern/kernlib.h>
 #include <kpi/filesystem.h>
-#include <kpi/uid.h>
 #include <sched/mtx.h>
 #include <string.h>
 
@@ -21,35 +19,33 @@ static ino_t                    g_node[TERMFS_MAX_TERMINALS];       // Node of a
 static bool                     g_is_used[TERMFS_MAX_TERMINALS];
 
 
-static errno_t _add_node(const char* _Nonnull name, KfsCreateHandlerFunc _Nonnull func, TerminalRef _Nullable term, ino_t* _Nonnull pOutId)
+// Publishes the application end of the terminal 'term'. The node has its final owner and
+// permissions from the moment that it becomes visible.
+static errno_t _add_node(const char* _Nonnull name, TerminalRef _Nonnull term, fs_perms_t perms, uid_t uid, gid_t gid, InodeRef _Nullable * _Nonnull pOutNode)
 {
     decl_try_err();
     InodeRef dir = NULL;
-    InodeRef node = NULL;
     PathComponent pc;
     KfsHandlerNodeArgs args;
+
+    *pOutNode = NULL;
 
     pc.name = name;
     pc.count = strlen(name);
 
     args.resource = (ObjectRef)term;
-    args.func = func;
-    args.perms = fs_perms_from_octal(0666);
-    args.uid = UID_ROOT;
-    args.gid = GID_ROOT;
+    args.func = TerminalHandler_Create;
+    args.perms = perms;
+    args.uid = uid;
+    args.gid = gid;
 
     try(Filesystem_AcquireRootDirectory(g_fs, &dir));
 
     Inode_Lock(dir);
-    err = KernFS_CreateHandlerNode((KernFSRef)g_fs, dir, &pc, &args, &node);
+    err = KernFS_CreateHandlerNode((KernFSRef)g_fs, dir, &pc, &args, pOutNode);
     Inode_Unlock(dir);
 
-    if (err == EOK) {
-        *pOutId = Inode_GetId(node);
-    }
-
 catch:
-    Inode_Relinquish(node);
     Inode_Relinquish(dir);
 
     return err;
@@ -77,14 +73,12 @@ static void _remove_node(ino_t id)
 errno_t termfs_init(void)
 {
     decl_try_err();
-    ino_t id;
 
     mtx_init(&g_mtx);
 
     try(KernFS_Create(FS_CATALOG_TTY, (KernFSRef*)&g_fs));
     try(FilesystemManager_RegisterFilesystem(gFilesystemManager, g_fs));
     try(Filesystem_Start(g_fs, ""));
-    try(_add_node("new", TerminalControllerHandler_Create, NULL, &id));
 
 catch:
     return err;
@@ -95,10 +89,11 @@ FilesystemRef _Nonnull termfs_get_fs(void)
     return g_fs;
 }
 
-errno_t termfs_create_terminal(TerminalRef _Nullable * _Nonnull pOutTerm)
+errno_t termfs_create_terminal(fs_perms_t perms, uid_t uid, gid_t gid, TerminalRef _Nullable * _Nonnull pOutTerm, InodeRef _Nullable * _Nonnull pOutNode)
 {
     decl_try_err();
     TerminalRef term = NULL;
+    InodeRef node = NULL;
     int num = 0;
     char name[3];
 
@@ -113,6 +108,7 @@ errno_t termfs_create_terminal(TerminalRef _Nullable * _Nonnull pOutTerm)
 
     if (num == TERMFS_MAX_TERMINALS) {
         *pOutTerm = NULL;
+        *pOutNode = NULL;
         return EBUSY;
     }
 
@@ -129,10 +125,13 @@ errno_t termfs_create_terminal(TerminalRef _Nullable * _Nonnull pOutTerm)
 
     err = Terminal_Create(num, &term);
     if (err == EOK) {
-        err = _add_node(name, TerminalHandler_Create, term, &g_node[num]);
+        err = _add_node(name, term, perms, uid, gid, &node);
     }
 
-    if (err != EOK) {
+    if (err == EOK) {
+        g_node[num] = Inode_GetId(node);
+    }
+    else {
         Object_Release(term);
         term = NULL;
 
@@ -142,6 +141,7 @@ errno_t termfs_create_terminal(TerminalRef _Nullable * _Nonnull pOutTerm)
     }
 
     *pOutTerm = term;
+    *pOutNode = node;
     return err;
 }
 
