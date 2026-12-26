@@ -37,3 +37,19 @@ The prompt always appears at the start of a line. If a command doesn't end its o
 ## Stopping a Command
 
 Press Ctrl-c while a command is running to terminate it. This also stops the rest of the line that you have entered, including any loop or script that has started the command. Built-in commands which don't take long, like `list`, complete first.
+
+Ctrl-\\ does the same as Ctrl-c, except that it sends a different signal to the command (`SIG_QUIT` instead of `SIG_INTERRUPT`). It may work if a command does not react to Ctrl-c.
+
+## Other Hot Keys
+
+These keys work while a command is running:
+
+|Keys to Press | Description                                                    |
+|--------------|----------------------------------------------------------------|
+| Ctrl-d       | Tell the command that its input has ended                      |
+| Ctrl-s       | Pause the output                                               |
+| Ctrl-q       | Resume the output                                              |
+
+The output stays paused if the command terminates in the meantime. Press Ctrl-q to see the rest of the output and the prompt.
+
+Note that the terminal implements these keys. A command may change them or turn them off while it is running. The shell does not support Ctrl-z (stop a command) yet.

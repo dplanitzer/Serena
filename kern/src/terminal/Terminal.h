@@ -48,7 +48,8 @@ extern errno_t Terminal_SetScreenSize(TerminalRef _Nonnull self, const tty_bound
 //
 
 // Reads up to 'nBytesToRead' bytes of input. Blocks while no input is available
-// and returns as soon as some is available.
+// and returns as soon as some is available. Returns 0 bytes if the user has pressed
+// the EOF hot key.
 extern errno_t Terminal_Read(TerminalRef _Nonnull self, void* _Nonnull buf, ssize_t nBytesToRead, bool allowBlocking, ssize_t* _Nonnull nOutBytesRead);
 
 // Writes 'nBytesToWrite' bytes of output. Blocks while the output buffer is
@@ -72,6 +73,12 @@ extern pid_t Terminal_GetForegroundGroup(TerminalRef _Nonnull self);
 // session 'sid'. There is no foreground process group if 'pgrp' is 0.
 extern errno_t Terminal_SetForegroundGroup(TerminalRef _Nonnull self, pid_t pgrp, pid_t sid);
 
+// Get/set and enable/disable the hot keys. See the IOCMD_TTY_XXX commands.
+extern errno_t Terminal_GetHotKeys(TerminalRef _Nonnull self, tty_hotkey_t* _Nonnull keys, size_t nkeys);
+extern errno_t Terminal_SetHotKeys(TerminalRef _Nonnull self, const tty_hotkey_t* _Nonnull keys, size_t nkeys);
+extern bool Terminal_IsHotKeysEnabled(TerminalRef _Nonnull self);
+extern void Terminal_SetHotKeysEnabled(TerminalRef _Nonnull self, bool flag);
+
 
 //
 // Controller end
@@ -80,17 +87,14 @@ extern errno_t Terminal_SetForegroundGroup(TerminalRef _Nonnull self, pid_t pgrp
 // Reads up to 'nBytesToRead' bytes of output. Blocks while no output is
 // available and until the absolute time 'deadline' has been reached at most.
 // Returns EAGAIN if no output is available and 'deadline' is 0 and ETIMEDOUT if
-// the deadline has been reached.
+// the deadline has been reached. Paused output counts as not available.
 extern errno_t Terminal_ReadOutput(TerminalRef _Nonnull self, void* _Nonnull buf, ssize_t nBytesToRead, const nanotime_t* _Nonnull deadline, ssize_t* _Nonnull nOutBytesRead);
 
 // Writes input (key presses, terminal reports). Never blocks: input that doesn't
 // fit in the input buffer is dropped. This way a hot key always gets through,
 // even if the application doesn't read its input.
 //
-// Hot keys, if there is a foreground process group:
-// Ctrl-C: drops all pending input and sends SIG_INTERRUPT to the group
-//
-// Hot keys are ordinary input if there is no foreground process group.
+// Executes the hot keys that are part of the input. See tty_hotkey_t.
 extern void Terminal_WriteInput(TerminalRef _Nonnull self, const void* _Nonnull buf, ssize_t nBytesToWrite);
 
 #endif /* Terminal_h */

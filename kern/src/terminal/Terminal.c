@@ -4,6 +4,7 @@
 //
 
 #include "Terminal.h"
+#include <string.h>
 #include <hal/clock.h>
 #include <kern/cbuf.h>
 #include <kern/kernlib.h>
@@ -22,10 +23,18 @@
 #define DEFAULT_COLUMNS     80
 #define DEFAULT_ROWS        25
 
-#define HOT_KEY_INTERRUPT   3   /* Ctrl-C */
-
 #define ASCII_CAN           24  /* Cancels an incomplete escape sequence */
 
+
+// Default hot keys. The order must match the TTY_ACTION_XXX values
+static const unsigned char g_default_hotkeys[TTY_HOTKEY_COUNT] = {
+    0x03,   // Ctrl-C   TTY_ACTION_INTERRUPT
+    0x1c,   // Ctrl-\   TTY_ACTION_QUIT
+    0x1a,   // Ctrl-Z   TTY_ACTION_STOP
+    0x04,   // Ctrl-D   TTY_ACTION_EOF
+    0x13,   // Ctrl-S   TTY_ACTION_XOFF
+    0x11    // Ctrl-Q   TTY_ACTION_XON
+};
 
 final_class_ivars(Terminal, Object,
     mtx_t           mtx;
@@ -38,8 +47,11 @@ final_class_ivars(Terminal, Object,
     int             num;                // Constant
     pid_t           foregroundGroup;    // 0 -> none
     tty_bounds_t    screen;
+    unsigned char   hotKeys[TTY_HOTKEY_COUNT];  // The byte that triggers action i+1; 0 -> none
     bool            isWriterActive; // Writes are serialized since a write drops 'mtx' while it waits for space
     bool            isHungUp;
+    bool            isHotKeysEnabled;
+    bool            isOutputPaused; // XOFF. Only true while the hot keys are enabled and there is an XON hot key
 );
 
 
@@ -57,6 +69,8 @@ errno_t Terminal_Create(int num, TerminalRef _Nullable * _Nonnull pOutSelf)
     self->num = num;
     self->screen.columns = DEFAULT_COLUMNS;
     self->screen.rows = DEFAULT_ROWS;
+    memcpy(self->hotKeys, g_default_hotkeys, sizeof(self->hotKeys));
+    self->isHotKeysEnabled = true;
     try(cbuf_init(&self->input, INPUT_BUFFER_SIZE));
     try(cbuf_init(&self->output, OUTPUT_BUFFER_SIZE));
 
@@ -138,21 +152,183 @@ static void _discard_output(TerminalRef _Nonnull _Locked self)
 }
 
 
+static void _resume_output(TerminalRef _Nonnull _Locked self)
+{
+    if (self->isOutputPaused) {
+        self->isOutputPaused = false;
+        cnd_broadcast(&self->outputCnd);
+    }
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// MARK: -
+// MARK: Hot Keys
+
+#define hot_key(__self, __action) \
+(__self)->hotKeys[(__action) - 1]
+
+// True if 'byte' may be a hot key: control characters except escape. Everything else is
+// part of UTF-8 or escape sequences.
+static bool is_hot_key_byte(unsigned char byte)
+{
+    return ((byte > 0 && byte < 0x20 && byte != 0x1b) || byte == 0x7f) ? true : false;
+}
+
+static bool _is_hot_keys_active(TerminalRef _Nonnull _Locked self)
+{
+    return self->isHotKeysEnabled && self->foregroundGroup != 0;
+}
+
+// Returns the action that 'byte' triggers right now.
+static int _get_hot_key_action(TerminalRef _Nonnull _Locked self, unsigned char byte)
+{
+    if (!is_hot_key_byte(byte)) {
+        return TTY_ACTION_NONE;
+    }
+
+    // Paused output can always be resumed. Otherwise the terminal would appear to be
+    // dead if the foreground process group goes away while the output is paused
+    if (self->isOutputPaused && byte == hot_key(self, TTY_ACTION_XON)) {
+        return TTY_ACTION_XON;
+    }
+
+    if (_is_hot_keys_active(self)) {
+        for (int i = 0; i < TTY_HOTKEY_COUNT; i++) {
+            if (self->hotKeys[i] == byte) {
+                return i + 1;
+            }
+        }
+    }
+
+    return TTY_ACTION_NONE;
+}
+
+errno_t Terminal_GetHotKeys(TerminalRef _Nonnull self, tty_hotkey_t* _Nonnull keys, size_t nkeys)
+{
+    if (nkeys < TTY_HOTKEY_COUNT) {
+        return ERANGE;
+    }
+
+    mtx_lock(&self->mtx);
+    for (int i = 0; i < TTY_HOTKEY_COUNT; i++) {
+        keys[i].byte = self->hotKeys[i];
+        keys[i].action = (self->hotKeys[i] != 0) ? i + 1 : TTY_ACTION_NONE;
+    }
+    mtx_unlock(&self->mtx);
+
+    return EOK;
+}
+
+errno_t Terminal_SetHotKeys(TerminalRef _Nonnull self, const tty_hotkey_t* _Nonnull keys, size_t nkeys)
+{
+    decl_try_err();
+    unsigned char new_keys[TTY_HOTKEY_COUNT];
+
+    mtx_lock(&self->mtx);
+
+    // Work on a copy so that nothing changes if one of the entries isn't valid
+    memcpy(new_keys, self->hotKeys, sizeof(new_keys));
+
+    for (size_t k = 0; k < nkeys; k++) {
+        const tty_hotkey_t key = keys[k];
+
+        if (key.byte == 0 && key.action == TTY_ACTION_NONE) {
+            continue;
+        }
+        if (!is_hot_key_byte(key.byte) || key.action > TTY_HOTKEY_COUNT) {
+            err = EINVAL;
+            break;
+        }
+
+        // A byte triggers at most one action
+        for (int i = 0; i < TTY_HOTKEY_COUNT; i++) {
+            if (new_keys[i] == key.byte) {
+                new_keys[i] = 0;
+            }
+        }
+        if (key.action != TTY_ACTION_NONE) {
+            new_keys[key.action - 1] = key.byte;
+        }
+    }
+
+    if (err == EOK) {
+        memcpy(self->hotKeys, new_keys, sizeof(new_keys));
+        if (hot_key(self, TTY_ACTION_XON) == 0) {
+            _resume_output(self);
+        }
+    }
+
+    mtx_unlock(&self->mtx);
+
+    return err;
+}
+
+bool Terminal_IsHotKeysEnabled(TerminalRef _Nonnull self)
+{
+    mtx_lock(&self->mtx);
+    const bool r = self->isHotKeysEnabled;
+    mtx_unlock(&self->mtx);
+
+    return r;
+}
+
+void Terminal_SetHotKeysEnabled(TerminalRef _Nonnull self, bool flag)
+{
+    mtx_lock(&self->mtx);
+    self->isHotKeysEnabled = flag;
+    if (!flag) {
+        _resume_output(self);
+    }
+    mtx_unlock(&self->mtx);
+}
+
+
 ////////////////////////////////////////////////////////////////////////////////
 // MARK: -
 // MARK: Application End
+
+// Moves up to 'nBytesToRead' bytes from the input buffer to 'buf'. Stops in front of an
+// EOF hot key. The hot key stays in the buffer in this case so that the next read finds
+// it. Removes the hot key, returns 0 and sets 'pOutIsEof' to true if it is the first
+// byte in the buffer.
+static ssize_t _get_input(TerminalRef _Nonnull _Locked self, void* _Nonnull buf, ssize_t nBytesToRead, bool* _Nonnull pOutIsEof)
+{
+    const unsigned char eof_byte = hot_key(self, TTY_ACTION_EOF);
+    size_t count = __min((size_t)nBytesToRead, cbuf_readable(&self->input));
+
+    *pOutIsEof = false;
+
+    if (eof_byte != 0 && _is_hot_keys_active(self)) {
+        for (size_t i = 0; i < count; i++) {
+            const size_t idx = __cbuf_mask_index(&self->input, self->input.readIdx + i);
+
+            if ((unsigned char)self->input.data[idx] == eof_byte) {
+                if (i == 0) {
+                    cbuf_drop(&self->input, 1);
+                    *pOutIsEof = true;
+                }
+                count = i;
+                break;
+            }
+        }
+    }
+
+    return (ssize_t)cbuf_gets(&self->input, buf, count);
+}
 
 errno_t Terminal_Read(TerminalRef _Nonnull self, void* _Nonnull buf, ssize_t nBytesToRead, bool allowBlocking, ssize_t* _Nonnull nOutBytesRead)
 {
     decl_try_err();
     ssize_t nBytesRead = 0;
+    bool isEof;
 
     if (nBytesToRead > 0) {
         mtx_lock(&self->mtx);
 
         for (;;) {
-            nBytesRead = (ssize_t)cbuf_gets(&self->input, buf, nBytesToRead);
-            if (nBytesRead > 0 || self->isHungUp) {
+            nBytesRead = _get_input(self, buf, nBytesToRead, &isEof);
+            if (nBytesRead > 0 || isEof || self->isHungUp) {
                 break;
             }
 
@@ -320,7 +496,9 @@ errno_t Terminal_ReadOutput(TerminalRef _Nonnull self, void* _Nonnull buf, ssize
         mtx_lock(&self->mtx);
 
         for (;;) {
-            nBytesRead = (ssize_t)cbuf_gets(&self->output, buf, nBytesToRead);
+            if (!self->isOutputPaused) {
+                nBytesRead = (ssize_t)cbuf_gets(&self->output, buf, nBytesToRead);
+            }
             if (nBytesRead > 0) {
                 self->outputReadCount += nBytesRead;
                 cnd_broadcast(&self->writerCnd);
@@ -349,7 +527,7 @@ errno_t Terminal_ReadOutput(TerminalRef _Nonnull self, void* _Nonnull buf, ssize
     return err;
 }
 
-static errno_t _interrupt_group(pid_t pgrp)
+static errno_t _signal_group(pid_t pgrp, int signo)
 {
     sig_dispatch_t dp;
 
@@ -360,7 +538,7 @@ static errno_t _interrupt_group(pid_t pgrp)
     dp.rcvr.target = SIG_TARGET_PROC_GROUP;
     dp.rcvr.id = pgrp;
     dp.rcvr.vid = 0;
-    dp.signo = SIG_INTERRUPT;
+    dp.signo = signo;
 
     return ProcessManager_SendSignal(gProcessManager, &dp);
 }
@@ -375,6 +553,51 @@ static void _put_input(TerminalRef _Nonnull _Locked self, const char* _Nonnull b
     }
 }
 
+// Sends the signal of the hot key 'action' to the foreground process group. Returns
+// false if the group is gone, which makes the hot key ordinary input. Note that this
+// function temporarily drops the terminal lock.
+static bool _signal_foreground_group(TerminalRef _Nonnull _Locked self, int action)
+{
+    const pid_t pgrp = self->foregroundGroup;
+    int signo;
+
+    switch (action) {
+        case TTY_ACTION_INTERRUPT:  signo = SIG_INTERRUPT; break;
+        case TTY_ACTION_QUIT:       signo = SIG_QUIT; break;
+        default:                    signo = SIG_STOP; break;
+    }
+
+    if (action != TTY_ACTION_STOP) {
+        // Discard the output because the user would otherwise have to wait until
+        // all of it has been drawn. Do it before we send the signal. Someone who
+        // reacts to the termination of the group (e.g. the shell) may write to the
+        // terminal as soon as the signal has been sent and this output must not
+        // get lost
+        self->isOutputPaused = false;
+        _discard_output(self);
+    }
+
+    // Don't hold our lock while sending the signal. The receivers may be
+    // about to close the terminal. Blocked writers wake up after the signal
+    // so that they don't fill up the output buffer again
+    mtx_unlock(&self->mtx);
+    const errno_t err = _signal_group(pgrp, signo);
+    mtx_lock(&self->mtx);
+
+    if (action != TTY_ACTION_STOP) {
+        cnd_broadcast(&self->writerCnd);
+    }
+
+    if (err == ESRCH) {
+        if (self->foregroundGroup == pgrp) {
+            self->foregroundGroup = 0;
+        }
+        return false;
+    }
+
+    return true;
+}
+
 void Terminal_WriteInput(TerminalRef _Nonnull self, const void* _Nonnull buf, ssize_t nBytesToWrite)
 {
     const char* p = buf;
@@ -383,36 +606,42 @@ void Terminal_WriteInput(TerminalRef _Nonnull self, const void* _Nonnull buf, ss
     mtx_lock(&self->mtx);
 
     for (ssize_t i = 0; i < nBytesToWrite; i++) {
-        const pid_t pgrp = self->foregroundGroup;
+        const int action = _get_hot_key_action(self, (unsigned char)p[i]);
 
-        if (p[i] != HOT_KEY_INTERRUPT || pgrp == 0) {
-            continue;
-        }
+        switch (action) {
+            case TTY_ACTION_INTERRUPT:
+            case TTY_ACTION_QUIT:
+                if (_signal_foreground_group(self, action)) {
+                    cbuf_clear(&self->input);
+                    start = i + 1;
+                }
+                break;
 
-        // Discard the output because the user would otherwise have to wait until
-        // all of it has been drawn. Do it before we send the signal. Someone who
-        // reacts to the termination of the group (e.g. the shell) may write to the
-        // terminal as soon as the signal has been sent and this output must not
-        // get lost
-        _discard_output(self);
+            case TTY_ACTION_STOP:
+                if (_signal_foreground_group(self, action)) {
+                    _put_input(self, &p[start], i - start);
+                    start = i + 1;
+                }
+                break;
 
-        // Don't hold our lock while sending the signal. The receivers may be
-        // about to close the terminal. Blocked writers wake up after the signal
-        // so that they don't fill up the output buffer again
-        mtx_unlock(&self->mtx);
-        const errno_t err = _interrupt_group(pgrp);
-        mtx_lock(&self->mtx);
-        cnd_broadcast(&self->writerCnd);
+            case TTY_ACTION_XOFF:
+            case TTY_ACTION_XON:
+                _put_input(self, &p[start], i - start);
+                start = i + 1;
 
-        if (err == ESRCH) {
-            // The group is gone, which makes the hot key ordinary input
-            if (self->foregroundGroup == pgrp) {
-                self->foregroundGroup = 0;
-            }
-        }
-        else {
-            cbuf_clear(&self->input);
-            start = i + 1;
+                if (action == TTY_ACTION_XON) {
+                    _resume_output(self);
+                }
+                else if (hot_key(self, TTY_ACTION_XON) != 0) {
+                    // The user wouldn't be able to resume the output without an XON key
+                    self->isOutputPaused = true;
+                }
+                break;
+
+            default:
+                // Ordinary input. This includes the EOF hot key: it has to stay in line
+                // with the rest of the input. See _get_input()
+                break;
         }
     }
 

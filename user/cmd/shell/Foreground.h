@@ -12,7 +12,7 @@
 #include <serena/types.h>
 
 
-// An interactive shell tells its terminal who should receive a Ctrl-C:
+// An interactive shell tells its terminal who should receive a Ctrl-C or Ctrl-\ :
 //
 // - nobody while the shell waits for the user to enter a line. The line editor
 //   sees Ctrl-C as an ordinary character
@@ -24,6 +24,9 @@
 // group as the commands that it runs and Ctrl-C terminates all of them. An
 // interactive shell on a terminal that doesn't support foreground process groups
 // works like this too, except that Ctrl-C does nothing.
+//
+// Ctrl-\ does the same as Ctrl-C if it is the shell that receives it. Ctrl-Z is turned
+// off because the shell does not support job control.
 
 
 // Enables foreground control if the terminal supports it. Only an interactive
@@ -40,7 +43,8 @@ extern void Foreground_End(void);
 
 // Makes the process group 'pgrp' the foreground process group. Interrupts the
 // group right away if the user has pressed Ctrl-C while the command was loading.
-// 0 makes the shell itself the foreground process group again.
+// 0 makes the shell itself the foreground process group again and undoes the changes
+// that the command has made to the hot keys of the terminal.
 extern void Foreground_SetCommand(pid_t pgrp);
 
 // Suspend turns Ctrl-C into an ordinary character for the line editor while a

@@ -276,7 +276,7 @@ static int Interpreter_ExecuteExternalCommand(InterpreterRef _Nonnull self, int 
         // non-blocking input, etc)
         ft_reset();
     }
-    if (ps.reason == WAIT_REASON_SIGNALED && ps.u.signo == SIG_INTERRUPT) {
+    if (ps.reason == WAIT_REASON_SIGNALED && (ps.u.signo == SIG_INTERRUPT || ps.u.signo == SIG_QUIT)) {
         err = EINTERRUPTED;
         goto catch;
     }

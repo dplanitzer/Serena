@@ -117,6 +117,59 @@ errno_t TerminalHandler_control(TerminalHandlerRef _Nonnull self, int cmd, va_li
             return Terminal_Discard(self->term, mask);
         }
 
+        case IOCMD_TTY_SET_HOTKEYS: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
+            const tty_hotkey_t* keys = va_arg(ap, const tty_hotkey_t*);
+            const size_t nkeys = va_arg(ap, size_t);
+
+            if (keys == NULL) {
+                return EINVAL;
+            }
+            return Terminal_SetHotKeys(self->term, keys, nkeys);
+        }
+
+        case IOCMD_TTY_GET_HOTKEYS: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
+            tty_hotkey_t* keys = va_arg(ap, tty_hotkey_t*);
+            const size_t nkeys = va_arg(ap, size_t);
+
+            if (keys == NULL) {
+                return EINVAL;
+            }
+            return Terminal_GetHotKeys(self->term, keys, nkeys);
+        }
+
+        case IOCMD_TTY_ENABLE_HOTKEYS: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
+            const int flag = va_arg(ap, int);
+
+            Terminal_SetHotKeysEnabled(self->term, (flag != 0) ? true : false);
+            return EOK;
+        }
+
+        case IOCMD_TTY_HOTKEYS_ENABLED: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
+            int* flag = va_arg(ap, int*);
+
+            if (flag == NULL) {
+                return EINVAL;
+            }
+            *flag = (Terminal_IsHotKeysEnabled(self->term)) ? 1 : 0;
+            return EOK;
+        }
+
         default:
             return Handler_Super_Control(TerminalHandler, cmd, ap);
     }

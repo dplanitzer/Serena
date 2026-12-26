@@ -35,10 +35,8 @@ IOCMD_MAKE(IOPROTO_TTY, 2, _IOCMD_ACC_RDWR, 0)
 
 // Sets the foreground process group of the terminal. The group must belong to
 // the session of the caller. 0 means that there is no foreground process group.
-// Pressing Ctrl-C sends SIG_INTERRUPT to the foreground process group. It also
-// discards all pending input and output. The controller receives a CAN character
-// in place of the discarded output. Ctrl-C is an ordinary character if there is no
-// foreground process group.
+// Hot keys like Ctrl-C send a signal to the foreground process group. They are
+// ordinary input if there is no foreground process group. See tty_hotkey_t.
 // tty_setforeground(pid_t pgrp)
 #define IOCMD_TTY_SET_FOREGROUND \
 IOCMD_MAKE(IOPROTO_TTY, 3, _IOCMD_ACC_RDWR, 0)
@@ -62,6 +60,62 @@ IOCMD_MAKE(IOPROTO_TTY, 7, _IOCMD_ACC_WR, 0)
 // tty_discard(int mask)
 #define IOCMD_TTY_DISCARD \
 IOCMD_MAKE(IOPROTO_TTY, 8, _IOCMD_ACC_RDWR, 0)
+
+
+// Hot key actions
+#define TTY_ACTION_NONE         0   // The byte is ordinary input
+#define TTY_ACTION_INTERRUPT    1   // Ctrl-C: sends SIG_INTERRUPT to the foreground process group. Discards all pending input and output
+#define TTY_ACTION_QUIT         2   // Ctrl-\: sends SIG_QUIT to the foreground process group. Discards all pending input and output
+#define TTY_ACTION_STOP         3   // Ctrl-Z: sends SIG_STOP to the foreground process group. Discards nothing
+#define TTY_ACTION_EOF          4   // Ctrl-D: read() returns the input that comes before it and the next read() returns 0
+#define TTY_ACTION_XOFF         5   // Ctrl-S: pauses the output
+#define TTY_ACTION_XON          6   // Ctrl-Q: resumes the output
+
+// Number of hot keys. There is one hot key per action, not counting TTY_ACTION_NONE
+#define TTY_HOTKEY_COUNT        6
+
+// A hot key is a byte that triggers an action when the controller writes it to the
+// terminal. The settings belong to the terminal and not to the process that has
+// changed them.
+//
+// Hot keys are ordinary input if there is no foreground process group or if they are
+// disabled. There is one exception: the XON hot key always resumes paused output.
+// The INTERRUPT and QUIT hot keys resume it too. The controller receives a CAN
+// character in place of the output that they discard.
+typedef struct tty_hotkey {
+    unsigned char   byte;       // Must be a control character (0x01 - 0x1F, 0x7F), except escape (0x1B)
+    unsigned char   action;     // TTY_ACTION_XXX
+} tty_hotkey_t;
+
+// Changes the hot keys that are listed in 'keys' and leaves all others alone. The
+// entries are applied in order. An action has at most one hot key and a byte triggers
+// at most one action. Thus assigning an action to a byte removes the previous hot key
+// of the action and the previous action of the byte. TTY_ACTION_NONE removes the hot
+// key 'byte'. An entry { 0, TTY_ACTION_NONE } is ignored. Fails with EINVAL and
+// changes nothing if one of the entries is not valid. Removing the XON hot key
+// resumes paused output.
+// tty_sethotkeys(const tty_hotkey_t* _Nonnull keys, size_t nkeys)
+#define IOCMD_TTY_SET_HOTKEYS \
+IOCMD_MAKE(IOPROTO_TTY, 9, _IOCMD_ACC_RDWR, 0)
+
+// Returns the hot keys. 'nkeys' is the number of entries that fit in 'keys'. Always
+// returns TTY_HOTKEY_COUNT entries. The entry of an action that has no hot key is
+// { 0, TTY_ACTION_NONE }. Fails with ERANGE if the buffer is too small.
+// tty_hotkeys(tty_hotkey_t* _Nonnull keys, size_t nkeys)
+#define IOCMD_TTY_GET_HOTKEYS \
+IOCMD_MAKE(IOPROTO_TTY, 10, _IOCMD_ACC_RDWR, 0)
+
+// Turns all hot keys off if 'flag' is 0 and on otherwise. All bytes are ordinary input
+// while the hot keys are off. The assignments of the hot keys don't change. Turning
+// the hot keys off resumes paused output.
+// tty_enablehotkeys(int flag)
+#define IOCMD_TTY_ENABLE_HOTKEYS \
+IOCMD_MAKE(IOPROTO_TTY, 11, _IOCMD_ACC_RDWR, 0)
+
+// Returns 1 if the hot keys are enabled and 0 otherwise.
+// tty_hotkeysenabled(int* _Nonnull flag)
+#define IOCMD_TTY_HOTKEYS_ENABLED \
+IOCMD_MAKE(IOPROTO_TTY, 12, _IOCMD_ACC_RDWR, 0)
 
 
 // Controller end: returns the number of the terminal.

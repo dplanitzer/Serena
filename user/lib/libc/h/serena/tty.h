@@ -49,11 +49,53 @@ extern int tty_foreground(int fd, pid_t* _Nonnull pgrp);
 
 // Application end: sets the foreground process group of the terminal. The group
 // must belong to the session of the caller. 0 means that there is no foreground
-// process group. Pressing Ctrl-C sends SIG_INTERRUPT to the foreground process
-// group. It also discards all pending input and output. Ctrl-C is an ordinary
-// character if there is no foreground process group.
+// process group. Hot keys like Ctrl-C send a signal to the foreground process group.
+// They are ordinary input if there is no foreground process group.
 // @Concurrency: Safe
 extern int tty_setforeground(int fd, pid_t pgrp);
+
+
+// Hot keys: control characters that trigger an action instead of being delivered to
+// the application as input. A new terminal has these hot keys:
+// Ctrl-C   TTY_ACTION_INTERRUPT    sends SIG_INTERRUPT to the foreground process group
+// Ctrl-\   TTY_ACTION_QUIT         sends SIG_QUIT to the foreground process group
+// Ctrl-Z   TTY_ACTION_STOP         sends SIG_STOP to the foreground process group
+// Ctrl-D   TTY_ACTION_EOF          a read() returns 0 (end of file)
+// Ctrl-S   TTY_ACTION_XOFF         pauses the output
+// Ctrl-Q   TTY_ACTION_XON          resumes the output
+//
+// INTERRUPT and QUIT also discard all pending input and output. Hot keys are ordinary
+// input if there is no foreground process group, except that XON always resumes paused
+// output. The settings belong to the terminal and stay in effect after the application
+// has exited. An application that changes them should restore them before it exits.
+
+// Application end: changes the hot keys listed in 'keys' and leaves all others alone.
+// The entries are applied in order. An action has at most one hot key and a byte
+// triggers at most one action. E.g. { 0x0b, TTY_ACTION_INTERRUPT } makes Ctrl-K the
+// interrupt key and Ctrl-C ordinary input. { 0x03, TTY_ACTION_NONE } removes the hot
+// key Ctrl-C. An entry { 0, TTY_ACTION_NONE } is ignored. Returns 0 on success and -1
+// with errno set on an error. Fails with EINVAL and changes nothing if an action is not
+// valid or if a byte is not a control character or is the escape character.
+// @Concurrency: Safe
+extern int tty_sethotkeys(int fd, const tty_hotkey_t* _Nonnull keys, size_t nkeys);
+
+// Application end: returns the current hot keys. 'nkeys' is the number of entries that
+// fit in the buffer 'keys'. Always stores TTY_HOTKEY_COUNT entries. The entry of an
+// action that has no hot key is { 0, TTY_ACTION_NONE }. Returns 0 on success and -1 with
+// errno set on an error. Fails with ERANGE if the buffer is too small.
+// @Concurrency: Safe
+extern int tty_hotkeys(int fd, tty_hotkey_t* _Nonnull keys, size_t nkeys);
+
+// Application end: turns all hot keys off if 'flag' is 0 and on otherwise. All bytes are
+// delivered to the application while the hot keys are off. This doesn't change which
+// key triggers which action. Turning the hot keys off resumes paused output.
+// @Concurrency: Safe
+extern int tty_enablehotkeys(int fd, int flag);
+
+// Application end: returns 1 if the hot keys are enabled, 0 if they are disabled and -1
+// with errno set on an error.
+// @Concurrency: Safe
+extern int tty_hotkeysenabled(int fd);
 
 
 // Application end: waits until the controller has read all output that was pending

@@ -149,6 +149,7 @@ extern void synch_test(int argc, char *argv[]);
 
 // time
 extern void term_child_test(int argc, char *argv[]);
+extern void term_hotkeys_test(int argc, char *argv[]);
 extern void term_int_test(int argc, char *argv[]);
 extern void term_test(int argc, char *argv[]);
 extern void time_test(int argc, char *argv[]);
@@ -289,6 +290,7 @@ static const test_t gTests[] = {
 
     {"term", term_test, false},
     {"term_child", term_child_test, true},
+    {"term_hotkeys", term_hotkeys_test, false},
     {"term_int", term_int_test, false},
     {"time", time_test, false},
 
