@@ -16,8 +16,12 @@ char* _Nonnull fmt_byte_size(uint64_t msize, char* _Nonnull buf)
     uint64_t unit_size = msize;
     int i = 0;
 
+    // Only switch from K to M (or M to G, etc) once there are at least 10 of the bigger
+    // unit. Otherwise a 1760K floppy disk would be shown as 2M.
     for (;;) {
-        if (unit_size < 1024ull || i == N_UNITS - 1) {
+        const uint64_t limit = (i == 0) ? 1024ull : 10ull * 1024ull;
+
+        if (unit_size < limit || i == N_UNITS - 1) {
             // Round up if needed. Because i.e. a little bit of RAM may be used 
             // by the firmware/boot services and we don't want to show 1MB when
             // there's really 2MB and firmware uses 16KB of it...
