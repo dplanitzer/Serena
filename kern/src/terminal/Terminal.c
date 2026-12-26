@@ -31,10 +31,11 @@ final_class_ivars(Terminal, Object,
     mtx_t           mtx;
     cnd_t           inputCnd;       // Input is available
     cnd_t           outputCnd;      // Output is available
-    cnd_t           writerCnd;      // Space is available in the output buffer or the active writer is done
+    cnd_t           writerCnd;      // Output was read or discarded or the active writer is done
     cbuf_t          input;
     cbuf_t          output;
-    int             num;            // Constant
+    unsigned int    outputReadCount;    // Number of output bytes that were read or discarded so far. Wraps around
+    int             num;                // Constant
     pid_t           foregroundGroup;    // 0 -> none
     tty_bounds_t    screen;
     bool            isWriterActive; // Writes are serialized since a write drops 'mtx' while it waits for space
@@ -122,6 +123,18 @@ errno_t Terminal_SetScreenSize(TerminalRef _Nonnull self, const tty_bounds_t* _N
     mtx_unlock(&self->mtx);
 
     return EOK;
+}
+
+
+// Throws away the output that the controller hasn't read yet. This may cut an escape
+// sequence in half and thus we tell the controller to cancel it. Does not wake up
+// blocked writers and drainers.
+static void _discard_output(TerminalRef _Nonnull _Locked self)
+{
+    self->outputReadCount += cbuf_readable(&self->output);
+    cbuf_clear(&self->output);
+    cbuf_put(&self->output, ASCII_CAN);
+    cnd_broadcast(&self->outputCnd);
 }
 
 
@@ -217,6 +230,51 @@ errno_t Terminal_Write(TerminalRef _Nonnull self, const void* _Nonnull buf, ssiz
     return (nBytesWritten > 0) ? EOK : err;
 }
 
+errno_t Terminal_Drain(TerminalRef _Nonnull self)
+{
+    decl_try_err();
+
+    mtx_lock(&self->mtx);
+
+    // Wait for the bytes that are pending right now instead of an empty buffer.
+    // Otherwise someone else who keeps writing could make us wait forever
+    const unsigned int target = self->outputReadCount + cbuf_readable(&self->output);
+
+    while ((int)(target - self->outputReadCount) > 0) {
+        if (self->isHungUp) {
+            err = EIO;
+            break;
+        }
+
+        if ((err = cnd_wait_abortable(&self->writerCnd, &self->mtx)) != EOK) {
+            break;
+        }
+    }
+
+    mtx_unlock(&self->mtx);
+
+    return err;
+}
+
+errno_t Terminal_Discard(TerminalRef _Nonnull self, int mask)
+{
+    if (mask == 0 || (mask & ~(TTY_DISCARD_INPUT | TTY_DISCARD_OUTPUT)) != 0) {
+        return EINVAL;
+    }
+
+    mtx_lock(&self->mtx);
+    if ((mask & TTY_DISCARD_INPUT) != 0) {
+        cbuf_clear(&self->input);
+    }
+    if ((mask & TTY_DISCARD_OUTPUT) != 0 && !cbuf_empty(&self->output)) {
+        _discard_output(self);
+        cnd_broadcast(&self->writerCnd);
+    }
+    mtx_unlock(&self->mtx);
+
+    return EOK;
+}
+
 pid_t Terminal_GetForegroundGroup(TerminalRef _Nonnull self)
 {
     mtx_lock(&self->mtx);
@@ -264,6 +322,7 @@ errno_t Terminal_ReadOutput(TerminalRef _Nonnull self, void* _Nonnull buf, ssize
         for (;;) {
             nBytesRead = (ssize_t)cbuf_gets(&self->output, buf, nBytesToRead);
             if (nBytesRead > 0) {
+                self->outputReadCount += nBytesRead;
                 cnd_broadcast(&self->writerCnd);
                 break;
             }
@@ -306,17 +365,6 @@ static errno_t _interrupt_group(pid_t pgrp)
     return ProcessManager_SendSignal(gProcessManager, &dp);
 }
 
-// Throws away the output that the controller hasn't read yet. Otherwise the user
-// would have to wait until all of it has been drawn. This may cut an escape
-// sequence in half and thus we tell the controller to cancel it. Does not wake up
-// blocked writers.
-static void _discard_output(TerminalRef _Nonnull _Locked self)
-{
-    cbuf_clear(&self->output);
-    cbuf_put(&self->output, ASCII_CAN);
-    cnd_broadcast(&self->outputCnd);
-}
-
 // Adds all of 'buf' to the input buffer or nothing at all. This way a key that
 // produces an escape sequence is never cut in half.
 static void _put_input(TerminalRef _Nonnull _Locked self, const char* _Nonnull buf, size_t nbytes)
@@ -341,9 +389,11 @@ void Terminal_WriteInput(TerminalRef _Nonnull self, const void* _Nonnull buf, ss
             continue;
         }
 
-        // Discard the output before we send the signal. Someone who reacts to the
-        // termination of the group (e.g. the shell) may write to the terminal as
-        // soon as the signal has been sent and this output must not get lost
+        // Discard the output because the user would otherwise have to wait until
+        // all of it has been drawn. Do it before we send the signal. Someone who
+        // reacts to the termination of the group (e.g. the shell) may write to the
+        // terminal as soon as the signal has been sent and this output must not
+        // get lost
         _discard_output(self);
 
         // Don't hold our lock while sending the signal. The receivers may be

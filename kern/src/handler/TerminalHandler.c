@@ -97,6 +97,26 @@ errno_t TerminalHandler_control(TerminalHandlerRef _Nonnull self, int cmd, va_li
             return Terminal_SetForegroundGroup(self->term, pgrp, Process_GetSessionId(Process_GetCurrent()));
         }
 
+        case IOCMD_TTY_DRAIN:
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
+            return Terminal_Drain(self->term);
+
+        case IOCMD_TTY_DISCARD: {
+            const fd_flags_t flags = Handler_GetFlags(self);
+            const int mask = va_arg(ap, int);
+
+            // Every direction needs its own access mode
+            if (((mask & TTY_DISCARD_INPUT) != 0 && (flags & O_RDONLY) == 0)
+                || ((mask & TTY_DISCARD_OUTPUT) != 0 && (flags & O_WRONLY) == 0)) {
+                return EBADF;
+            }
+
+            return Terminal_Discard(self->term, mask);
+        }
+
         default:
             return Handler_Super_Control(TerminalHandler, cmd, ap);
     }

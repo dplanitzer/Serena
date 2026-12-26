@@ -50,6 +50,18 @@ static void big_writer(void* _Nullable arg)
     gBigResult = fd_write((int)arg, gBigBuf, BIG_WRITE_SIZE);
 }
 
+static volatile int gDrainResult;
+static volatile int gDrainErrno;
+
+// Waits until the pending output has been read
+static void drainer(void* _Nullable arg)
+{
+    const int r = tty_drain((int)arg);
+
+    gDrainErrno = (r == 0) ? 0 : errno;
+    gDrainResult = r;
+}
+
 // Waits for input until the terminal is hung up
 static void eof_reader(void* _Nullable arg)
 {
@@ -194,14 +206,99 @@ void term_test(int argc, char *argv[])
     assert_ssize_eq(BIG_WRITE_SIZE, gBigResult);
 
 
-    // Closing the controller hangs up the terminal and wakes the readers
+    // Drain returns right away if there's no output
+    assert_ok(tty_drain(app));
+
+    // Drain waits until all output has been read
+    assert_ssize_eq(4, fd_write(app, "abcd", 4));
+    gDrainResult = -2;
+    assert_not_null(vcpu_acquire(drainer, (void*)app, &attr));
+    clock_sleep(CLOCK_MONOTONIC, 0, &delay);
+    assert_int_eq(-2, gDrainResult);
+    assert_ssize_eq(3, fd_read(ctl, buf, 3));
+    clock_sleep(CLOCK_MONOTONIC, 0, &delay);
+    assert_int_eq(-2, gDrainResult);
+
+    // Output that is written after the drain has started doesn't extend the wait
+    assert_ssize_eq(2, fd_write(app, "ef", 2));
+    assert_ssize_eq(1, fd_read(ctl, buf, 1));
+    clock_sleep(CLOCK_MONOTONIC, 0, &delay);
+    assert_int_eq(0, gDrainResult);
+    assert_ssize_eq(2, fd_read(ctl, buf, sizeof(buf)));
+    assert_int_eq(0, memcmp(buf, "ef", 2));
+
+    // Discarding the output ends a drain
+    assert_ssize_eq(4, fd_write(app, "abcd", 4));
+    gDrainResult = -2;
+    assert_not_null(vcpu_acquire(drainer, (void*)app, &attr));
+    clock_sleep(CLOCK_MONOTONIC, 0, &delay);
+    assert_int_eq(-2, gDrainResult);
+    assert_ok(tty_discard(app, TTY_DISCARD_OUTPUT));
+    clock_sleep(CLOCK_MONOTONIC, 0, &delay);
+    assert_int_eq(0, gDrainResult);
+    assert_ssize_eq(1, fd_read(ctl, buf, sizeof(buf)));
+    assert_char_eq(24, buf[0]);
+
+
+    // Discard input only
+    assert_ssize_eq(2, fd_write(app, "ab", 2));
+    assert_ssize_eq(2, fd_write(ctl, "xy", 2));
+    assert_ok(tty_discard(app, TTY_DISCARD_INPUT));
+    assert_ssize_eq(1, fd_write(ctl, "z", 1));
+    expect_input(app, "z");
+    assert_ssize_eq(2, fd_read(ctl, buf, sizeof(buf)));
+    assert_int_eq(0, memcmp(buf, "ab", 2));
+
+    // Discard output only
+    assert_ssize_eq(2, fd_write(app, "ab", 2));
+    assert_ssize_eq(2, fd_write(ctl, "xy", 2));
+    assert_ok(tty_discard(app, TTY_DISCARD_OUTPUT));
+    expect_input(app, "xy");
+    assert_ssize_eq(1, fd_read(ctl, buf, sizeof(buf)));
+    assert_char_eq(24, buf[0]);
+
+    // No CAN if there is no output to discard
+    assert_ok(tty_discard(app, TTY_DISCARD_INPUT | TTY_DISCARD_OUTPUT));
+    errno = 0;
+    assert_ssize_eq(-1, tty_read_output(ctl, &NANOTIME_ZERO, buf, sizeof(buf)));
+    assert_int_eq(EAGAIN, errno);
+
+    // Invalid masks
+    errno = 0;
+    assert_int_eq(-1, tty_discard(app, 0));
+    assert_int_eq(EINVAL, errno);
+    errno = 0;
+    assert_int_eq(-1, tty_discard(app, 4 | TTY_DISCARD_INPUT));
+    assert_int_eq(EINVAL, errno);
+
+    // Input requires read access and output requires write access
+    const int app_rd = fs_open(NULL, path, O_RDONLY);
+    assert_int_ge(0, app_rd);
+    assert_ok(tty_discard(app_rd, TTY_DISCARD_INPUT));
+    errno = 0;
+    assert_int_eq(-1, tty_discard(app_rd, TTY_DISCARD_INPUT | TTY_DISCARD_OUTPUT));
+    assert_int_eq(EBADF, errno);
+    errno = 0;
+    assert_int_eq(-1, tty_drain(app_rd));
+    assert_int_eq(EBADF, errno);
+    assert_ok(fd_close(app_rd));
+
+
+    // Closing the controller hangs up the terminal and wakes the readers and drainers
     gEofResult = -2;
     assert_not_null(vcpu_acquire(eof_reader, (void*)app, &attr));
     clock_sleep(CLOCK_MONOTONIC, 0, &delay);
     assert_int_eq(-2, gEofResult);
+    assert_ssize_eq(2, fd_write(app, "ab", 2));
+    gDrainResult = -2;
+    assert_not_null(vcpu_acquire(drainer, (void*)app, &attr));
+    clock_sleep(CLOCK_MONOTONIC, 0, &delay);
+    assert_int_eq(-2, gDrainResult);
     assert_ok(fd_close(ctl));
     clock_sleep(CLOCK_MONOTONIC, 0, &delay);
     assert_int_eq(0, gEofResult);
+    assert_int_eq(-1, gDrainResult);
+    assert_int_eq(EIO, gDrainErrno);
 
     errno = 0;
     assert_ssize_eq(-1, fd_write(app, "x", 1));

@@ -9,6 +9,7 @@
 #include <ext/math.h>
 #include <ext/queue.h>
 #include <serena/fd.h>
+#include <serena/tty.h>
 
 struct ft_event_node {
     queue_node_t    node;
@@ -545,12 +546,25 @@ int ft_getevent(unsigned int mask, unsigned int flags, ft_event_t* _Nonnull pOut
     }
 }
 
-void ft_drain(void)
+void ft_discard(void)
 {
     while (!queue_empty(&g_evt_queue)) {
         queue_node_t* evt = queue_remove_first(&g_evt_queue);
         _queue_add_first(&g_evt_cache, evt);
     }
 
-    //XXX use fd_cntl() to drain the terminal input stream
+    // Forget the bytes that we've already read but not turned into an event yet
+    g_termin_buffer_index = 0;
+    g_termin_buffer_size = 0;
+    g_termin_state = STATE_TEXT;
+    g_csi_buffer_index = 0;
+    g_csi_overflowed = false;
+
+    // Fails if the input isn't connected to a terminal. That's fine
+    if (__ft_termin_fd >= 0) {
+        const int saved_err = errno;
+
+        (void)tty_discard(__ft_termin_fd, TTY_DISCARD_INPUT);
+        errno = saved_err;
+    }
 }

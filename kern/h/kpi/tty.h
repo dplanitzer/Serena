@@ -43,6 +43,26 @@ IOCMD_MAKE(IOPROTO_TTY, 2, _IOCMD_ACC_RDWR, 0)
 #define IOCMD_TTY_SET_FOREGROUND \
 IOCMD_MAKE(IOPROTO_TTY, 3, _IOCMD_ACC_RDWR, 0)
 
+// Waits until the controller has read all output that was pending at the time of
+// the call. Ignores O_NONBLOCK. Discarded output counts as read. Fails with EIO if
+// the terminal is hung up before all output has been read.
+// tty_drain(void)
+#define IOCMD_TTY_DRAIN \
+IOCMD_MAKE(IOPROTO_TTY, 7, _IOCMD_ACC_WR, 0)
+
+
+// IOCMD_TTY_DISCARD mask
+#define TTY_DISCARD_INPUT   1
+#define TTY_DISCARD_OUTPUT  2
+
+// Discards the pending input and/or output. 'mask' is a combination of
+// TTY_DISCARD_XXX values. Fails with EINVAL if it is 0 or contains unknown bits.
+// Discarding input requires read access and discarding output requires write
+// access. The controller receives a CAN character in place of the discarded output.
+// tty_discard(int mask)
+#define IOCMD_TTY_DISCARD \
+IOCMD_MAKE(IOPROTO_TTY, 8, _IOCMD_ACC_RDWR, 0)
+
 
 // Controller end: returns the number of the terminal.
 // __tty_number(int* _Nonnull num)

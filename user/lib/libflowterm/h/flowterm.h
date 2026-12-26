@@ -348,8 +348,9 @@ extern int ft_isterm(void);
 // capabilities are supported if the output isn't connected to a terminal.
 extern int ft_hascap(unsigned int caps);
 
-// Drain all buffered events from the terminal input.
-extern void ft_drain(void);
+// Discards all pending terminal input: the events that flowterm has queued up and
+// the input that is still buffered in the terminal driver.
+extern void ft_discard(void);
 
 // Flush all buffered output to the terminal.
 #define ft_flush() \

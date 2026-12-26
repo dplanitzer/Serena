@@ -56,6 +56,28 @@ extern int tty_foreground(int fd, pid_t* _Nonnull pgrp);
 extern int tty_setforeground(int fd, pid_t pgrp);
 
 
+// Application end: waits until the controller has read all output that was pending
+// in the terminal at the time of the call. Discarded output counts as read. Waits
+// even if 'fd' is in O_NONBLOCK mode. Requires write access. Note that this function
+// doesn't know about data that is still in a stdio buffer: call fflush() first.
+// Returns 0 on success and -1 with errno set on an error. Fails with EIO if the
+// terminal goes away before all output has been read.
+// @Concurrency: Safe
+extern int tty_drain(int fd);
+
+// Application end: throws away the data that is pending in the terminal. 'mask'
+// selects what should be discarded:
+// TTY_DISCARD_INPUT    input that nobody has read yet. Requires read access
+// TTY_DISCARD_OUTPUT   output that the controller hasn't read yet. Requires write
+//                      access. The controller receives a CAN character in place of
+//                      the output since an escape sequence may have been cut in half
+// Data in stdio buffers is not affected. Returns 0 on success and -1 with errno set
+// on an error. Fails with EINVAL if the mask isn't valid and EBADF if 'fd' doesn't
+// have the required access. Nothing is discarded in this case.
+// @Concurrency: Safe
+extern int tty_discard(int fd, int mask);
+
+
 // Controller end: reads up to 'nbytes' bytes of the output of the applications.
 // Same as fd_read() but waits until the absolute time 'deadline' (CLOCK_MONOTONIC)
 // at most. Returns the number of bytes read. Returns -1 and sets errno on an error.

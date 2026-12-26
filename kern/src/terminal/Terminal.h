@@ -56,6 +56,15 @@ extern errno_t Terminal_Read(TerminalRef _Nonnull self, void* _Nonnull buf, ssiz
 // makes sure that an escape sequence stays intact.
 extern errno_t Terminal_Write(TerminalRef _Nonnull self, const void* _Nonnull buf, ssize_t nBytesToWrite, bool allowBlocking, ssize_t* _Nonnull nOutBytesWritten);
 
+// Waits until the controller has read all output that is pending right now. Output
+// that is written after this call doesn't extend the wait. Discarded output counts
+// as read. Returns EIO if the terminal is hung up before all output has been read.
+extern errno_t Terminal_Drain(TerminalRef _Nonnull self);
+
+// Discards the pending input and/or output. 'mask' is a combination of
+// TTY_DISCARD_XXX values.
+extern errno_t Terminal_Discard(TerminalRef _Nonnull self, int mask);
+
 // Returns the foreground process group and 0 if there is none.
 extern pid_t Terminal_GetForegroundGroup(TerminalRef _Nonnull self);
 
