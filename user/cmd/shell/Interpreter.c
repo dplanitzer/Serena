@@ -52,12 +52,13 @@ static inline int Interpreter_Block(InterpreterRef _Nonnull self, Block* _Nonnul
 
 ////////////////////////////////////////////////////////////////////////////////
 
-InterpreterRef _Nonnull Interpreter_Create(rl_t _Nonnull lineReader)
+InterpreterRef _Nonnull Interpreter_Create(rl_t _Nonnull lineReader, bool isLoginShell)
 {
     InterpreterRef self = calloc(1, sizeof(Interpreter));
     
     self->allocator = StackAllocator_Create(1024, 8192);
     self->lineReader = lineReader;
+    self->isLoginShell = isLoginShell;
 
     self->nameTable = NameTable_Create();
     Interpreter_DeclareInternalCommands(self);
@@ -140,6 +141,7 @@ static void Interpreter_DeclareInternalCommands(InterpreterRef _Nonnull self)
     NameTable_DeclareName(self->nameTable, "input", cmd_input);
     NameTable_DeclareName(self->nameTable, "list", cmd_list);
     NameTable_DeclareName(self->nameTable, "load", cmd_load);
+    NameTable_DeclareName(self->nameTable, "logout", cmd_logout);
     NameTable_DeclareName(self->nameTable, "popcd", cmd_popcd);
     NameTable_DeclareName(self->nameTable, "proc", cmd_proc);
     NameTable_DeclareName(self->nameTable, "pushcd", cmd_pushcd);

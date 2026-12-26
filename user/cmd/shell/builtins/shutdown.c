@@ -5,10 +5,9 @@
 
 #include "Interpreter.h"
 #include "Utilities.h"
+#include <errno.h>
 #include <stdio.h>
-#include <ext/nanotime.h>
-#include <serena/clock.h>
-#include <serena/filesystem.h>
+#include <serena/signal.h>
 #include <clap.h>
 #include <flowterm.h>
 
@@ -20,18 +19,23 @@ static CLAP_DECL(params,
 );
 
 
-// Flushes all file system data to disk and then halts the shell forever
-static void do_shutdown(void)
+// Asks the leader of our session to shut the system down. The system tells the user when
+// it is safe to turn off power. Only returns if this fails.
+static int do_shutdown(const char* _Nonnull proc_name)
 {
-    fs_sync();
-    
-    fputs("It is now safe to turn power to your computer off.\n", stdout);
+    fputs("Shutting down...\n", stdout);
     ft_cursor(FT_OFF);
     ft_flush();
 
-    for (;;) {
-        (void)clock_sleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &NANOTIME_INF);
+    if (signal_session_leader(SIG_USER_2) == 0) {
+        wait_forever();
+        /* NOT REACHED */
     }
+
+    const int err = errno;
+    ft_cursor(FT_ON);
+    print_error(proc_name, NULL, err);
+    return EXIT_FAILURE;
 }
 
 int cmd_shutdown(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
@@ -40,8 +44,10 @@ int cmd_shutdown(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
     int exitCode = EXIT_SUCCESS;
 
     if (!clap_should_exit(status)) {
-        do_shutdown();
-        // NOT REACHED
+        // A script can not answer the question
+        if (!ip->isInteractive || confirm_prompt("Are you sure you want to shut down the computer?")) {
+            exitCode = do_shutdown(argv[0]);
+        }
     }
     else {
         exitCode = clap_exit_code(status);

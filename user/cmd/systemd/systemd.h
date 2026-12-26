@@ -20,9 +20,13 @@
 // Runs the system systemd. The kernel halts the machine if it terminates.
 _Noreturn extern void run_system_manager(void);
 
-// Runs the user systemd for the user 'uid'. Returns the exit code of the process:
-// EXIT_SUCCESS if the user has ended the session and EXIT_FAILURE if something went
-// wrong.
+// Exit codes of the user systemd. They tell the system systemd why the session has ended
+#define SESSION_EXIT_LOGOUT     0   /* The user has logged out */
+#define SESSION_EXIT_FAILURE    1   /* The session has failed, e.g. the shell has crashed */
+#define SESSION_EXIT_SHUTDOWN   2   /* The user wants to shut down the machine */
+
+// Runs the user systemd for the user 'uid'. Returns the exit code of the process
+// (SESSION_EXIT_XXX).
 extern int run_user_manager(uid_t uid);
 
 #endif /* systemd_h */

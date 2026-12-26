@@ -19,8 +19,9 @@ typedef Shell* ShellRef;
 
 // Creates a shell instance. The shell will be interactive if 'isInteractive' is
 // true. Otherwise the shell will not present a user interface and instead you
-// should use RunContentsOfFile commands to execute shell scripts. 
-extern ShellRef _Nonnull Shell_Create(bool isInteractive);
+// should use RunContentsOfFile commands to execute shell scripts. Pass true for
+// 'isLogin' if this is the login shell. The session of the user ends when it exits.
+extern ShellRef _Nonnull Shell_Create(bool isInteractive, bool isLogin);
 
 // Destroys the given shell instance.
 

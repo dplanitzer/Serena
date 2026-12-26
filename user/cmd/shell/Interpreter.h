@@ -40,11 +40,12 @@ typedef struct Interpreter {
 
     int32_t                     loopNestingCount;
     bool                        isInteractive;
+    bool                        isLoginShell;   // Shell was started with --login
 } Interpreter;
 typedef Interpreter* InterpreterRef;
 
 
-extern InterpreterRef _Nonnull Interpreter_Create(rl_t _Nonnull lineReader);
+extern InterpreterRef _Nonnull Interpreter_Create(rl_t _Nonnull lineReader, bool isLoginShell);
 extern void Interpreter_Destroy(InterpreterRef _Nullable self);
 
 // Interprets 'pScript' and executes all its statements.

@@ -222,6 +222,8 @@ Checks whether the file or directory at path 'path' exists and returns true if t
 
 Exits the current shell with the exit code 'exit_code'. The exit code is passed to the program that invoked the shell. An exit code of 0 is assumed if no exit code is provided.
 
+If the current shell is the login shell then this command ends your session and logs you out. The shell asks you to confirm this first: enter `y` to log out or `n` to stay logged in. Any other shell exits right away. Use the `logout` command to log out without a confirmation.
+
 ### Signature
 
 `exit <exit_code>`
@@ -393,6 +395,14 @@ Lists the contents of one or more directories as indicated by the provided paths
 
 * `path ...`: one or more paths to directories
 
+## `logout`
+
+Ends your session and logs you out right away. All programs that are still running in the session are terminated. This command works in the login shell and in every shell that was started from it. Commands that follow it are not executed.
+
+### Signature
+
+`logout`
+
 ## `makedir`
 
 Creates one or more empty directories at the file system locations designated by the provided paths. The last path component in a path specifies the name of the directory to create. Any non-existing intermediate directories are automatically created if you pass the '--parents' option.
@@ -523,7 +533,7 @@ If a string is provided as the last argument to the shell then this string is in
 ### Switches
 
 * `--command, -c`: tells the shell that it should interpret the provided string as a command and execute it
-* `--login, -l`: tells the shell that it is the login shell
+* `--login, -l`: tells the shell that it is the login shell. The system uses this switch to start the first shell of a session
 
 ### Parameters
 
@@ -549,7 +559,9 @@ Writes the provided data to a new file at location 'path'. Any existing data is 
 
 ## `shutdown`
 
-Prepares the computer for power off by writing still cached data to disk. It is safe to turn off power once this command has finished running.
+Ends your session and shuts the system down. All programs that are still running in the session are terminated, cached data is written to disk and no one is able to log in anymore. The system shows a message once it is safe to turn off power.
+
+The shell asks you to confirm this first: enter `y` to shut down or `n` to cancel. A shutdown command in a shell script is executed without a confirmation.
 
 ### Signature
 

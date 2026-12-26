@@ -15,7 +15,7 @@
 #include <string.h>
 
 
-ShellRef _Nonnull Shell_Create(bool isInteractive)
+ShellRef _Nonnull Shell_Create(bool isInteractive, bool isLogin)
 {
     ShellRef self = calloc(1, sizeof(Shell));
 
@@ -32,7 +32,7 @@ ShellRef _Nonnull Shell_Create(bool isInteractive)
         self->lineReader = rl_create(&info);
     }
     self->parser = Parser_Create();
-    self->interpreter = Interpreter_Create(self->lineReader);
+    self->interpreter = Interpreter_Create(self->lineReader, isLogin);
 
     return self;
 }

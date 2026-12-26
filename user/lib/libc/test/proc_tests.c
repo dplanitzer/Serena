@@ -15,6 +15,7 @@
 #include <serena/dir.h>
 #include <serena/fd.h>
 #include <serena/file.h>
+#include <serena/host.h>
 #include <serena/proc_spawn.h>
 #include <serena/proc_wait.h>
 #include <serena/process.h>
@@ -302,4 +303,14 @@ void proc_setowner_test(int argc, char *argv[])
     assert_ok(proc_info(PROC_SELF, PROC_INFO_USER, &after));
     assert_true(after.uid == before.uid);
     assert_true(after.gid == before.gid);
+}
+
+
+// Only the system systemd is allowed to shut down the machine. Note that the machine
+// halts if this test fails
+void host_shutdown_test(int argc, char *argv[])
+{
+    errno = 0;
+    assert_int_eq(-1, host_shutdown(0));
+    assert_int_eq(EPERM, errno);
 }
