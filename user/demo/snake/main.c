@@ -19,6 +19,8 @@
 #include <ext/stdlib.h>
 #include <ext/string.h>
 #include <ext/nanotime.h>
+#include <serena/signal.h>
+#include <serena/vcpu.h>
 
 
 #define INFO_HEIGHT 5
@@ -52,6 +54,7 @@ enum {
 
 static ft_event_t event;
 static nanotime_t game_loop_delay;
+static struct dispatch_item interrupt_item;
 
 static int playfield_x, playfield_y;
 static int playfield_width, playfield_height;
@@ -471,6 +474,14 @@ static void logic(void)
     }
 }
 
+// Removes the game from the screen and exits
+static _Noreturn void quit(void)
+{
+    ft_cls();
+    cleanup();
+    exit(EXIT_SUCCESS);
+}
+
 static void game_loop(void* ctx)
 {
     input();
@@ -488,7 +499,8 @@ static void game_loop(void* ctx)
                 break;
 
             default:
-                break;
+                quit();
+                /* NOT REACHED */
         }
 
         cleanup();
@@ -497,8 +509,27 @@ static void game_loop(void* ctx)
 }
 
 
+// Ctrl-C. Runs on the main queue and thus never at the same time as game_loop()
+static void on_interrupt(dispatch_item_t _Nonnull item)
+{
+    quit();
+}
+
+// Ctrl-C simply terminates the game without cleaning up the screen if this fails
+static void setup_interrupt(void)
+{
+    interrupt_item.func = on_interrupt;
+
+    if (dispatch_item_on_signal(dispatch_main_queue(), SIG_INTERRUPT, &interrupt_item) == 0) {
+        // The main queue runs on the main vcpu
+        (void) sig_route(SIG_ROUTE_ADD, SIG_INTERRUPT, SIG_TARGET_VCPU, VCPUID_MAIN);
+    }
+}
+
+
 int main(int argc, char *argv[])
 {
+    setup_interrupt();
     setup();
 
     if (dispatch_repeating(dispatch_main_queue(), 0, &NANOTIME_ZERO, &game_loop_delay, game_loop, NULL) != 0) {
