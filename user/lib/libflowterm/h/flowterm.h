@@ -285,7 +285,9 @@ typedef struct rectstyle {
 //
 // Buffering:
 // * Terminal input: not buffered and turns off buffering on the provided input
-//                   stream.
+//                   stream. flowterm doesn't read past the end of the event that it
+//                   is waiting for. Input that follows it stays in the terminal and
+//                   is available to other processes, e.g. a child process.
 // * Terminal output: does not change buffering on the provided stream. It is
 //                    your responsibility to configure the buffering mode as
 //                    needed before or after you pass the stream to ft_settermout()

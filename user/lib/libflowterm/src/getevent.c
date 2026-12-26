@@ -17,7 +17,6 @@ struct ft_event_node {
 };
 
 #define EVENT_NODE_COUNT        48
-#define TERMIN_BUFFER_CAPACITY  16
 #define CSI_BUFFER_CAPACITY     128
 
 #define STATE_TEXT          0
@@ -31,9 +30,6 @@ static queue_t              g_evt_queue;
 static queue_t              g_evt_cache;
 static struct ft_event_node g_evt_nodes[EVENT_NODE_COUNT];
 
-static char         g_termin_buffer[TERMIN_BUFFER_CAPACITY];
-static signed char  g_termin_buffer_size = 0;
-static signed char  g_termin_buffer_index = 0;
 static char         g_termin_state = STATE_TEXT;
 
 static char         g_csi_buffer[CSI_BUFFER_CAPACITY + 1];  // +1 for trailing \0
@@ -373,33 +369,25 @@ static int _read_lookahead_byte(void)
     }
 }
 
-// Returns -1 on error (including EAGAIN in case of non-blocking), 0 on EOF and
-// > 0 if bytes have been read.
-static ssize_t _fill_buffer(void)
-{
-    const ssize_t r = fd_read(__ft_termin_fd, g_termin_buffer, TERMIN_BUFFER_CAPACITY);
-
-    if (r > 0) {
-        g_termin_buffer_index = 0;
-        g_termin_buffer_size = r;
-    }
-
-    return r;
-}
-
 // Waits until enough bytes have arrived to generate at least one new event and
 // enqueue it in the event queue. Does not block the caller if the termin
 // descriptor is configured as NONBLOCKING.
+// Reads the input byte by byte so that we never take more bytes from the terminal
+// than what the event needs. The remaining input may be meant for another process.
+// E.g. the user has already typed the input for the command that the shell is about
+// to start.
 // Returns -1 on error (including EAGAIN in case of non-blocking), 0 on EOF and
 // 1 on event has arrived.
 static int _wait_event(void)
 {
     for (;;) {
         ft_event_t* evt = NULL;
-        int r;
+        char by = 0;
 
-        if ((g_termin_buffer_index == g_termin_buffer_size) && (g_termin_state != STATE_ESC)) {
-            r = _fill_buffer();
+        // STATE_ESC does its own reading because it must not block
+        if (g_termin_state != STATE_ESC) {
+            const ssize_t r = fd_read(__ft_termin_fd, &by, 1);
+
             if (r <= 0) {
                 return (int)r;
             }
@@ -408,7 +396,7 @@ static int _wait_event(void)
 
         switch (g_termin_state) {
             case STATE_TEXT: {
-                const unsigned char ch = g_termin_buffer[g_termin_buffer_index++];
+                const unsigned char ch = (unsigned char)by;
 
                 if (__ft_term_type == _FT_TERM_VT05) {
                     // A VT05 doesn't send escape sequences
@@ -424,15 +412,7 @@ static int _wait_event(void)
             }
 
             case STATE_ESC: {
-                int ch;
-
-                if (g_termin_buffer_index == g_termin_buffer_size) {
-                    ch = _read_lookahead_byte();
-                }
-                else {
-                    ch = (unsigned char)g_termin_buffer[g_termin_buffer_index++];
-                }
-
+                const int ch = _read_lookahead_byte();
 
                 if (__ft_term_type == _FT_TERM_VT52) {
                     const unsigned int uch = _map_vt52_esc(ch);
@@ -466,11 +446,9 @@ static int _wait_event(void)
 
             case STATE_BRACKET_CSI: {
                 // payload length: N characters
-                const char ch = g_termin_buffer[g_termin_buffer_index++];
+                _append_csi_char(by);
 
-                _append_csi_char(ch);
-
-                if (ch >= '@' && ch <= '~') {
+                if (by >= '@' && by <= '~') {
                     g_csi_buffer[g_csi_buffer_index] = '\0';
                     if (!g_csi_overflowed) {
                         evt = _put_esc_bracket_event(g_csi_buffer, g_csi_buffer_index);
@@ -486,7 +464,7 @@ static int _wait_event(void)
             case STATE_VT52_KEYPAD:
             case STATE_APP_MODE_CSI: {
                 // payload length: 1 character
-                evt = _put_app_mode_event(g_termin_buffer[g_termin_buffer_index++]);
+                evt = _put_app_mode_event(by);
                 g_termin_state = STATE_TEXT;
                 break;
             }
@@ -553,9 +531,7 @@ void ft_discard(void)
         _queue_add_first(&g_evt_cache, evt);
     }
 
-    // Forget the bytes that we've already read but not turned into an event yet
-    g_termin_buffer_index = 0;
-    g_termin_buffer_size = 0;
+    // Forget the escape sequence that we've only received in part so far
     g_termin_state = STATE_TEXT;
     g_csi_buffer_index = 0;
     g_csi_overflowed = false;
