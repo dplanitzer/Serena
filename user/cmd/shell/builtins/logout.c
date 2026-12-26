@@ -40,10 +40,13 @@ static int do_logout(InterpreterRef _Nonnull ip, const char* _Nonnull proc_name)
 int cmd_logout(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
 {
     const int status = clap_parse(clap_option_no_exit, params, argc, argv);
-    int exitCode;
+    int exitCode = EXIT_SUCCESS;
 
     if (!clap_should_exit(status)) {
-        exitCode = do_logout(ip, argv[0]);
+        // A script can not answer the question
+        if (!ip->isInteractive || confirm_prompt("Are you sure you want to logout?")) {
+            exitCode = do_logout(ip, argv[0]);
+        }
     }
     else {
         exitCode = clap_exit_code(status);

@@ -222,7 +222,7 @@ Checks whether the file or directory at path 'path' exists and returns true if t
 
 Exits the current shell with the exit code 'exit_code'. The exit code is passed to the program that invoked the shell. An exit code of 0 is assumed if no exit code is provided.
 
-If the current shell is the login shell then this command ends your session and logs you out. The shell asks you to confirm this first: enter `y` to log out or `n` to stay logged in. Any other shell exits right away. Use the `logout` command to log out without a confirmation.
+If the current shell is the login shell then this command ends your session and logs you out. The shell asks you to confirm this first: enter `y` to log out or `n` to stay logged in. Any other shell exits right away. Use the `logout` command to log out from any shell.
 
 ### Signature
 
@@ -397,7 +397,9 @@ Lists the contents of one or more directories as indicated by the provided paths
 
 ## `logout`
 
-Ends your session and logs you out right away. All programs that are still running in the session are terminated. This command works in the login shell and in every shell that was started from it. Commands that follow it are not executed.
+Ends your session and logs you out. All programs that are still running in the session are terminated. This command works in the login shell and in every shell that was started from it. Commands that follow it are not executed.
+
+The shell asks you to confirm this first: enter `y` to log out or `n` to stay logged in. A logout command in a shell script is executed without a confirmation.
 
 ### Signature
 
