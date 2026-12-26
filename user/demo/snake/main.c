@@ -522,7 +522,7 @@ static void setup_interrupt(void)
 
     if (dispatch_item_on_signal(dispatch_main_queue(), SIG_INTERRUPT, &interrupt_item) == 0) {
         // The main queue runs on the main vcpu
-        (void) sig_route(SIG_ROUTE_ADD, SIG_INTERRUPT, SIG_TARGET_VCPU, VCPUID_MAIN);
+        (void) sig_route(SIG_ROUTE_ADD, SIG_INTERRUPT, SIG_TARGET_VCPU_GROUP, dispatch_signal_target(dispatch_main_queue()));
     }
 }
 
