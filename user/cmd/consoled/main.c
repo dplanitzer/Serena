@@ -22,8 +22,9 @@
 // Displays a terminal. This means that consoled takes over the display and the
 // keyboard, draws the output of the terminal and turns key presses into terminal
 // input. systemd starts consoled and passes the controller end of the terminal as
-// stdin. systemd keeps the controller end open too, and thus the terminal and the
-// applications that use it live on if consoled terminates and is restarted.
+// stdin and the kernel log as stderr. systemd keeps the controller end open too, and
+// thus the terminal and the applications that use it live on if consoled terminates
+// and is restarted.
 //
 // consoled uses two vcpus:
 // - input:  /dev/hid -> key map -> dead keys -> terminal emulator -> terminal
@@ -56,8 +57,8 @@ static int          g_hid_fd = -1;
 static char         g_output_buffer[OUTPUT_BUFFER_SIZE];
 
 
-// Prints an error message and exits. stderr is the terminal that we display. The
-// message shows up once systemd has restarted us successfully.
+// Prints an error message and exits. stderr is the kernel log because no one would be
+// able to see the message on the terminal that we display.
 _Noreturn static void fail(const char* _Nonnull what)
 {
     const int err = errno;

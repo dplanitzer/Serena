@@ -6,6 +6,7 @@
 #ifndef _KPI_TTY_H
 #define _KPI_TTY_H 1
 
+#include <kpi/fs_perms.h>
 #include <kpi/ioctl.h>
 
 //
@@ -17,6 +18,14 @@
 // terminal goes away when the last descriptor for its controller end is closed.
 // Opening /tty/new without O_RDWR fails with EINVAL.
 //
+// The application end belongs to the user who has created the terminal and starts
+// out with the permissions TTY_DFLT_PERMS. Note that the permissions are only checked
+// when the terminal is opened.
+//
+
+// Recommended permissions for the application end of a terminal: only the owner (and
+// root) may read the input and write output.
+#define TTY_DFLT_PERMS  (FS_USR_R | FS_USR_W)
 
 typedef struct tty_bounds {
     int columns;

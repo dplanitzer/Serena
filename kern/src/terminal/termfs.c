@@ -10,6 +10,7 @@
 #include <handler/TerminalHandler.h>
 #include <kern/kernlib.h>
 #include <kpi/filesystem.h>
+#include <kpi/tty.h>
 #include <kpi/uid.h>
 #include <sched/mtx.h>
 #include <string.h>
@@ -21,7 +22,7 @@ static ino_t                    g_node[TERMFS_MAX_TERMINALS];       // Node of a
 static bool                     g_is_used[TERMFS_MAX_TERMINALS];
 
 
-static errno_t _add_node(const char* _Nonnull name, KfsCreateHandlerFunc _Nonnull func, TerminalRef _Nullable term, ino_t* _Nonnull pOutId)
+static errno_t _add_node(const char* _Nonnull name, KfsCreateHandlerFunc _Nonnull func, TerminalRef _Nullable term, fs_perms_t perms, uid_t uid, gid_t gid, ino_t* _Nonnull pOutId)
 {
     decl_try_err();
     InodeRef dir = NULL;
@@ -34,9 +35,9 @@ static errno_t _add_node(const char* _Nonnull name, KfsCreateHandlerFunc _Nonnul
 
     args.resource = (ObjectRef)term;
     args.func = func;
-    args.perms = fs_perms_from_octal(0666);
-    args.uid = UID_ROOT;
-    args.gid = GID_ROOT;
+    args.perms = perms;
+    args.uid = uid;
+    args.gid = gid;
 
     try(Filesystem_AcquireRootDirectory(g_fs, &dir));
 
@@ -84,7 +85,7 @@ errno_t termfs_init(void)
     try(KernFS_Create(FS_CATALOG_TTY, (KernFSRef*)&g_fs));
     try(FilesystemManager_RegisterFilesystem(gFilesystemManager, g_fs));
     try(Filesystem_Start(g_fs, ""));
-    try(_add_node("new", TerminalControllerHandler_Create, NULL, &id));
+    try(_add_node("new", TerminalControllerHandler_Create, NULL, fs_perms_from_octal(0666), UID_ROOT, GID_ROOT, &id));
 
 catch:
     return err;
@@ -95,7 +96,7 @@ FilesystemRef _Nonnull termfs_get_fs(void)
     return g_fs;
 }
 
-errno_t termfs_create_terminal(TerminalRef _Nullable * _Nonnull pOutTerm)
+errno_t termfs_create_terminal(uid_t uid, gid_t gid, TerminalRef _Nullable * _Nonnull pOutTerm)
 {
     decl_try_err();
     TerminalRef term = NULL;
@@ -129,7 +130,7 @@ errno_t termfs_create_terminal(TerminalRef _Nullable * _Nonnull pOutTerm)
 
     err = Terminal_Create(num, &term);
     if (err == EOK) {
-        err = _add_node(name, TerminalHandler_Create, term, &g_node[num]);
+        err = _add_node(name, TerminalHandler_Create, term, TTY_DFLT_PERMS, uid, gid, &g_node[num]);
     }
 
     if (err != EOK) {

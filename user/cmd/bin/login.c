@@ -5,231 +5,208 @@
 
 #include <errno.h>
 #include <flowterm.h>
-#include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
-#include <ext/nanotime.h>
 #include <ext/stdio.h>
-#include <serena/clock.h>
+#include <serena/fd.h>
 #include <serena/file.h>
 #include <serena/process.h>
-#include <serena/proc_wait.h>
-#include <serena/signal.h>
-#include <serena/proc_spawn.h>
-#include <serena/vcpu.h>
+#include <serena/tty.h>
+#include <serena/uid.h>
 
+// Logs a user in on a terminal. The system systemd starts login as the leader of a new
+// session and passes the path of the terminal. The terminal belongs to root at this
+// point. Login hands the terminal to the user, assumes the identity of the user and
+// finally replaces itself with the systemd of the user, which starts the shell.
+//
+// Login exits if something goes wrong. The system systemd sees this as the end of the
+// session no matter whether login or the user's systemd exits. It then takes the
+// terminal back and starts login again.
+//
+// stderr is the kernel log. The user sees what login writes to stdout.
 
-// Halt the machine if the shell fails this many times in a row
-#define MAX_SHELL_FAILURES  2
+#define SYSTEMD_PATH        "/System/Commands/systemd"
 
 // Terminal type. Must match the emulator that consoled uses.
 #define TERM_NAME           "vt100"
 
 
-_Noreturn static void halt_machine(const char* _Nullable msg, const char* _Nullable param)
+// XXX hardcoded for now
+static const uid_t      gUserId = 1000;
+static const gid_t      gGroupId = 1000;
+static const fs_perms_t gUmask = 0022;
+static const char*      gUserName = "admin";
+static const char*      gHomePath = "/Users/admin";
+static const char*      gShellPath = "/System/Commands/shell";
+
+
+_Noreturn static void fail(const char* _Nonnull what)
 {
-    if (msg) {
-        fputs(msg, stdout);
-        if (param) {
-            fputs(param, stdout);
-        }
-        putchar('\n');
-    }
-
-    puts("Halting...");
-    fflush(stdout);
-
-    // Sleep instead of spinning so that we do not burn CPU time forever
-    for (;;) {
-        (void)clock_sleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &NANOTIME_INF);
-    }
+    fiprintf(stderr, "login: %s: %s\n", what, strerror(errno));
+    exit(EXIT_FAILURE);
     /* NOT REACHED */
 }
 
-static char* _Nullable env_alloc(const char* _Nonnull key, const char* _Nonnull value)
+// Opens the terminal 'termPath' and makes it stdin and stdout. Returns another
+// descriptor for the terminal that will become stderr of the user's session.
+static int open_terminal(const char* _Nonnull termPath)
 {
-    const size_t keyLen = strlen(key);
-    const size_t valLen = strlen(value);
-    const size_t kvLen = keyLen + 1 + valLen;
-    char* ep = malloc(kvLen + 1);
+    // Every stdio descriptor gets its own I/O channel. They would otherwise share flags
+    // like O_NONBLOCK
+    const int in_fd = fs_open(NULL, termPath, O_RDONLY);
+    const int out_fd = fs_open(NULL, termPath, O_WRONLY);
+    const int err_fd = fs_open(NULL, termPath, O_WRONLY);
 
-    if (ep) {
-        memcpy(ep, key, keyLen);
-        ep[keyLen] = '=';
-        memcpy(&ep[keyLen + 1], value, valLen);
-        ep[kvLen] = '\0';
+    if (in_fd < 0 || out_fd < 0 || err_fd < 0
+        || fd_dup_to(in_fd, FD_STDIN) < 0
+        || fd_dup_to(out_fd, FD_STDOUT) < 0) {
+        fail(termPath);
+        /* NOT REACHED */
     }
-    return ep;
+    (void)fd_close(in_fd);
+    (void)fd_close(out_fd);
+
+    // stdio has set up stdout for the kernel log
+    (void)setvbuf(stdout, NULL, _IOLBF, 256);
+
+    return err_fd;
 }
 
-// Spawns the shell. Returns the pid of the shell on success and -1 with errno
-// set on failure.
-static pid_t start_shell(const char* _Nonnull shellPath, const char* _Nonnull homePath)
+// Undoes whatever the previous session has done to the terminal. This also makes sure
+// that input which was meant for the previous session doesn't end up in ours. Errors
+// are ignored because the user would still be able to use the terminal.
+static void reset_terminal(void)
 {
-    proc_spawnattr_t sa;
-    proc_spawnres_t sres;
-    const char* argv[3];
-    char* envp[5];
-    int r = -1;
-    
-    argv[0] = shellPath;
-    argv[1] = "-l";
-    argv[2] = NULL;
+    static const tty_hotkey_t default_keys[TTY_HOTKEY_COUNT] = {
+        {0x03, TTY_ACTION_INTERRUPT},   // Ctrl-C
+        {0x1c, TTY_ACTION_QUIT},        // Ctrl-Backslash
+        {0x1a, TTY_ACTION_STOP},        // Ctrl-Z
+        {0x04, TTY_ACTION_EOF},         // Ctrl-D
+        {0x13, TTY_ACTION_XOFF},        // Ctrl-S
+        {0x11, TTY_ACTION_XON}          // Ctrl-Q
+    };
 
-    envp[0] = env_alloc("HOME", homePath);
-    envp[1] = env_alloc("SHELL", shellPath);
-    envp[2] = env_alloc("TERM", TERM_NAME);
-    envp[3] = env_alloc("TMPDIR", "/tmp");
-    envp[4] = NULL;
+    // Turning the hot keys off resumes paused output
+    (void)tty_setforeground(FD_STDIN, 0);
+    (void)tty_enablehotkeys(FD_STDIN, 0);
+    (void)tty_sethotkeys(FD_STDIN, default_keys, TTY_HOTKEY_COUNT);
+    (void)tty_enablehotkeys(FD_STDIN, 1);
+    (void)tty_discard(FD_STDIN, TTY_DISCARD_INPUT);
 
-    if (envp[0] && envp[1] && envp[2] && envp[3]) {
-        proc_spawnattr_init(&sa);
-        proc_spawnattr_settype(&sa, SPAWN_GROUP_LEADER);
-        proc_spawnattr_setumask(&sa, 0022); //XXX hardcoded for now
-        proc_spawnattr_setuid(&sa, 1000);   //XXX hardcoded for now
-        proc_spawnattr_setgid(&sa, 1000);   //XXX hardcoded for now
-
-        // Spawn the shell
-        r = proc_spawn(NULL, shellPath, argv, (const char**)envp, &sa, NULL, &sres);
-
-        const int saved_err = errno;
-        proc_spawnattr_destroy(&sa);
-        errno = saved_err;
-    }
-    else {
-        errno = ENOMEM;
-    }
-
-    for (int i = 0; i < 4; i++) {
-        free(envp[i]);
-    }
-
-    return (r == 0) ? sres.pid : -1;
+    ft_reset();
 }
 
-// Log the user in and run the shell until it terminates. This means:
-// - set the home directory to the user's directory
-// - set up the environment variables
-// - start the user's shell
-// Returns true if the shell exited with a success status and false otherwise.
-static bool login_user(void)
+static void print_banner(void)
 {
-    const char* homePath = "/Users/admin";
-    const char* shellPath = "/System/Commands/shell";
-    proc_waitres_t ps;
-
-    puts("Logging in as admin...\n");
-
-    // Make the current directory the user's home directory
-    if (proc_setcwd(homePath) != 0) {
-        iprintf("Unable to change to %s: %s\n", homePath, strerror(errno));
-    }
-
-    const pid_t pid = start_shell(shellPath, homePath);
-    if (pid < 0) {
-        halt_machine("Error: ", strerror(errno));
-        /* NOT REACHED */
-    }
-
-    // Wait for the shell to terminate. This also reaps it
-    if (proc_wait(WAIT_FOR_TERMINATED, WAIT_PID, pid, 0, &ps) != 0) {
-        halt_machine("Error: ", strerror(errno));
-        /* NOT REACHED */
-    }
-
-    return (ps.reason == WAIT_REASON_EXITED && ps.u.status == EXIT_SUCCESS);
-}
-
-// Opens the console 'termPath' as stdin, stdout and stderr. Returns 0 on
-// success and -1 with errno set on failure.
-static int open_console(const char* _Nonnull termPath)
-{
-    static const int mode[3] = { O_RDONLY, O_WRONLY, O_WRONLY };
-
-    for (int fd = FD_STDIN; fd <= FD_STDERR; fd++) {
-        // The kernel starts us without any open descriptors. Thus fs_open()
-        // should return the lowest free descriptor
-        const int nfd = fs_open(NULL, termPath, mode[fd - FD_STDIN]);
-
-        if (nfd < 0) {
-            return -1;
-        }
-        if (nfd != fd) {
-            errno = EBADF;
-            return -1;
-        }
-    }
-
-    if (fdreopen(FD_STDIN, "r", stdin) == NULL
-        || fdreopen(FD_STDOUT, "w", stdout) == NULL
-        || fdreopen(FD_STDERR, "w", stderr) == NULL) {
-        return -1;
-    }
-
-    return 0;
-}
-
-int main(int argc, char *argv[])
-{
-    int failCount = 0;
-
-    // login <termPath>
-    if (argc < 2) {
-        exit(EXIT_FAILURE);
-        /* NOT REACHED */
-    }
-    const char* termPath = argv[1];    
-
-    // Just exit if the console channels already exist, which means that the
-    // user is already logged in
-    if (fd_type(FD_STDIN) > FD_TYPE_INVALID) {
-        exit(EXIT_FAILURE);
-        /* NOT REACHED */
-    }
-
-
-    // Initialize stdin, stdout and stderr. We can not print an error message if
-    // this fails. Just exit and let systemd deal with it.
-    if (open_console(termPath) != 0) {
-        exit(EXIT_FAILURE);
-        /* NOT REACHED */
-    }
-
-
-    // Enable SIG_CHILD reception. proc_wait() relies on it to learn that the
-    // shell has terminated
-    if (sig_route(SIG_ROUTE_ADD, SIG_CHILD, SIG_TARGET_VCPU, VCPUID_MAIN) != 0) {
-        halt_machine("Error: ", strerror(errno));
-        /* NOT REACHED */
-    }
-    
-
-    // flowterm needs to know the terminal type
-    if (setenv("TERM", TERM_NAME, 1) != 0 || ft_init(0) != 0) {
-        halt_machine("Error: ", strerror(errno));
-        /* NOT REACHED */
-    }
-
     ft_fgcolor(&ft_ansi_cyan);
     ft_puts("Serena OS v0.11.0-beta\n");
     ft_fgcolor(&ft_ansi_default);
     ft_puts("Copyright 2023 - 2026, Dietmar Planitzer.\n\n");
-    
+}
 
-    // Log the user in and restart the shell whenever it terminates. Halt the
-    // machine if the shell fails too often in a row.
-    for (;;) {
-        if (login_user()) {
-            failCount = 0;
-        }
-        else {
-            failCount++;
-        }
+// Sets up the environment variables of the user's session. TERM is already set.
+static int setup_environment(void)
+{
+    return (setenv("HOME", gHomePath, 1) == 0
+        && setenv("SHELL", gShellPath, 1) == 0
+        && setenv("TMPDIR", "/tmp", 1) == 0) ? 0 : -1;
+}
 
-        if (failCount >= MAX_SHELL_FAILURES) {
-            halt_machine("Error: unexpected repeated shell termination", NULL);
-            /* NOT REACHED */
-        }
+// Gives up the root identity and becomes the user. There is no way back.
+static void become_user(const char* _Nonnull termPath)
+{
+    // Hand over the terminal while we are still root
+    if (fs_setowner(NULL, termPath, gUserId, gGroupId) != 0) {
+        fail("unable to change the owner of the terminal");
+        /* NOT REACHED */
     }
+
+    proc_setumask(gUmask);
+    if (proc_setowner(gUserId, gGroupId) != 0) {
+        fail("unable to change the user");
+        /* NOT REACHED */
+    }
+
+    // Do this as the user because the user has to have access to it. The session is
+    // still usable without a home directory
+    if (proc_setcwd(gHomePath) != 0) {
+        iprintf("Unable to change to %s: %s\n", gHomePath, strerror(errno));
+    }
+}
+
+// Replaces login with the systemd of the user. It inherits our process id, session,
+// identity, terminal and environment. 'term_fd' becomes its stderr.
+_Noreturn static void exec_user_systemd(int term_fd)
+{
+    char arg[32];
+    const char* argv[3];
+
+    siprintf(arg, "--user=%u", gUserId);
+    argv[0] = SYSTEMD_PATH;
+    argv[1] = arg;
+    argv[2] = NULL;
+
+    // Keep the kernel log around in case the exec fails. It closes all descriptors
+    // except stdin, stdout and stderr if it succeeds. This includes 'log_fd'
+    (void)fflush(stdout);
+    const int log_fd = fd_dup(FD_STDERR, FD_STDERR + 1);
+    if (log_fd < 0 || fd_dup_to(term_fd, FD_STDERR) < 0) {
+        fail("unable to set up stderr");
+        /* NOT REACHED */
+    }
+
+    (void)proc_exec(NULL, SYSTEMD_PATH, argv, (const char**)environ);
+
+    const int saved_err = errno;
+    (void)fd_dup_to(log_fd, FD_STDERR);
+    errno = saved_err;
+    fail(SYSTEMD_PATH);
+    /* NOT REACHED */
+}
+
+int main(int argc, char *argv[])
+{
+    proc_user_info_t info;
+
+    // login <termPath>
+    if (argc != 2) {
+        fputs("usage: login <terminal>\n", stderr);
+        return EXIT_FAILURE;
+    }
+    const char* termPath = argv[1];
+
+    // Only root is able to log someone in. Check this first so that we don't touch the
+    // terminal of a user who runs login from the shell
+    if (proc_info(PROC_SELF, PROC_INFO_USER, &info) != 0) {
+        fail("unable to get the user id");
+        /* NOT REACHED */
+    }
+    if (info.uid != UID_ROOT) {
+        errno = EPERM;
+        fail("only systemd may start login");
+        /* NOT REACHED */
+    }
+
+
+    const int term_fd = open_terminal(termPath);
+
+    // flowterm needs to know the terminal type
+    if (setenv("TERM", TERM_NAME, 1) != 0 || ft_init(0) != 0) {
+        fail("unable to initialize the terminal");
+        /* NOT REACHED */
+    }
+    reset_terminal();
+    print_banner();
+
+
+    // Log the user in
+    iprintf("Logging in as %s...\n\n", gUserName);
+
+    if (setup_environment() != 0) {
+        fail("unable to set up the environment");
+        /* NOT REACHED */
+    }
+    become_user(termPath);
+    exec_user_systemd(term_fd);
     /* NOT REACHED */
 }

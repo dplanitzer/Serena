@@ -206,6 +206,11 @@ SYSCALL_1(proc_setumask, fs_perms_t umask)
     return EOK;
 }
 
+SYSCALL_2(proc_setowner, uid_t uid, gid_t gid)
+{
+    return Process_SetOwner(vp->proc, pa->uid, pa->gid);
+}
+
 SYSCALL_3(proc_schedparam, pid_t pid, int type, int* _Nonnull param)
 {
     decl_try_err();

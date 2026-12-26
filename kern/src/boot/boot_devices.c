@@ -32,7 +32,7 @@ errno_t init_pseudo_devices(void)
     en.func = LogHandler_Create;
     en.uid = UID_ROOT;
     en.gid = GID_ROOT;
-    en.perms = fs_perms_from_octal(0440);
+    en.perms = fs_perms_from_octal(0640);
     try(devfs_add(&en, NULL));
 
 

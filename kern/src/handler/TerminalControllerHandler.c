@@ -7,6 +7,7 @@
 #include <ext/limits.h>
 #include <ext/math.h>
 #include <ext/nanotime.h>
+#include <process/Process.h>
 #include <terminal/termfs.h>
 
 
@@ -24,7 +25,10 @@ errno_t TerminalControllerHandler_Create(InodeRef _Nonnull ip, fd_flags_t flags,
 
     err = PseudoHandler_Create(class(TerminalControllerHandler), FD_TYPE_DEVICE, ip, flags, (HandlerRef*)&self);
     if (err == EOK) {
-        err = termfs_create_terminal(&self->term);
+        // The terminal belongs to the user who creates it
+        ProcessRef pp = Process_GetCurrent();
+
+        err = termfs_create_terminal(Process_GetUserId(pp), Process_GetGroupId(pp), &self->term);
 
         if (err == EOK) {
             *pOutHandler = (HandlerRef)self;

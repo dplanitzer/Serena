@@ -4,7 +4,8 @@
 #
 
 # --------------------------------------------------------------------------
-# systemd: the system daemon (starts login)
+# systemd: the system daemon (starts consoled and login) and the manager of a user
+# session (starts the shell)
 #
 
 serena_add_command(systemd)

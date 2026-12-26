@@ -23,8 +23,9 @@ extern errno_t termfs_init(void);
 extern FilesystemRef _Nonnull termfs_get_fs(void);
 
 
-// Creates a new terminal and publishes it.
-extern errno_t termfs_create_terminal(TerminalRef _Nullable * _Nonnull pOutTerm);
+// Creates a new terminal and publishes it. The application end is owned by 'uid' and
+// 'gid' and starts out with the permissions TTY_DFLT_PERMS.
+extern errno_t termfs_create_terminal(uid_t uid, gid_t gid, TerminalRef _Nullable * _Nonnull pOutTerm);
 
 // Hangs up the terminal and removes it from the catalog. Does not release the
 // caller's reference to the terminal.
