@@ -73,7 +73,7 @@ key(0x002e, '=', '+', 0xd7, 0xf7) // multiplication, division
 key(0x002f, '[', '{', 0xab, 0xab) // left guillemet
 key(0x0030, ']', '}', 0xbb, 0xbb) // right guillemet
 key(0x0031, '\\', '|', 0xac, 0xa6) // not, broken bar
-key(0x0032, 0, 0, 0, 0)         // Non-US # and ~
+key(0x0032, '#', '\'', 0, 0)    // International keyboards: left of Return
 key(0x0033, ';', ':', 0xb6, 0xb0) // pilcrow, degree
 key(0x0034, '\'', '"', 0x0301, 0x0308) // dead acute, dead diaeresis
 key(0x0035, '`', '~', 0x0300, 0x0303) // dead grave, dead tilde
@@ -127,7 +127,7 @@ key(0x0061, '9', '9', 0, 0)     // Keypad 9 and Page Up
 key(0x0062, '0', '0', 0, 0)     // Keypad 0 and Insert
 key(0x0063, '.', 0x08, 0, 0)    // Keypad . and Delete
 
-key(0x0064, 0, 0, 0, 0)         // Non-US \ and |
+key(0x0064, '<', '>', 0, 0)     // International keyboards: right of left Shift
 key(0x0065, 0, 0, 0, 0)         // Compose / Application
 key(0x0066, 0, 0, 0, 0)         // Power
 key(0x0067, '=', '=', 0, 0)
