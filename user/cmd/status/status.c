@@ -13,7 +13,8 @@
 #include <string.h>
 #include <ext/math.h>
 #include <ext/nanotime.h>
-#include <serena/clock.h>
+#include <serena/signal.h>
+#include <serena/vcpu.h>
 #include "run_proc.h"
 #include "table.h"
 #include "utils.h"
@@ -261,12 +262,17 @@ static void cleanup(void)
 
 static void main_loop(void)
 {
+    const sigset_t sigs = sig_bit(SIG_INTERRUPT);
+    int signo;
     nanotime_t wt;
     nanotime_from_ms(&wt, 250);
     unsigned int counter = 0;
 
     for (;;) {
-        clock_sleep(CLOCK_MONOTONIC, 0, &wt);
+        // Ctrl-C: quit the same way as 'q' does so that we clean up the screen
+        if (sig_wait(&sigs, 0, &wt, &signo) == 0) {
+            break;
+        }
 
 
         // EOF: the input has reached its end or an error occurred
@@ -287,6 +293,9 @@ static void main_loop(void)
 int main(int argc, char* argv[])
 {
     clap_parse(0, params, argc, argv);
+
+    // main_loop() picks the signal up. Ctrl-C simply terminates us if this fails
+    (void)sig_route(SIG_ROUTE_ADD, SIG_INTERRUPT, SIG_TARGET_VCPU, VCPUID_MAIN);
 
     const char* err = init();
     if (err == NULL) {
