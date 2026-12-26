@@ -80,10 +80,10 @@ void term_test(int argc, char *argv[])
     pid_t pgrp;
 
 
-    // A controller needs read and write access
+    // tty_create() is the only way to create a terminal
     errno = 0;
-    assert_int_eq(-1, fs_open(NULL, "/tty/new", O_RDONLY));
-    assert_int_eq(EINVAL, errno);
+    assert_int_eq(-1, fs_open(NULL, "/tty/new", O_RDWR));
+    assert_int_eq(ENOENT, errno);
 
 
     // Every open creates another terminal
@@ -399,6 +399,19 @@ void term_perms_test(int argc, char *argv[])
     assert_int_eq(EACCESS, errno);
     assert_ssize_eq(2, fd_write(ctl, "ab", 2));
     expect_input(app, "ab");
+    assert_ok(fd_close(app));
+    assert_ok(fd_close(ctl));
+
+
+    // Permissions that are tighter than the default ones apply from the start too
+    ctl = tty_create(path, sizeof(path), fs_perms_from_octal(0400));
+    assert_int_ge(0, ctl);
+    expect_perms(path, fs_perms_from_octal(0400));
+    errno = 0;
+    assert_int_eq(-1, fs_open(NULL, path, O_RDWR));
+    assert_int_eq(EACCESS, errno);
+    app = fs_open(NULL, path, O_RDONLY);
+    assert_int_ge(0, app);
     assert_ok(fd_close(app));
     assert_ok(fd_close(ctl));
 
