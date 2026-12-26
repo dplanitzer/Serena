@@ -6,13 +6,14 @@
 #include "font.h"
 
 #define _O(x) ((x) << 3)
-extern const char glyphs_8x8_latin_boxes[388][8];
+extern const char glyphs_8x8_latin_boxes[389][8];
 
 
 // Glyph indexes of the Unicode blocks in glyphs_8x8_latin_boxes
 #define GLYPH_INDEX_LATIN1      96      /* U+00A0 - U+00FF */
 #define GLYPH_INDEX_BOXES       192     /* U+2500 - U+257F */
 #define GLYPH_INDEX_BLOCKS      320     /* U+2580 - U+259F */
+#define GLYPH_INDEX_EURO        388     /* U+20AC */
 #define GLYPH_INDEX_REPLACEMENT 31      /* U+003F '?' */
 
 const char* _Nonnull font_glyph(const struct font* _Nonnull fp, uint32_t ch)
@@ -30,6 +31,9 @@ const char* _Nonnull font_glyph(const struct font* _Nonnull fp, uint32_t ch)
     }
     else if (ch >= 0x2580 && ch <= 0x259f) {
         idx = GLYPH_INDEX_BLOCKS + (ch - 0x2580);
+    }
+    else if (ch == 0x20ac) {
+        idx = GLYPH_INDEX_EURO;
     }
     else {
         idx = GLYPH_INDEX_REPLACEMENT;

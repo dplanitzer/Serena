@@ -11,8 +11,8 @@
 // if the unshifted character is 0.
 //
 // The Alt characters are those of the AltGr keys of the US-International layout. Only
-// characters from the Latin-1 range are used because the console font has no glyphs for
-// others (e.g. the Euro sign). There are no dead keys. Shift + Alt generates the Alt
+// characters from the Latin-1 range and the Euro sign are used because the console font
+// has no glyphs for others. There are no dead keys. Shift + Alt generates the Alt
 // character if the layout does not define a character for it.
 //
 // Function keys generate the Unicode private use characters 0xf700 - 0xf747 of
@@ -51,7 +51,7 @@ key(0x001e, '1', '!', 0xa1, 0xb9) // inverted exclamation mark, superscript 1
 key(0x001f, '2', '@', 0xb2, 0xb2) // superscript 2
 key(0x0020, '3', '#', 0xb3, 0xb3) // superscript 3
 key(0x0021, '4', '$', 0xa4, 0xa3) // currency, pound
-key(0x0022, '5', '%', 0, 0)
+key(0x0022, '5', '%', 0x20ac, 0x20ac) // Euro sign
 key(0x0023, '6', '^', 0xbc, 0xbc) // one quarter
 key(0x0024, '7', '&', 0xbd, 0xbd) // one half
 key(0x0025, '8', '*', 0xbe, 0xbe) // three quarters
