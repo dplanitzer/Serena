@@ -10,46 +10,51 @@
 // A 0 means that the key generates the unshifted character. A key generates nothing
 // if the unshifted character is 0.
 //
+// The Alt characters are those of the AltGr keys of the US-International layout. Only
+// characters from the Latin-1 range are used because the console font has no glyphs for
+// others (e.g. the Euro sign). There are no dead keys. Shift + Alt generates the Alt
+// character if the layout does not define a character for it.
+//
 // Function keys generate the Unicode private use characters 0xf700 - 0xf747 of
 // OpenStep/macOS. The characters starting at 0xf750 are specific to Serena. See the
 // KEY_CHAR_XXX definitions in user/cmd/consoled/keymap.h. The terminal emulators turn
 // them into escape sequences.
 
-key(0x0004, 'a', 'A', 0, 0)
+key(0x0004, 'a', 'A', 0xe1, 0xc1) // a acute
 key(0x0005, 'b', 'B', 0, 0)
-key(0x0006, 'c', 'C', 0, 0)
-key(0x0007, 'd', 'D', 0, 0)
-key(0x0008, 'e', 'E', 0, 0)
+key(0x0006, 'c', 'C', 0xa9, 0xa2) // copyright, cent
+key(0x0007, 'd', 'D', 0xf0, 0xd0) // eth
+key(0x0008, 'e', 'E', 0xe9, 0xc9) // e acute
 key(0x0009, 'f', 'F', 0, 0)
 key(0x000a, 'g', 'G', 0, 0)
 key(0x000b, 'h', 'H', 0, 0)
-key(0x000c, 'i', 'I', 0, 0)
+key(0x000c, 'i', 'I', 0xed, 0xcd) // i acute
 key(0x000d, 'j', 'J', 0, 0)
 key(0x000e, 'k', 'K', 0, 0)
-key(0x000f, 'l', 'L', 0, 0)
-key(0x0010, 'm', 'M', 0, 0)
-key(0x0011, 'n', 'N', 0, 0)
-key(0x0012, 'o', 'O', 0, 0)
-key(0x0013, 'p', 'P', 0, 0)
-key(0x0014, 'q', 'Q', 0, 0)
-key(0x0015, 'r', 'R', 0, 0)
-key(0x0016, 's', 'S', 0, 0)
-key(0x0017, 't', 'T', 0, 0)
-key(0x0018, 'u', 'U', 0, 0)
+key(0x000f, 'l', 'L', 0xf8, 0xd8) // o stroke
+key(0x0010, 'm', 'M', 0xb5, 0xb5) // micro
+key(0x0011, 'n', 'N', 0xf1, 0xd1) // n tilde
+key(0x0012, 'o', 'O', 0xf3, 0xd3) // o acute
+key(0x0013, 'p', 'P', 0xf6, 0xd6) // o diaeresis
+key(0x0014, 'q', 'Q', 0xe4, 0xc4) // a diaeresis
+key(0x0015, 'r', 'R', 0xae, 0xae) // registered
+key(0x0016, 's', 'S', 0xdf, 0xa7) // sharp s, section
+key(0x0017, 't', 'T', 0xfe, 0xde) // thorn
+key(0x0018, 'u', 'U', 0xfa, 0xda) // u acute
 key(0x0019, 'v', 'V', 0, 0)
-key(0x001a, 'w', 'W', 0, 0)
+key(0x001a, 'w', 'W', 0xe5, 0xc5) // a ring
 key(0x001b, 'x', 'X', 0, 0)
-key(0x001c, 'y', 'Y', 0, 0)
-key(0x001d, 'z', 'Z', 0, 0)
+key(0x001c, 'y', 'Y', 0xfc, 0xdc) // u diaeresis
+key(0x001d, 'z', 'Z', 0xe6, 0xc6) // ae
 
-key(0x001e, '1', '!', 0, 0)
-key(0x001f, '2', '@', 0, 0)
-key(0x0020, '3', '#', 0, 0)
-key(0x0021, '4', '$', 0, 0)
+key(0x001e, '1', '!', 0xa1, 0xb9) // inverted exclamation mark, superscript 1
+key(0x001f, '2', '@', 0xb2, 0xb2) // superscript 2
+key(0x0020, '3', '#', 0xb3, 0xb3) // superscript 3
+key(0x0021, '4', '$', 0xa4, 0xa3) // currency, pound
 key(0x0022, '5', '%', 0, 0)
-key(0x0023, '6', '^', 0, 0)
-key(0x0024, '7', '&', 0, 0)
-key(0x0025, '8', '*', 0, 0)
+key(0x0023, '6', '^', 0xbc, 0xbc) // one quarter
+key(0x0024, '7', '&', 0xbd, 0xbd) // one half
+key(0x0025, '8', '*', 0xbe, 0xbe) // three quarters
 key(0x0026, '9', '(', 0, 0)
 key(0x0027, '0', ')', 0, 0)
 
@@ -58,18 +63,18 @@ key(0x0029, 0x1b, 0x1b, 0, 0)   // Escape
 key(0x002a, 0x08, 0x08, 0, 0)   // Delete / Backspace
 key(0x002b, 0x09, 0, 0, 0)      // Horizontal Tab
 key(0x002c, ' ', ' ', 0, 0)
-key(0x002d, '-', '_', 0, 0)
-key(0x002e, '=', '+', 0, 0)
-key(0x002f, '[', '{', 0, 0)
-key(0x0030, ']', '}', 0, 0)
-key(0x0031, '\\', '|', 0, 0)
+key(0x002d, '-', '_', 0xa5, 0xa5) // yen
+key(0x002e, '=', '+', 0xd7, 0xf7) // multiplication, division
+key(0x002f, '[', '{', 0xab, 0xab) // left guillemet
+key(0x0030, ']', '}', 0xbb, 0xbb) // right guillemet
+key(0x0031, '\\', '|', 0xac, 0xa6) // not, broken bar
 key(0x0032, 0, 0, 0, 0)         // Non-US # and ~
-key(0x0033, ';', ':', 0, 0)
-key(0x0034, '\'', '"', 0, 0)
+key(0x0033, ';', ':', 0xb6, 0xb0) // pilcrow, degree
+key(0x0034, '\'', '"', 0xb4, 0xa8) // acute accent, diaeresis
 key(0x0035, '`', '~', 0, 0)
-key(0x0036, ',', '<', 0, 0)
+key(0x0036, ',', '<', 0xe7, 0xc7) // c cedilla
 key(0x0037, '.', '>', 0, 0)
-key(0x0038, '/', '?', 0, 0)
+key(0x0038, '/', '?', 0xbf, 0xbf) // inverted question mark
 key(0x0039, 0, 0, 0, 0)         // Caps Lock
 
 key(0x003a, 0xf704, 0, 0, 0)    // F1
