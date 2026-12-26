@@ -16,6 +16,7 @@
 #include <serena/vcpu.h>
 #include <serena/vcpu_acquire.h>
 #include "console.h"
+#include "deadkey.h"
 #include "keymap.h"
 
 // Displays a terminal. This means that consoled takes over the display and the
@@ -25,7 +26,7 @@
 // applications that use it live on if consoled terminates and is restarted.
 //
 // consoled uses two vcpus:
-// - input:  /dev/hid -> key map -> terminal emulator -> terminal
+// - input:  /dev/hid -> key map -> dead keys -> terminal emulator -> terminal
 // - main:   terminal -> escape sequence parser -> framebuffer. Blinks the cursor
 //
 // The input vcpu only reads which terminal emulator is active and the flags that affect
@@ -76,17 +77,25 @@ static void input_loop(void* _Nullable arg)
 {
     const struct keymap* map = (const struct keymap*)gKeyMap_usa;
     char buf[CON_MAX_KEY_SEQ_LENGTH];
+    char32_t chars[DEADKEY_MAX_CHARS];
+    struct deadkey deadkey;
     hid_event_t evt;
+
+    deadkey_init(&deadkey);
 
     while (fd_cntl(g_hid_fd, HID_CMD_GET_EVENT, &NANOTIME_INF, &evt) == 0) {
         if (evt.type == HID_EVENT_KEY_DOWN && (!evt.data.key.isRepeat || con_is_auto_repeat(g_con))) {
             const char32_t ch = keymap_map(map, &evt.data.key);
 
             if (ch != KEYMAP_NO_CHAR) {
-                const size_t len = con_map_key(g_con, ch, evt.data.key.flags, buf);
+                const size_t nchars = deadkey_map(&deadkey, ch, evt.data.key.isRepeat != 0, chars);
 
-                if (len > 0) {
-                    (void)fd_write(TERM_FD, buf, len);
+                for (size_t i = 0; i < nchars; i++) {
+                    const size_t len = con_map_key(g_con, chars[i], evt.data.key.flags, buf);
+
+                    if (len > 0) {
+                        (void)fd_write(TERM_FD, buf, len);
+                    }
                 }
             }
         }

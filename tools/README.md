@@ -249,6 +249,12 @@ key(0x0050, 0xf702, 0, 0, 0)
 
 It is up to the receiver of the character to decide what it does with it. A terminal emulator for example sends the escape sequence that a VT100 terminal is expected to send for a left cursor key.
 
+A key that is mapped to a Unicode combining character is a dead key. It adds an accent to the character that is typed next. The console supports the combining characters 0x0300 (grave), 0x0301 (acute), 0x0302 (circumflex), 0x0303 (tilde), 0x0308 (diaeresis), 0x030a (ring) and 0x0327 (cedilla). Here is an example that turns Alt plus the single quote key into a dead acute accent and Alt plus Shift plus the single quote key into a dead diaeresis:
+
+```
+key(0x0034, '\'', '"', 0x0301, 0x0308)
+```
+
 The compiled key map stores the characters of a key with 8, 16 or 32 bits per character. The tool picks the smallest size that is sufficient for all characters of a key.
 
 Compile a key map text file to a binary keymap file by invoking the keymap tool like this:

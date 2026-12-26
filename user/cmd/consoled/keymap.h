@@ -25,19 +25,9 @@
 // single character depending on the current state of the modifier flags. They differ
 // in the number of bits per character.
 //
-// Each key code trap has an associated action. Currently the only supported
-// action is the default action which is 'marking'.
-//
-// The key code trap actions are:
-// *) Marking: the associated character is returned
-// *) Combining: the associated character is added to a buffer. This action
-//               continues until the user presses a key that is associated with
-//               a marking character. The marking character is still appended to
-//               the buffer and the buffer is drained and its contents returned.
-//
-// The combining action gives the same functionality that dead keys gave in the
-// traditional model except that they make it easier to define dead keys since
-// dead keys naturally map to decomposed Unicode character strings.
+// A key that maps to a Unicode combining character (e.g. U+0301) is a dead key: it
+// modifies the next character instead of generating a character of its own. The key
+// map just returns the combining character. See deadkey.h for what happens with it.
 
 
 // A positive byte offset to the desired data. The offset is relative to the
@@ -53,7 +43,7 @@ typedef uint16_t    keymap_offset_t;
 // *) left and right hand modifier keys produce the same character
 // *) a \0 character in one of the shifted positions produces the base character
 // *) a \0 character in the base position means that the key produces nothing
-// *) all keys are marking
+// *) a combining character makes the key a dead key
 #define KEY_MAP_RANGE_TYPE_0    0       // ASCII: 8 bits per character
 #define KEY_MAP_RANGE_TYPE_1    1       // UTF-16: 16 bits per character. No surrogate pairs
 #define KEY_MAP_RANGE_TYPE_2    2       // UTF-32: 32 bits per character

@@ -43,7 +43,7 @@ extern void con_write(struct con* _Nonnull cp, const void* _Nonnull buf, size_t 
 #define CON_MAX_KEY_SEQ_LENGTH  16
 
 // Converts the character 'ch' of a key press into the byte sequence that the current
-// terminal emulator sends for it. 'ch' is what keymap_map() has returned and 'flags'
+// terminal emulator sends for it. 'ch' is what deadkey_map() has returned and 'flags'
 // are the modifier flags of the key event. 'buf' must be CON_MAX_KEY_SEQ_LENGTH bytes
 // big. Returns the length of the sequence; 0 if there's nothing to send. This function
 // and con_is_auto_repeat() are the only ones that may be called while another vcpu is

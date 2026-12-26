@@ -12,8 +12,13 @@
 //
 // The Alt characters are those of the AltGr keys of the US-International layout. Only
 // characters from the Latin-1 range and the Euro sign are used because the console font
-// has no glyphs for others. There are no dead keys. Shift + Alt generates the Alt
-// character if the layout does not define a character for it.
+// has no glyphs for others. Shift + Alt generates the Alt character if the layout does
+// not define a character for it.
+//
+// The combining characters 0x0300 - 0x036f are dead keys: they add an accent to the next
+// character. Unlike in the US-International layout they need the Alt key. This way the
+// quote, backquote, tilde and circumflex keys work as usual. See
+// user/cmd/consoled/deadkey.h.
 //
 // Function keys generate the Unicode private use characters 0xf700 - 0xf747 of
 // OpenStep/macOS. The characters starting at 0xf750 are specific to Serena. See the
@@ -52,7 +57,7 @@ key(0x001f, '2', '@', 0xb2, 0xb2) // superscript 2
 key(0x0020, '3', '#', 0xb3, 0xb3) // superscript 3
 key(0x0021, '4', '$', 0xa4, 0xa3) // currency, pound
 key(0x0022, '5', '%', 0x20ac, 0x20ac) // Euro sign
-key(0x0023, '6', '^', 0xbc, 0xbc) // one quarter
+key(0x0023, '6', '^', 0xbc, 0x0302) // one quarter, dead circumflex
 key(0x0024, '7', '&', 0xbd, 0xbd) // one half
 key(0x0025, '8', '*', 0xbe, 0xbe) // three quarters
 key(0x0026, '9', '(', 0, 0)
@@ -70,8 +75,8 @@ key(0x0030, ']', '}', 0xbb, 0xbb) // right guillemet
 key(0x0031, '\\', '|', 0xac, 0xa6) // not, broken bar
 key(0x0032, 0, 0, 0, 0)         // Non-US # and ~
 key(0x0033, ';', ':', 0xb6, 0xb0) // pilcrow, degree
-key(0x0034, '\'', '"', 0xb4, 0xa8) // acute accent, diaeresis
-key(0x0035, '`', '~', 0, 0)
+key(0x0034, '\'', '"', 0x0301, 0x0308) // dead acute, dead diaeresis
+key(0x0035, '`', '~', 0x0300, 0x0303) // dead grave, dead tilde
 key(0x0036, ',', '<', 0xe7, 0xc7) // c cedilla
 key(0x0037, '.', '>', 0, 0)
 key(0x0038, '/', '?', 0xbf, 0xbf) // inverted question mark
