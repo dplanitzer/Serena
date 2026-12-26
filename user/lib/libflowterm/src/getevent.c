@@ -6,6 +6,7 @@
 #include "__flowterm.h"
 #include <stdbool.h>
 #include <stdlib.h>
+#include <ext/__utf8.h>
 #include <ext/math.h>
 #include <ext/queue.h>
 #include <serena/fd.h>
@@ -19,6 +20,9 @@ struct ft_event_node {
 #define EVENT_NODE_COUNT        48
 #define CSI_BUFFER_CAPACITY     128
 
+// Generated in place of an invalid UTF-8 byte sequence
+#define UNICODE_REPLACEMENT_CHAR    0xfffd
+
 #define STATE_TEXT          0
 #define STATE_ESC           1
 #define STATE_BRACKET_CSI   2   // Inside an 'ESC [' escape sequence payload [payload length: N chars]
@@ -30,7 +34,8 @@ static queue_t              g_evt_queue;
 static queue_t              g_evt_cache;
 static struct ft_event_node g_evt_nodes[EVENT_NODE_COUNT];
 
-static char         g_termin_state = STATE_TEXT;
+static char             g_termin_state = STATE_TEXT;
+static __utf8_state_t   g_utf8;     // Character that we've only received in part so far (STATE_TEXT)
 
 static char         g_csi_buffer[CSI_BUFFER_CAPACITY + 1];  // +1 for trailing \0
 static short        g_csi_buffer_index = 0;
@@ -369,6 +374,33 @@ static int _read_lookahead_byte(void)
     }
 }
 
+// Feeds 'by' to the UTF-8 decoder. Enqueues a character event and returns it in
+// 'pOutEvent' if this completes a character or if the input is invalid. Leaves
+// 'pOutEvent' alone if more bytes are needed. Returns false if 'by' has broken off an
+// incomplete character. The caller has to process 'by' again in this case because it
+// is the start of something new (e.g. an ESC).
+static bool _put_text_byte(char by, ft_event_t* _Nullable * _Nonnull pOutEvent)
+{
+    const bool was_pending = !__utf8_state_isinitial(&g_utf8);
+    uint32_t ch;
+    ft_event_t* evt;
+    const int r = __utf8_decode(&g_utf8, &by, 1, &ch);
+
+    if (r == __UTF8_INCOMPLETE) {
+        return true;
+    }
+
+    // Text must not be able to pose as a function key
+    if (r == __UTF8_INVALID || (ch >= FT_CHAR_FUNCTION_FIRST && ch <= FT_CHAR_FUNCTION_LAST)) {
+        ch = UNICODE_REPLACEMENT_CHAR;
+    }
+
+    _put_char_event(evt, ch);
+    *pOutEvent = evt;
+
+    return (r == __UTF8_INVALID && was_pending) ? false : true;
+}
+
 // Waits until enough bytes have arrived to generate at least one new event and
 // enqueue it in the event queue. Does not block the caller if the termin
 // descriptor is configured as NONBLOCKING.
@@ -396,17 +428,21 @@ static int _wait_event(void)
 
         switch (g_termin_state) {
             case STATE_TEXT: {
-                const unsigned char ch = (unsigned char)by;
-
-                if (__ft_term_type == _FT_TERM_VT05) {
-                    // A VT05 doesn't send escape sequences
-                    _put_char_event(evt, _map_vt05_char(ch));
+                // Continue an incomplete character. We fall through to the code below
+                // if 'by' isn't part of it. 'evt' is the U+FFFD event in this case
+                if (!__utf8_state_isinitial(&g_utf8) && _put_text_byte(by, &evt)) {
+                    break;
                 }
-                else if (ch == '\033') {
+
+                if (__ft_term_type == _FT_TERM_VT05 && (unsigned char)by < 0x80) {
+                    // A VT05 doesn't send escape sequences
+                    _put_char_event(evt, _map_vt05_char((unsigned char)by));
+                }
+                else if (by == '\033') {
                     g_termin_state = STATE_ESC;
                 }
                 else {
-                    _put_char_event(evt, ch);
+                    (void)_put_text_byte(by, &evt);
                 }
                 break;
             }
@@ -426,7 +462,7 @@ static int _wait_event(void)
                     }
                     else {
                         // not a function key
-                        _put_char_event(evt, (ch == EOF) ? '\033' : ch);
+                        (void)_put_text_byte((ch == EOF) ? '\033' : (char)ch, &evt);
                         g_termin_state = STATE_TEXT;
                     }
                 }
@@ -438,7 +474,7 @@ static int _wait_event(void)
                 }
                 else {
                     // not a CSI
-                    _put_char_event(evt, (ch == EOF) ? '\033' : ch);
+                    (void)_put_text_byte((ch == EOF) ? '\033' : (char)ch, &evt);
                     g_termin_state = STATE_TEXT;
                 }
                 break;
@@ -531,8 +567,9 @@ void ft_discard(void)
         _queue_add_first(&g_evt_cache, evt);
     }
 
-    // Forget the escape sequence that we've only received in part so far
+    // Forget the escape sequence or character that we've only received in part so far
     g_termin_state = STATE_TEXT;
+    __utf8_state_init(&g_utf8);
     g_csi_buffer_index = 0;
     g_csi_overflowed = false;
 

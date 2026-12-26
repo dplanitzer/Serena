@@ -25,6 +25,7 @@ extern void getevent_test(int argc, char *argv[]);
 extern void keypad_test(int argc, char *argv[]);
 extern void rawkeys_test(int argc, char *argv[]);
 extern void getevent_nb_test(int argc, char *argv[]);
+extern void utf8_test(int argc, char *argv[]);
 
 extern void style_test(int argc, char *argv[]);
 extern void lines_test(int argc, char *argv[]);
@@ -62,6 +63,7 @@ static const test_t gTests[] = {
     {"status", status_test},
     {"rawkeys", rawkeys_test},
     {"style", style_test},
+    {"utf8", utf8_test},
     {"vt100", vt100_test},
     {"vt100gfx", vt100_gfx_test},
     {"vt100modes", vt100_modes_test},

@@ -53,7 +53,9 @@ extern void rl_destroy(rl_t _Nullable self);
 // Shows the prompt in the line in which the cursor currently resides and then
 // blocks the caller until the user has entered a line and pressed the return
 // or enter key. This function returns a pointer to the string that the user
-// has entered. The caller should copy the string and not manipulate it. Ctrl-C
+// has entered. The string is UTF-8 encoded. Every Unicode code point takes up one
+// column in the input line: combining and double-width characters are not supported.
+// The caller should copy the string and not manipulate it. Ctrl-C
 // cancels the input. An empty string is returned in this case. Note that this
 // only works if the terminal passes Ctrl-C through as an ordinary character. Use
 // rl_status() to find out why the function has returned.

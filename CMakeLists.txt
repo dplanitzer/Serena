@@ -111,6 +111,7 @@ add_subdirectory(user/lib/libdispatch/test)
 add_subdirectory(user/lib/libflowterm/test)
 add_subdirectory(user/lib/libgd/test)
 add_subdirectory(user/lib/libm/test)
+add_subdirectory(user/lib/libreadline/test)
 
 
 # --------------------------------------------------------------------------

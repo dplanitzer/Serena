@@ -11,7 +11,11 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include <ext/__utf8.h>
 #include <ext/math.h>
+
+// Shown in place of an invalid UTF-8 byte sequence
+#define UNICODE_REPLACEMENT_CHAR    0xfffd
 
 
 static void rl_delete_history(rl_t _Nonnull self);
@@ -60,6 +64,8 @@ void rl_destroy(rl_t _Nullable self)
         self->prompt = NULL;
         free(self->line);
         self->line = NULL;
+        free(self->text);
+        self->text = NULL;
         free(self->savedLine);
         self->savedLine = NULL;
 
@@ -264,12 +270,47 @@ static void rl_history_down(rl_t _Nonnull self)
 
 ////////////////////////////////////////////////////////////////////////////////
 
+// Converts 'count' characters starting at column 'col' to a UTF-8 string and stores it
+// in the 'text' buffer. Returns the length of the string in bytes.
+static size_t rl_convert_text(rl_t _Nonnull self, int col, int count)
+{
+    char* p = self->text;
+
+    for (int i = col; i < col + count; i++) {
+        const int r = __utf8_encode(self->line[i], p);
+
+        if (r > 0) {
+            p += r;
+        }
+    }
+    *p = '\0';
+
+    return p - self->text;
+}
+
+// Prints 'count' characters starting at column 'col' at the current cursor position.
+static void rl_print_text(rl_t _Nonnull self, int col, int count)
+{
+    const size_t len = rl_convert_text(self, col, count);
+
+    ft_write(self->text, len);
+}
+
+// Fills the first 'count' columns of the input line with spaces.
+static void rl_clear_line(rl_t _Nonnull self, int count)
+{
+    for (int i = 0; i < count; i++) {
+        self->line[i] = ' ';
+    }
+}
+
 static void rl_save_line_if_dirty(rl_t _Nonnull self)
 {
     if (self->isDirty) {
         free(self->savedLine);
         // The line buffer is padded with spaces: save just the text
-        self->savedLine = strndup(self->line, self->textLastCol + 1);
+        rl_convert_text(self, 0, self->textLastCol + 1);
+        self->savedLine = strdup(self->text);
         self->isDirty = false;
     }
 }
@@ -279,19 +320,28 @@ static void rl_save_line_if_dirty(rl_t _Nonnull self)
 // does not mark the line reader input as dirty.
 static void rl_set_line(rl_t _Nonnull self, const char* _Nonnull new_line)
 {
-    memset(self->line, ' ', self->textLastCol + 1);
-    self->textLastCol = -1;
-    self->cursorX = 0;
-    
-    for (int i = 0; i <= self->lineLastCol && *new_line != '\0'; i++, new_line++) {
-        self->line[i] = *new_line;
-        self->textLastCol = i;
+    __utf8_state_t st;
+    int i = 0;
+
+    rl_clear_line(self, self->textLastCol + 1);
+
+    // 'new_line' is always valid UTF-8 because we've created it ourselves
+    __utf8_state_init(&st);
+    while (i <= self->lineLastCol && *new_line != '\0') {
+        uint32_t ch;
+        const int r = __utf8_decode(&st, new_line, 1, &ch);
+
+        if (r != __UTF8_INCOMPLETE) {
+            self->line[i++] = (r > 0) ? ch : UNICODE_REPLACEMENT_CHAR;
+        }
+        new_line++;
     }
+    self->textLastCol = i - 1;
     self->cursorX = __min(self->textLastCol + 1, self->lineLastCol);
 
 
     ft_movetox(self->inputAreaFirstCol + 1);
-    ft_write(self->line, self->lineLastCol + 1);
+    rl_print_text(self, 0, self->lineLastCol + 1);
     ft_movetox(self->inputAreaFirstCol + self->cursorX + 1);
 }
 
@@ -307,7 +357,7 @@ static void rl_print_input_line(rl_t _Nonnull self)
 {
     if (self->textLastCol >= 0) {
         ft_movetox(self->inputAreaFirstCol + 1);
-        ft_write(self->line, self->textLastCol + 1);
+        rl_print_text(self, 0, self->textLastCol + 1);
     }
 }
 
@@ -374,7 +424,7 @@ static void rl_input_bs(rl_t _Nonnull self)
     self->textLastCol--;
 
     ft_putc(8);
-    ft_write(&self->line[self->cursorX], (self->textLastCol + 2) - self->cursorX);
+    rl_print_text(self, self->cursorX, (self->textLastCol + 2) - self->cursorX);
     ft_movetox(self->inputAreaFirstCol + self->cursorX + 1);
 
     rl_on_user_input(self);
@@ -394,10 +444,18 @@ static void rl_input_del(rl_t _Nonnull self)
 
     self->textLastCol--;
 
-    ft_write(&self->line[self->cursorX], (self->textLastCol + 2) - self->cursorX);
+    rl_print_text(self, self->cursorX, (self->textLastCol + 2) - self->cursorX);
     ft_movetox(self->inputAreaFirstCol + self->cursorX + 1);
 
     rl_on_user_input(self);
+}
+
+// Returns true if 'ch' is a character that the user may enter: no control characters
+// and no function keys, which flowterm returns as Unicode PUA code points.
+static bool rl_is_text_char(int ch)
+{
+    return (ch >= 0x20 && (ch < 0x7f || ch > 0x9f)
+        && (ch < FT_CHAR_FUNCTION_FIRST || ch > FT_CHAR_FUNCTION_LAST)) ? true : false;
 }
 
 static void rl_input_char(rl_t _Nonnull self, int ch)
@@ -412,11 +470,11 @@ static void rl_input_char(rl_t _Nonnull self, int ch)
 
         if (self->flags.hasTermInsertMode) {
             ft_insertmode(FT_ON);
-            ft_putc(self->line[self->cursorX]);
+            rl_print_text(self, self->cursorX, 1);
             ft_insertmode(FT_OFF);
         }
         else {
-            ft_write(&self->line[self->cursorX], __min(self->textLastCol + 2, self->lineLastCol + 1) - self->cursorX);
+            rl_print_text(self, self->cursorX, __min(self->textLastCol + 2, self->lineLastCol + 1) - self->cursorX);
             ft_movetox(self->inputAreaFirstCol + self->cursorX + 1 + 1);
         }
 
@@ -427,7 +485,7 @@ static void rl_input_char(rl_t _Nonnull self, int ch)
     else {
         self->line[self->cursorX] = ch;
 
-        ft_putc(self->line[self->cursorX]);
+        rl_print_text(self, self->cursorX, 1);
 
         if (self->textLastCol < self->cursorX) {
             self->textLastCol = self->cursorX;
@@ -452,7 +510,14 @@ static int rl_layout(rl_t _Nonnull self)
     ft_screensize(&w, &h);
 
     self->promptX = self->lrX;
-    self->promptWidth = self->promptLength;
+
+    // Every character is one column wide. Don't count the UTF-8 continuation bytes
+    self->promptWidth = 0;
+    for (size_t i = 0; i < self->promptLength; i++) {
+        if (!__utf8_iscont(self->prompt[i])) {
+            self->promptWidth++;
+        }
+    }
 
     self->inputAreaFirstCol = self->promptX + self->promptWidth;
 
@@ -462,22 +527,28 @@ static int rl_layout(rl_t _Nonnull self)
     if (lineLength < 1) {
         lineLength = 1;
     }
-    const int lineCapacity = lineLength + 1;
-
-    if (lineCapacity > 2048) {
+    if (lineLength > 2047) {
         errno = EINVAL;
         return -1;
     }
 
-    if (self->lineCapacity < lineCapacity) {
-        char* nl = realloc(self->line, lineCapacity);
+    if (self->lineCapacity < lineLength) {
+        uint32_t* nl = realloc(self->line, lineLength * sizeof(uint32_t));
 
         if (nl == NULL) {
             errno = ENOMEM;
             return -1;
         }
         self->line = nl;
-        self->lineCapacity = lineCapacity;
+
+        char* nt = realloc(self->text, lineLength * __UTF8_MAX + 1);
+
+        if (nt == NULL) {
+            errno = ENOMEM;
+            return -1;
+        }
+        self->text = nt;
+        self->lineCapacity = lineLength;
     }
 
     self->lineLastCol = lineLength - 1;
@@ -503,8 +574,7 @@ const char* _Nonnull rl_readline(rl_t _Nonnull self)
     }
 
     // Clear the input line
-    memset(self->line, ' ', self->lineLastCol + 1);
-    self->line[self->lineLastCol + 1] = '\0';
+    rl_clear_line(self, self->lineLastCol + 1);
     self->cursorX = 0;
     self->textLastCol = -1;
 
@@ -617,8 +687,7 @@ const char* _Nonnull rl_readline(rl_t _Nonnull self)
                 break;
 
             default:
-                // flowterm returns special keys as Unicode PUA code points
-                if (ch >= 0 && ch < 256 && isprint(ch)) {
+                if (rl_is_text_char(ch)) {
                     rl_input_char(self, ch);
                 }
                 break;
@@ -638,10 +707,10 @@ const char* _Nonnull rl_readline(rl_t _Nonnull self)
         return "";
     }
 
-    self->line[self->textLastCol + 1] = '\0';
-    rl_push_history(self, self->line);
+    rl_convert_text(self, 0, self->textLastCol + 1);
+    rl_push_history(self, self->text);
 
-    return (const char*)self->line;
+    return self->text;
 }
 
 int rl_status(rl_t _Nonnull self)

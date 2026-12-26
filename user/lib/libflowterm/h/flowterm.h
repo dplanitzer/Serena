@@ -93,6 +93,11 @@ typedef struct ft_event {
 #define FT_MODIFIER_MASK    (FT_MODIFIER_SHIFT | FT_MODIFIER_ALT | FT_MODIFIER_CTRL)
 
 
+// Function keys are reported as code points from this range of the Unicode private use
+// area. Text never generates them: flowterm replaces them with U+FFFD
+#define FT_CHAR_FUNCTION_FIRST  0xf700
+#define FT_CHAR_FUNCTION_LAST   0xf8ff
+
 // Unicode PUA code points for function keys
 #define FT_CHAR_BACKSPACE       0x08
 #define FT_CHAR_TAB             0x09
@@ -385,12 +390,17 @@ extern void ft_keypadmode(int mode);
 // to EAGAIN in this case.
 // 'mask' controls which kinds of events the function will wait for. The event
 // record is returned in 'evt'.
+// The terminal input is expected to be UTF-8 encoded. A character event is generated
+// once all bytes of the character have arrived and it stores the character as a UTF-32
+// code point. An invalid byte sequence generates the character U+FFFD. A character that
+// has only arrived in part counts as not available in non-blocking mode. The next call
+// continues with it.
 // AN EOF event is returned if either the current input stream is not valid
 // or the underlying stream read operation has encountered an EOF condition. 
 extern int ft_getevent(unsigned int mask, unsigned int flags, ft_event_t* _Nonnull evt);
 
-// Returns the next available character. Blocks the caller until a character is
-// available and FT_NONBLOCKING is not specified. If FT_NONBLOCKING is specified
+// Returns the next available character as a UTF-32 code point. Blocks the caller
+// until a character is available if FT_NONBLOCKING is not specified. If it is specified
 // and no character is available then 0 is returned. Returns EOF if an error
 // has occurred. Note that the caller is blocked until a character event is
 // available. If e.g. mouse events are enabled and a mouse event is pending then

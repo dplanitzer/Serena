@@ -7,7 +7,13 @@
 #include <ctype.h>
 #include <errno.h>
 #include <stdbool.h>
+#include <stdlib.h>
+#include <string.h>
+#include <wchar.h>
 #include <serena/fd.h>
+#include <serena/file.h>
+#include <serena/tty.h>
+#include "asserts.h"
 
 
 static void getevent_loop(unsigned int flags)
@@ -41,8 +47,9 @@ static void getevent_loop(unsigned int flags)
                     break;
                 }
 
-                const char ch = (isprint(evt.data.character.unicode)) ? evt.data.character.unicode : '!';
-                printf("CHAR: '%c' - 0x%x\n", ch, evt.data.character.unicode);
+                const unsigned int uch = evt.data.character.unicode;
+                const bool isText = (uch < 0x80) ? isprint(uch) != 0 : (uch >= 0xa0 && (uch < FT_CHAR_FUNCTION_FIRST || uch > FT_CHAR_FUNCTION_LAST));
+                printf("CHAR: '%lc' - 0x%x\n", (wint_t)((isText) ? uch : '!'), uch);
                 break;
             }
 
@@ -136,4 +143,123 @@ void rawkeys_test(int argc, char *argv[])
 void getevent_nb_test(int argc, char *argv[])
 {
     getevent_loop(FT_NONBLOCKING);
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// utf8_test
+
+static void put_input(int ctl, const char* _Nonnull str)
+{
+    const ssize_t len = strlen(str);
+
+    assert_ssize_eq(len, fd_write(ctl, str, len));
+}
+
+static void expect_char(unsigned int unicode)
+{
+    ft_event_t evt;
+
+    assert_int_eq(0, ft_getevent(FT_ANY, FT_NONBLOCKING, &evt));
+    assert_int_eq(FT_EVT_CHAR, evt.type);
+    assert_int_eq(unicode, evt.data.character.unicode);
+}
+
+static void expect_nothing(void)
+{
+    ft_event_t evt;
+
+    errno = 0;
+    assert_int_eq(-1, ft_getevent(FT_ANY, FT_NONBLOCKING, &evt));
+    assert_int_eq(EAGAIN, errno);
+}
+
+// Self-checking. Plays the role of the terminal controller and sends UTF-8 input
+void utf8_test(int argc, char *argv[])
+{
+    char path[16];
+
+    const int ctl = tty_create(path, sizeof(path));
+    assert_int_ge(0, ctl);
+    FILE* in = fopen(path, "r");
+    assert_not_null(in);
+    FILE* out = fopen(path, "w");
+    assert_not_null(out);
+
+    assert_ok(setenv("TERM", "vt100", 1));
+    assert_ok(ft_settermin(in));
+    assert_ok(ft_settermout(out));
+
+
+    // 1 - 4 byte characters
+    put_input(ctl, "a\xc3\xa9\xe2\x82\xac\xf0\x9f\x98\x80z");
+    expect_char('a');
+    expect_char(0xe9);
+    expect_char(0x20ac);
+    expect_char(0x1f600);
+    expect_char('z');
+    expect_nothing();
+
+
+    // A character that arrives in pieces
+    put_input(ctl, "\xe2");
+    expect_nothing();
+    put_input(ctl, "\x82");
+    assert_int_eq(0, ft_getchar(FT_NONBLOCKING));
+    put_input(ctl, "\xac");
+    assert_int_eq(0x20ac, ft_getchar(FT_NONBLOCKING));
+    expect_nothing();
+
+
+    // Invalid bytes
+    put_input(ctl, "x\x80\xc0\xffy");
+    expect_char('x');
+    expect_char(0xfffd);
+    expect_char(0xfffd);
+    expect_char(0xfffd);
+    expect_char('y');
+    expect_nothing();
+
+
+    // Something new breaks off an incomplete character
+    put_input(ctl, "\xc3x");
+    expect_char(0xfffd);
+    expect_char('x');
+    put_input(ctl, "\xe2\x82\xc3\xa9");
+    expect_char(0xfffd);
+    expect_char(0xe9);
+    put_input(ctl, "\xc3\033[A");
+    expect_char(0xfffd);
+    expect_char(FT_CHAR_CURSOR_UP);
+    expect_nothing();
+
+
+    // Text can not pose as a function key
+    put_input(ctl, "\xef\x9c\x80");
+    expect_char(0xfffd);
+    expect_nothing();
+
+
+    // ESC in front of a character
+    put_input(ctl, "\033\xc3\xa9");
+    expect_char(0xe9);
+    expect_nothing();
+
+
+    // Discard forgets an incomplete character
+    put_input(ctl, "\xc3");
+    expect_nothing();
+    ft_discard();
+    put_input(ctl, "x");
+    expect_char('x');
+    expect_nothing();
+
+
+    // Go back to our own terminal
+    ft_reset();
+    assert_ok(ft_settermin(stdin));
+    assert_ok(ft_settermout(stdout));
+    fclose(in);
+    fclose(out);
+    assert_ok(fd_close(ctl));
 }

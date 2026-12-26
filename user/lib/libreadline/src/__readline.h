@@ -8,16 +8,18 @@
 
 #include <readline.h>
 #include <stdbool.h>
+#include <stdint.h>
 
 struct readline {
 
     // Prompt
     char* _Nullable prompt;
-    size_t          promptLength;
+    size_t          promptLength;       // in bytes
 
-    // Input line
-    char* _Nonnull  line;               // has an extra character for the terminating NUL
-    int             lineCapacity;
+    // Input line. Every column holds one UTF-32 character
+    uint32_t* _Nonnull  line;
+    char* _Nonnull  text;               // UTF-8 conversion buffer. Big enough for the whole line plus the terminating NUL
+    int             lineCapacity;       // in characters
     int             lineLastCol;        // last column in line buffer that can hold data
     int             textLastCol;        // last column of what the user has entered so far
     int             cursorX;            // current cursor X position in line
