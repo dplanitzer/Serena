@@ -28,7 +28,7 @@ static void do_input(InterpreterRef _Nonnull ip)
     rl_create_info_t info;
 
     info.tag = RL_CREATE_STRUCT_TAG;
-    info.flags = 0;
+    info.flags = RL_FLAG_EOF_ALWAYS;
     info.x = 0;
     info.width = RL_SCREEN_WIDTH;
     info.max_history_count = 0;
@@ -36,11 +36,25 @@ static void do_input(InterpreterRef _Nonnull ip)
 
     rl_t lineReader = rl_create(&info); 
     
-    // Ctrl-C has to reach the line reader since a signal wouldn't wake it up
+    // Ctrl-C and Ctrl-D have to reach the line reader. A signal wouldn't wake it up
     Foreground_Suspend();
-    OpStack_PushCString(ip->opStack, rl_readline(lineReader));
-    if (rl_status(lineReader) == RL_STATUS_CANCELLED) {
-        Foreground_Interrupt();
+    const char* line = rl_readline(lineReader);
+
+    switch (rl_status(lineReader)) {
+        case RL_STATUS_OK:
+            OpStack_PushCString(ip->opStack, line);
+            break;
+
+        case RL_STATUS_CANCELLED:
+            OpStack_PushCString(ip->opStack, line);
+            Foreground_Interrupt();
+            break;
+
+        default:
+            // Ctrl-D or there is no more input. Note that a non-interactive shell always
+            // sees Ctrl-D as the end of the input
+            OpStack_PushVoid(ip->opStack);
+            break;
     }
     Foreground_Resume();
         

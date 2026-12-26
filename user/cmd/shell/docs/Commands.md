@@ -4,7 +4,7 @@
 
 Ends a loop and optionally causes the loop to return the result of the provided expression. A loop is an expression and thus a loop returns a result. The break command may be used to end a loop prematurely and to cause it to return the value of the expression that is passed to the break command.
 
-The break command evaluates to void if no expression is provided.
+The break command evaluates to `nil` if no expression is provided.
 
 Note that a break command may only appear inside of a loop body.
 
@@ -337,6 +337,8 @@ Note that an if command is an expression. This means that the result of the if e
 ## `input`
 
 Prints the prompt 'prompt' if provided and then allows the user to enter a line of text. Then returns the text that the user has entered.
+
+The user may press Ctrl-d to cancel the input. The command returns `nil` in this case and the script continues with the next command. Ctrl-c cancels the input and stops the script.
 
 ### Signature
 

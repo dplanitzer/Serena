@@ -31,6 +31,7 @@ static const Keyword gKeywords[] = {
     { "if",         kToken_If },
     { "internal",   kToken_Internal },
     { "let",        kToken_Let },
+    { "nil",        kToken_Nil },
     { "public",     kToken_Public },
     { "true",       kToken_True },
     { "var",        kToken_Var },

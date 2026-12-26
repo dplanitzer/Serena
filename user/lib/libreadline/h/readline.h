@@ -19,7 +19,11 @@
 // Tells why rl_readline() has returned
 #define RL_STATUS_OK        0   // The user has entered a line
 #define RL_STATUS_CANCELLED 1   // The user has pressed Ctrl-C
-#define RL_STATUS_EOF       2   // The input has reached its end or can not be read anymore
+#define RL_STATUS_EOF       2   // The user has pressed Ctrl-D to end the input
+#define RL_STATUS_HUNGUP    3   // The input has reached its end or can not be read anymore. Trying again is pointless
+
+// Flags for rl_create_info.flags
+#define RL_FLAG_EOF_ALWAYS  1   // Ctrl-D ends the input even if the user has already entered some text
 
 // Flags to indicate what has changed when doing a rl_notify() call
 #define RL_NOTIFY_SCREEN_CHANGED    1   // Screen width or height has changed
@@ -27,7 +31,7 @@
 
 typedef struct rl_create_info {
     int                     tag;            // RL_CREATE_STRUCT_TAG
-    unsigned int            flags;
+    unsigned int            flags;          // RL_FLAG_XXX
     size_t                  max_history_count;
     int                     x;
     int                     width;
@@ -55,10 +59,14 @@ extern void rl_destroy(rl_t _Nullable self);
 // or enter key. This function returns a pointer to the string that the user
 // has entered. The string is UTF-8 encoded. Every Unicode code point takes up one
 // column in the input line: combining and double-width characters are not supported.
-// The caller should copy the string and not manipulate it. Ctrl-C
-// cancels the input. An empty string is returned in this case. Note that this
-// only works if the terminal passes Ctrl-C through as an ordinary character. Use
-// rl_status() to find out why the function has returned.
+// The caller should copy the string and not manipulate it.
+//
+// Ctrl-C cancels the input. Ctrl-D ends the input if the line is empty and deletes the
+// character under the cursor otherwise. It always ends the input if the line reader was
+// created with RL_FLAG_EOF_ALWAYS. An empty string is returned in both cases and nothing
+// is added to the history. Note that this only works if the terminal passes Ctrl-C and
+// Ctrl-D through as ordinary characters. Use rl_status() to find out why the function
+// has returned.
 extern const char* _Nonnull rl_readline(rl_t _Nonnull self);
 
 // Returns why the last call to rl_readline() has returned (RL_STATUS_XXX).

@@ -20,6 +20,8 @@ The Serena shell supports a number of mathematical and logical operators. The fo
 | &#124;   | Pipeline connector |
 | =        | Assignment |
 
+The operators `==` and `!=` accept `nil` on either side, no matter what the type of the other side is. `nil` is only equal to itself. All other operators require that both sides have the same type, and they do not support `nil`.
+
 
 The following prefix operators are supported:
 

@@ -324,6 +324,7 @@ catch:
 //     | IF
 //     | INTERNAL
 //     | LET
+//     | NIL
 //     | VAR
 //     | WHILE
 //     | PUBLIC
@@ -429,6 +430,7 @@ static int Parser_CommandSecondaryFragment(Parser* _Nonnull self, Atom* _Nullabl
         case kToken_If:
         case kToken_Internal:
         case kToken_Let:
+        case kToken_Nil:
         case kToken_Public:
         case kToken_True:
         case kToken_Var:
@@ -520,6 +522,7 @@ catch:
 //
 // literal
 //     : FALSE
+//     | NIL
 //     | TRUE
 //     | INTEGER
 //     | SINGLE_QUOTED_STRING
@@ -536,6 +539,12 @@ static int Parser_Literal(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnul
     switch (t->id) {
         case kToken_False:
             Value_InitBool(&v, false);
+            *pOutExpr = Arithmetic_CreateLiteral(self->allocator, hasLeadingWhitespace, &v);
+            consume();
+            break;
+
+        case kToken_Nil:
+            Value_InitVoid(&v);
             *pOutExpr = Arithmetic_CreateLiteral(self->allocator, hasLeadingWhitespace, &v);
             consume();
             break;

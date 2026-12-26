@@ -57,6 +57,7 @@ typedef enum TokenId {
     kToken_True = 276,                  // u.string
     kToken_Break = 277,                 // u.string
     kToken_Continue = 278,              // u.string
+    kToken_Nil = 279,                   // u.string
     
     
     // DQ, DBT Mode

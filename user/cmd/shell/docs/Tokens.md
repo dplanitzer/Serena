@@ -12,6 +12,7 @@ FALSE:      'false';
 IF:         'if';
 INTERNAL:   'internal';
 LET:        'let';
+NIL:        'nil';
 PUBLIC:     'public';
 TRUE:       'true';
 VAR:        'var';

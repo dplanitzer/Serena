@@ -46,7 +46,8 @@ struct readline {
         unsigned int    isInsertMode:1;
         unsigned int    hasTermInsertMode:1;
         unsigned int    isLayoutValid:1;
-        unsigned int    reserved:29;
+        unsigned int    isEofAlways:1;      // RL_FLAG_EOF_ALWAYS
+        unsigned int    reserved:28;
     }                   flags;
 };
 

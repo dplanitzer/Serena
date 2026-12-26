@@ -4,7 +4,7 @@ Every line in a Serena shell script is an expressions. Whether the purpose of a 
 
 The value of an expression is printed to the terminal if the expression is evaluated in interactive mode. Meaning, you entered the expression on the command prompt and hit return. On the other hand, if an expression is executed in the context of a script then the value of the expression is not automatically printed. Instead the value of the expression is either assigned to a variable or discarded.
 
-Note that the value of an expression may be the special value "void". This value signals that an expression did not produce an integer, string or boolean value and that the result of the expression should be ignored.
+Note that the value of an expression may be the special value `nil`. This value signals that an expression did not produce an integer, string or boolean value and that the result of the expression should be ignored.
 
 Expressions can be broken done into two big subgroups:
 

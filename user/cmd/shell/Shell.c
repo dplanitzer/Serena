@@ -132,7 +132,7 @@ int Shell_Run(ShellRef _Nonnull self)
         const char* line = rl_readline(self->lineReader);
 
         putchar('\n');
-        if (rl_status(self->lineReader) == RL_STATUS_EOF) {
+        if (rl_status(self->lineReader) == RL_STATUS_HUNGUP) {
             // The terminal is gone
             break;
         }

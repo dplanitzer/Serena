@@ -39,14 +39,14 @@ Here are the semantic rules of the language:
 
 * Values
   * Every value has a type
-  * A value of type Void can not be assigned to a variable
-  * A value of type Void does not support any operations and thus can not be used as an argument in an arithmetic expression
+  * A value of type Void can be compared with a value of any type by using the operators `==` and `!=`. `nil` is only equal to itself
+  * A value of type Void does not support any other operations
   * A command and pipeline which does not capture a value (aka the stdout channel of the command/pipeline is not being recorded) produces a value of type Void
 
 * Value Types
   * String: a sequence of characters
   * Int: a 32bit signed integer value
-  * Void: the unit type which has exactly one value: void
+  * Void: the unit type which has exactly one value: `nil`
   * Never: the uninhabited bottom type (has no value at all)
   * Note that the Void value can be assigned to a variable
   * There is no way to produce a value for Never. The script is terminated if a value would have to be produced for it

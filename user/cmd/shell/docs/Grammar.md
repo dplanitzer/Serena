@@ -59,6 +59,7 @@ commandSecondaryFragment
     | IF
     | INTERNAL
     | LET
+    | NIL
     | VAR
     | WHILE
     | PUBLIC
@@ -178,6 +179,7 @@ block
 
 literal
     : FALSE
+    | NIL
     | TRUE
     | INTEGER
     | SINGLE_QUOTED_STRING

@@ -102,10 +102,30 @@ void readline_test(int argc, char *argv[])
     expect_line(rl, ctl, EURO EURO EURO EURO EURO EURO EURO EURO EURO EURO EURO EURO EURO EURO EURO EURO EURO "x\n",
         EURO EURO EURO EURO EURO EURO EURO EURO EURO EURO EURO EURO EURO EURO EURO EURO "x");
 
-    // EOF: the terminal is hung up
+    // Ctrl-D ends the input if the line is empty. It does nothing at the end of the text
+    expect_line(rl, ctl, "ab\004\n", "ab");
+    assert_int_eq(RL_STATUS_OK, rl_status(rl));
+    expect_line(rl, ctl, "\004", "");
+    assert_int_eq(RL_STATUS_EOF, rl_status(rl));
+    expect_line(rl, ctl, "a\b\004", "");
+    assert_int_eq(RL_STATUS_EOF, rl_status(rl));
+    expect_line(rl, ctl, UP "\n", "ab");
+    assert_int_eq(RL_STATUS_OK, rl_status(rl));
+
+    // Ctrl-D always ends the input
+    info.flags = RL_FLAG_EOF_ALWAYS;
+    rl_t rl2 = rl_create(&info);
+    assert_not_null(rl2);
+    expect_line(rl2, ctl, "ab\004", "");
+    assert_int_eq(RL_STATUS_EOF, rl_status(rl2));
+    expect_line(rl2, ctl, "cd\n", "cd");
+    assert_int_eq(RL_STATUS_OK, rl_status(rl2));
+    rl_destroy(rl2);
+
+    // The terminal is hung up
     assert_ok(fd_close(ctl));
     (void)rl_readline(rl);
-    assert_int_eq(RL_STATUS_EOF, rl_status(rl));
+    assert_int_eq(RL_STATUS_HUNGUP, rl_status(rl));
 
 
     rl_destroy(rl);

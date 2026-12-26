@@ -46,10 +46,11 @@ The following types are supported:
 | Bool | Boolean values |
 | Integer | 32bit integer values |
 | String  | Character strings |
+| Void    | The type of the value `nil`, which means "no value" |
 
 ## Literals
 
-A variable may be initialized with a literal value. The literal value for an integer is just a sequence of decimal digits. The literal for a string is a single quoted or double quoted piece of text and the literal for a boolean value are the keywords `true` and `false`:
+A variable may be initialized with a literal value. The literal value for an integer is just a sequence of decimal digits. The literal for a string is a single quoted or double quoted piece of text and the literals for a boolean value are the keywords `true` and `false`. The keyword `nil` stands for "no value":
 
 ```
 # An integer literal
@@ -64,6 +65,9 @@ $b = "Hello $NAME, is 1+2+3 really \(1+2+3)?"
 # A boolean literal
 $b = true
 $b = false
+
+# No value
+$b = nil
 ```
 
 ## Lifetime and scopes

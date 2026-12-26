@@ -41,6 +41,7 @@ rl_t _Nullable rl_create(const rl_create_info_t* _Nonnull info)
         self->isDirty = false;
 
         self->flags.isInsertMode = 1;
+        self->flags.isEofAlways = ((info->flags & RL_FLAG_EOF_ALWAYS) == RL_FLAG_EOF_ALWAYS) ? 1 : 0;
         self->flags.isLayoutValid = 0;
     
 
@@ -611,7 +612,7 @@ const char* _Nonnull rl_readline(rl_t _Nonnull self)
                 break;
 
             case EOF:
-                self->status = RL_STATUS_EOF;
+                self->status = RL_STATUS_HUNGUP;
                 done = true;
                 break;
 
@@ -639,6 +640,15 @@ const char* _Nonnull rl_readline(rl_t _Nonnull self)
                 break;
 
             case 4:     // Ctrl-d
+                if (self->flags.isEofAlways || self->textLastCol < 0) {
+                    self->status = RL_STATUS_EOF;
+                    done = true;
+                }
+                else {
+                    rl_input_del(self);
+                }
+                break;
+
             case FT_CHAR_DELETE:
                 rl_input_del(self);
                 break;
@@ -703,7 +713,7 @@ const char* _Nonnull rl_readline(rl_t _Nonnull self)
     ft_resetstyle();
     ft_flush();
 
-    if (self->status == RL_STATUS_CANCELLED) {
+    if (self->status == RL_STATUS_CANCELLED || self->status == RL_STATUS_EOF) {
         return "";
     }
 

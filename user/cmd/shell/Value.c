@@ -236,6 +236,17 @@ int Value_UnaryOp(Value* _Nonnull self, UnaryOperation op)
 
 int Value_BinaryOp(Value* _Nonnull lhs_r, const Value* _Nonnull rhs, BinaryOperation op)
 {
+    // Nil can be compared with a value of any type. It is only equal to itself
+    if ((op == kBinaryOp_Equals || op == kBinaryOp_NotEquals)
+        && (lhs_r->type == kValue_Void || rhs->type == kValue_Void)
+        && lhs_r->type != kValue_Never && rhs->type != kValue_Never) {
+        const bool isEqual = (lhs_r->type == rhs->type) ? true : false;
+
+        Value_Deinit(lhs_r);
+        Value_InitBool(lhs_r, (op == kBinaryOp_Equals) ? isEqual : !isEqual);
+        return 0;
+    }
+
     switch (TUPLE_3(lhs_r->type, rhs->type, op)) {
         // Equals
         case TUPLE_3(kValue_Bool, kValue_Bool, kBinaryOp_Equals):
@@ -465,7 +476,7 @@ void ValueArray_ToString(Value _Nonnull values[], size_t nValues)
 size_t Value_GetMaxStringLength(const Value* _Nonnull self)
 {
     switch (self->type) {
-        case kValue_Void:       return 4;   // 'void'
+        case kValue_Void:       return 3;   // 'nil'
         case kValue_Bool:       return 5;   // 'true' or 'false'
         case kValue_Integer:    return __INT_MAX_BASE_10_DIGITS + 1;    // decimal digits plus sign
         case kValue_String:     return Value_GetLength(self);
@@ -487,8 +498,8 @@ size_t Value_GetString(const Value* _Nonnull self, size_t bufSize, char* _Nonnul
 
     switch (self->type) {
         case kValue_Void:
-            src = "void";
-            nchars = __min(4, bufSize - 1);
+            src = "nil";
+            nchars = __min(3, bufSize - 1);
             break;
 
         case kValue_Bool: {
@@ -531,7 +542,7 @@ void Value_Write(const Value* _Nonnull self, FILE* _Nonnull stream)
 
     switch (self->type) {
         case kValue_Void:
-            fputs("void", stream);
+            fputs("nil", stream);
             break;
             
         case kValue_Bool: 

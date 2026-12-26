@@ -74,3 +74,13 @@ let $r = while true {
 ```
 
 This example repeatedly requests the user to enter some text and it counts how often the user enters text until he enters 'end'. The loop is terminated once the user enters 'end' and the break keyword returns the value of `$i` as the value of the while loop.
+
+The `input` command returns `nil` if the user cancels the input by pressing Ctrl-d. Compare the result with `nil` to detect this:
+
+```
+let $name = input "Name: "
+
+if $name == nil {
+    echo "Cancelled"
+}
+```

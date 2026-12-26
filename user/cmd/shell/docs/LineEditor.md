@@ -14,7 +14,7 @@ The line editor supports a number of editing functions which are described in th
 | Ctrl-f       | Move cursor one character to the right                         |
 | Ctrl-l       | Clear screen and restart input                                 |
 | Ctrl-c       | Discard the input and start over with an empty line            |
-| Ctrl-d       | Delete the character under the cursor                          |
+| Ctrl-d       | Delete the character under the cursor. Start over with a fresh prompt if the line is empty |
 | Ctrl-i       | Toggles insert (default) and override mode                     |
 | Ctrl-p       | Replace the input with the next older entry from the history   |
 | Ctrl-n       | Replace the input with the next younger entry from the history |

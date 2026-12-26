@@ -14,7 +14,7 @@
 typedef enum ValueType {
     kValue_Never = 0,           // Bottom type (uninhabited)
     //kValue_Any,                  Top type (default for variable without explicit type information)
-    kValue_Void,
+    kValue_Void,                // Has a single value: nil
     kValue_Bool,
     kValue_Integer,
     kValue_String,
