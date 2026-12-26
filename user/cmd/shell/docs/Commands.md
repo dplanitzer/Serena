@@ -96,12 +96,12 @@ Initializes an unformatted disk with the specified filesystem. The filesystem is
 * `--type, -t`: specifies the name of the filesystem to create
 * `--label, -l`: specifies the label that should be assigned to the disk
 * `--owner, -o`: specifies the user and group id for the root directory
-* `--permissions, -p`: specifies the permissions of the root directory
+* `--permissions, -m`: specifies the permissions of the root directory
 * `--quick, -q`: tells the tool that it should skip cleaning all disk blocks by setting their contents to 0
 
 ### Parameters
 
-* `disk_path`: a path to a disk driver (typically found in `/dev/hw`)
+* `disk_path`: a path to a disk driver (typically found in `/dev`)
 
 ### Example
 
@@ -135,7 +135,7 @@ Prints information about the geometry of the disk on which a filesystem is store
 
 ## `disk info`
 
-Prints information about a filesystem. Eg the size, number of used and freed blocks, name of the underlying disk device, etc. The command prints information for the filesystem that holds the current working directory by default. Specify the id of a mounted filesystem to print information about this particular filesystem instead.
+Prints information about a filesystem. Eg the size, number of used and freed blocks, name of the underlying disk device, etc. The command prints information for the filesystem that holds the current working directory by default. Specify a path to a file or directory to print information about the filesystem on which it resides instead.
 
 ### Signature
 
@@ -159,7 +159,7 @@ Mounts the filesystem stored on a disk and makes it accessible at the directory 
 
 ### Parameters
 
-* `disk_path`: a path to a disk driver (typically found in `/dev/hw`)
+* `disk_path`: a path to a disk driver (typically found in `/dev`)
 
 ### Example
 
@@ -177,7 +177,7 @@ Unmounts a filesystem. This command ensures that all cached data is first writte
 
 ### Switches
 
-* `--force, -f`: forces the unmount to proceed even if some application is still holding a file on the disk open
+* `--force, -f`: reserved for forcing an unmount while the filesystem is still in use. This is not supported yet and the switch is currently ignored
 
 ### Parameters
 

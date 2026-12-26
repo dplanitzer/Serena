@@ -161,7 +161,7 @@ static const iocat_t __name[] = { IOCAT_END }
 
 // Returns the unique driver id. Note that this id is not suitable for
 // persistence. The id for a driver may change from one boot cycle to the next.
-// Use the driver hardware path ('/dev/hw/xxx') instead if you need to persist
+// Use the driver path ('/dev/xxx') instead if you need to persist
 // the name of a particular driver instance. The driver id is used to easily and
 // efficiently refer to a particular driver instance with respect to the current
 // boot cycle.
