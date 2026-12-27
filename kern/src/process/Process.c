@@ -141,20 +141,8 @@ errno_t Process_SetSchedParam(ProcessRef _Nonnull self, int type, const int* _No
     if (err == EOK && hasChanged) {
         deque_for_each(&self->vcpu_queue, deque_node_t, it,
             vcpu_t cvp = vcpu_from_owner_qe(it);
-            const int sps = preempt_disable();
 
-            switch (type) {
-                case SCHED_QUANTUM_BOOST:
-                    vcpu_set_quantum_boost_np(cvp, self->quantum_boost);
-                    break;
-
-                case SCHED_NICE:
-                    vcpu_set_nice_np(cvp, self->sched_nice);
-                    break;
-            }
-
-            vcpu_on_sched_param_changed_np(cvp);
-            preempt_restore(sps);
+            vcpu_set_schedparam(cvp, type, value);
         );
     }
     mtx_unlock(&self->mtx);

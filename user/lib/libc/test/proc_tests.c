@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+#include <ext/atomic.h>
 #include <ext/nanotime.h>
 #include <kpi/syslimits.h>
 #include <serena/_syscall.h>
@@ -623,4 +624,103 @@ void proc_stress_test(int argc, char *argv[])
     assert_ok(proc_spawnattr_destroy(&attr));
     assert_ok(proc_spawn_actions_destroy(&actions));
     assert_ok(fd_close(fd));
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// proc_schedparam_test
+
+#define SPINNER_COUNT       3
+#define NICE_CHANGE_COUNT   500
+
+static volatile bool        gStopSpinning;
+static volatile atomic_int  gSpinnerCount;
+
+static void spinner(void* _Nullable arg)
+{
+    while (!gStopSpinning) {
+    }
+    atomic_int_fetch_add(&gSpinnerCount, 1);
+}
+
+// Uses the CPU for 'ms' milliseconds without ever blocking
+static void burn_cpu(int ms)
+{
+    nanotime_t now, dur, end;
+
+    nanotime_from_ms(&dur, ms);
+    assert_ok(clock_time(CLOCK_MONOTONIC, &now));
+    nanotime_add(&end, &now, &dur);
+    do {
+        assert_ok(clock_time(CLOCK_MONOTONIC, &now));
+    } while (nanotime_lt(&now, &end));
+}
+
+static bool has_quantum_boost(void)
+{
+    vcpu_scheduling_info_t info;
+
+    assert_ok(vcpu_info(vcpu_self(), VCPU_INFO_SCHEDULING, &info));
+    return (info.flags & VCPU_HAS_QUANTUM_BOOST) != 0;
+}
+
+static void check_schedparam(int type, int value, int expected)
+{
+    int r = -1;
+
+    assert_ok(proc_setschedparam(PROC_SELF, type, &value));
+    assert_ok(proc_schedparam(PROC_SELF, type, &r));
+    assert_int_eq(expected, r);
+}
+
+void proc_schedparam_test(int argc, char *argv[])
+{
+    vcpu_attr_t attr;
+
+    // Values that are out of range are clamped
+    check_schedparam(SCHED_QUANTUM_BOOST, 15, 15);
+    check_schedparam(SCHED_QUANTUM_BOOST, 16, 15);
+    check_schedparam(SCHED_QUANTUM_BOOST, 1000, 15);
+    check_schedparam(SCHED_QUANTUM_BOOST, -1, 0);
+    check_schedparam(SCHED_NICE, 63, 63);
+    check_schedparam(SCHED_NICE, 64, 63);
+    check_schedparam(SCHED_NICE, 1000, 63);
+    check_schedparam(SCHED_NICE, -1, 0);
+
+
+    // A vcpu keeps its quantum boost even if it uses up all of its quantum
+    check_schedparam(SCHED_QUANTUM_BOOST, 6, 6);
+    assert_true(has_quantum_boost());
+    burn_cpu(1000);
+    assert_true(has_quantum_boost());
+    check_schedparam(SCHED_QUANTUM_BOOST, 0, 0);
+    assert_false(has_quantum_boost());
+
+
+    // Change the priority of vcpus that are ready to run while we are running
+    gStopSpinning = false;
+    atomic_int_store(&gSpinnerCount, 0);
+
+    vcpu_attr_init(&attr);
+    for (int i = 0; i < SPINNER_COUNT; i++) {
+        assert_not_null(vcpu_acquire(spinner, NULL, &attr));
+    }
+    vcpu_attr_destroy(&attr);
+
+    for (int i = 0; i < NICE_CHANGE_COUNT; i++) {
+        const int nice = (i * 7) & 63;
+
+        check_schedparam(SCHED_NICE, nice, nice);
+        if ((i & 15) == 0) {
+            // Let the spinners run
+            delay_ms(20);
+        }
+    }
+
+    check_schedparam(SCHED_NICE, 0, 0);
+    gStopSpinning = true;
+    for (int i = 0; i < 100 && atomic_int_load(&gSpinnerCount) < SPINNER_COUNT; i++) {
+        delay_ms(50);
+    }
+    assert_int_eq(SPINNER_COUNT, atomic_int_load(&gSpinnerCount));
 }

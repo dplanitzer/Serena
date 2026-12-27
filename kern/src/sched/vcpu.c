@@ -15,9 +15,12 @@
 #include <hal/sched.h>
 #include <kern/kernlib.h>
 #include <kern/kalloc.h>
+#include <kpi/process.h>
 
 static void _vcpu_reset_penalties_and_boosts_np(vcpu_t _Nonnull self);
 static void _vcpu_set_base_priority_np(vcpu_t _Nonnull self, const vcpu_policy_t* _Nonnull policy);
+static void _vcpu_set_quantum_boost_np(vcpu_t _Nonnull self, int boost);
+static void _vcpu_set_nice_np(vcpu_t _Nonnull self, int nice);
 static void vcpu_yield_np(vcpu_t _Nonnull self);
 static errno_t vcpu_await_suspension_np(vcpu_t _Nonnull self);
 
@@ -90,8 +93,8 @@ void vcpu_reset_np(vcpu_t _Nonnull self, const vcpu_policy_t* _Nonnull policy, i
     // Setup QoS, nice, boosts
     _vcpu_reset_penalties_and_boosts_np(self);
     _vcpu_set_base_priority_np(self, policy);
-    vcpu_set_nice_np(self, nice);
-    vcpu_set_quantum_boost_np(self, quantum_boost);
+    _vcpu_set_nice_np(self, nice);
+    _vcpu_set_quantum_boost_np(self, quantum_boost);
     vcpu_on_sched_param_changed_np(self);
     vcpu_reset_quantum_np(self);
 }
@@ -120,14 +123,16 @@ void vcpu_reset_quantum_np(vcpu_t _Nonnull self)
     self->quantum_countdown = _vcpu_effective_quantum_length_np(self);
 }
 
+// Sets the quantum boost value. The boost is applied starting with the next quantum.
 // @Entry Condition: preemption disabled
-void vcpu_set_quantum_boost_np(vcpu_t _Nonnull self, int boost)
+static void _vcpu_set_quantum_boost_np(vcpu_t _Nonnull self, int boost)
 {
     self->quantum_boost = VCPU_CLAMPED_QUANTUM_BOOST(boost);
 }
 
+// Note: call vcpu_on_sched_param_changed_np() next to update the sched state.
 // @Entry Condition: preemption disabled
-void vcpu_set_nice_np(vcpu_t _Nonnull self, int nice)
+static void _vcpu_set_nice_np(vcpu_t _Nonnull self, int nice)
 {
     const int new_nice = VCPU_CLAMPED_NICE_PRIORITY(nice);
 
@@ -259,6 +264,37 @@ errno_t vcpu_set_policy(vcpu_t _Nonnull self, const vcpu_policy_t* _Nonnull poli
     preempt_restore(sps);
 
     return err;
+}
+
+void vcpu_set_schedparam(vcpu_t _Nonnull self, int type, int value)
+{
+    const int sps = preempt_disable();
+    const bool isReady = (self->run_state == VCPU_STATE_READY);
+
+    // There is one ready queue per priority. So a vcpu has to leave its queue
+    // before its priority changes
+    if (isReady) {
+        sched_set_unready(g_sched, self, false);
+    }
+
+    switch (type) {
+        case SCHED_QUANTUM_BOOST:
+            _vcpu_set_quantum_boost_np(self, value);
+            break;
+
+        case SCHED_NICE:
+            _vcpu_set_nice_np(self, value);
+            break;
+
+        default:
+            abort();
+    }
+
+    vcpu_on_sched_param_changed_np(self);
+    if (isReady) {
+        sched_set_ready(g_sched, self, true);
+    }
+    preempt_restore(sps);
 }
 
 // @Entry Condition: preemption disabled

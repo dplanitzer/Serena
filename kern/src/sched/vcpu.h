@@ -78,11 +78,17 @@ typedef struct cpu_excpt_state {
 #define SCHED_PRIORITY_BIAS_HIGHEST INT8_MAX 
 #define SCHED_PRIORITY_BIAS_LOWEST  INT8_MIN 
 
+// Range of the process scheduling parameters SCHED_QUANTUM_BOOST and SCHED_NICE. The
+// biggest nice value is big enough to move a vcpu from the top of the urgent QoS class
+// to the lowest priority that a vcpu can drop to.
+#define VCPU_MAX_QUANTUM_BOOST  15
+#define VCPU_MAX_NICE           (VCPU_QOS_URGENT * VCPU_PRI_COUNT - 1)  /* 63 */
+
 #define VCPU_CLAMPED_QUANTUM_BOOST(__boost) \
-__max(__min(__boost, INT8_MAX), 0)
+__max(__min(__boost, VCPU_MAX_QUANTUM_BOOST), 0)
 
 #define VCPU_CLAMPED_NICE_PRIORITY(__nice) \
-__max(__min(__nice, VCPU_QOS_URGENT * VCPU_PRI_COUNT), 0)
+__max(__min(__nice, VCPU_MAX_NICE), 0)
 
 
 // VP tags
@@ -200,6 +206,13 @@ extern errno_t vcpu_policy(vcpu_t _Nonnull self, int version, vcpu_policy_t* _No
 // immediately reschedule the VP if it is currently running. Instead the VP is
 // allowed to finish its current quantum.
 extern errno_t vcpu_set_policy(vcpu_t _Nonnull self, const vcpu_policy_t* _Nonnull policy);
+
+// Changes one of the scheduling parameters that the given virtual processor has
+// inherited from its process. 'type' is one of the SCHED_XXX constants. 'value'
+// is clamped to the range that the parameter supports. Does not immediately
+// reschedule the VP if it is currently running. A new quantum boost is applied
+// starting with the next quantum.
+extern void vcpu_set_schedparam(vcpu_t _Nonnull self, int type, int value);
 
 
 // Returns a copy of the receiver's CPU state.
@@ -375,16 +388,6 @@ extern void vcpu_reset_quantum_np(vcpu_t _Nonnull self);
 // @Entry Condition: preemption disabled
 #define vcpu_effective_qos_class(__self) \
 SCHED_QOS_GRADE((__self)->cur_priority)
-
-// Sets the quantum boost value. The value is clamped to the range 0..INT8_MAX.
-// The boost is applied starting with the next quantum.
-// @Entry Condition: preemption disabled
-extern void vcpu_set_quantum_boost_np(vcpu_t _Nonnull self, int boost);
-
-// Sets the scheduling nice value. The value is clamped to the range 0..64.
-// Note: call vcpu_on_sched_param_changed_np() next to update the sched state.
-// @Entry Condition: preemption disabled
-extern void vcpu_set_nice_np(vcpu_t _Nonnull self, int nice);
 
 
 //

@@ -89,10 +89,12 @@ void sched_on_any_irq(sched_t _Nonnull self, excpt_frame_t* _Nonnull efp)
         if (!vcpu_is_fixed_pri(run)) {
             bool do_sched_params_changed = false;
             
-            // Apply a penalty to the vcpu if it has never blocked
+            // Apply a penalty to the vcpu if it has never blocked. Note that it
+            // keeps its quantum boost. The boost expresses how important the
+            // process is to the user (e.g. it is the active application) and this
+            // doesn't change just because the vcpu has used up its quantum.
             if ((run->flags & VP_FLAG_DID_WAIT) == 0) {
                 run->priority_boost = 0;
-                run->quantum_boost = 0;
                 
                 if (run->priority_penalty < SCHED_PRI_HIGHEST) {
                     run->priority_penalty++;

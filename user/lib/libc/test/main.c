@@ -127,6 +127,7 @@ extern void printf_fp_test(int argc, char *argv[]);
 extern void proc_exec_test(int argc, char *argv[]);
 extern void proc_exec_vcpu_test(int argc, char *argv[]);
 extern void proc_exit_test(int argc, char *argv[]);
+extern void proc_schedparam_test(int argc, char *argv[]);
 extern void proc_setowner_test(int argc, char *argv[]);
 extern void host_shutdown_test(int argc, char *argv[]);
 extern void proc_child_test(int argc, char *argv[]);
@@ -328,6 +329,7 @@ static const test_t gTests[] = {
     {"proc_exec", proc_exec_test, false},
     {"proc_exec_vcpu", proc_exec_vcpu_test, true},
     {"proc_exit", proc_exit_test, true},
+    {"proc_schedparam", proc_schedparam_test, false},
     {"proc_setowner", proc_setowner_test, false},
     {"proc_child", proc_child_test, false},     // executed by the other proc tests
     {"proc_family", proc_family_test, false},
