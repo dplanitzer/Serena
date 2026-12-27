@@ -1,6 +1,6 @@
 # Signals, Events and the Event Monitor
 
-**Status:** design agreed, 2026-12-26. Implemented as described in [EventModelPlan.md](EventModelPlan.md), see there for the state of the individual steps.
+**Status:** design agreed, 2026-12-26. Implemented 2026-12-27, see [EventModelPlan.md](EventModelPlan.md) for the details and the changes to the design.
 
 This document describes how a Serena process learns about things that happen outside of its own code: a key press, data in a pipe, the termination of a child process, a request to quit. It is the basis for the decision whether to implement the model.
 

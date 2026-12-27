@@ -1,6 +1,6 @@
 # Event Model: Implementation Plan
 
-**Status:** 2026-12-27. Steps 1 to 7 are done. Step 8 is implemented but not built and tested yet.
+**Status:** 2026-12-27. All steps are done and tested.
 
 This is the plan for implementing the design in [EventModel.md](EventModel.md). The design document says *what* we build and *why*. This document says in which order, in which files and how we check the result.
 
@@ -381,6 +381,21 @@ The recommendation is to drop the feature and the test. Killing a vcpu that may 
 * `sig_send()` to a group still takes the process lock and walks the list of vcpus. This is what sending to a vcpu did before. `sig_pingpong` in ctest measures both. The two numbers show what the table saves.
 * `sig_send()` no longer drops the signal silently while the process is terminating. It is delivered as usual. This does not affect the termination, because that relies on the abort signal.
 * `dispatch_alloc_signal()` hands out the signals from 0 upward. The dispatcher keeps `SIG_MAX` for itself. Items for signals with a higher number run first.
+
+### Results
+
+`sig_pingpong` in ctest, 2000 repetitions. The clock has a resolution of about 17 ms.
+
+| Machine | Round trip, 2 vcpus | Round trip, 13 vcpus | Send to a vcpu, 2 vcpus | Send to a vcpu, 13 vcpus | Send to a group, 1 vcpu |
+|---|---|---|---|---|---|
+| A4000T | 100 ms | 100 ms | 16 ms | 16 ms | 17 ms |
+| A4000 | 200 ms | 217 ms | 34 ms | 16 ms | 34 ms |
+| A3000 | 550 ms | 550 ms | 83 ms | 83 ms | 83 ms |
+| A1200 | 1166 ms | 1183 ms | 184 ms | 167 ms | 200 ms |
+
+* The cost of a signal doesn't depend on the number of vcpus in the process.
+* The lookup without the process lock saves little if nobody else uses the lock and the process has few vcpus: at most about 10% on the A1200, which is close to the resolution of the clock. The benefit is that the sender never has to wait for the lock. This wasn't measured, and there are no numbers from before step 8.
+* A round trip takes about half as long as one with a pipe and blocking reads between two processes (see step 4).
 
 ## Test Environment
 
