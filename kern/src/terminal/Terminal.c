@@ -10,6 +10,7 @@
 #include <kern/kernlib.h>
 #include <kern/signal.h>
 #include <kpi/fd.h>
+#include <kpi/proc_event.h>
 #include <kpi/process.h>
 #include <kpi/signal.h>
 #include <kpi/uid.h>
@@ -166,8 +167,16 @@ errno_t Terminal_SetScreenSize(TerminalRef _Nonnull self, const tty_bounds_t* _N
     }
 
     mtx_lock(&self->mtx);
+    const bool hasChanged = (new_scr.columns != self->screen.columns || new_scr.rows != self->screen.rows);
+    const pid_t pgrp = self->foregroundGroup;
     self->screen = new_scr;
     mtx_unlock(&self->mtx);
+
+    // Don't hold our lock while sending the event. It doesn't matter if the group is
+    // gone in the meantime
+    if (hasChanged && pgrp != 0) {
+        (void)ProcessManager_SendEvent(gProcessManager, UID_ROOT, PROC_TARGET_GROUP, pgrp, PROC_EVT_WIN_CHANGE);
+    }
 
     return EOK;
 }

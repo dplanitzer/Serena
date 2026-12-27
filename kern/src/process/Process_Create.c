@@ -53,6 +53,8 @@ void Process_Init(ProcessRef _Nonnull self, ProcessRef _Locked _Nullable parent,
     wq_init(&self->clk_wait_queue);
     wq_init(&self->siwa_queue);
     cnd_init(&self->rel.child_cnd);
+    EventSource_Init(&self->rel.state_source);
+    EventSource_Init(&self->evt_source);
    
     // Nobody else knows about us yet. No need to take 'fs_mtx'
     self->fs_hierarchy = Object_Retain(fh);

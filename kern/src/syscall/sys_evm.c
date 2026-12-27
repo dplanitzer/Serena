@@ -8,6 +8,7 @@
 #include <handler/EventMonitorHandler.h>
 #include <kern/sigset.h>
 #include <kpi/evm.h>
+#include <process/ProcessManager.h>
 
 
 // Returns the handler of the event monitor 'd'. The caller must release it.
@@ -57,8 +58,13 @@ static errno_t _apply_change(ProcessRef _Nonnull pp, EventMonitorRef _Nonnull em
 
                 case EVM_SRC_PROC:
                 case EVM_SRC_CHILD:
-                    // XXX Not implemented yet. See kern/docs/EventModelPlan.md
-                    return ENOTSUP;
+                    if (chg->events != 0 || chg->min_read != 0 || chg->min_write != 0) {
+                        return EINVAL;
+                    }
+
+                    return (chg->type == EVM_SRC_PROC)
+                        ? Process_MonitorEvent(pp, em, chg)
+                        : ProcessManager_MonitorChild(gProcessManager, pp, em, chg);
 
                 default:
                     return EINVAL;

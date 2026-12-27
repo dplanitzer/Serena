@@ -35,7 +35,7 @@ typedef struct EventSourceMethods {
     // Checks the current state of 'object'. Returns true if the object is ready and
     // stores the details in the 'events' and 'data' fields of 'evt'. Invoked
     // without holding any lock. May block for a short time.
-    bool (* _Nonnull query)(void* _Nonnull object, const struct EventRegistration* _Nonnull reg, evm_event_t* _Nonnull evt);
+    bool (* _Nonnull query)(void* _Nonnull object, struct EventRegistration* _Nonnull reg, evm_event_t* _Nonnull evt);
 } EventSourceMethods;
 
 
@@ -45,6 +45,7 @@ typedef struct EventSourceMethods {
 #define EVR_FLAG_CLAIMED    0x04    /* A waiter is checking the state of the source right now */
 #define EVR_FLAG_PENDING    0x08    /* A post has arrived while the registration was claimed or disabled */
 #define EVR_FLAG_REMOVED    0x10    /* Must not be delivered anymore */
+#define EVR_FLAG_SIGNALED   0x20    /* See EventSource_Signal() */
 
 // Connects an event source with an event monitor.
 typedef struct EventRegistration {
@@ -74,6 +75,10 @@ extern void EventSource_Init(EventSource* _Nonnull self);
 // All registrations must have been removed.
 extern void EventSource_Deinit(EventSource* _Nonnull self);
 
+// Returns true if nobody is observing this source.
+#define EventSource_IsEmpty(__self) \
+deque_empty(&(__self)->observers)
+
 // Tells all monitors that are observing this source that the state of the source
 // may have changed. 'pri_boost' is the priority boost for the vcpu that is woken up
 // (see cnd_broadcast_with_boost()). May be called while holding any lock. However
@@ -86,5 +91,16 @@ extern void EventSource_Post(EventSource* _Nonnull self, int pri_boost);
 // the number of bytes that are readable/writable now.
 extern void EventSource_PostReadable(EventSource* _Nonnull self, size_t nbytes, int pri_boost);
 extern void EventSource_PostWritable(EventSource* _Nonnull self, size_t nbytes, int pri_boost);
+
+
+// For sources that report something that has happened instead of a state. Marks all
+// registrations with the id 'id' as signaled and tells their monitors. A registration
+// stays signaled until EventRegistration_TakeSignal() is called, even if it is disabled.
+// Returns true if at least one such registration exists and false otherwise.
+extern bool EventSource_Signal(EventSource* _Nonnull self, int id);
+
+// Returns true if the registration is signaled and resets this state. Called from the
+// query() method of a source.
+extern bool EventRegistration_TakeSignal(EventRegistration* _Nonnull self);
 
 #endif /* EventSource_h */

@@ -80,6 +80,10 @@ SYSCALL_REF(proc_vcpus);
 SYSCALL_REF(proc_setumask);
 SYSCALL_REF(proc_setowner);
 SYSCALL_REF(proc_self);
+SYSCALL_REF(proc_terminate);
+SYSCALL_REF(proc_suspend);
+SYSCALL_REF(proc_resume);
+SYSCALL_REF(proc_sendevent);
 
 
 SYSCALL_REF(vm_allocate);
@@ -194,6 +198,10 @@ static const syscall_entry_t g_syscall_table[] = {
     SYSCALL_ENTRY(evm_post, SC_ERRNO),
     SYSCALL_ENTRY(fd_dup, SC_ERRNO),
     SYSCALL_ENTRY(proc_self, SC_INT),
+    SYSCALL_ENTRY(proc_terminate, SC_ERRNO),
+    SYSCALL_ENTRY(proc_suspend, SC_ERRNO),
+    SYSCALL_ENTRY(proc_resume, SC_ERRNO),
+    SYSCALL_ENTRY(proc_sendevent, SC_ERRNO),
 };
 
 // Every system call number must have an entry. A missing entry would leave a

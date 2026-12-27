@@ -271,26 +271,6 @@ static bool _proc_route_signal(ProcessRef _Nonnull _Locked self, int signo)
     return hasRoute;
 }
 
-static void _proc_trigger_termination(ProcessRef _Nonnull _Locked self, int signo)
-{
-    if (self->terminator_vcpu) {
-        // termination is already in progress
-        return;
-    }
-    if (deque_empty(&self->vcpu_queue)) {
-        // No vcpu that could coordinate the termination. A registered process
-        // always has at least one vcpu until it is terminating, so this should
-        // not happen
-        return;
-    }
-
-    self->signo_causing_termination = signo;
-    self->terminator_vcpu = vcpu_from_owner_qe(self->vcpu_queue.first);
-
-    vcpu_send_signal(self->terminator_vcpu, SIG_FORCE_QUIT);
-    vcpu_resume(self->terminator_vcpu, true);
-}
-
 // This is how signals targeting a process are handled:
 //
 // SIG_FORCE_QUIT:   send to first vcpu in process. This vcpu becomes the termination coordinator
@@ -309,7 +289,7 @@ static void _proc_send_signal_to_proc(ProcessRef _Nonnull _Locked self, int sign
 {
     switch (signo) {
         case SIG_FORCE_QUIT:
-            _proc_trigger_termination(self, signo);
+            _proc_trigger_termination(self, WAIT_REASON_SIGNALED, signo);
             break;
 
         case SIG_FORCE_STOP:
@@ -327,7 +307,7 @@ static void _proc_send_signal_to_proc(ProcessRef _Nonnull _Locked self, int sign
                     case SIG_LOGOUT:
                     case SIG_QUIT:
                     case SIG_INTERRUPT:
-                        _proc_trigger_termination(self, signo);
+                        _proc_trigger_termination(self, WAIT_REASON_SIGNALED, signo);
                         break;
 
                     case SIG_BKG_READ:

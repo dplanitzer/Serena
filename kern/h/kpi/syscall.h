@@ -92,6 +92,10 @@ enum {
     SC_evm_post,            // int evm_post(int d, int id, intptr_t arg0, intptr_t arg1)
     SC_fd_dup,              // int fd_dup(int fd, int min_fd, int* _Nonnull new_fd)
     SC_proc_self,           // pid_t proc_self(void)
+    SC_proc_terminate,      // int proc_terminate(pid_t pid)
+    SC_proc_suspend,        // int proc_suspend(pid_t pid)
+    SC_proc_resume,         // int proc_resume(pid_t pid)
+    SC_proc_sendevent,      // int proc_sendevent(int target, pid_t id, int event)
 
     _SC_COUNT               // Number of system calls. Must be last
 };

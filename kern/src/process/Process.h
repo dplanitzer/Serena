@@ -7,6 +7,7 @@
 #define Process_h
 
 #include <stdarg.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <kern/signal.h>
 #include <kobj/Any.h>
@@ -18,6 +19,9 @@
 #include <kpi/vcpu.h>
 #include <sched/vcpu.h>
 #include <security/perm_check.h>
+
+struct EventMonitor;
+struct evm_change;
 
 
 #define Process_GetCurrent() \
@@ -102,8 +106,32 @@ extern errno_t Process_SetOwner(ProcessRef _Nonnull self, uid_t uid, gid_t gid);
 // @Entry Condition: calling vcpu must belong to the process 'self'
 _Noreturn extern void Process_Terminate(ProcessRef _Nonnull self, int reason, int arg);
 
+// Triggers the termination of any process. Returns before the process has terminated.
+extern void Process_TriggerTermination(ProcessRef _Nonnull self, int reason, int arg);
+
+// Suspend/resume all vcpus of the process. Do nothing if the process is terminating.
 extern void Process_Stop(ProcessRef _Nonnull self, int reason, int arg, bool notify_parent);
 extern void Process_Continue(ProcessRef _Nonnull self, int reason, int arg, bool notify_parent);
+
+
+enum {
+    kProcessControl_Terminate,
+    kProcessControl_Suspend,
+    kProcessControl_Resume
+};
+
+// Terminates, suspends or resumes the process. The process can't intercept this. The
+// caller is responsible for the permission check.
+extern void Process_Control(ProcessRef _Nonnull self, int op);
+
+// Delivers the process event 'event' to all monitors that have registered it.
+// Executes the default action if there are none. The caller is responsible for the
+// permission check.
+extern void Process_ReceiveEvent(ProcessRef _Nonnull self, int event);
+
+// Registers a process event with the event monitor 'monitor'. The monitor must belong
+// to this process.
+extern errno_t Process_MonitorEvent(ProcessRef _Nonnull self, struct EventMonitor* _Nonnull monitor, const struct evm_change* _Nonnull chg);
 
 
 // Checks whether the current process state matches the provide criteria 'mstate'

@@ -65,3 +65,31 @@ void EventSource_PostWritable(EventSource* _Nonnull self, size_t nbytes, int pri
     )
     preempt_restore(sps);
 }
+
+bool EventSource_Signal(EventSource* _Nonnull self, int id)
+{
+    bool hasObserver = false;
+    const int sps = preempt_disable();
+
+    deque_for_each(&self->observers, EventRegistration, it,
+        if (it->id == id) {
+            it->flags |= EVR_FLAG_SIGNALED;
+            EventMonitor_PostRegistration_np(it->monitor, it, 0);
+            hasObserver = true;
+        }
+    )
+    preempt_restore(sps);
+
+    return hasObserver;
+}
+
+bool EventRegistration_TakeSignal(EventRegistration* _Nonnull self)
+{
+    const int sps = preempt_disable();
+    const bool isSignaled = (self->flags & EVR_FLAG_SIGNALED) != 0;
+
+    self->flags &= ~EVR_FLAG_SIGNALED;
+    preempt_restore(sps);
+
+    return isSignaled;
+}

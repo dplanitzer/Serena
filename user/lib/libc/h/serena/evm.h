@@ -11,6 +11,7 @@
 #include <ext/nanotime.h>
 #include <kpi/evm.h>
 #include <kpi/fd.h>
+#include <kpi/proc_event.h>
 #include <kpi/signal.h>
 #include <serena/types.h>
 
@@ -43,6 +44,18 @@ __CPP_BEGIN
 // A pipe allows you to set a minimum number of bytes that have to be available before
 // it is reported as readable or writable. The threshold for reading is ignored after
 // a hangup.
+//
+// Process events (EVM_SRC_PROC):
+// 'id' is a PROC_EVT_XXX code. The default action of the event isn't executed anymore
+// once at least one monitor has registered it. This is also true while the registration
+// is disabled. An event that arrives in the meantime is delivered after the enable. The
+// only exception is PROC_EVT_CONTINUE, which always resumes the process.
+//
+// Child processes (EVM_SRC_CHILD):
+// 'id' is the pid of a child that was spawned with proc_spawnattr_setobserved(). The
+// event says that the state of the child has changed. Call proc_wait() with
+// WAIT_NONBLOCKING to get the new state. The registration goes away once proc_wait() has
+// returned the terminated state.
 
 
 // Creates an event monitor and returns its descriptor. The monitor is able to queue
@@ -58,7 +71,7 @@ extern int evm_create(size_t post_capacity);
 // allow the requested events. It fails with EINVAL if it is something that can't be
 // registered (e.g. a file or a directory), if it doesn't support the requested events
 // or if a threshold is bigger than the capacity of the pipe or isn't supported.
-// XXX EVM_SRC_PROC and EVM_SRC_CHILD aren't supported yet. EVM_OP_ADD fails with ENOTSUP
+// Adding a child fails with ECHILD if there is no such child or if it isn't observed.
 // @Concurrency: Safe
 extern int evm_update(int d, const evm_change_t* _Nonnull changes, size_t count);
 

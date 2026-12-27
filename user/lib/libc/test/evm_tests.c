@@ -542,7 +542,7 @@ void evm_exit_test(int argc, char *argv[])
     delay_ms(1500);
     assert_ok(proc_terminate(pid));
     assert_ok(proc_wait(WAIT_FOR_TERMINATED, WAIT_PID, pid, 0, &ps));
-    assert_int_eq(WAIT_REASON_SIGNALED, ps.reason);
+    assert_int_eq(WAIT_REASON_FORCED, ps.reason);
 }
 
 

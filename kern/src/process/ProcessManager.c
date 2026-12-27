@@ -7,9 +7,11 @@
 #include "ProcessPriv.h"
 #include <assert.h>
 #include <limits.h>
+#include <evm/EventMonitor.h>
 #include <ext/hash.h>
 #include <kern/kalloc.h>
 #include <kern/kernlib.h>
+#include <kpi/proc_event.h>
 #include <sched/mtx.h>
 
 
@@ -210,6 +212,11 @@ static void _deregister_process(ProcessManagerRef _Nonnull _Locked self, Process
     ProcessRef the_parent = _get_proc_by_pid(self, pp->ppid);
     assert(the_parent != NULL);
 
+    // Nobody can add a registration because this needs our lock
+    if (!EventSource_IsEmpty(&pp->rel.state_source)) {
+        HandlerTable_RemoveRegistrations(&the_parent->HandlerTable, EVM_SRC_CHILD, pp->pid);
+    }
+
     ProcessRef prev_child = NULL;
     queue_for_each(&the_parent->rel.children, queue_node_t, it,
         ProcessRef cp = proc_from_child_qe(it);
@@ -369,6 +376,7 @@ static void _wakeup_parent(ProcessManagerRef _Nonnull _Locked self, ProcessRef _
     // There is no parent if 'pp' has already been reaped
     if (the_parent) {
         cnd_broadcast(&the_parent->rel.child_cnd);
+        EventSource_Post(&pp->rel.state_source, 0);
     }
 }
 
@@ -382,6 +390,26 @@ bool ProcessManager_WakeupParent(ProcessManagerRef _Nonnull self, ProcessRef _No
     mtx_unlock(&self->mtx);
 
     return isObserved;
+}
+
+errno_t ProcessManager_MonitorChild(ProcessManagerRef _Nonnull self, ProcessRef _Nonnull pp, EventMonitorRef _Nonnull monitor, const evm_change_t* _Nonnull chg)
+{
+    errno_t err = ECHILD;
+
+    mtx_lock(&self->mtx);
+    queue_for_each(&pp->rel.children, queue_node_t, it,
+        ProcessRef cp = proc_from_child_qe(it);
+
+        if (cp->pid == chg->id) {
+            if (cp->rel.is_observed) {
+                err = EventMonitor_AddRegistration(monitor, chg, &cp->rel.state_source, &g_process_state_methods, cp);
+            }
+            break;
+        }
+    )
+    mtx_unlock(&self->mtx);
+
+    return err;
 }
 
 void ProcessManager_TerminateChildren(ProcessManagerRef _Nonnull self, ProcessRef _Nonnull pp)
@@ -423,7 +451,7 @@ void ProcessManager_TerminateChildren(ProcessManagerRef _Nonnull self, ProcessRe
         if (!isZombie) {
             // This is not subject to permission checks. The child may run as a
             // different user than we do
-            (void)Process_ReceiveInternalSignal(cp, SIG_TARGET_PROC, 0, SIG_FORCE_QUIT);
+            Process_Control(cp, kProcessControl_Terminate);
         }
         Process_Release(cp);
 
@@ -547,19 +575,19 @@ static errno_t _send_signal_to_proc(ProcessManagerRef _Nonnull self, const sig_d
     return err;
 }
 
-// Returns true if 'cp' is a member of the process collection that 'dp' targets.
-static bool _is_collection_member(ProcessRef _Nonnull cp, const sig_dispatch_t* _Nonnull dp)
+// Returns true if 'cp' is a member of the process collection 'target', 'id'.
+static bool _is_collection_member(ProcessRef _Nonnull cp, int target, pid_t id)
 {
-    switch (dp->rcvr.target) {
-        case SIG_TARGET_PROC_CHILDREN:
+    switch (target) {
+        case PROC_TARGET_CHILDREN:
             // kerneld is its own parent but not its own child
-            return (cp->ppid == dp->rcvr.id && cp->pid != dp->rcvr.id) ? true : false;
+            return (cp->ppid == id && cp->pid != id) ? true : false;
 
-        case SIG_TARGET_PROC_GROUP:
-            return (cp->pgrp == dp->rcvr.id) ? true : false;
+        case PROC_TARGET_GROUP:
+            return (cp->pgrp == id) ? true : false;
 
-        case SIG_TARGET_SESSION:
-            return (cp->sid == dp->rcvr.id) ? true : false;
+        case PROC_TARGET_SESSION:
+            return (cp->sid == id) ? true : false;
 
         default:
             abort();
@@ -568,9 +596,9 @@ static bool _is_collection_member(ProcessRef _Nonnull cp, const sig_dispatch_t* 
     }
 }
 
-// Returns the number of processes in the collection that 'dp' targets. Stores
+// Returns the number of processes in the collection 'target', 'id'. Stores
 // strong references to the first 'bufCount' of them in 'buf'.
-static size_t _get_collection_members(ProcessManagerRef _Nonnull _Locked self, const sig_dispatch_t* _Nonnull dp, ProcessRef _Nonnull * _Nullable buf, size_t bufCount)
+static size_t _get_collection_members(ProcessManagerRef _Nonnull _Locked self, int target, pid_t id, ProcessRef _Nonnull * _Nullable buf, size_t bufCount)
 {
     size_t count = 0;
 
@@ -578,7 +606,7 @@ static size_t _get_collection_members(ProcessManagerRef _Nonnull _Locked self, c
         queue_for_each(&self->pid_table[i], queue_node_t, it,
             ProcessRef cp = proc_from_pid_qe(it);
 
-            if (_is_collection_member(cp, dp)) {
+            if (_is_collection_member(cp, target, id)) {
                 if (count < bufCount) {
                     buf[count] = Process_Retain(cp);
                 }
@@ -590,30 +618,45 @@ static size_t _get_collection_members(ProcessManagerRef _Nonnull _Locked self, c
     return count;
 }
 
-static errno_t _send_signal_to_proc_collection(ProcessManagerRef _Nonnull self, const sig_dispatch_t* _Nonnull dp)
+// Returns strong references to all processes in the collection 'target', 'id'. Uses
+// 'inline_procs' if they fit and allocates memory otherwise. Returns ESRCH if there
+// are none.
+static errno_t _copy_collection_members(ProcessManagerRef _Nonnull self, int target, pid_t id, ProcessRef _Nonnull * _Nonnull inline_procs, ProcessRef _Nonnull * _Nonnull * _Nonnull pOutProcs, size_t* _Nonnull pOutCount)
 {
     decl_try_err();
-    ProcessRef inline_procs[SIG_COLLECTION_INLINE_COUNT];
     ProcessRef* procs = inline_procs;
     size_t count;
-    bool hasSuccess = false;
-    errno_t first_err = EOK;
 
     mtx_lock(&self->mtx);
-    count = _get_collection_members(self, dp, NULL, 0);
+    count = _get_collection_members(self, target, id, NULL, 0);
     if (count > SIG_COLLECTION_INLINE_COUNT) {
         err = kalloc(sizeof(ProcessRef) * count, (void**)&procs);
     }
     if (err == EOK) {
-        count = _get_collection_members(self, dp, procs, count);
+        count = _get_collection_members(self, target, id, procs, count);
+        if (count == 0) {
+            err = ESRCH;
+        }
     }
     mtx_unlock(&self->mtx);
 
+    *pOutProcs = procs;
+    *pOutCount = count;
+    return err;
+}
+
+static errno_t _send_signal_to_proc_collection(ProcessManagerRef _Nonnull self, int target, const sig_dispatch_t* _Nonnull dp)
+{
+    decl_try_err();
+    ProcessRef inline_procs[SIG_COLLECTION_INLINE_COUNT];
+    ProcessRef* procs;
+    size_t count;
+    bool hasSuccess = false;
+    errno_t first_err = EOK;
+
+    err = _copy_collection_members(self, target, dp->rcvr.id, inline_procs, &procs, &count);
     if (err != EOK) {
         return err;
-    }
-    if (count == 0) {
-        return ESRCH;
     }
 
 
@@ -648,11 +691,87 @@ errno_t ProcessManager_SendSignal(ProcessManagerRef _Nonnull self, const sig_dis
             return _send_signal_to_proc(self, dp);
 
         case SIG_TARGET_PROC_CHILDREN:
+            return _send_signal_to_proc_collection(self, PROC_TARGET_CHILDREN, dp);
+
         case SIG_TARGET_PROC_GROUP:
+            return _send_signal_to_proc_collection(self, PROC_TARGET_GROUP, dp);
+
         case SIG_TARGET_SESSION:
-            return _send_signal_to_proc_collection(self, dp);
+            return _send_signal_to_proc_collection(self, PROC_TARGET_SESSION, dp);
 
         default:
             return EINVAL;
     }
+}
+
+// Process events are delivered without holding our lock for the same reasons as
+// signals.
+static errno_t _send_event_to_proc(ProcessRef _Nonnull pp, uid_t uid, int event)
+{
+    const errno_t err = perm_check_proc_control(uid, Process_GetId(pp), Process_GetUserId(pp));
+
+    if (err == EOK) {
+        Process_ReceiveEvent(pp, event);
+    }
+    return err;
+}
+
+errno_t ProcessManager_SendEvent(ProcessManagerRef _Nonnull self, uid_t uid, int target, pid_t id, int event)
+{
+    decl_try_err();
+    ProcessRef inline_procs[SIG_COLLECTION_INLINE_COUNT];
+    ProcessRef* procs;
+    size_t count;
+    bool hasSuccess = false;
+    errno_t first_err = EOK;
+
+    if (event < PROC_EVT_MIN || event > PROC_EVT_MAX) {
+        return EINVAL;
+    }
+
+    switch (target) {
+        case PROC_TARGET_PROCESS: {
+            ProcessRef pp = ProcessManager_CopyProcessForPid(self, id);
+
+            if (pp == NULL) {
+                return ESRCH;
+            }
+            err = _send_event_to_proc(pp, uid, event);
+            Process_Release(pp);
+            return err;
+        }
+
+        case PROC_TARGET_CHILDREN:
+        case PROC_TARGET_GROUP:
+        case PROC_TARGET_SESSION:
+            break;
+
+        default:
+            return EINVAL;
+    }
+
+
+    err = _copy_collection_members(self, target, id, inline_procs, &procs, &count);
+    if (err != EOK) {
+        return err;
+    }
+
+    for (size_t i = 0; i < count; i++) {
+        err = _send_event_to_proc(procs[i], uid, event);
+        if (err == EOK) {
+            hasSuccess = true;
+        }
+        else if (first_err == EOK) {
+            first_err = err;
+        }
+
+        Process_Release(procs[i]);
+    }
+
+    if (procs != inline_procs) {
+        kfree(procs);
+    }
+
+    // The operation is successful if at least one process has accepted the event
+    return (hasSuccess) ? EOK : first_err;
 }

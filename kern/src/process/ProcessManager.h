@@ -53,6 +53,12 @@ extern errno_t ProcessManager_WaitForChildState(ProcessManagerRef _Nonnull self,
 extern bool ProcessManager_WakeupParent(ProcessManagerRef _Nonnull self, ProcessRef _Nonnull pp);
 
 
+// Registers the child process of 'pp' that is named by 'chg' with the event monitor
+// 'monitor'. The monitor must belong to 'pp'. The registration goes away when the
+// child is reaped. Returns ECHILD if there is no such child or if it isn't observed.
+extern errno_t ProcessManager_MonitorChild(ProcessManagerRef _Nonnull self, ProcessRef _Nonnull pp, struct EventMonitor* _Nonnull monitor, const struct evm_change* _Nonnull chg);
+
+
 // Terminates all child processes of 'pp' and waits until all of them are gone.
 // The calling vcpu must be the last vcpu in 'pp' so that no new child processes
 // can appear.
@@ -80,5 +86,11 @@ extern errno_t ProcessManager_ValidateProcessGroup(ProcessManagerRef _Nonnull se
 
 // Send the signal 'signo' to one or multiple process(es).
 extern errno_t ProcessManager_SendSignal(ProcessManagerRef _Nonnull self, const sig_dispatch_t* _Nonnull dp);
+
+// Sends the process event 'event' to one or multiple processes on behalf of the user
+// 'uid'. 'target' is one of the PROC_TARGET_XXX values except for PROC_TARGET_PARENT.
+// The kernel sends events as UID_ROOT. Must not be called while holding a lock that is
+// needed to look at or stop a process.
+extern errno_t ProcessManager_SendEvent(ProcessManagerRef _Nonnull self, uid_t uid, int target, pid_t id, int event);
 
 #endif /* ProcessManager_h */

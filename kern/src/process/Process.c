@@ -17,6 +17,8 @@ static void _proc_deinit(ProcessRef _Nonnull self)
     HandlerTable_Deinit(&self->HandlerTable);
     _proc_release_fs_state(self);
     _proc_destroy_sigroutes(self);
+    EventSource_Deinit(&self->evt_source);
+    EventSource_Deinit(&self->rel.state_source);
     cnd_deinit(&self->rel.child_cnd);
     wq_deinit(&self->siwa_queue);
     wq_deinit(&self->clk_wait_queue);
@@ -516,13 +518,17 @@ void _proc_continue(ProcessRef _Nonnull _Locked self, int reason, int arg, bool 
 void Process_Stop(ProcessRef _Nonnull self, int reason, int arg, bool notify_parent)
 {
     mtx_lock(&self->mtx);
-    _proc_stop(self, reason, arg, notify_parent);
+    if (!_proc_is_terminating(self)) {
+        _proc_stop(self, reason, arg, notify_parent);
+    }
     mtx_unlock(&self->mtx);
 }
 
 void Process_Continue(ProcessRef _Nonnull self, int reason, int arg, bool notify_parent)
 {
     mtx_lock(&self->mtx);
-    _proc_continue(self, reason, arg, notify_parent);
+    if (!_proc_is_terminating(self)) {
+        _proc_continue(self, reason, arg, notify_parent);
+    }
     mtx_unlock(&self->mtx);
 }

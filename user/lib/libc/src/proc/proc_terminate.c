@@ -4,10 +4,9 @@
 //
 
 #include <serena/process.h>
-#include <serena/signal.h>
-
+#include <serena/_syscall.h>
 
 int proc_terminate(pid_t pid)
 {
-    return sig_send(SIG_TARGET_PROC, pid, SIG_FORCE_QUIT);
+    return (int)_syscall(SC_proc_terminate, pid);
 }

@@ -86,6 +86,10 @@ extern errno_t HandlerTable_CloseHandler(HandlerTable* _Nonnull self, int fd);
 // EINVAL if it can't be monitored and EEXIST if it is already registered.
 extern errno_t HandlerTable_MonitorDescriptor(HandlerTable* _Nonnull self, struct EventMonitor* _Nonnull monitor, const struct evm_change* _Nonnull chg);
 
+// Removes the registrations for the event source 'type', 'id' from all monitors of
+// the process.
+extern void HandlerTable_RemoveRegistrations(HandlerTable* _Nonnull self, int type, int id);
+
 // Close all handlers.
 extern void HandlerTable_CloseAll(HandlerTable* _Nonnull self);
 

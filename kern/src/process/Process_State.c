@@ -59,6 +59,14 @@ errno_t Process_GetMatchingState(ProcessRef _Nonnull self, int mstate, proc_wait
             case WAIT_REASON_EXCEPTION:
                 res->u.excptno = self->run_state_reason.u.excptno;
                 break;
+
+            case WAIT_REASON_EVENT:
+                res->u.event = self->run_state_reason.u.event;
+                break;
+
+            default:
+                res->u.status = 0;
+                break;
         }
 
         // Consume the status
@@ -80,6 +88,7 @@ void _proc_set_state(ProcessRef _Nonnull _Locked self, int state, int reason, in
 
     switch (reason) {
         case _WAIT_REASON_NONE:
+        case WAIT_REASON_FORCED:
             break;
 
         case WAIT_REASON_EXITED:
@@ -92,6 +101,10 @@ void _proc_set_state(ProcessRef _Nonnull _Locked self, int state, int reason, in
 
         case WAIT_REASON_EXCEPTION:
             self->run_state_reason.u.excptno = (int)arg;
+            break;
+
+        case WAIT_REASON_EVENT:
+            self->run_state_reason.u.event = (int)arg;
             break;
 
         default:

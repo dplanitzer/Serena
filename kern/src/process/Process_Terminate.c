@@ -33,7 +33,9 @@
 //          The process then forwards the SIG_FORCE_QUIT to this vcpu which then
 //          calls Process_Terminate() from its syscall bottom half.
 //
-// proc_terminate() system call: simply sends a SIG_FORCE_QUIT to the process.
+// proc_terminate() system call and the default action of a process event: work the
+//          same way as a SIG_FORCE_QUIT that is sent to the process. The reason is
+//          remembered in the process until the coordinator picks it up.
 //
 
 // Initiate an abort of every vcpu in the process that isn't the running vcpu.
@@ -100,6 +102,36 @@ bool _proc_is_terminating(ProcessRef _Nonnull _Locked self)
     return ((self->flags & PROC_FLAG_TERMINATING) == PROC_FLAG_TERMINATING) ? true : false;
 }
 
+void _proc_trigger_termination(ProcessRef _Nonnull _Locked self, int reason, int arg)
+{
+    if (self->terminator_vcpu) {
+        // termination is already in progress
+        return;
+    }
+    if (deque_empty(&self->vcpu_queue)) {
+        // No vcpu that could coordinate the termination. A registered process
+        // always has at least one vcpu until it is terminating, so this should
+        // not happen
+        return;
+    }
+
+    self->termination_reason = reason;
+    self->termination_arg = arg;
+    self->terminator_vcpu = vcpu_from_owner_qe(self->vcpu_queue.first);
+
+    vcpu_send_signal(self->terminator_vcpu, SIG_FORCE_QUIT);
+    vcpu_resume(self->terminator_vcpu, true);
+}
+
+void Process_TriggerTermination(ProcessRef _Nonnull self, int reason, int arg)
+{
+    mtx_lock(&self->mtx);
+    if (!_proc_is_terminating(self)) {
+        _proc_trigger_termination(self, reason, arg);
+    }
+    mtx_unlock(&self->mtx);
+}
+
 _Noreturn void Process_Terminate(ProcessRef _Nonnull self, int reason, int arg)
 {
     // We do not allow terminating the root process
@@ -110,13 +142,12 @@ _Noreturn void Process_Terminate(ProcessRef _Nonnull self, int reason, int arg)
     // The system can't go on without systemd. It exits if it is unable to start the
     // user space part of the OS
     if (self->pid == PID_SYSTEMD) {
-        static const char* what[3] = {"exit code", "signal", "exception"};
+        static const char* what[6] = {"", "exit code", "signal", "exception", "forced", "event"};
         static char log_tail[512];
-        const int idx = (reason == WAIT_REASON_SIGNALED) ? 1 : (reason == WAIT_REASON_EXCEPTION) ? 2 : 0;
 
         // systemd explains in the log why it has given up
         log_copy_tail(log_tail, sizeof(log_tail));
-        fatal("Fatal Error: systemd terminated: %s %d\n\n%s", what[idx], arg, log_tail);
+        fatal("Fatal Error: systemd terminated: %s %d\n\n%s", what[reason], arg, log_tail);
         /* NOT REACHED */
     }
 

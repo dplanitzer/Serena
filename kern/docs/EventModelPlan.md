@@ -1,6 +1,6 @@
 # Event Model: Implementation Plan
 
-**Status:** 2026-12-27. Steps 1 to 3 are done. Step 4 is implemented but not built and tested yet.
+**Status:** 2026-12-27. Steps 1 to 4 are done. Step 5 is implemented and built but not tested yet.
 
 This is the plan for implementing the design in [EventModel.md](EventModel.md). The design document says *what* we build and *why*. This document says in which order, in which files and how we check the result.
 
@@ -36,7 +36,7 @@ The current code already takes these locks in this order:
 
 The new code follows these rules:
 
-1. A source lock is the lock that protects the state of a source: the pipe, terminal or HID manager lock for descriptors, the process manager lock for child state and a new leaf lock `evt_mtx` in the process for process events.
+1. A source lock is the lock that protects the state of a source: the pipe, terminal or HID manager lock for descriptors, the process manager lock for child state. Process events don't need one, because an event is just a flag in the registration.
 2. Allowed: handler table → monitor. Allowed: handler table → source lock of a descriptor.
 3. **Nobody takes any other lock while holding the monitor lock.** Child sources would otherwise create the cycle monitor → process manager → process → handler table → monitor.
 4. Nobody takes the handler table lock or a monitor lock while holding a source lock.
@@ -244,15 +244,24 @@ The existing users of `kdispatch` timers (`AFDDevice.c`, `FilesystemManager.c`) 
 * HID: key repeat through the monitor has the same speed as in a blocking read. No repeats pile up if nobody reads for 5 seconds.
 * Performance: one byte ping-pong between two processes with blocking reads and with a monitor, before and after.
 
+Results for 2000 round trips. The monitor needs four system calls per round trip and process instead of two:
+
+| Machine | Blocking read | Monitor |
+|---|---|---|
+| A4000T | 200 ms | 350 ms |
+| A4000 | 450 ms | 750 ms |
+| A3000 | 1150 ms | 1883 ms |
+
 ## Step 5: Child Sources, Process Control and Process Events
 
 ### Changes
 
-* **Child sources:** registrations are kept in the parent and protected by the process manager lock. The post happens at the same place as the wakeup of `child_cnd`. A registration goes away when the child is reaped.
+* **Child sources:** the event source is in the child. Registrations are added while holding the process manager lock. The post happens at the same place as the wakeup of `child_cnd`. Reaping the child removes its registrations from all monitors of the parent.
 * **Process control:** system calls `proc_terminate()`, `proc_suspend()` and `proc_resume()`. The libc functions keep their interface.
-* **Process events:** `kpi/proc_event.h` with `PROC_EVT_XXX` and the targets, and the system call `proc_sendevent()`. The registrations are protected by `evt_mtx`.
+* **Process events:** `kpi/proc_event.h` with `PROC_EVT_XXX` and the targets, and the system call `proc_sendevent()`. A sent event sets a flag in every registration for it. Disabled preemption protects this, so no extra lock is needed.
 * **Reasons:** `WAIT_REASON_FORCED` and `WAIT_REASON_EVENT`. `signo_causing_termination` is replaced by a reason and an argument.
-* `perm_check.c`: one check for process control and process events. Only the process counts here, no vcpu scopes.
+* Process control and process events use the existing `perm_check_proc_control()`. The kernel sends its events as root.
+* `proc_resume()` and `PROC_EVT_CONTINUE` are reported even if the process wasn't stopped.
 * `Terminal_SetScreenSize()` sends `PROC_EVT_WIN_CHANGE` if the size has changed. It has to drop the terminal lock first, like `_signal_foreground_group()` does.
 
 The terminal still sends the old signals for Ctrl-C and friends. Nothing changes for existing programs.

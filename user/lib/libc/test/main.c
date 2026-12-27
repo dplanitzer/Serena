@@ -45,7 +45,14 @@ extern void evm_pingpong_test(int argc, char *argv[]);
 extern void evm_pipe_test(int argc, char *argv[]);
 extern void evm_post_test(int argc, char *argv[]);
 extern void evm_private_test(int argc, char *argv[]);
+extern void evm_proc_child_test(int argc, char *argv[]);
+extern void evm_proc_dflt_test(int argc, char *argv[]);
+extern void evm_proc_event_test(int argc, char *argv[]);
+extern void evm_proc_perm_test(int argc, char *argv[]);
+extern void evm_proc_target_test(int argc, char *argv[]);
 extern void evm_reopen_test(int argc, char *argv[]);
+extern void evm_state_test(int argc, char *argv[]);
+extern void evm_state_mt_test(int argc, char *argv[]);
 extern void evm_term_test(int argc, char *argv[]);
 extern void evm_threshold_test(int argc, char *argv[]);
 extern void evm_timeout_test(int argc, char *argv[]);
@@ -247,7 +254,14 @@ static const test_t gTests[] = {
     {"evm_pipe", evm_pipe_test, false},
     {"evm_post", evm_post_test, false},
     {"evm_private", evm_private_test, false},
+    {"evm_proc_child", evm_proc_child_test, false}, // executed by the other evm tests
+    {"evm_proc_dflt", evm_proc_dflt_test, false},
+    {"evm_proc_event", evm_proc_event_test, false},
+    {"evm_proc_perm", evm_proc_perm_test, false},
+    {"evm_proc_target", evm_proc_target_test, false},
     {"evm_reopen", evm_reopen_test, false},
+    {"evm_state", evm_state_test, false},
+    {"evm_state_mt", evm_state_mt_test, false},
     {"evm_term", evm_term_test, false},
     {"evm_threshold", evm_threshold_test, false},
     {"evm_timeout", evm_timeout_test, false},

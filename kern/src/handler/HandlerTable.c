@@ -368,7 +368,7 @@ static void _monitored_handler_release(void* _Nonnull object)
     Object_Release(object);
 }
 
-static bool _monitored_handler_query(void* _Nonnull object, const EventRegistration* _Nonnull reg, evm_event_t* _Nonnull evt)
+static bool _monitored_handler_query(void* _Nonnull object, EventRegistration* _Nonnull reg, evm_event_t* _Nonnull evt)
 {
     return Handler_QueryEvents(object, reg, evt);
 }
@@ -415,6 +415,15 @@ catch:
     mtx_unlock(&self->mtx);
 
     return err;
+}
+
+void HandlerTable_RemoveRegistrations(HandlerTable* _Nonnull self, int type, int id)
+{
+    mtx_lock(&self->mtx);
+    deque_for_each(&self->monitors, EventMonitor, it,
+        (void)EventMonitor_RemoveRegistration(it, type, id);
+    )
+    mtx_unlock(&self->mtx);
 }
 
 void HandlerTable_CloseAll(HandlerTable* _Nonnull self)

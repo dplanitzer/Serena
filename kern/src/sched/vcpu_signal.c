@@ -153,7 +153,7 @@ void vcpu_syscall_epilog(vcpu_t _Nonnull self)
             preempt_restore(sps);
 
             if (self->proc->terminator_vcpu) {
-                Process_Terminate(self->proc, WAIT_REASON_SIGNALED, self->proc->signo_causing_termination);
+                Process_Terminate(self->proc, self->proc->termination_reason, self->proc->termination_arg);
             }
             else {
                 Process_RelinquishCurrentVirtualProcessor(self->proc);
