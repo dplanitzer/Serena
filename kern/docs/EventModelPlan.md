@@ -1,0 +1,350 @@
+# Event Model: Implementation Plan
+
+**Status:** draft, 2026-12-26. Nothing is implemented yet.
+
+This is the plan for implementing the design in [EventModel.md](EventModel.md). The design document says *what* we build and *why*. This document says in which order, in which files and how we check the result.
+
+## Rules for Every Step
+
+* Every step leaves a system that boots, lets a user log in and runs all existing tests. It ends with at least one commit.
+* The old mechanism is only removed when nobody uses it anymore. New and old exist side by side until step 7.
+* The system call interface changes several times. The ROM and the boot disk must always come from the same build.
+* New system calls first use the free slots `SC_unused_4`, `SC_unused_6`, `SC_unused_7` and `SC_unused_8`. Further ones are added in front of `_SC_COUNT`.
+* The debug kernel is 233,404 bytes and the ROM is 262,144 bytes (build from 2026-12-25). That leaves about 28 KB. The size is checked after every step.
+
+## Overview
+
+| Step | Content | Visible result | Risk |
+|---|---|---|---|
+| 1 | Descriptor flags, pipe capacity | `O_NONBLOCK` is no longer shared | Low |
+| 2 | Child state and auto-reap | `proc_wait()` works without a signal route | Medium |
+| 3 | Signal sets and event monitor core | `evm_wait()` with custom events and signals | **High** |
+| 4 | Descriptor sources, kernel timers | Wait for pipes, terminals and HID | **High** |
+| 5 | Child sources, process control, process events | All sources exist | Medium |
+| 6 | libdispatch | Items for descriptors, children, process events | Medium |
+| 7 | Switch over | Terminal, shell, `systemd`, libc use the new model | **High** |
+| 8 | Cleanup and renumbering | Old signals are gone | Medium |
+
+This refines the order in the design document in one point. `snake` receives Ctrl-C through its dispatcher, so libdispatch has to support process events before the terminal starts to send them. The switch is therefore a step of its own after libdispatch.
+
+## Lock Order
+
+The current code already takes these locks in this order:
+
+* process manager → process
+* process → handler table (`pipe_create()`, `Process_ApplyActions()`)
+
+The new code follows these rules:
+
+1. A source lock is the lock that protects the state of a source: the pipe, terminal or HID manager lock for descriptors, the process manager lock for child state and a new leaf lock `evt_mtx` in the process for process events.
+2. Allowed: handler table → monitor. Allowed: handler table → source lock of a descriptor.
+3. **Nobody takes any other lock while holding the monitor lock.** Child sources would otherwise create the cycle monitor → process manager → process → handler table → monitor.
+4. Nobody takes the handler table lock or a monitor lock while holding a source lock.
+5. Posting an event is allowed while holding any lock, because it only disables preemption. It never does an immediate context switch (`WAKEUP_NO_IMMED_CSW`), because the woken vcpu would run into the lock that the poster holds.
+
+Process events can't use the process lock, because rule 4 would then be violated by `pipe_create()`. A leaf lock like the existing `fs_mtx` avoids the problem.
+
+## Step 1: Descriptor Flags and Pipe Capacity
+
+### Changes
+
+* `Handler.h`: `O_SLOTMASK` becomes `O_PERSISTEXEC | O_NONBLOCK`. Both fit into the existing `uint8_t` of `fd_slot_t`.
+* `Handler.h`: `read()`, `write()` and `control()` get an additional parameter with the descriptor flags. All handler classes in `kern/src/handler` are adapted. Only the pipe, terminal, terminal controller and HID handlers look at it.
+* `HandlerTable_CopyHandler()` also returns the descriptor flags. The handler and the flags must be read in the same critical section.
+* `HandlerTable_CloseHandlersOnExec()` clears the flags of the descriptors that survive. It is only called once the exec can no longer fail. This is correct and must stay this way.
+* `sys_pipe.c`: a new constant for the capacity, 1024 bytes. `PIPE_BUF` stays at 512.
+* Comments that describe the old behavior: `Handler.h`, `HandlerTable.h`, `serena/fd.h`, `__config_termin.c` in libflowterm, `login.c`.
+
+`fs_open()` needs no change. It already passes the open flags on to the handler table.
+
+`login` opens the terminal three times so that stdin and stdout don't share flags. This is no longer necessary, but it doesn't hurt. We leave it alone.
+
+### Tests
+
+* New ctest `fd_flags`: a dup starts out blocking, the flag of one descriptor doesn't affect the other, `fd_flags()` returns the combined flags.
+* New ctest: a parent sets `O_NONBLOCK` on a pipe and shares it with a child. The child still blocks.
+* New ctest: both flags are clear after `proc_exec()`.
+* `pipe` and `pipe2` tests, extended by the new capacity.
+* By hand: `status`, `snake`, the line editor of the shell.
+
+## Step 2: Child State and Auto-Reap
+
+### Changes
+
+* `kpi/proc_spawn.h`: flag `_SPAWN_OBSERVED`. libc: `proc_spawnattr_setobserved()` and `proc_spawnattr_observed()`.
+* `ProcessPriv.h`: process flag `PROC_FLAG_OBSERVED`, protected by the process manager lock once the process is registered. A condition variable `child_cnd` in the parent, used with the process manager lock.
+* `ProcessManager.c`: the search for a matching child ignores children that aren't observed. A new function does the search and the wait under the process manager lock.
+* `Process_State.c`: `Process_WaitForState()` uses this function.
+* All programs that wait for a child set the attribute: `Interpreter.c`, `system_manager.c`, `user_manager.c`, `system.c`, and the tests in `proc_tests.c` and `term_tests.c`.
+* `sig_route()` calls for `SIG_CHILD` are removed, except in `user_manager.c`. It waits for its shell and for logout requests at the same time. The kernel keeps sending `SIG_CHILD` for observed children until step 7.
+
+### Stop and Continue
+
+The child sets its state under its own lock, drops the lock, takes the process manager lock and wakes up the parent. The parent holds the process manager lock from the search until it is on the wait queue. A state change is therefore either found by the search or followed by a wakeup.
+
+### Termination
+
+The order above isn't good enough here. The parent could find the terminated child, reap it and free it before the child has taken the process manager lock. The dying vcpu therefore does the following in one go:
+
+1. Take the process manager lock and then the lock of the process.
+2. Detach the vcpu and set the state to terminated.
+3. Drop the lock of the process.
+4. If the process is not observed or its parent is terminating: remove it from the process manager.
+5. Wake up the parent.
+6. Drop the process manager lock.
+7. If the process was removed in 4: release the reference of the process manager.
+
+### Termination of the Parent
+
+`_proc_terminate_and_reap_children()` is replaced. The process manager lock is held in 1 and while checking the condition in 3.
+
+1. Clear the observed flag of all children and reap those that have already terminated.
+2. Terminate all remaining children.
+3. Wait on `child_cnd` until the list of children is empty. This wait can not be aborted.
+
+New children can't appear, because all other vcpus of the process are already gone at this point.
+
+### Tests
+
+* A child that isn't observed: `proc_wait()` returns `ECHILD`, and the pid disappears from `host_processes()`.
+* An observed child that exits before, during and after the start of the wait.
+* `proc_wait()` from a vcpu that isn't the main vcpu. This is broken today.
+* Two vcpus that wait for different children at the same time.
+* Suspend, resume, and a quick sequence of both.
+* A parent that exits with running, suspended and already terminated children, observed and not observed.
+* Stress test: spawn and exit 200 times. The number of processes and the amount of free memory must return to the old value.
+* By hand: logout, shutdown, killing `consoled`.
+
+## Step 3: Signal Sets and the Event Monitor Core
+
+### Signal Sets
+
+* `kpi/signal.h`: `sigset_t` becomes a `uint32_t`.
+* `vcpu_sigwait()` and `sig_wait()` take a set by value and return a set. The numbers stay as they are until step 8.
+* Users in the kernel: `IOHIDManager.c`, `gdc_copper.c`, `kdispatch_worker.c`, `sys_clock.c`, `sys_host.c`.
+* Users in user space: `dispatch_worker.c`, `Foreground.c`, `user_manager.c`, `status.c`, `signal.c`.
+* The dispatchers have to submit the items of *every* signal in the returned set.
+
+`_reports_collector_loop()` in `IOHIDManager.c` uses 0 as "no signal". This would be `SIGVBL` after the renumbering. The set solves this problem on the way.
+
+### New Files
+
+* `kern/h/kpi/evm.h`: types and constants. No function prototypes.
+* `user/lib/libc/h/serena/evm.h`: the functions.
+* `kern/src/evm/`: a new kernel package. It needs a `serena_add_package()` line in `kern/CMakeLists.txt`.
+  * `EventMonitor.c`, `EventMonitor.h`: the monitor itself.
+  * `EventSource.c`, `EventSource.h`: registrations, observer lists and posting. This is all that a source needs to know.
+* `kern/src/handler/EventMonitorHandler.c`, `.h`: connects a monitor to a descriptor. Needs an entry in `AnyRefs.h`.
+* `kern/src/syscall/sys_evm.c`: `evm_create()`, `evm_update()`, `evm_wait()`, `evm_post()`.
+
+### Private Descriptors
+
+* `Handler` gets a way to say that it is private.
+* `HandlerTable_DupHandler()` and `HandlerTable_DupHandlerTo()` fail with `EPERM` for a private handler. This covers dup, passing and sharing. There is always just one descriptor for a monitor.
+* Closing the descriptor shuts the monitor down: it is marked as closed and all waiters are woken up. This can't be left to the destruction of the handler, because every blocked `evm_wait()` holds a reference to it. The waiters would wait forever.
+* `HandlerTable_SetFlags()` fails with `EPERM` if someone tries to set `O_PERSISTEXEC`.
+* A monitor never gets a descriptor below 3. It could otherwise become the stdin of a program that has closed its stdin. `_alloc_fd_slot()` already supports a minimum.
+
+### Registration States
+
+A registration is found through a small hash table in the monitor, protected by the monitor lock. Its flags and the ready list are protected by disabling preemption:
+
+| Flag | Meaning |
+|---|---|
+| Enabled | The program wants to receive an event |
+| Ready | It is on the ready list |
+| Claimed | A waiter is checking the state of the source right now |
+| Pending | A post has arrived while it was claimed or disabled |
+| Removed | It must not be delivered anymore |
+
+Several waiters work on the same monitor, so the following rules are important:
+
+* **Post:** if the registration is enabled and not claimed, put it on the ready list and wake one waiter. Otherwise just set *pending*.
+* **Claim:** a waiter takes the registration from the ready list, clears *pending*, sets *claimed* and increments the use count. It then queries the source without holding a monitor lock.
+* **The source is ready:** clear *enabled* and *claimed* and deliver the event, unless the registration was removed in the meantime.
+* **The source isn't ready:** clear *claimed*. If *pending* is set, put the registration back on the ready list, because the state may have changed after the query.
+* **Enable:** set *enabled* and put the registration on the ready list. The next waiter does the check. No separate query is necessary.
+
+Without *claimed*, a second waiter could deliver the same event again. Without *pending*, a state change right after the query would be lost.
+
+### Waiting
+
+1. Disable preemption. Check whether the monitor was closed, then for an abort, then for signals, then for ready registrations and custom events.
+2. If there is nothing: wait on the wait queue of the monitor, with `wait_sigs` set to the signals of the caller plus the abort signals. Checking and entering the wait happen without enabling preemption in between.
+3. Collect up to `max_events` events as described above. The query may block on the lock of a source. A signal that arrives meanwhile stays pending and is picked up at the end.
+4. If nothing was delivered: go back to 1 with the original deadline.
+5. **On every way out**, including abort and timeout: if the ready list isn't empty and somebody else is waiting, wake up the next waiter.
+6. Copy the results to user space without holding a lock.
+
+Signals are consumed last, right before the return. A call that fails must not have consumed any.
+
+### Custom Events
+
+A ring buffer that is allocated by `evm_create()`. It is protected by disabling preemption and takes one turn in the ready list like a source.
+
+### Tests
+
+This step has no real sources. That is intentional, because it allows us to test the difficult part alone.
+
+* Post and receive: order, payload, `EAGAIN` when the queue is full.
+* Timeouts: 0, relative, absolute, none.
+* Signals only, events only, both at once. `sigs == 0`, and `EINVAL` for a missing `out_sigs`.
+* Four waiters and 10,000 events: every event arrives exactly once and nobody gets stuck.
+* Waiters with very short timeouts while events are posted. This is the test for step 5 of the wait.
+* Close the monitor while other vcpus wait on it. All of them return with `EBADF`.
+* Ctrl-C and `proc_exit()` while vcpus wait.
+* Dup, pass, share and `O_PERSISTEXEC` fail. The monitor is gone after an exec.
+
+## Step 4: Descriptor Sources
+
+### 4a: Pipes and Terminals
+
+* `Handler` gets three methods: query the events, add an observer and remove an observer. The default for all three is `EINVAL`.
+* `HandlerTable` gets the list of the monitors of the process. The `reserved` byte of a slot becomes the "is monitored" flag.
+* A registration is created while holding the handler table lock, and a close removes the registrations of the slot while holding it. The number could otherwise be reused for a different file in between. The handler is released after dropping the lock, as today.
+* The registration holds no reference to the handler. A waiter takes one while it queries the source. It gets it under the monitor lock and only if the registration isn't removed.
+* `HandlerTable_DupHandlerTo()`, `HandlerTable_CloseHandlersOnExec()` and `HandlerTable_CloseAll()` have to remove registrations too.
+* `Pipe.c`: one observer list per end. Posts after a read, a write and a close.
+* The threshold is checked **when posting**, not just in the query. Every write would otherwise wake up a waiter and the threshold would save nothing.
+* `Terminal.c`: observers for the program end and for the controller end. A hangup is reported to the program end. EOF counts as readable.
+
+### 4b: Kernel Timers and HID
+
+* `kern/src/driver/IOTimer.c`, `IOTimer.h`: a sorted list, a mutex, a condition variable and one vcpu, as described in the design.
+* The callback is executed without holding the timer lock. A driver may therefore call `IOTimer_Schedule()` while holding the lock that its callback takes.
+* `IOHIDManager.c`: observers belong to a reader. Only the active reader is ready. A change of the active reader has to post.
+* A reader is ready if the event queue isn't empty or if the deadline of the key repeat has passed. This check must not change the repeat state.
+* The timer is armed after an event has been consumed, if a key is repeating and there is an observer. It is also armed if a registration is added while a key is repeating.
+* The timer callback just takes the HID lock, checks that a repeat is still due and posts. It never needs a synchronous cancel.
+
+The existing users of `kdispatch` timers (`AFDDevice.c`, `FilesystemManager.c`) aren't changed here.
+
+### Tests
+
+* Pipe: readable, writable, hangup, error, all with one and with several waiters.
+* Thresholds: not reported below, reported at the limit, reported at a hangup, `EINVAL` above the capacity.
+* Level triggering: only a part of the data is read, then enable. The event must come again.
+* Another process empties the pipe before the event is delivered. No event is reported.
+* Close, dup-to and pass of a registered descriptor. Close in one vcpu while another one waits.
+* Close and open again in a loop with several vcpus: no event for the wrong file.
+* Terminal: input, EOF, hangup, stopped output (Ctrl-S).
+* HID: key repeat through the monitor has the same speed as in a blocking read. No repeats pile up if nobody reads for 5 seconds.
+* Performance: one byte ping-pong between two processes with blocking reads and with a monitor, before and after.
+
+## Step 5: Child Sources, Process Control and Process Events
+
+### Changes
+
+* **Child sources:** registrations are kept in the parent and protected by the process manager lock. The post happens at the same place as the wakeup of `child_cnd`. A registration goes away when the child is reaped.
+* **Process control:** system calls `proc_terminate()`, `proc_suspend()` and `proc_resume()`. The libc functions keep their interface.
+* **Process events:** `kpi/proc_event.h` with `PROC_EVT_XXX` and the targets, and the system call `proc_sendevent()`. The registrations are protected by `evt_mtx`.
+* **Reasons:** `WAIT_REASON_FORCED` and `WAIT_REASON_EVENT`. `signo_causing_termination` is replaced by a reason and an argument.
+* `perm_check.c`: one check for process control and process events. Only the process counts here, no vcpu scopes.
+* `Terminal_SetScreenSize()` sends `PROC_EVT_WIN_CHANGE` if the size has changed. It has to drop the terminal lock first, like `_signal_foreground_group()` does.
+
+The terminal still sends the old signals for Ctrl-C and friends. Nothing changes for existing programs.
+
+### Tests
+
+* Register a child that is running, is suspended, has already terminated and doesn't exist.
+* The event followed by a non-blocking `proc_wait()`. Two monitors for the same child: only one of them gets the state, the other one gets `ECHILD` or `EAGAIN`.
+* Every process event with and without a registration. The default action must be right in both cases.
+* An event that is sent while its source is disabled arrives after the enable.
+* Two monitors both receive an event. The default action returns after both registrations are gone.
+* `PROC_EVT_CONTINUE` resumes the process and is reported.
+* Permissions: port of the `sig_send_no_perm` test, and a different user.
+
+## Step 6: libdispatch
+
+### Changes
+
+* `dispatch_item_on_fd()`, `dispatch_item_on_proc_event()` and `dispatch_item_on_child()`. New item types that are retired, cancelled and drained like signal items.
+* The first call creates the monitor. Workers that are waiting in `sig_wait()` at this time have to be woken up, so that they switch to `evm_wait()`.
+* A worker takes one event per wait. More events in one worker would only delay them, while other workers may be idle.
+* The source is enabled after the item has finished, unless the item was cancelled.
+* **Busy workers:** a worker checks before it executes an item whether another worker is idle. If not, there is a monitor and the concurrency limit permits it, it creates a new worker.
+* `_should_relinquish()` must not let the last idle worker go while sources are registered.
+* A suspended dispatcher waits for signals only. Events stay in the monitor.
+* Cancelling an item removes the registration first. An event that another worker has already received is recognized by looking up the item under the dispatcher lock. The dispatcher must not trust the `context` pointer without this check.
+* `dispatch_send_signal()` selects an idle worker, or any worker if none is idle.
+* A worker checks for pending signals before it relinquishes itself.
+
+### Tests
+
+* Every item type with a serial and a concurrent dispatcher.
+* An item never runs twice at the same time.
+* All workers but the last possible one are blocked: an event is still handled.
+* Cancel while the item is waiting, scheduled and executing. Cancel and free in a loop while events arrive.
+* Suspend, resume and terminate with registered sources.
+* The existing `dqtest`.
+
+## Step 7: The Switch
+
+All senders and receivers have to change together, because a signal that nobody listens for terminates the process. This is a single commit.
+
+| File | Change |
+|---|---|
+| `Terminal.c` | Sends `PROC_EVT_XXX` instead of signals |
+| `Foreground.c` | A monitor with interrupt and quit. `Foreground_Sleep()` waits on it |
+| `Interpreter.c` | Checks `WAIT_REASON_EVENT` |
+| `Utilities.c`, `logout.c`, `shutdown.c` | `proc_sendevent()` to the session leader |
+| `user_manager.c` | A monitor with the shell, logout and shutdown requests. `SIG_CHILD` is no longer needed |
+| `status.c` | A monitor with interrupt and the terminal input |
+| `snake/main.c` | `dispatch_item_on_proc_event()` |
+| `signal.c`, `raise.c` | A monitor for the signal vcpu, `proc_sendevent()` |
+| `term_tests.c`, `signal_tests.c` | Expect `WAIT_REASON_EVENT` and the event code |
+| `tty.h`, `LineEditor.md` | Descriptions |
+
+Two details need attention:
+
+* **`Foreground.c`** asks whether an interrupt is pending without consuming it. A monitor has no such function. The shell does an `evm_wait()` with a timeout of 0 and remembers the result in `gIsInterrupted`. `discard_interrupt()` has to enable the sources again and then empty the monitor, because an interrupt may have arrived while they were disabled.
+* **`user_manager.c`** prefers a shutdown request if several things happen at the same time. It asks for all available events in one call and then decides.
+
+### Tests
+
+By hand on the emulator and on a real machine, because this step touches everything that a user sees:
+
+* Ctrl-C and Ctrl-\ for a running command, at the prompt, in a loop, in `wait` and in a script.
+* Ctrl-C in `status`, `snake` and a program with a C `signal()` handler.
+* Logout with a prompt, shutdown, `exit`, a shell that crashes.
+* `consoled` is killed and restarted while a user is logged in.
+* `term_int`, `term_hotkeys` and `signal` tests in ctest.
+
+## Step 8: Cleanup and Renumbering
+
+* Remove `sig_route()`, `struct sigroute`, all process level targets, the default handling in `Process_Signal.c`, `SIG_TARGET_VCPU_GROUP_ASAM` and `WAIT_REASON_SIGNALED`.
+* `kpi/signal.h` and `kern/signal.h` as described in the design. Signals 0 to 23 for everybody, 24 to 31 for the kernel.
+* `sig_bit()` without the subtraction. The kernel versions of `SIG_URGENT` and the abort signal get their new numbers.
+* Search for all places where 0 or a negative number means "no signal": `dispatch_alloc_signal()`, `kdispatch_alloc_signal()`, `dispatch_free_signal()`.
+* Loops from `SIG_MIN` to `SIG_MAX` in both dispatchers and `calloc(SIG_MAX, ...)`: the size of the array is now `SIG_MAX + 1`.
+* `vcpu_send_signal()` finds the vcpu faster. `sig_send()` looks up the vcpu without taking the process lock. This needs an id table per process and is done last, with measurements before and after.
+* Update `CLAUDE.md` (shell and session leader, kernel packages), the SDK headers and the design document.
+
+### Lost Feature
+
+`sig_send(SIG_TARGET_VCPU, id, SIG_FORCE_QUIT)` forces a single vcpu to relinquish itself today. User space can't do this anymore, because it can't send privileged signals. Only `vcpu_sigkill_test` in ctest uses it.
+
+The recommendation is to drop the feature and the test. Killing a vcpu that may hold a lock is unsafe. The cancel signal is the better answer later.
+
+### Tests
+
+* All of ctest and dqtest.
+* `sig_send()` and `sig_wait()` return `EINVAL` for 24 to 31 and for negative numbers. Signal 0 works.
+* The speed of `sig_send()` and `sig_wait()` between two vcpus, before and after.
+
+## Test Environment
+
+* New ctests go into `evm_tests.c`, `fd_tests.c` and the existing `proc_tests.c`, `sig_tests.c` and `term_tests.c`.
+* Every step is tested in the emulator. Steps 3, 4 and 7 are also tested on a real A1200 or A3000, because timing problems show up there first.
+* The host tools have to be rebuilt after steps 1, 3, 4, 5 and 8. `diskimage` compiles `Handler.c`, `InodeHandler.c` and `perm_check.c` for the host. New dependencies of these files, e.g. on observer lists, must not break this build. The default implementations in `Handler.c` should therefore not need any code from `kern/src/evm`.
+
+## Main Risks
+
+| Risk | What we do about it |
+|---|---|
+| Lost wakeup in `evm_wait()` | Step 3 has no real sources. Stress tests with many waiters and short timeouts |
+| Deadlock between monitor, handler table and process manager | The lock order above. Every new lock use is checked against it in the review |
+| Use of a freed registration, handler or process | Use counts, removal under the handler table lock, termination in one go |
+| Ctrl-C, logout or shutdown stop working | The switch is a separate commit that can be reverted |
+| ROM is full in the debug build | Size check after every step |
+| Memory on small machines | A registration takes well under 100 bytes. Custom event queues are small by default |
