@@ -175,10 +175,22 @@ errno_t TerminalHandler_control(TerminalHandlerRef _Nonnull self, int cmd, va_li
     }
 }
 
+errno_t TerminalHandler_getEventSource(TerminalHandlerRef _Nonnull self, evm_change_t* _Nonnull chg, EventSource* _Nullable * _Nonnull pOutSource)
+{
+    return Terminal_GetEventSource(self->term, kTerminalEnd_Application, chg, pOutSource);
+}
+
+bool TerminalHandler_queryEvents(TerminalHandlerRef _Nonnull self, const EventRegistration* _Nonnull reg, evm_event_t* _Nonnull evt)
+{
+    return Terminal_QueryEvents(self->term, kTerminalEnd_Application, reg, evt);
+}
+
 
 class_func_defs(TerminalHandler, PseudoHandler,
 override_func_def(deinit, TerminalHandler, Object)
 override_func_def(read, TerminalHandler, Handler)
 override_func_def(write, TerminalHandler, Handler)
 override_func_def(control, TerminalHandler, Handler)
+override_func_def(getEventSource, TerminalHandler, Handler)
+override_func_def(queryEvents, TerminalHandler, Handler)
 );

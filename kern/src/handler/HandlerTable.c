@@ -7,7 +7,9 @@
 #include <assert.h>
 #include <limits.h>
 #include <string.h>
+#include <evm/EventMonitor.h>
 #include <ext/math.h>
+#include <handler/EventMonitorHandler.h>
 #include <kern/kalloc.h>
 #include <kpi/fd.h>
 #include <kpi/syslimits.h>
@@ -22,6 +24,7 @@ void HandlerTable_Init(HandlerTable* _Nonnull self)
     self->table = NULL;
     self->table_size = 0;
     self->max_fd_num = -1;
+    self->monitors = DEQUE_INIT;
     mtx_init(&self->mtx);
 }
 
@@ -31,14 +34,33 @@ void HandlerTable_Deinit(HandlerTable* _Nonnull self)
     mtx_deinit(&self->mtx);
 }
 
-// Releases a handler that was removed from the table. Must be called without holding
-// the table lock because closing a handler can take a while.
-static void _close_handler(HandlerRef _Nonnull hnd)
+// Ends everything that depends on the descriptor 'fd'. Must be called before the
+// handler is removed from the slot. This has to happen while holding the table lock:
+// - the descriptor could otherwise be reused for a different file before its old
+//   registrations are gone
+// - a monitor must not disappear from the list of monitors as long as it still has
+//   registrations. We wouldn't find those anymore when their descriptor is closed.
+//
+// The caller releases the handler after it has dropped the table lock because this
+// can take a while. Ie buffered data is drained.
+static void _disconnect_fd_slot(HandlerTable* _Nonnull _Locked self, int fd)
 {
-    if (hnd->isPrivate) {
-        Handler_Shutdown(hnd);
+    fd_slot_t* slot = &self->table[fd];
+
+    if (slot->isMonitored) {
+        deque_for_each(&self->monitors, EventMonitor, it,
+            (void)EventMonitor_RemoveRegistration(it, EVM_SRC_FD, fd);
+        )
+        slot->isMonitored = false;
     }
-    Object_Release(hnd);
+
+    if (slot->hnd->isPrivate) {
+        Handler_Shutdown(slot->hnd);
+
+        if (Handler_GetType(slot->hnd) == FD_TYPE_EVENT_MONITOR) {
+            deque_remove(&self->monitors, &EventMonitorHandler_GetMonitor(slot->hnd)->table_qe);
+        }
+    }
 }
 
 static errno_t _ensure_fd_slot_exists(HandlerTable* _Nonnull _Locked self, int fd_slot)
@@ -107,6 +129,7 @@ static void _clear_fd_slot(HandlerTable* _Nonnull _Locked self, int fd)
 {
     self->table[fd].hnd = NULL;
     self->table[fd].flags = 0;
+    self->table[fd].isMonitored = false;
 
     if (fd == self->max_fd_num) {
         while (self->max_fd_num >= 0 && self->table[self->max_fd_num].hnd == NULL) {
@@ -130,6 +153,11 @@ errno_t HandlerTable_AdoptHandler(HandlerTable* _Nonnull self, HandlerRef _Consu
     if (err == EOK) {
         self->table[new_fd].hnd = hnd;
         self->table[new_fd].flags = (uint8_t)(slotFlags & O_SLOTMASK);
+        self->table[new_fd].isMonitored = false;
+
+        if (Handler_GetType(hnd) == FD_TYPE_EVENT_MONITOR) {
+            deque_add_last(&self->monitors, &EventMonitorHandler_GetMonitor(hnd)->table_qe);
+        }
     }
 
     mtx_unlock(&self->mtx);
@@ -231,6 +259,7 @@ errno_t HandlerTable_DupHandler(HandlerTable* _Nonnull self, int fd, int min_fd,
             // A new descriptor does not inherit the descriptor flags
             self->table[new_fd].hnd = Object_Retain(self->table[fd].hnd);
             self->table[new_fd].flags = 0;
+            self->table[new_fd].isMonitored = false;
         }
     }
 
@@ -268,6 +297,9 @@ errno_t HandlerTable_DupHandlerTo(HandlerTable* _Nonnull self, int fd, HandlerTa
     if (target_fd <= other->max_fd_num) {
         // target-fd slot exists: close the existing fd and replace with the new one
         hnd_to_close = other->table[target_fd].hnd;
+        if (hnd_to_close) {
+            _disconnect_fd_slot(other, target_fd);
+        }
     }
     else {
         // target_fd slot does not exist: allocate it
@@ -277,6 +309,7 @@ errno_t HandlerTable_DupHandlerTo(HandlerTable* _Nonnull self, int fd, HandlerTa
     // A new descriptor does not inherit the descriptor flags
     other->table[target_fd].hnd = Object_Retain(self->table[fd].hnd);
     other->table[target_fd].flags = 0;
+    other->table[target_fd].isMonitored = false;
     other->max_fd_num = __max(other->max_fd_num, target_fd);
 
 
@@ -291,7 +324,7 @@ catch:
     // Also note that we always treat a close as successful because the handler
     // is in fact always closed even if it encounters a problem while doing so.
     if (hnd_to_close) {
-        _close_handler(hnd_to_close);
+        Object_Release(hnd_to_close);
     }
 
     return err;
@@ -309,17 +342,77 @@ errno_t HandlerTable_CloseHandler(HandlerTable* _Nonnull self, int fd)
 
     if (fd >= 0 && fd <= self->max_fd_num && self->table[fd].hnd) {
         hnd = self->table[fd].hnd;
+        _disconnect_fd_slot(self, fd);
         _clear_fd_slot(self, fd);
     }
 
     mtx_unlock(&self->mtx);
 
     if (hnd) {
-        _close_handler(hnd);
+        Object_Release(hnd);
     }
     else {
         err = EBADF;
     }
+
+    return err;
+}
+
+static void _monitored_handler_retain(void* _Nonnull object)
+{
+    Object_Retain(object);
+}
+
+static void _monitored_handler_release(void* _Nonnull object)
+{
+    Object_Release(object);
+}
+
+static bool _monitored_handler_query(void* _Nonnull object, const EventRegistration* _Nonnull reg, evm_event_t* _Nonnull evt)
+{
+    return Handler_QueryEvents(object, reg, evt);
+}
+
+static const EventSourceMethods g_monitored_handler_methods = {
+    _monitored_handler_retain,
+    _monitored_handler_release,
+    _monitored_handler_query
+};
+
+errno_t HandlerTable_MonitorDescriptor(HandlerTable* _Nonnull self, EventMonitorRef _Nonnull monitor, const evm_change_t* _Nonnull chg)
+{
+    decl_try_err();
+    evm_change_t the_chg = *chg;
+    const int fd = the_chg.id;
+    EventSource* source = NULL;
+
+    if ((the_chg.events & ~(FD_EVT_READABLE | FD_EVT_WRITABLE | FD_EVT_HANGUP | FD_EVT_ERROR)) != 0) {
+        return EINVAL;
+    }
+
+    mtx_lock(&self->mtx);
+
+    if (fd < 0 || fd > self->max_fd_num || self->table[fd].hnd == NULL) {
+        throw(EBADF);
+    }
+
+    HandlerRef hnd = self->table[fd].hnd;
+    const fd_flags_t flags = Handler_GetFlags(hnd);
+
+    // Ask the handler first: something that can't be monitored always fails with EINVAL
+    try(Handler_GetEventSource(hnd, &the_chg, &source));
+    if (((the_chg.events & FD_EVT_READABLE) != 0 && (flags & O_RDONLY) == 0)
+        || ((the_chg.events & FD_EVT_WRITABLE) != 0 && (flags & O_WRONLY) == 0)) {
+        throw(EBADF);
+    }
+
+    // The registration has only a weak reference to the handler. It goes away before
+    // the handler is removed from the slot. See _disconnect_fd_slot()
+    try(EventMonitor_AddRegistration(monitor, &the_chg, source, &g_monitored_handler_methods, hnd));
+    self->table[fd].isMonitored = true;
+
+catch:
+    mtx_unlock(&self->mtx);
 
     return err;
 }
@@ -333,6 +426,12 @@ void HandlerTable_CloseAll(HandlerTable* _Nonnull self)
     table = self->table;
     max_fd_num = self->max_fd_num;
 
+    for (int i = 0; i <= max_fd_num; i++) {
+        if (table[i].hnd) {
+            _disconnect_fd_slot(self, i);
+        }
+    }
+
     self->table = NULL;
     self->table_size = 0;
     self->max_fd_num = -1;
@@ -341,7 +440,7 @@ void HandlerTable_CloseAll(HandlerTable* _Nonnull self)
 
     for (int i = 0; i <= max_fd_num; i++) {
         if (table[i].hnd) {
-            _close_handler(table[i].hnd);
+            Object_Release(table[i].hnd);
             table[i].hnd = NULL;
         }
     }
@@ -363,6 +462,7 @@ void HandlerTable_CloseHandlersOnExec(HandlerTable* _Nonnull self)
 
             if (cur && (self->table[fd].flags & O_PERSISTEXEC) == 0) {
                 hnd = cur;
+                _disconnect_fd_slot(self, fd);
                 _clear_fd_slot(self, fd);
             }
             fd--;
@@ -377,16 +477,18 @@ void HandlerTable_CloseHandlersOnExec(HandlerTable* _Nonnull self)
         // a while (see HandlerTable_CloseHandler()). The table may have changed
         // while we didn't hold the lock: continue below the current highest fd.
         mtx_unlock(&self->mtx);
-        _close_handler(hnd);
+        Object_Release(hnd);
         mtx_lock(&self->mtx);
 
         fd = __min(fd, self->max_fd_num);
     }
 
 
-    // The new process image starts out with no descriptor flags
+    // The new process image starts out with no descriptor flags. The event monitors
+    // are gone and thus nobody monitors the remaining descriptors anymore
     for (int i = 0; i <= self->max_fd_num; i++) {
         self->table[i].flags = 0;
+        self->table[i].isMonitored = false;
     }
 
     mtx_unlock(&self->mtx);

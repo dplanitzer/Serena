@@ -8,17 +8,20 @@
 #include <ext/math.h>
 #include <kern/cbuf.h>
 #include <kern/kernlib.h>
+#include <kpi/fd.h>
 #include <sched/cnd.h>
 #include <sched/mtx.h>
 
 
 final_class_ivars(Pipe, Object,
-    mtx_t   mtx;
-    cnd_t   reader;
-    cnd_t   writer;
-    size_t  readerCount;
-    size_t  writerCount;
-    cbuf_t  buffer;
+    mtx_t       mtx;
+    cnd_t       reader;
+    cnd_t       writer;
+    size_t      readerCount;
+    size_t      writerCount;
+    cbuf_t      buffer;
+    EventSource readerSource;   // Observed by those who monitor the read end
+    EventSource writerSource;   // Observed by those who monitor the write end
 );
 
 
@@ -36,6 +39,8 @@ errno_t Pipe_Create(size_t bufferSize, PipeRef _Nullable * _Nonnull pOutPipe)
     mtx_init(&self->mtx);
     cnd_init(&self->reader);
     cnd_init(&self->writer);
+    EventSource_Init(&self->readerSource);
+    EventSource_Init(&self->writerSource);
     self->readerCount = 0;
     self->writerCount = 0;
     try(cbuf_init(&self->buffer, __max(bufferSize, PIPE_BUF)));
@@ -51,6 +56,8 @@ catch:
 
 void Pipe_deinit(PipeRef _Nonnull self)
 {
+    EventSource_Deinit(&self->writerSource);
+    EventSource_Deinit(&self->readerSource);
     cbuf_deinit(&self->buffer);
     cnd_deinit(&self->reader);
     cnd_deinit(&self->writer);
@@ -104,11 +111,17 @@ void Pipe_Close(PipeRef _Nonnull self, int end)
             // Every Pipe_Close() must balance a Pipe_Open()
             assert(self->readerCount > 0);
             self->readerCount--;
+            if (self->readerCount == 0) {
+                EventSource_Post(&self->writerSource, 0);
+            }
             break;
 
         case kPipeEnd_Write:
             assert(self->writerCount > 0);
             self->writerCount--;
+            if (self->writerCount == 0) {
+                EventSource_Post(&self->readerSource, 0);
+            }
             break;
 
         default:
@@ -118,6 +131,64 @@ void Pipe_Close(PipeRef _Nonnull self, int end)
     cnd_broadcast(&self->reader);
     cnd_broadcast(&self->writer);
     mtx_unlock(&self->mtx);
+}
+
+errno_t Pipe_GetEventSource(PipeRef _Nonnull self, int end, evm_change_t* _Nonnull chg, EventSource* _Nullable * _Nonnull pOutSource)
+{
+    // The capacity never changes
+    if (chg->min_read > self->buffer.capacity || chg->min_write > self->buffer.capacity) {
+        return EINVAL;
+    }
+
+    if (chg->min_read == 0) {
+        chg->min_read = 1;
+    }
+    if (chg->min_write == 0) {
+        // A write of up to PIPE_BUF bytes is all or nothing. It could fail with
+        // EAGAIN if we would report less space
+        chg->min_write = PIPE_BUF;
+    }
+
+    *pOutSource = (end == kPipeEnd_Read) ? &self->readerSource : &self->writerSource;
+    return EOK;
+}
+
+bool Pipe_QueryEvents(PipeRef _Nonnull self, int end, const EventRegistration* _Nonnull reg, evm_event_t* _Nonnull evt)
+{
+    unsigned int events = 0;
+
+    mtx_lock(&self->mtx);
+
+    if (end == kPipeEnd_Read) {
+        const size_t nbytes = cbuf_readable(&self->buffer);
+        const bool isHungUp = (self->writerCount == 0);
+
+        if (isHungUp) {
+            events |= FD_EVT_HANGUP;
+        }
+        if ((reg->events & FD_EVT_READABLE) != 0 && (nbytes >= reg->min_read || (isHungUp && nbytes > 0))) {
+            events |= FD_EVT_READABLE;
+        }
+        evt->data[0] = (intptr_t)nbytes;
+    }
+    else {
+        const size_t nbytes = cbuf_writable(&self->buffer);
+
+        if (self->readerCount == 0) {
+            events |= FD_EVT_ERROR;
+        }
+        else {
+            if ((reg->events & FD_EVT_WRITABLE) != 0 && nbytes >= reg->min_write) {
+                events |= FD_EVT_WRITABLE;
+            }
+            evt->data[1] = (intptr_t)nbytes;
+        }
+    }
+
+    mtx_unlock(&self->mtx);
+
+    evt->events = events;
+    return events != 0;
 }
 
 // Reads up to 'nBytesToRead' bytes from the pipe. Blocks the caller while the
@@ -160,6 +231,7 @@ errno_t Pipe_Read(PipeRef _Nonnull self, void* _Nonnull pBuffer, ssize_t nBytesT
         // Wake writers which are waiting for space in the pipe
         if (nBytesRead > 0) {
             cnd_broadcast(&self->writer);
+            EventSource_PostWritable(&self->writerSource, cbuf_writable(&self->buffer), 0);
         }
 
         mtx_unlock(&self->mtx);
@@ -201,6 +273,7 @@ errno_t Pipe_Write(PipeRef _Nonnull self, const void* _Nonnull pBytes, ssize_t n
                     // and not just at the end so that they can consume the data
                     // while we may have to wait for more space in the pipe.
                     cnd_broadcast(&self->reader);
+                    EventSource_PostReadable(&self->readerSource, cbuf_readable(&self->buffer), 0);
 
                     if (nBytesWritten == nBytesToWrite) {
                         break;

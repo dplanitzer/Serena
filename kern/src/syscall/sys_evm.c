@@ -47,12 +47,14 @@ SYSCALL_2(evm_create, size_t post_capacity, int* _Nonnull pOutFd)
     return err;
 }
 
-static errno_t _apply_change(EventMonitorRef _Nonnull em, const evm_change_t* _Nonnull chg)
+static errno_t _apply_change(ProcessRef _Nonnull pp, EventMonitorRef _Nonnull em, const evm_change_t* _Nonnull chg)
 {
     switch (chg->op) {
         case EVM_OP_ADD:
             switch (chg->type) {
                 case EVM_SRC_FD:
+                    return HandlerTable_MonitorDescriptor(&pp->HandlerTable, em, chg);
+
                 case EVM_SRC_PROC:
                 case EVM_SRC_CHILD:
                     // XXX Not implemented yet. See kern/docs/EventModelPlan.md
@@ -90,7 +92,7 @@ SYSCALL_4(evm_update, int d, const evm_change_t* _Nonnull changes, size_t count,
         // Another vcpu could change it while we're using it
         const evm_change_t chg = changes[i];
 
-        err = _apply_change(EventMonitorHandler_GetMonitor(hnd), &chg);
+        err = _apply_change(vp->proc, EventMonitorHandler_GetMonitor(hnd), &chg);
         if (err != EOK) {
             break;
         }

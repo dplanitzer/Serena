@@ -13,6 +13,7 @@
 #endif
 #include "IOHIDDevice.h"
 #include "IOHIDDisplay.h"
+#include <driver/IOTimer.h>
 #include <hal/clock.h>
 #include <hal/irq.h>
 #include <kpi/hid_keys.h>
@@ -106,6 +107,7 @@ final_class_ivars(IOHIDManager, Object,
     size_t                      evqOverflowCount;
     hid_event_t* _Nonnull       evqQueue;
     deque_t                     readers;    // Last one is the active reader.
+    IOTimerRef _Nonnull         evqRepeatTimer; // Tells the event monitors that a key repeat is due
 
 
     // Keyboard Configuration

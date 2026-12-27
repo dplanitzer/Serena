@@ -33,6 +33,8 @@ typedef struct custom_event {
 // - everything that is needed to post an event and to wait for one is protected by
 //   disabling preemption. Thus posting is possible while holding any lock.
 typedef struct EventMonitor {
+    deque_node_t                        table_qe;       // HandlerTable.monitors. Must be first. Protected by the handler table lock
+
     mtx_t                               mtx;
     EventRegistration* _Nullable        regs[EVM_HASH_CHAIN_COUNT];     // (type, id) -> registration
 
@@ -74,8 +76,9 @@ extern errno_t EventMonitor_RemoveRegistration(EventMonitorRef _Nonnull self, in
 extern errno_t EventMonitor_EnableRegistration(EventMonitorRef _Nonnull self, int type, int id);
 
 // Called when the state of the source to which 'reg' belongs may have changed.
+// 'pri_boost' is the priority boost for the vcpu that is woken up.
 // @Entry Condition: preemption disabled
-extern void EventMonitor_PostRegistration_np(EventMonitorRef _Nonnull self, EventRegistration* _Nonnull reg);
+extern void EventMonitor_PostRegistration_np(EventMonitorRef _Nonnull self, EventRegistration* _Nonnull reg, int pri_boost);
 
 
 // Queues a custom event. Returns EAGAIN if the queue is full.

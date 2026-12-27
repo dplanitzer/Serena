@@ -24,6 +24,7 @@ extern const uint8_t gUSBHIDKeyFlags[256];
 void _vbl_handler(IOHIDManagerRef _Nonnull self);
 static void _collect_framebuffer_size(IOHIDManagerRef _Nonnull self);
 static void _reports_collector_loop(IOHIDManagerRef _Nonnull self);
+static void _key_repeat_due(IOHIDManagerRef _Nonnull self);
 
 
 errno_t IOHIDManager_Create(IOHIDManagerRef _Nullable * _Nonnull pOutSelf)
@@ -60,6 +61,7 @@ errno_t IOHIDManager_Create(IOHIDManagerRef _Nullable * _Nonnull pOutSelf)
     self->evqOverflowCount = 0;
     hid_evs_init(&self->evqSynth);
     cnd_init(&self->evqCnd);
+    try(IOTimer_Create((IOTimerFunc)_key_repeat_due, self, &self->evqRepeatTimer));
 
 
     self->vblHandler.id = IRQ_ID_VBLANK;
@@ -381,6 +383,19 @@ static bool _is_active_reader(IOHIDManagerRef _Nonnull _Locked self, const hid_r
     return ((const hid_reader_t*)self->readers.last == reader) ? true : false;
 }
 
+// Wakes up everyone who is waiting for an event. Only the active reader is told since
+// all events belong to it. A change of the active reader doesn't need this because it
+// drops all pending events.
+static void _events_available(IOHIDManagerRef _Nonnull _Locked self)
+{
+    hid_reader_t* reader = (hid_reader_t*)self->readers.last;
+
+    cnd_broadcast_with_boost(&self->evqCnd, VCPU_PRI_HIGHEST);
+    if (reader) {
+        EventSource_PostReadable(&reader->source, 1, VCPU_PRI_HIGHEST);
+    }
+}
+
 static void _flush_events(IOHIDManagerRef _Nonnull _Locked self)
 {
     self->evqReadIdx = 0;
@@ -392,6 +407,8 @@ static void _flush_events(IOHIDManagerRef _Nonnull _Locked self)
 // meant for the previous reader.
 void IOHIDManager_AddReader(IOHIDManagerRef _Nonnull self, hid_reader_t* _Nonnull reader)
 {
+    EventSource_Init(&reader->source);
+
     mtx_lock(&self->mtx);
     deque_add_last(&self->readers, &reader->qe);
     _flush_events(self);
@@ -408,6 +425,8 @@ void IOHIDManager_RemoveReader(IOHIDManagerRef _Nonnull self, hid_reader_t* _Non
     }
     deque_remove(&self->readers, &reader->qe);
     mtx_unlock(&self->mtx);
+
+    EventSource_Deinit(&reader->source);
 }
 
 // Removes all events from the queue. Does nothing if 'reader' is not the active
@@ -426,8 +445,8 @@ void IOHIDManager_FlushEvents(IOHIDManagerRef _Nonnull self, const hid_reader_t*
 // We drop the new event rather than the oldest one because dropping the oldest
 // one would cut off the beginning of a command that the user has typed ahead:
 // 'echo delete foo' could turn into 'delete foo' and the shell would execute it.
-// NOTE: this function does not do a cnd_broadcast() the caller must do this
-// before dropping the lock.
+// NOTE: this function does not wake up anyone. The caller must call
+// _events_available() before dropping the lock.
 static void _queue_event(IOHIDManagerRef _Nonnull _Locked self, int type, did_t driverId, const hid_event_data_t* _Nonnull pEventData)
 {
     if (EVQ_WRITABLE_COUNT() > 0) {
@@ -448,8 +467,61 @@ void IOHIDManager_PostEvent(IOHIDManagerRef _Nonnull self, int type, did_t drive
     mtx_lock(&self->mtx);
     clock_gettime(g_mono_clock, &self->now);
     _queue_event(self, type, driverId, pEventData);
-    cnd_broadcast_with_boost(&self->evqCnd, VCPU_PRI_HIGHEST);
+    _events_available(self);
     mtx_unlock(&self->mtx);
+}
+
+// Returns true if a key repeat is due or will be due in the future.
+static bool _get_next_key_repeat(IOHIDManagerRef _Nonnull _Locked self, nanotime_t* _Nonnull pOutDeadline)
+{
+    hid_key_t keyCode;
+
+    // See IOHIDManager_GetNextEvent() on why we have to look at the key map
+    return hid_evs_get_next_repeat(&self->evqSynth, pOutDeadline, &keyCode)
+        && (keyCode > 255 || KeyMap_IsKeyDown(self->keyMap, keyCode));
+}
+
+// Invoked by the key repeat timer. Does not generate an event. The reader does this
+// when it asks for the next event. So repeats never pile up if it stops reading.
+static void _key_repeat_due(IOHIDManagerRef _Nonnull self)
+{
+    hid_reader_t* reader;
+    nanotime_t deadline;
+
+    mtx_lock(&self->mtx);
+    reader = (hid_reader_t*)self->readers.last;
+
+    // The deadline has moved if someone else has consumed the repeat in the meantime.
+    // Post in this case too because the check of the source starts the timer again
+    if (reader && _get_next_key_repeat(self, &deadline)) {
+        EventSource_PostReadable(&reader->source, 1, VCPU_PRI_HIGHEST);
+    }
+    mtx_unlock(&self->mtx);
+}
+
+size_t IOHIDManager_GetAvailableEventCount(IOHIDManagerRef _Nonnull self, const hid_reader_t* _Nonnull reader)
+{
+    size_t count = 0;
+    nanotime_t deadline, now;
+
+    mtx_lock(&self->mtx);
+    if (_is_active_reader(self, reader)) {
+        count = EVQ_READABLE_COUNT();
+
+        if (count == 0 && _get_next_key_repeat(self, &deadline)) {
+            clock_gettime(g_mono_clock, &now);
+
+            if (nanotime_ge(&now, &deadline)) {
+                count = 1;
+            }
+            else {
+                IOTimer_Schedule(self->evqRepeatTimer, &deadline);
+            }
+        }
+    }
+    mtx_unlock(&self->mtx);
+
+    return count;
 }
 
 // Dequeues and returns the next available event or ETIMEDOUT if no event is
@@ -1028,7 +1100,7 @@ static void _reports_collector_loop(IOHIDManagerRef _Nonnull self)
             r |= _collect_gamepad_reports(self);
 
             if (r) {
-                cnd_broadcast(&self->evqCnd);
+                _events_available(self);
             }
         }
 

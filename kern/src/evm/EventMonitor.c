@@ -93,17 +93,18 @@ static EventRegistration* _Nullable * _Nonnull _find_registration(EventMonitorRe
     return pp;
 }
 
-// Puts 'reg' on the ready list and wakes up a waiter.
+// Puts 'reg' on the ready list and wakes up a waiter. Does nothing if it is already
+// on the list because a waiter was woken up for it when it was added.
 // @Entry Condition: preemption disabled
-static void _make_ready_np(EventMonitorRef _Nonnull self, EventRegistration* _Nonnull reg)
+static void _make_ready_np(EventMonitorRef _Nonnull self, EventRegistration* _Nonnull reg, int pri_boost)
 {
     if ((reg->flags & EVR_FLAG_READY) == 0) {
         reg->flags |= EVR_FLAG_READY;
         deque_add_last(&self->ready, &reg->ready_qe);
-    }
 
-    // The caller may hold a lock that the waiter needs. So don't switch to it yet
-    wq_wakeup_np(&self->wq, WAKEUP_ONE | WAKEUP_NO_IMMED_CSW, 0);
+        // The caller may hold a lock that the waiter needs. So don't switch to it yet
+        wq_wakeup_np(&self->wq, WAKEUP_ONE | WAKEUP_NO_IMMED_CSW, pri_boost);
+    }
 }
 
 // Removes the registration from its hash chain, its source and the ready list.
@@ -166,7 +167,7 @@ errno_t EventMonitor_AddRegistration(EventMonitorRef _Nonnull self, const evm_ch
         // The source may already be ready. The next waiter finds out
         const int sps = preempt_disable();
         deque_add_last(&source->observers, &reg->source_qe);
-        _make_ready_np(self, reg);
+        _make_ready_np(self, reg, 0);
         preempt_restore(sps);
     }
     mtx_unlock(&self->mtx);
@@ -210,7 +211,7 @@ errno_t EventMonitor_EnableRegistration(EventMonitorRef _Nonnull self, int type,
             reg->flags |= EVR_FLAG_ENABLED;
 
             // The next waiter checks the current state of the source
-            _make_ready_np(self, reg);
+            _make_ready_np(self, reg, 0);
         }
         preempt_restore(sps);
     }
@@ -222,10 +223,10 @@ errno_t EventMonitor_EnableRegistration(EventMonitorRef _Nonnull self, int type,
     return err;
 }
 
-void EventMonitor_PostRegistration_np(EventMonitorRef _Nonnull self, EventRegistration* _Nonnull reg)
+void EventMonitor_PostRegistration_np(EventMonitorRef _Nonnull self, EventRegistration* _Nonnull reg, int pri_boost)
 {
     if ((reg->flags & (EVR_FLAG_ENABLED | EVR_FLAG_CLAIMED)) == EVR_FLAG_ENABLED) {
-        _make_ready_np(self, reg);
+        _make_ready_np(self, reg, pri_boost);
     }
     else {
         reg->flags |= EVR_FLAG_PENDING;
@@ -345,7 +346,7 @@ static bool _check_claimed_registration(EventMonitorRef _Nonnull self, EventRegi
     else if ((reg->flags & EVR_FLAG_PENDING) != 0) {
         // The state may have changed after we've looked at it
         reg->flags &= ~EVR_FLAG_PENDING;
-        _make_ready_np(self, reg);
+        _make_ready_np(self, reg, 0);
     }
     preempt_restore(sps);
 

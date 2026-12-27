@@ -7,6 +7,7 @@
 #define Terminal_h
 
 #include <stdbool.h>
+#include <evm/EventSource.h>
 #include <ext/nanotime.h>
 #include <kern/errno.h>
 #include <kobj/Object.h>
@@ -41,6 +42,26 @@ extern bool Terminal_IsHungUp(TerminalRef _Nonnull self);
 
 extern void Terminal_GetScreenSize(TerminalRef _Nonnull self, tty_bounds_t* _Nonnull scr);
 extern errno_t Terminal_SetScreenSize(TerminalRef _Nonnull self, const tty_bounds_t* _Nonnull scr);
+
+
+// The two ends of a terminal
+enum {
+    kTerminalEnd_Application,
+    kTerminalEnd_Controller
+};
+
+// Prepares the registration of an event monitor for the given end of the terminal
+// and returns the event source that has to be observed. A terminal doesn't support
+// thresholds. FD_EVT_WRITABLE isn't supported by the controller end because writing
+// input never blocks. Returns EINVAL in both cases.
+extern errno_t Terminal_GetEventSource(TerminalRef _Nonnull self, int end, evm_change_t* _Nonnull chg, EventSource* _Nullable * _Nonnull pOutSource);
+
+// Checks whether an end of the terminal is ready with respect to 'reg'. The number
+// of readable bytes doesn't go past an EOF hot key. So FD_EVT_READABLE with a count
+// of 0 means that the next read returns an EOF. The controller end is readable if
+// there is output and if it isn't paused. The application end reports FD_EVT_HANGUP
+// once the terminal is hung up.
+extern bool Terminal_QueryEvents(TerminalRef _Nonnull self, int end, const EventRegistration* _Nonnull reg, evm_event_t* _Nonnull evt);
 
 
 //

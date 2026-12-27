@@ -208,6 +208,8 @@ extern int proc_sendevent(int target, pid_t id, int event);
 
 A regular file or directory is always ready. Registering one fails.
 
+A pipe reports `FD_EVT_HANGUP` at the read end once all write ends are closed and `FD_EVT_ERROR` at the write end once all read ends are closed. A terminal reports `FD_EVT_HANGUP` to the program once its controller is gone. `FD_EVT_READABLE` with a byte count of 0 means that the next read returns an EOF.
+
 ### Byte Thresholds
 
 A pipe registration may contain the minimum number of bytes that must be readable or writable before the event is reported. This avoids unnecessary wakeups.
@@ -471,11 +473,12 @@ The waiter must not hold any monitor lock while it queries a source. Sources pos
 
 ### Handlers
 
-The `Handler` class gets three new methods:
+The `Handler` class gets two new methods:
 
-* Query the current events, with byte thresholds and byte counts as applicable. The default says that the handler can't be monitored.
-* Add an observer.
-* Remove an observer.
+* Return the event source, which is the list of observers. This also checks the byte thresholds. The default says that the handler can't be monitored.
+* Query the current events, with byte thresholds and byte counts as applicable.
+
+The monitor adds itself to the event source and removes itself from it.
 
 A registration doesn't own a reference to the handler. It would otherwise keep the end of a pipe open. The slot in the descriptor table is marked as monitored, so that closing an ordinary descriptor doesn't get slower.
 
@@ -495,7 +498,7 @@ Key repeats are generated inside of the timed wait of the reader today. A progra
 
 * The reader continues to generate the repeats when it asks for the next event.
 * A timer only posts "readable" to the monitor when the next repeat is due.
-* The timer is armed for the next repeat after the reader has consumed the previous one.
+* The timer is armed when the monitor checks the reader and finds nothing to read while a key is repeating.
 
 Repeats are therefore never queued. A program that stops reading costs one timer shot and can't fill up the event queue.
 

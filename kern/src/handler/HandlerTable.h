@@ -6,8 +6,11 @@
 #ifndef HandlerTable_h
 #define HandlerTable_h
 
+#include <ext/queue.h>
 #include <handler/Handler.h>
 #include <sched/mtx.h>
+
+struct EventMonitor;
 
 
 // A descriptor slot. 'flags' holds the descriptor flags (O_SLOTMASK subset).
@@ -16,7 +19,7 @@
 typedef struct fd_slot {
     HandlerRef _Nullable    hnd;
     uint8_t                 flags;
-    uint8_t                 reserved;
+    bool                    isMonitored;    // An event monitor may have a registration for this descriptor
 } fd_slot_t;
 
 
@@ -24,6 +27,7 @@ typedef struct HandlerTable {
     fd_slot_t* _Nonnull     table;
     int                     table_size;
     int                     max_fd_num;
+    deque_t                 monitors;       // The event monitors of the process
     mtx_t                   mtx;
 } HandlerTable;
 
@@ -74,6 +78,13 @@ extern errno_t HandlerTable_DupHandlerTo(HandlerTable* _Nonnull self, int fd, Ha
 // reference is removed. Returns EBADF if 'fd' does not name an open handler and
 // EOK otherwise. The close itself always succeeds.
 extern errno_t HandlerTable_CloseHandler(HandlerTable* _Nonnull self, int fd);
+
+// Registers the descriptor that is named by 'chg' with the event monitor 'monitor'.
+// The monitor must belong to the same process. The registration belongs to the
+// descriptor and it goes away when the descriptor is closed. Returns EBADF if the
+// descriptor isn't open or if its access mode doesn't allow the requested events,
+// EINVAL if it can't be monitored and EEXIST if it is already registered.
+extern errno_t HandlerTable_MonitorDescriptor(HandlerTable* _Nonnull self, struct EventMonitor* _Nonnull monitor, const struct evm_change* _Nonnull chg);
 
 // Close all handlers.
 extern void HandlerTable_CloseAll(HandlerTable* _Nonnull self);

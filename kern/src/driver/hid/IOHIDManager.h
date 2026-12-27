@@ -6,6 +6,7 @@
 #ifndef IOHIDManager_h
 #define IOHIDManager_h
 
+#include <evm/EventSource.h>
 #include <ext/queue.h>
 #include <kern/errno.h>
 #include <kobj/Object.h>
@@ -22,6 +23,7 @@ final_class(IOHIDManager, Object);
 // they become the active reader again.
 typedef struct hid_reader {
     deque_node_t    qe;
+    EventSource     source;     // Observed by those who monitor the reader
 } hid_reader_t;
 
 
@@ -61,6 +63,11 @@ extern void IOHIDManager_RemoveReader(IOHIDManagerRef _Nonnull self, hid_reader_
 extern errno_t IOHIDManager_GetNextEvent(IOHIDManagerRef _Nonnull self, const hid_reader_t* _Nonnull reader, const nanotime_t* _Nonnull timeout, hid_event_t* _Nonnull evt);
 extern void IOHIDManager_PostEvent(IOHIDManagerRef _Nonnull self, int type, did_t driverId, const hid_event_data_t* _Nonnull pEventData);
 extern void IOHIDManager_FlushEvents(IOHIDManagerRef _Nonnull self, const hid_reader_t* _Nonnull reader);
+// Returns the number of events that 'reader' is able to read without waiting. This
+// includes a key repeat that is due. Does not consume anything. Makes sure that the
+// source of the reader is posted when the next key repeat is due if no event is
+// available right now.
+extern size_t IOHIDManager_GetAvailableEventCount(IOHIDManagerRef _Nonnull self, const hid_reader_t* _Nonnull reader);
 
 
 // Game port bus control

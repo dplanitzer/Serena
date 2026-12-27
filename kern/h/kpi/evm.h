@@ -35,9 +35,9 @@ typedef struct evm_change {
     int             op;
     int             type;
     int             id;
-    unsigned int    events;
-    size_t          min_read;       // 0 means default
-    size_t          min_write;      // 0 means default
+    unsigned int    events;         // Descriptor: FD_EVT_XXX
+    size_t          min_read;       // Pipe: report READABLE once this many bytes are readable. 0 means default (1)
+    size_t          min_write;      // Pipe: report WRITABLE once this many bytes are writable. 0 means default (PIPE_BUF)
     void* _Nullable context;
 } evm_change_t;
 
@@ -45,7 +45,7 @@ typedef struct evm_change {
 typedef struct evm_event {
     int             type;
     int             id;
-    unsigned int    events;
+    unsigned int    events;         // Descriptor: FD_EVT_XXX. Custom event: 0
     intptr_t        data[2];        // Descriptor: readable and writable byte count. Custom event: payload
     void* _Nullable context;        // From the registration. NULL for custom events
 } evm_event_t;

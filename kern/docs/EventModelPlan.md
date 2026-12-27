@@ -1,6 +1,6 @@
 # Event Model: Implementation Plan
 
-**Status:** 2026-12-27. Steps 1 and 2 are done. Step 3 is implemented but not tested yet.
+**Status:** 2026-12-27. Steps 1 to 3 are done. Step 4 is implemented but not built and tested yet.
 
 This is the plan for implementing the design in [EventModel.md](EventModel.md). The design document says *what* we build and *why*. This document says in which order, in which files and how we check the result.
 
@@ -208,23 +208,27 @@ This step has no real sources. That is intentional, because it allows us to test
 
 ### 4a: Pipes and Terminals
 
-* `Handler` gets three methods: query the events, add an observer and remove an observer. The default for all three is `EINVAL`.
+* `Handler` gets two methods: `getEventSource()` returns the observer list and checks the thresholds, `queryEvents()` checks the current state. A handler can't be registered by default (`EINVAL`). Adding and removing observers is done by the monitor and is the same for all handlers.
 * `HandlerTable` gets the list of the monitors of the process. The `reserved` byte of a slot becomes the "is monitored" flag.
 * A registration is created while holding the handler table lock, and a close removes the registrations of the slot while holding it. The number could otherwise be reused for a different file in between. The handler is released after dropping the lock, as today.
 * The registration holds no reference to the handler. A waiter takes one while it queries the source. It gets it under the monitor lock and only if the registration isn't removed.
 * `HandlerTable_DupHandlerTo()`, `HandlerTable_CloseHandlersOnExec()` and `HandlerTable_CloseAll()` have to remove registrations too.
+* A monitor is shut down while holding the handler table lock. It could otherwise be gone from the list of monitors while it still has registrations, and nobody would remove those when their descriptor is closed.
 * `Pipe.c`: one observer list per end. Posts after a read, a write and a close.
 * The threshold is checked **when posting**, not just in the query. Every write would otherwise wake up a waiter and the threshold would save nothing.
-* `Terminal.c`: observers for the program end and for the controller end. A hangup is reported to the program end. EOF counts as readable.
+* `Terminal.c`: observers for the program end and for the controller end. A hangup is reported to the program end. EOF counts as readable. The program end is writable once 512 bytes are free. The controller end can't ask for writable, because writing input never blocks.
+* Thresholds are only supported by pipes. A registration of something else with a threshold fails with `EINVAL`.
+* The write end of a pipe reports `FD_EVT_ERROR` once all read ends are closed. The read end reports `FD_EVT_HANGUP` once all write ends are closed.
 
 ### 4b: Kernel Timers and HID
 
 * `kern/src/driver/IOTimer.c`, `IOTimer.h`: a sorted list, a mutex, a condition variable and one vcpu, as described in the design.
 * The callback is executed without holding the timer lock. A driver may therefore call `IOTimer_Schedule()` while holding the lock that its callback takes.
-* `IOHIDManager.c`: observers belong to a reader. Only the active reader is ready. A change of the active reader has to post.
+* `IOHIDManager.c`: observers belong to a reader. Only the active reader is ready. A change of the active reader doesn't have to post, because it drops all pending events and the key repeat.
 * A reader is ready if the event queue isn't empty or if the deadline of the key repeat has passed. This check must not change the repeat state.
-* The timer is armed after an event has been consumed, if a key is repeating and there is an observer. It is also armed if a registration is added while a key is repeating.
-* The timer callback just takes the HID lock, checks that a repeat is still due and posts. It never needs a synchronous cancel.
+* The timer is armed in a single place: when a monitor checks the reader, finds nothing and a key is repeating. This covers a consumed event as well as a new registration, because both are followed by a check.
+* The timer callback just takes the HID lock, checks that a key is still repeating and posts. It never needs a synchronous cancel.
+* Every HID event wakes up the readers with a priority boost now, including those that are blocked in a read. Only events that were posted with `IOHIDManager_PostEvent()` did so before.
 
 The existing users of `kdispatch` timers (`AFDDevice.c`, `FilesystemManager.c`) aren't changed here.
 

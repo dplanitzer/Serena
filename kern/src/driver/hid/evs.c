@@ -34,6 +34,17 @@ void hid_evs_reset(hid_evs_t* _Nonnull self)
     self->keyFlags = 0;
 }
 
+bool hid_evs_get_next_repeat(const hid_evs_t* _Nonnull self, nanotime_t* _Nonnull pOutDeadline, hid_key_t* _Nonnull pOutKeyCode)
+{
+    if (self->state != kState_Repeating) {
+        return false;
+    }
+
+    *pOutDeadline = self->nextEventTime;
+    *pOutKeyCode = self->keyCode;
+    return true;
+}
+
 // Returns true if the given key should be auto-repeated
 static bool shouldAutoRepeatKeyCode(hid_key_t keyCode)
 {

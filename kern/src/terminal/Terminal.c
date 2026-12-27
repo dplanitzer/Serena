@@ -9,6 +9,7 @@
 #include <kern/cbuf.h>
 #include <kern/kernlib.h>
 #include <kern/signal.h>
+#include <kpi/fd.h>
 #include <kpi/process.h>
 #include <kpi/signal.h>
 #include <kpi/uid.h>
@@ -19,6 +20,11 @@
 // Must be powers of 2
 #define INPUT_BUFFER_SIZE   512
 #define OUTPUT_BUFFER_SIZE  2048
+
+// The application end is reported as writable once this many bytes are free. The
+// application would otherwise be woken up for every few bytes that the controller
+// has read
+#define WRITABLE_THRESHOLD  512
 
 #define DEFAULT_COLUMNS     80
 #define DEFAULT_ROWS        25
@@ -43,6 +49,8 @@ final_class_ivars(Terminal, Object,
     cnd_t           writerCnd;      // Output was read or discarded or the active writer is done
     cbuf_t          input;
     cbuf_t          output;
+    EventSource     applicationSource;  // Observed by those who monitor the application end
+    EventSource     controllerSource;   // Observed by those who monitor the controller end
     unsigned int    outputReadCount;    // Number of output bytes that were read or discarded so far. Wraps around
     int             num;                // Constant
     pid_t           foregroundGroup;    // 0 -> none
@@ -66,6 +74,8 @@ errno_t Terminal_Create(int num, TerminalRef _Nullable * _Nonnull pOutSelf)
     cnd_init(&self->inputCnd);
     cnd_init(&self->outputCnd);
     cnd_init(&self->writerCnd);
+    EventSource_Init(&self->applicationSource);
+    EventSource_Init(&self->controllerSource);
     self->num = num;
     self->screen.columns = DEFAULT_COLUMNS;
     self->screen.rows = DEFAULT_ROWS;
@@ -85,12 +95,34 @@ catch:
 
 void Terminal_deinit(TerminalRef _Nonnull self)
 {
+    EventSource_Deinit(&self->controllerSource);
+    EventSource_Deinit(&self->applicationSource);
     cbuf_deinit(&self->output);
     cbuf_deinit(&self->input);
     cnd_deinit(&self->writerCnd);
     cnd_deinit(&self->outputCnd);
     cnd_deinit(&self->inputCnd);
     mtx_deinit(&self->mtx);
+}
+
+// Tells the controller that there is output that it can read. Does nothing while the
+// output is paused.
+static void _output_available(TerminalRef _Nonnull _Locked self)
+{
+    cnd_broadcast(&self->outputCnd);
+    if (!self->isOutputPaused) {
+        EventSource_PostReadable(&self->controllerSource, cbuf_readable(&self->output), 0);
+    }
+}
+
+// Tells the applications that there is space for more output or that it is the turn
+// of the next writer.
+static void _output_space_available(TerminalRef _Nonnull _Locked self)
+{
+    cnd_broadcast(&self->writerCnd);
+    if (!self->isWriterActive) {
+        EventSource_PostWritable(&self->applicationSource, cbuf_writable(&self->output), 0);
+    }
 }
 
 int Terminal_GetNumber(TerminalRef _Nonnull self)
@@ -105,6 +137,7 @@ void Terminal_Hangup(TerminalRef _Nonnull self)
     cnd_broadcast(&self->inputCnd);
     cnd_broadcast(&self->outputCnd);
     cnd_broadcast(&self->writerCnd);
+    EventSource_Post(&self->applicationSource, 0);
     mtx_unlock(&self->mtx);
 }
 
@@ -148,7 +181,7 @@ static void _discard_output(TerminalRef _Nonnull _Locked self)
     self->outputReadCount += cbuf_readable(&self->output);
     cbuf_clear(&self->output);
     cbuf_put(&self->output, ASCII_CAN);
-    cnd_broadcast(&self->outputCnd);
+    _output_available(self);
 }
 
 
@@ -156,7 +189,7 @@ static void _resume_output(TerminalRef _Nonnull _Locked self)
 {
     if (self->isOutputPaused) {
         self->isOutputPaused = false;
-        cnd_broadcast(&self->outputCnd);
+        _output_available(self);
     }
 }
 
@@ -288,30 +321,40 @@ void Terminal_SetHotKeysEnabled(TerminalRef _Nonnull self, bool flag)
 // MARK: -
 // MARK: Application End
 
-// Moves up to 'nBytesToRead' bytes from the input buffer to 'buf'. Stops in front of an
-// EOF hot key. The hot key stays in the buffer in this case so that the next read finds
-// it. Removes the hot key, returns 0 and sets 'pOutIsEof' to true if it is the first
-// byte in the buffer.
-static ssize_t _get_input(TerminalRef _Nonnull _Locked self, void* _Nonnull buf, ssize_t nBytesToRead, bool* _Nonnull pOutIsEof)
+// Returns the number of bytes in the input buffer that are in front of the first EOF
+// hot key. Doesn't look at more than 'max' bytes.
+static size_t _count_input(TerminalRef _Nonnull _Locked self, size_t max)
 {
     const unsigned char eof_byte = hot_key(self, TTY_ACTION_EOF);
-    size_t count = __min((size_t)nBytesToRead, cbuf_readable(&self->input));
-
-    *pOutIsEof = false;
+    const size_t count = __min(max, cbuf_readable(&self->input));
 
     if (eof_byte != 0 && _is_hot_keys_active(self)) {
         for (size_t i = 0; i < count; i++) {
             const size_t idx = __cbuf_mask_index(&self->input, self->input.readIdx + i);
 
             if ((unsigned char)self->input.data[idx] == eof_byte) {
-                if (i == 0) {
-                    cbuf_drop(&self->input, 1);
-                    *pOutIsEof = true;
-                }
-                count = i;
-                break;
+                return i;
             }
         }
+    }
+
+    return count;
+}
+
+// Moves up to 'nBytesToRead' bytes from the input buffer to 'buf'. Stops in front of an
+// EOF hot key. The hot key stays in the buffer in this case so that the next read finds
+// it. Removes the hot key, returns 0 and sets 'pOutIsEof' to true if it is the first
+// byte in the buffer.
+static ssize_t _get_input(TerminalRef _Nonnull _Locked self, void* _Nonnull buf, ssize_t nBytesToRead, bool* _Nonnull pOutIsEof)
+{
+    const size_t count = _count_input(self, (size_t)nBytesToRead);
+
+    if (count == 0 && !cbuf_empty(&self->input)) {
+        cbuf_drop(&self->input, 1);
+        *pOutIsEof = true;
+    }
+    else {
+        *pOutIsEof = false;
     }
 
     return (ssize_t)cbuf_gets(&self->input, buf, count);
@@ -375,7 +418,7 @@ errno_t Terminal_Write(TerminalRef _Nonnull self, const void* _Nonnull buf, ssiz
 
                 if (nChunkSize > 0) {
                     nBytesWritten += nChunkSize;
-                    cnd_broadcast(&self->outputCnd);
+                    _output_available(self);
 
                     if (nBytesWritten == nBytesToWrite) {
                         break;
@@ -397,7 +440,7 @@ errno_t Terminal_Write(TerminalRef _Nonnull self, const void* _Nonnull buf, ssiz
             self->isWriterActive = false;
             // Broadcast: a single woken waiter could be aborted and leave the
             // others waiting
-            cnd_broadcast(&self->writerCnd);
+            _output_space_available(self);
         }
         mtx_unlock(&self->mtx);
     }
@@ -444,7 +487,7 @@ errno_t Terminal_Discard(TerminalRef _Nonnull self, int mask)
     }
     if ((mask & TTY_DISCARD_OUTPUT) != 0 && !cbuf_empty(&self->output)) {
         _discard_output(self);
-        cnd_broadcast(&self->writerCnd);
+        _output_space_available(self);
     }
     mtx_unlock(&self->mtx);
 
@@ -501,7 +544,7 @@ errno_t Terminal_ReadOutput(TerminalRef _Nonnull self, void* _Nonnull buf, ssize
             }
             if (nBytesRead > 0) {
                 self->outputReadCount += nBytesRead;
-                cnd_broadcast(&self->writerCnd);
+                _output_space_available(self);
                 break;
             }
 
@@ -550,6 +593,7 @@ static void _put_input(TerminalRef _Nonnull _Locked self, const char* _Nonnull b
     if (nbytes > 0 && cbuf_writable(&self->input) >= nbytes) {
         cbuf_puts(&self->input, buf, nbytes);
         cnd_broadcast_with_boost(&self->inputCnd, VCPU_PRI_HIGHEST);
+        EventSource_PostReadable(&self->applicationSource, cbuf_readable(&self->input), VCPU_PRI_HIGHEST);
     }
 }
 
@@ -585,7 +629,7 @@ static bool _signal_foreground_group(TerminalRef _Nonnull _Locked self, int acti
     mtx_lock(&self->mtx);
 
     if (action != TTY_ACTION_STOP) {
-        cnd_broadcast(&self->writerCnd);
+        _output_space_available(self);
     }
 
     if (err == ESRCH) {
@@ -648,6 +692,67 @@ void Terminal_WriteInput(TerminalRef _Nonnull self, const void* _Nonnull buf, ss
     _put_input(self, &p[start], nBytesToWrite - start);
 
     mtx_unlock(&self->mtx);
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// MARK: -
+// MARK: Events
+
+errno_t Terminal_GetEventSource(TerminalRef _Nonnull self, int end, evm_change_t* _Nonnull chg, EventSource* _Nullable * _Nonnull pOutSource)
+{
+    if (chg->min_read != 0 || chg->min_write != 0) {
+        return EINVAL;
+    }
+    if (end == kTerminalEnd_Controller && (chg->events & FD_EVT_WRITABLE) != 0) {
+        return EINVAL;
+    }
+
+    chg->min_read = 1;
+    chg->min_write = WRITABLE_THRESHOLD;
+
+    *pOutSource = (end == kTerminalEnd_Application) ? &self->applicationSource : &self->controllerSource;
+    return EOK;
+}
+
+bool Terminal_QueryEvents(TerminalRef _Nonnull self, int end, const EventRegistration* _Nonnull reg, evm_event_t* _Nonnull evt)
+{
+    unsigned int events = 0;
+    size_t nReadable = 0, nWritable = 0;
+
+    mtx_lock(&self->mtx);
+
+    if (end == kTerminalEnd_Application) {
+        if (self->isHungUp) {
+            events |= FD_EVT_HANGUP;
+        }
+        else if (!self->isWriterActive) {
+            nWritable = cbuf_writable(&self->output);
+        }
+
+        nReadable = _count_input(self, INPUT_BUFFER_SIZE);
+        if ((reg->events & FD_EVT_READABLE) != 0 && !cbuf_empty(&self->input)) {
+            events |= FD_EVT_READABLE;
+        }
+        if ((reg->events & FD_EVT_WRITABLE) != 0 && nWritable >= reg->min_write) {
+            events |= FD_EVT_WRITABLE;
+        }
+    }
+    else {
+        if (!self->isOutputPaused) {
+            nReadable = cbuf_readable(&self->output);
+        }
+        if ((reg->events & FD_EVT_READABLE) != 0 && nReadable > 0) {
+            events |= FD_EVT_READABLE;
+        }
+    }
+
+    mtx_unlock(&self->mtx);
+
+    evt->events = events;
+    evt->data[0] = (intptr_t)nReadable;
+    evt->data[1] = (intptr_t)nWritable;
+    return events != 0;
 }
 
 

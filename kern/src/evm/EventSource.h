@@ -75,8 +75,16 @@ extern void EventSource_Init(EventSource* _Nonnull self);
 extern void EventSource_Deinit(EventSource* _Nonnull self);
 
 // Tells all monitors that are observing this source that the state of the source
-// may have changed. May be called while holding any lock. Never does an immediate
-// context switch.
-extern void EventSource_Post(EventSource* _Nonnull self);
+// may have changed. 'pri_boost' is the priority boost for the vcpu that is woken up
+// (see cnd_broadcast_with_boost()). May be called while holding any lock. However
+// the lock that protects the state of the source must be held or the state must have
+// been changed before the call. Never does an immediate context switch.
+extern void EventSource_Post(EventSource* _Nonnull self, int pri_boost);
+
+// Same as EventSource_Post() but only tells those that are waiting for FD_EVT_READABLE
+// or FD_EVT_WRITABLE respectively and whose threshold has been reached. 'nbytes' is
+// the number of bytes that are readable/writable now.
+extern void EventSource_PostReadable(EventSource* _Nonnull self, size_t nbytes, int pri_boost);
+extern void EventSource_PostWritable(EventSource* _Nonnull self, size_t nbytes, int pri_boost);
 
 #endif /* EventSource_h */

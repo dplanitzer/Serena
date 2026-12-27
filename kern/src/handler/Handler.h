@@ -17,6 +17,11 @@
 #include <kpi/types.h>
 #include <kpi/_seek.h>
 
+struct EventRegistration;
+struct EventSource;
+struct evm_change;
+struct evm_event;
+
 
 // A handler object acts as a bridge between a user space descriptor and the
 // corresponding in-kernel object. E.g. a file, driver instance, pipe, etc.
@@ -96,10 +101,28 @@ open_class_funcs(Handler, Object,
 
     // Called when the descriptor of a private handler is closed. Operations that
     // are still in progress hold a reference to the handler. This method has to
-    // abort them if they could go on forever otherwise.
+    // abort them if they could go on forever otherwise. Called while holding the
+    // lock of the handler table. Must be quick.
     // Override: Optional
     // Default: Does nothing
     void (*shutdown)(void* _Nonnull self);
+
+    // Returns the event source that has to be observed to find out about a state
+    // change of the handler. 'chg' describes the events that the program wants to
+    // receive. This method checks the thresholds and replaces default values with
+    // the real ones. The caller checks that the events match the access mode. The
+    // event source must stay valid as long as the handler exists.
+    // Called while holding the lock of the handler table. Must not block.
+    // Override: Optional. A handler that overrides it has to override queryEvents()
+    // Default: Returns EINVAL. The handler can't be registered with an event monitor
+    errno_t (*getEventSource)(void* _Nonnull self, struct evm_change* _Nonnull chg, struct EventSource* _Nullable * _Nonnull pOutSource);
+
+    // Returns true if the handler is ready with respect to the registration 'reg'
+    // and stores the current events and byte counts in 'evt'. Must not change the
+    // state of the handler. Called without holding any lock.
+    // Override: Optional
+    // Default: Returns false
+    bool (*queryEvents)(void* _Nonnull self, const struct EventRegistration* _Nonnull reg, struct evm_event* _Nonnull evt);
 );
 
 
@@ -153,6 +176,12 @@ invoke_n(control, Handler, __self, __cmd, __ap)
 
 #define Handler_Shutdown(__self) \
 invoke_0(shutdown, Handler, __self)
+
+#define Handler_GetEventSource(__self, __chg, __pOutSource) \
+invoke_n(getEventSource, Handler, __self, __chg, __pOutSource)
+
+#define Handler_QueryEvents(__self, __reg, __evt) \
+invoke_n(queryEvents, Handler, __self, __reg, __evt)
 
 #define Handler_Super_Control(__selfClass, __cmd, __ap) \
 super_n(control, Handler, __selfClass, self, __cmd, __ap)

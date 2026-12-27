@@ -140,6 +140,16 @@ void Handler_shutdown(HandlerRef _Nonnull self)
 {
 }
 
+errno_t Handler_getEventSource(HandlerRef _Nonnull self, struct evm_change* _Nonnull chg, struct EventSource* _Nullable * _Nonnull pOutSource)
+{
+    return EINVAL;
+}
+
+bool Handler_queryEvents(HandlerRef _Nonnull self, const struct EventRegistration* _Nonnull reg, struct evm_event* _Nonnull evt)
+{
+    return false;
+}
+
 
 class_func_defs(Handler, Object,
 func_def(read, Handler)
@@ -149,4 +159,6 @@ func_def(control, Handler)
 func_def(getAttributes, Handler)
 func_def(truncate, Handler)
 func_def(shutdown, Handler)
+func_def(getEventSource, Handler)
+func_def(queryEvents, Handler)
 );

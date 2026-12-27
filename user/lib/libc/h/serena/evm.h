@@ -10,6 +10,7 @@
 #include <_null.h>
 #include <ext/nanotime.h>
 #include <kpi/evm.h>
+#include <kpi/fd.h>
 #include <kpi/signal.h>
 #include <serena/types.h>
 
@@ -27,6 +28,21 @@ __CPP_BEGIN
 // A source is disabled when its event is delivered. It stays quiet until it is
 // enabled again with EVM_OP_ENABLE. The kernel then checks the current state of the
 // source. So nothing is lost in between.
+//
+// Descriptors (EVM_SRC_FD):
+// Pipes, terminals and the HID manager can be registered. 'events' is a combination
+// of FD_EVT_READABLE and FD_EVT_WRITABLE. FD_EVT_HANGUP and FD_EVT_ERROR are always
+// reported. 'data[0]' of an event is the number of bytes that are readable and
+// 'data[1]' the number of bytes that are writable. FD_EVT_READABLE with 0 bytes means
+// that the next read returns an EOF.
+// The registration belongs to the descriptor. It goes away if the descriptor is
+// closed, replaced or passed to another process.
+// An event is just a hint. Somebody else may already have read the data. So use
+// O_NONBLOCK if the program must not block.
+//
+// A pipe allows you to set a minimum number of bytes that have to be available before
+// it is reported as readable or writable. The threshold for reading is ignored after
+// a hangup.
 
 
 // Creates an event monitor and returns its descriptor. The monitor is able to queue
@@ -38,7 +54,11 @@ extern int evm_create(size_t post_capacity);
 // the first one that fails. Returns the number of applied changes, or -1 with errno
 // set if the first one failed. Fails with ENOENT if a source that should be removed
 // or enabled isn't registered and with EEXIST if a source is already registered.
-// XXX No source type is supported yet. EVM_OP_ADD fails with ENOTSUP
+// Adding a descriptor fails with EBADF if it isn't open or if its access mode doesn't
+// allow the requested events. It fails with EINVAL if it is something that can't be
+// registered (e.g. a file or a directory), if it doesn't support the requested events
+// or if a threshold is bigger than the capacity of the pipe or isn't supported.
+// XXX EVM_SRC_PROC and EVM_SRC_CHILD aren't supported yet. EVM_OP_ADD fails with ENOTSUP
 // @Concurrency: Safe
 extern int evm_update(int d, const evm_change_t* _Nonnull changes, size_t count);
 
