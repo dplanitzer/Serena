@@ -28,7 +28,7 @@
 // have unlocked the lock.
 //
 // Note that waiting for a shared-exclusive lock is not interrupted by aborting
-// signals (SIG_FORCE_QUIT).
+// signals (SIG_ABORT).
 //
 // Note that a single shared or exclusive lock owner is allowed to take the lock
 // multiple times (aka recursive locking). However the lock does not currently

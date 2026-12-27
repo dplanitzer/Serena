@@ -187,7 +187,7 @@ void signal_test(int argc, char *argv[])
 
     struct siginfo si;
     si.group_id = dispatch_signal_target(gDispatcher);
-    si.signo = dispatch_alloc_signal(gDispatcher, 0);
+    si.signo = dispatch_alloc_signal(gDispatcher, -1);
     assert_true(si.signo >= SIG_MIN && si.signo <= SIG_MAX);
 
     printf("vcpu-group-id: %u, signo: %d\n\n", si.group_id, si.signo);
@@ -328,13 +328,25 @@ void cancel_signal_test(int argc, char *argv[])
     dispatch_t dq = dispatch_create(&attr);
     assert_not_null(dq);
 
-    const int signo = dispatch_alloc_signal(dq, 0);
-    assert_true(signo >= SIG_USER_MIN && signo <= SIG_USER_MAX);
+    const int signo = dispatch_alloc_signal(dq, -1);
+    assert_true(signo >= SIG_MIN && signo <= SIG_MAX);
 
     // Allocating the same signal again fails with EBUSY
     errno = 0;
     assert_int_eq(-1, dispatch_alloc_signal(dq, signo));
     assert_int_eq(EBUSY, errno);
+
+    // Signal 0 is a regular signal
+    dispatch_free_signal(dq, 0);
+    assert_int_eq(0, dispatch_alloc_signal(dq, 0));
+    errno = 0;
+    assert_int_eq(-1, dispatch_alloc_signal(dq, 0));
+    assert_int_eq(EBUSY, errno);
+
+    // Signals above SIG_MAX are reserved for the kernel
+    errno = 0;
+    assert_int_eq(-1, dispatch_alloc_signal(dq, SIG_MAX + 1));
+    assert_int_eq(EINVAL, errno);
 
 
     dispatch_item_t item = calloc(1, sizeof(struct dispatch_item));

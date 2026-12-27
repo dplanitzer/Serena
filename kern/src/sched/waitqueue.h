@@ -75,7 +75,7 @@ extern ticks_t wq_calc_deadline(clock_ref_t _Nonnull clock, int flags, const nan
 extern errno_t wq_wait_np(waitqueue_t _Nonnull self, const ticks_t deadline);
 
 // Waits as long as the memory location 'addr' contains the value 'expected'.
-// Returns once this is no longer the case or SIG_FORCE_QUIT is pending and
+// Returns once this is no longer the case or SIG_ABORT is pending and
 // 'flags' does not contain SIGWAIT_NOABORT. Takes care of locking/unlocking the
 // queue. Otherwise works like wq_wait_np().
 extern errno_t wq_wait_addr(waitqueue_t _Nonnull self, volatile atomic_int* _Nonnull addr, int expected, int flags, const ticks_t deadline);

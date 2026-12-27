@@ -48,7 +48,7 @@ errno_t kerneld_init(void)
 
     vcpu_t main_vp = vcpu_current();
     main_vp->proc = &g_kernel_proc_storage;
-    main_vp->id = VCPUID_MAIN;
+    _proc_set_vcpu_id(&g_kernel_proc_storage, main_vp, VCPUID_MAIN);
     main_vp->group_id = VCPUID_MAIN_GROUP;
     deque_add_last(&g_kernel_proc_storage.vcpu_queue, &main_vp->owner_qe);
     g_kernel_proc_storage.vcpu_count++;

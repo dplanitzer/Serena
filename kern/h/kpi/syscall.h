@@ -60,7 +60,6 @@ enum {
     SC_evm_create,          // int evm_create(size_t post_capacity, int* _Nonnull d)
     SC_proc_setowner,       // int proc_setowner(uid_t uid, gid_t gid)
     SC_proc_info,           // int proc_info(pid_t id, int flavor, proc_info_ref _Nonnull info)
-    SC_sig_route,           // int sig_route(int op, int signo, int target, id_t id)
     SC_vcpu_getdata,        // intptr_t __vcpu_getdata(void)
     SC_vcpu_setdata,        // int __vcpu_setdata(intptr_t data)
     SC_evm_update,          // int evm_update(int d, const evm_change_t* _Nonnull changes, size_t count, size_t* _Nonnull out_count)

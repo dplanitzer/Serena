@@ -154,7 +154,9 @@ extern void sem_test(int argc, char *argv[]);
 extern void setjmp_test(int argc, char *argv[]);
 
 // sig
-extern void sig_send_no_perm_test(int argc, char *argv[]);
+extern void sig_pingpong_test(int argc, char *argv[]);
+extern void sig_send_test(int argc, char *argv[]);
+extern void sig_vcpus_test(int argc, char *argv[]);
 extern void sig_wait_test(int argc, char *argv[]);
 
 // signal
@@ -208,7 +210,6 @@ extern void uint64_test(int argc, char *argv[]);
 extern void vcpu_acquire_test(int argc, char *argv[]);
 extern void vcpu_main_test(int argc, char *argv[]);
 extern void vcpu_scheduling_test(int argc, char *argv[]);
-extern void vcpu_sigkill_test(int argc, char *argv[]);
 extern void vcpu_stack_test(int argc, char *argv[]);
 extern void vcpu_suspend_test(int argc, char *argv[]);
 
@@ -347,7 +348,9 @@ static const test_t gTests[] = {
 
     {"setjmp", setjmp_test, false},
 
-    {"sig_send_no_perm", sig_send_no_perm_test, false},
+    {"sig_pingpong", sig_pingpong_test, false},
+    {"sig_send", sig_send_test, false},
+    {"sig_vcpus", sig_vcpus_test, false},
     {"sig_wait", sig_wait_test, false},
 
     {"signal", signal_test, false},
@@ -385,7 +388,6 @@ static const test_t gTests[] = {
     {"vcpu_aq", vcpu_acquire_test, true},
     {"vcpu_main", vcpu_main_test, false},
     {"vcpu_sched", vcpu_scheduling_test, true},
-    {"vcpu_sigkill", vcpu_sigkill_test, true},
     {"vcpu_stack", vcpu_stack_test, false},
     {"vcpu_suspend", vcpu_suspend_test, true},
 

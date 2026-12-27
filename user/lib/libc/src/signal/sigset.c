@@ -21,11 +21,8 @@ void sigset_clear(sigset_t* _Nonnull set)
 
 void sigset_fill(sigset_t* _Nonnull set)
 {
-#if SIGSET_SIZE == 32
-    *set = UINT32_MAX;
-#else
-#error "unknown sigset size"
-#endif
+    // Signals above SIG_MAX are reserved for the kernel
+    *set = sig_bit(SIG_MAX + 1) - 1;
 }
 
 int sigset_add(sigset_t* _Nonnull set, int signo)

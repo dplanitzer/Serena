@@ -91,7 +91,6 @@ SYSCALL_REF(vm_allocate);
 SYSCALL_REF(sig_wait);
 SYSCALL_REF(sig_pending);
 SYSCALL_REF(sig_send);
-SYSCALL_REF(sig_route);
 SYSCALL_REF(sig_urgent);
 
 SYSCALL_REF(woa_wait);
@@ -166,7 +165,6 @@ static const syscall_entry_t g_syscall_table[] = {
     SYSCALL_ENTRY(evm_create, SC_ERRNO),
     SYSCALL_ENTRY(proc_setowner, SC_ERRNO),
     SYSCALL_ENTRY(proc_info, SC_ERRNO),
-    SYSCALL_ENTRY(sig_route, SC_ERRNO),
     SYSCALL_ENTRY(vcpu_getdata, SC_PTR),
     SYSCALL_ENTRY(vcpu_setdata, SC_INT),
     SYSCALL_ENTRY(evm_update, SC_ERRNO),
@@ -207,6 +205,9 @@ static const syscall_entry_t g_syscall_table[] = {
 // Every system call number must have an entry. A missing entry would leave a
 // NULL function pointer at the end of the table
 __STATIC_ASSERT(sizeof(g_syscall_table) / sizeof(g_syscall_table[0]) == SYSCALL_COUNT, syscall_table_complete);
+
+// _sig_urgent() in cpu_vectors.s uses the number directly
+__STATIC_ASSERT(SC_sig_urgent == 62, sig_urgent_number);
 
 ////////////////////////////////////////////////////////////////////////////////
 

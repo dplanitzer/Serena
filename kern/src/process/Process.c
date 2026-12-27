@@ -16,7 +16,6 @@ static void _proc_deinit(ProcessRef _Nonnull self)
 {
     HandlerTable_Deinit(&self->HandlerTable);
     _proc_release_fs_state(self);
-    _proc_destroy_sigroutes(self);
     EventSource_Deinit(&self->evt_source);
     EventSource_Deinit(&self->rel.state_source);
     cnd_deinit(&self->rel.child_cnd);

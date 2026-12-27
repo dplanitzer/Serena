@@ -141,7 +141,7 @@ extern errno_t Process_MonitorEvent(ProcessRef _Nonnull self, struct EventMonito
 extern errno_t Process_GetMatchingState(ProcessRef _Nonnull self, int mstate, proc_waitres_t* _Nonnull res);
 
 // Loads the executable at 'execPath' and prepares it for execution. The existing
-// vcpus are relinquished, signal routes are freed and all open descriptors are
+// vcpus are relinquished and all open descriptors without O_PERSISTEXEC are
 // closed if this is a replacement exec. The current (calling) vcpu becomes the
 // new main vcpu in this case. If on the other hand this is the first exec() call
 // on a new process then this function acquires a new main vcpu.
@@ -162,23 +162,10 @@ extern errno_t Process_SetExceptionHandler(ProcessRef _Nonnull self, const excpt
 extern void Process_GetExceptionHandler(ProcessRef _Nonnull self, excpt_handler_t* _Nonnull handler);
 
 
-// Sends a signal to 'self' or another process. Allows you to target the vcpu or
-// vcpu group 'vid' if 'target' is one of the vcpu targets and 'self' has the
-// necessary privileges to target a vcpu in another process.
-extern errno_t Process_SendSignal(ProcessRef _Nonnull self, int target, pid_t id, vcpuid_t vid, int signo);
-
-// Receives the signal 'signo' at the process 'self'. Returns EOK on success and
-// EPERM if the sender 'sndr' does not have the permission to send 'signo' to
-// the process 'self'.
-extern errno_t Process_ReceiveSignal(ProcessRef _Nonnull self, const sig_sndr_t* _Nonnull sndr, int target, vcpuid_t vid, int signo);
-
-// Same as Process_ReceiveSignal(), except that it assumes that 'signo' is sent
-// internally from the process 'self' to the process 'self'. So it does not do
-// any permission checking.
-extern errno_t Process_ReceiveInternalSignal(ProcessRef _Nonnull self, int target, vcpuid_t vid, int signo);
-
-// Adds or deletes a route for the signal 'signo'.
-extern errno_t Process_Sigroute(ProcessRef _Nonnull self, int op, int signo, int target, id_t id);
+// Sends the signal 'signo' to the vcpu or to all members of the vcpu group 'id'. The
+// calling vcpu must belong to 'self'. VCPUID_SELF is the calling vcpu. Returns EINVAL
+// if 'signo' is a privileged signal and ENOVCPU if there is no such vcpu or group.
+extern errno_t Process_SendSignal(ProcessRef _Nonnull self, int target, vcpuid_t id, int signo);
 
 
 // Sets/gets a scheduling parameter

@@ -1,6 +1,6 @@
 # Event Model: Implementation Plan
 
-**Status:** 2026-12-27. Steps 1 to 6 are done. Step 7 is implemented but not built and tested yet.
+**Status:** 2026-12-27. Steps 1 to 7 are done. Step 8 is implemented but not built and tested yet.
 
 This is the plan for implementing the design in [EventModel.md](EventModel.md). The design document says *what* we build and *why*. This document says in which order, in which files and how we check the result.
 
@@ -371,6 +371,16 @@ The recommendation is to drop the feature and the test. Killing a vcpu that may 
 * All of ctest and dqtest.
 * `sig_send()` and `sig_wait()` return `EINVAL` for 24 to 31 and for negative numbers. Signal 0 works.
 * The speed of `sig_send()` and `sig_wait()` between two vcpus, before and after.
+
+### Changes to the Plan
+
+* The lost feature and `vcpu_sigkill_test` are dropped as recommended.
+* The reasons in `kpi/proc_wait.h` are renumbered, because `WAIT_REASON_SIGNALED` is gone: exited 1, exception 2, forced 3, event 4.
+* `SC_sig_route` is removed from the list of system calls. `cpu_vectors.s` uses the number of `sig_urgent()` directly. A static assert in `syscalls.c` now checks it.
+* The id table is a hash table with 8 chains in the process. It is changed while holding the process lock **and** with preemption disabled. One of them is enough to look something up. `sig_send()` disables preemption from the lookup until the signal is delivered, so the vcpu can't go away in between.
+* `sig_send()` to a group still takes the process lock and walks the list of vcpus. This is what sending to a vcpu did before. `sig_pingpong` in ctest measures both. The two numbers show what the table saves.
+* `sig_send()` no longer drops the signal silently while the process is terminating. It is delivered as usual. This does not affect the termination, because that relies on the abort signal.
+* `dispatch_alloc_signal()` hands out the signals from 0 upward. The dispatcher keeps `SIG_MAX` for itself. Items for signals with a higher number run first.
 
 ## Test Environment
 

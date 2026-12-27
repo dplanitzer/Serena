@@ -22,8 +22,8 @@
 #include <sched/vcpu.h>
 
 
-#define SIGVBL  SIG_USER_1
-#define SIGSCR  SIG_USER_2
+#define SIGVBL  0
+#define SIGSCR  1
 
 
 // Size of the event queue. Must be a power of 2. Every key press takes up two

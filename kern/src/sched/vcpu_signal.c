@@ -9,7 +9,6 @@
 #include <ext/nanotime.h>
 #include <hal/clock.h>
 #include <hal/sched.h>
-#include <kpi/signal.h>
 #include <kern/sigset.h>
 #include <process/ProcessPriv.h>
 
@@ -33,7 +32,7 @@
 // turned off by passing the SIGWAIT_NOABORT flag. Note however that this flag
 // should not be used lightly and only in circumstances that absolutely require
 // that a wait ignores aborting signals since this also means that sigwait()
-// will ignore a pending SIG_FORCE_QUIT signal.
+// will ignore a pending SIG_ABORT signal.
 //
 // Note that all aborting and urgent signals are sticky signals (see SIGSET_STICKY).
 // They are sticky in the sense that they remain pending for the full duration of
@@ -42,7 +41,7 @@
 //
 // The vcpu_syscall_epilog() function handles vcpu aborts and urgent signals. A
 // system call is aborted, the vcpu relinquished or the whole process terminated
-// if a SIG_FORCE_QUIT is pending. A pending SIG_URGENT causes the vcpu to
+// if a SIG_ABORT is pending. A pending SIG_URGENT causes the vcpu to
 // inspect some of its kernel state (i.e. suspend related state) and update its
 // overall state accordingly.
 
@@ -65,7 +64,7 @@ errno_t vcpu_send_signal_boost(vcpu_t _Nonnull self, int signo, int pri_boost)
 {
     decl_try_err();
 
-    if (signo < SIG_MIN || signo > SIG_MAX) {
+    if (signo < SIG_MIN || signo > SIG_PRIV_MAX) {
         return EINVAL;
     }
 
@@ -73,7 +72,7 @@ errno_t vcpu_send_signal_boost(vcpu_t _Nonnull self, int signo, int pri_boost)
     const int sps = preempt_disable();
     self->pending_sigs |= sigbit;
 
-    if (signo == SIG_FORCE_QUIT) {
+    if (signo == SIG_ABORT) {
         // Do a force resume to ensure that the guy picks up the termination
         // request right away.
         vcpu_resume(self, true);

@@ -43,7 +43,7 @@ _cnd_wake(__self, true, __boost)
 
 
 // Blocks the caller until the condition variable has received a signal. Note
-// that this wait is not interrupted by aborting signals (SIG_FORCE_QUIT). Use
+// that this wait is not interrupted by aborting signals (SIG_ABORT). Use
 // cnd_wait_abortable() for waits that may block a system call indefinitely.
 extern errno_t cnd_wait(cnd_t* _Nonnull self, mtx_t* _Nonnull mtx);
 

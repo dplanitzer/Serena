@@ -232,7 +232,7 @@ void sprite_ctl_cancel(int spridx)
 
 // Signal sent by the Copper scheduler when a new Copper program has started
 // running and the previously running one has been retired
-#define SIG_COPRUN  SIG_USER_1
+#define SIG_COPRUN  0
 
 static copper_prog_t _Nullable     g_copprg_cache;
 static size_t                      g_copprg_cache_count;

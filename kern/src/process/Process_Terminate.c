@@ -16,11 +16,10 @@
 // - exec
 // - acquire vcpu
 // - relinquish vcpu
-// - distribute process level signal to vcpu(s)
 // Exclusion is provided by 'mtx'. One important factor here is that exit and exec
-// send SIG_FORCE_QUIT to the vcpus in the process and they do this while holding 'mtx'.
+// send SIG_ABORT to the vcpus in the process and they do this while holding 'mtx'.
 // Thus operation like 'spawn child', 'acquire vcpu' should take 'mtx' and then
-// check whether SIG_FORCE_QUIT is pending. If it is return with ECANCELED since the vcpu is
+// check whether SIG_ABORT is pending. If it is return with ECANCELED since the vcpu is
 // in the process of getting shot down.
 //
 // Possible termination paths:
@@ -28,14 +27,10 @@
 // exit(): calls Process_Terminate() directly and the exiting vcpu becomes the
 //          termination coordinator.
 //
-// SIG_FORCE_QUIT: if sent to the process, it triggers process termination by
-//          making the first vcpu in the process the termination coordinator.
-//          The process then forwards the SIG_FORCE_QUIT to this vcpu which then
-//          calls Process_Terminate() from its syscall bottom half.
-//
-// proc_terminate() system call and the default action of a process event: work the
-//          same way as a SIG_FORCE_QUIT that is sent to the process. The reason is
-//          remembered in the process until the coordinator picks it up.
+// proc_terminate() system call and the default action of a process event: make the
+//          first vcpu in the process the termination coordinator and send SIG_ABORT to
+//          it. This vcpu then calls Process_Terminate() from its syscall bottom half.
+//          The reason is remembered in the process until the coordinator picks it up.
 //
 
 // Initiate an abort of every vcpu in the process that isn't the running vcpu.
@@ -47,7 +42,7 @@ void _proc_abort_other_vcpus(ProcessRef _Nonnull _Locked self)
         vcpu_t cvp = vcpu_from_owner_qe(it);
 
         if (cvp != me_vp) {
-            vcpu_send_signal(cvp, SIG_FORCE_QUIT);
+            vcpu_send_signal(cvp, SIG_ABORT);
         }
     )
 }
@@ -119,7 +114,7 @@ void _proc_trigger_termination(ProcessRef _Nonnull _Locked self, int reason, int
     self->termination_arg = arg;
     self->terminator_vcpu = vcpu_from_owner_qe(self->vcpu_queue.first);
 
-    vcpu_send_signal(self->terminator_vcpu, SIG_FORCE_QUIT);
+    vcpu_send_signal(self->terminator_vcpu, SIG_ABORT);
     vcpu_resume(self->terminator_vcpu, true);
 }
 
@@ -142,7 +137,7 @@ _Noreturn void Process_Terminate(ProcessRef _Nonnull self, int reason, int arg)
     // The system can't go on without systemd. It exits if it is unable to start the
     // user space part of the OS
     if (self->pid == PID_SYSTEMD) {
-        static const char* what[6] = {"", "exit code", "signal", "exception", "forced", "event"};
+        static const char* what[5] = {"", "exit code", "exception", "forced", "event"};
         static char log_tail[512];
 
         // systemd explains in the log why it has given up
@@ -191,13 +186,8 @@ _Noreturn void Process_Terminate(ProcessRef _Nonnull self, int reason, int arg)
     // the function itself if the parent doesn't observe us and by the parent
     // otherwise.
     vcpu_t me_vp = vcpu_current();
-    const pid_t ppid = self->ppid;
-    const bool isObserved = ProcessManager_PublishTermination(gProcessManager, self, me_vp, reason, arg);
+    ProcessManager_PublishTermination(gProcessManager, self, me_vp, reason, arg);
     // Do not touch 'self' anymore from here on
-
-    if (isObserved) {
-        _proc_send_sigchild(ppid);
-    }
 
 
     // Finally relinquish myself

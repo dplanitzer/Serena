@@ -19,7 +19,7 @@ extern int sigset_init(sigset_t* _Nonnull set, int signo);
 // Removes all signals from the signal set 'set' and sets it to 0.
 extern void sigset_clear(sigset_t* _Nonnull set);
 
-// Adds all signals to the signal set 'set'.
+// Sets 'set' to the set of all signals from SIG_MIN to SIG_MAX.
 extern void sigset_fill(sigset_t* _Nonnull set);
 
 // Adds the signal 'signo' to the signal set 'set'. Returns an error if 'signo'

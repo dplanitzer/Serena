@@ -126,7 +126,7 @@ SYSCALL_8(evm_wait, int d, evm_event_t* _Nonnull events, size_t max_events, sigs
     sigset_t rsigs;
 
     // A signal would get lost if the caller doesn't want to know about it
-    if (max_events == 0 || (sigs & SIGSET_STICKY) != 0 || (sigs != 0 && out_sigs == NULL)) {
+    if (max_events == 0 || (sigs & SIGSET_PRIVILEGED) != 0 || (sigs != 0 && out_sigs == NULL)) {
         return EINVAL;
     }
     if ((err = syscall_calc_deadline(pa->flags, pa->wtp, &deadline)) != EOK) {

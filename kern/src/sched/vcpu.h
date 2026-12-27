@@ -15,7 +15,7 @@
 #include <hal/cpu.h>
 #include <hal/sys_desc.h>
 #include <kpi/exception.h>
-#include <kpi/signal.h>
+#include <kern/signal.h>
 #include <kpi/types.h>
 #include <kpi/vcpu.h>
 #include <sched/stack.h>
@@ -149,6 +149,9 @@ struct vcpu {
 
     // kdispatch
     void* _Nullable _Weak           dispatch_worker;        // kdispatch_worker if this VP is part of a dispatcher
+
+    // Process
+    struct vcpu* _Nullable          id_next;                // Next VP in the same chain of the vcpu id table of the process
 };
 
 

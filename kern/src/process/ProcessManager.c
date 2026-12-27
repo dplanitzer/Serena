@@ -380,16 +380,13 @@ static void _wakeup_parent(ProcessManagerRef _Nonnull _Locked self, ProcessRef _
     }
 }
 
-bool ProcessManager_WakeupParent(ProcessManagerRef _Nonnull self, ProcessRef _Nonnull pp)
+void ProcessManager_WakeupParent(ProcessManagerRef _Nonnull self, ProcessRef _Nonnull pp)
 {
     mtx_lock(&self->mtx);
-    const bool isObserved = pp->rel.is_observed;
-    if (isObserved) {
+    if (pp->rel.is_observed) {
         _wakeup_parent(self, pp);
     }
     mtx_unlock(&self->mtx);
-
-    return isObserved;
 }
 
 errno_t ProcessManager_MonitorChild(ProcessManagerRef _Nonnull self, ProcessRef _Nonnull pp, EventMonitorRef _Nonnull monitor, const evm_change_t* _Nonnull chg)
@@ -418,7 +415,7 @@ void ProcessManager_TerminateChildren(ProcessManagerRef _Nonnull self, ProcessRe
 
     // Tell every child to terminate. Nobody is going to pick up their state
     // anymore. So they have to reap themselves from now on and we reap those that
-    // are already zombies. A signal can't be delivered while holding our lock.
+    // are already zombies. A child can't be terminated while holding our lock.
     // That's why we do one child at a time.
     for (;;) {
         ProcessRef cp = NULL;
@@ -468,7 +465,7 @@ void ProcessManager_TerminateChildren(ProcessManagerRef _Nonnull self, ProcessRe
     mtx_unlock(&self->mtx);
 }
 
-bool ProcessManager_PublishTermination(ProcessManagerRef _Nonnull self, ProcessRef _Nonnull pp, vcpu_t _Nonnull vp, int reason, int arg)
+void ProcessManager_PublishTermination(ProcessManagerRef _Nonnull self, ProcessRef _Nonnull pp, vcpu_t _Nonnull vp, int reason, int arg)
 {
     // Our lock covers the state change, the decision who reaps the process and the
     // wakeup. The parent could otherwise reap and free the process or stop
@@ -493,8 +490,6 @@ bool ProcessManager_PublishTermination(ProcessManagerRef _Nonnull self, ProcessR
         // Drop the strong reference of the process manager
         Process_Release(pp);
     }
-
-    return isObserved;
 }
 
 
@@ -550,30 +545,14 @@ bool ProcessManager_GetMemoryInfoUnlocked(ProcessManagerRef _Nonnull self, const
     return false;
 }
 
-// Signals are delivered without holding the process manager lock: delivering a
-// signal locks the receiving process and it may stop the process, which notifies
+// Process events are delivered without holding the process manager lock: delivering an
+// event locks the receiving process and it may stop the process, which notifies
 // its parent through the process manager, and it may suspend the sending vcpu if
 // it belongs to the receiving process. We take strong references to the
 // receivers while holding the lock and we deliver after dropping the lock.
 
-// Number of receivers a process collection signal can be delivered to without
-// allocating memory
-#define SIG_COLLECTION_INLINE_COUNT 16
-
-
-static errno_t _send_signal_to_proc(ProcessManagerRef _Nonnull self, const sig_dispatch_t* _Nonnull dp)
-{
-    ProcessRef target_p = ProcessManager_CopyProcessForPid(self, dp->rcvr.id);
-
-    if (target_p == NULL) {
-        return ESRCH;
-    }
-
-    const errno_t err = Process_ReceiveSignal(target_p, &dp->sndr, dp->rcvr.target, dp->rcvr.vid, dp->signo);
-    Process_Release(target_p);
-
-    return err;
-}
+// Number of receivers an event can be delivered to without allocating memory
+#define EVENT_INLINE_COUNT 16
 
 // Returns true if 'cp' is a member of the process collection 'target', 'id'.
 static bool _is_collection_member(ProcessRef _Nonnull cp, int target, pid_t id)
@@ -629,7 +608,7 @@ static errno_t _copy_collection_members(ProcessManagerRef _Nonnull self, int tar
 
     mtx_lock(&self->mtx);
     count = _get_collection_members(self, target, id, NULL, 0);
-    if (count > SIG_COLLECTION_INLINE_COUNT) {
+    if (count > EVENT_INLINE_COUNT) {
         err = kalloc(sizeof(ProcessRef) * count, (void**)&procs);
     }
     if (err == EOK) {
@@ -645,67 +624,6 @@ static errno_t _copy_collection_members(ProcessManagerRef _Nonnull self, int tar
     return err;
 }
 
-static errno_t _send_signal_to_proc_collection(ProcessManagerRef _Nonnull self, int target, const sig_dispatch_t* _Nonnull dp)
-{
-    decl_try_err();
-    ProcessRef inline_procs[SIG_COLLECTION_INLINE_COUNT];
-    ProcessRef* procs;
-    size_t count;
-    bool hasSuccess = false;
-    errno_t first_err = EOK;
-
-    err = _copy_collection_members(self, target, dp->rcvr.id, inline_procs, &procs, &count);
-    if (err != EOK) {
-        return err;
-    }
-
-
-    for (size_t i = 0; i < count; i++) {
-        err = Process_ReceiveSignal(procs[i], &dp->sndr, SIG_TARGET_PROC, 0, dp->signo);
-        if (err == EOK) {
-            hasSuccess = true;
-        }
-        else if (first_err == EOK) {
-            first_err = err;
-        }
-
-        Process_Release(procs[i]);
-    }
-
-    if (procs != inline_procs) {
-        kfree(procs);
-    }
-
-
-    // We were able to send the signal to at least one guy -> we count the whole
-    // operation as successful
-    return (hasSuccess) ? EOK : first_err;
-}
-
-errno_t ProcessManager_SendSignal(ProcessManagerRef _Nonnull self, const sig_dispatch_t* _Nonnull dp)
-{
-    switch (dp->rcvr.target) {
-        case SIG_TARGET_VCPU:
-        case SIG_TARGET_VCPU_GROUP:
-        case SIG_TARGET_PROC:
-            return _send_signal_to_proc(self, dp);
-
-        case SIG_TARGET_PROC_CHILDREN:
-            return _send_signal_to_proc_collection(self, PROC_TARGET_CHILDREN, dp);
-
-        case SIG_TARGET_PROC_GROUP:
-            return _send_signal_to_proc_collection(self, PROC_TARGET_GROUP, dp);
-
-        case SIG_TARGET_SESSION:
-            return _send_signal_to_proc_collection(self, PROC_TARGET_SESSION, dp);
-
-        default:
-            return EINVAL;
-    }
-}
-
-// Process events are delivered without holding our lock for the same reasons as
-// signals.
 static errno_t _send_event_to_proc(ProcessRef _Nonnull pp, uid_t uid, int event)
 {
     const errno_t err = perm_check_proc_control(uid, Process_GetId(pp), Process_GetUserId(pp));
@@ -719,7 +637,7 @@ static errno_t _send_event_to_proc(ProcessRef _Nonnull pp, uid_t uid, int event)
 errno_t ProcessManager_SendEvent(ProcessManagerRef _Nonnull self, uid_t uid, int target, pid_t id, int event)
 {
     decl_try_err();
-    ProcessRef inline_procs[SIG_COLLECTION_INLINE_COUNT];
+    ProcessRef inline_procs[EVENT_INLINE_COUNT];
     ProcessRef* procs;
     size_t count;
     bool hasSuccess = false;

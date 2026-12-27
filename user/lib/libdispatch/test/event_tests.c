@@ -612,10 +612,10 @@ void ev_error_test(int argc, char *argv[])
 static void check_signal(size_t minConcurrency, size_t maxConcurrency, bool hasMonitor)
 {
     dispatch_t dq = create_dispatcher(minConcurrency, maxConcurrency);
-    const int signo = dispatch_alloc_signal(dq, 0);
+    const int signo = dispatch_alloc_signal(dq, -1);
     event_item_t item, item2;
 
-    assert_int_ge(SIG_USER_MIN, signo);
+    assert_int_ge(SIG_MIN, signo);
     init_item(&item, on_event, 0);
     init_item(&item2, on_event, 0);
     assert_ok(dispatch_item_on_signal(dq, signo, &item.super));

@@ -97,55 +97,6 @@ void vcpu_scheduling_test(int argc, char *argv[])
 
 
 ////////////////////////////////////////////////////////////////////////////////
-// vcpu_sigkill_test
-
-static vcpu_t test_sigkill_vcpu_a;
-
-static void test_sigkill_print_loop(void)
-{
-    puts("A running\n");
-    for (;;) {
-        puts("A");
-        vcpu_yield();
-    }
-}
-
-static void test_sigkill_terminator(void)
-{
-    nanotime_t ts_1sec, ts_2sec;
-
-    nanotime_from_sec(&ts_1sec, 1);
-    puts("B running\n");
-
-    clock_sleep(CLOCK_MONOTONIC, 0, &ts_1sec);
-    puts("- terminating vcpu A -");
-    
-    assert_ok(sig_send(SIG_TARGET_VCPU, vcpu_id(test_sigkill_vcpu_a), SIG_FORCE_QUIT));
-    puts("vcpu A terminated - done");
-}
-
-// Two VPs:
-// a) runs continuously and prints some text
-// b) sends SIG_FORCE_QUIT to (a)
-// -> forces (a) to relinquish
-void vcpu_sigkill_test(int argc, char *argv[])
-{
-    vcpu_attr_t attr;
-    vcpu_t vcpu_b;
-
-    vcpu_attr_init(&attr);
-    vcpu_attr_setqos(&attr, VCPU_QOS_INTERACTIVE, VCPU_PRI_NORMAL);
-    test_sigkill_vcpu_a = vcpu_acquire((vcpu_func_t)test_sigkill_print_loop, NULL, &attr);
-    assert_not_null(test_sigkill_vcpu_a);
-
-    vcpu_attr_init(&attr);
-    vcpu_attr_setqos(&attr, VCPU_QOS_INTERACTIVE, VCPU_PRI_NORMAL);
-    vcpu_b = vcpu_acquire((vcpu_func_t)test_sigkill_terminator, NULL, &attr);
-    assert_not_null(vcpu_b);
-}
-
-
-////////////////////////////////////////////////////////////////////////////////
 // vcpu_suspend_test
 
 static vcpu_t test_suspend_vcpu_a;

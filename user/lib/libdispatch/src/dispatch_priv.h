@@ -152,7 +152,7 @@ extern vcpu_key_t __os_dispatch_key;
 
 // Signal used to indicate that a new work item has been added to the dispatcher.
 // This signal is marked as allocated.
-#define _SIG_DISPATCH   SIG_USER_MAX
+#define _SIG_DISPATCH   SIG_MAX
 
 
 struct dispatch {

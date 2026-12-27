@@ -173,9 +173,9 @@ void evm_post_test(int argc, char *argv[])
 ////////////////////////////////////////////////////////////////////////////////
 // evm_wait_test
 
-#define SIG_A   SIG_USER_1
-#define SIG_B   SIG_USER_2
-#define SIG_C   SIG_USER_3
+#define SIG_A   0
+#define SIG_B   1
+#define SIG_C   SIG_MAX
 
 static int      gMonitor;
 static vcpuid_t gMainId;
@@ -219,8 +219,9 @@ void evm_wait_test(int argc, char *argv[])
     nanotime_from_ms(&dur, 300);
     expect_invalid(d, 0, 0, NULL, 0, &dur);
     expect_invalid(d, 1, sigsAB, NULL, 0, &dur);
-    expect_invalid(d, 1, sig_bit(SIG_FORCE_QUIT), &sigs, 0, &dur);
-    expect_invalid(d, 1, sig_bit(SIG_URGENT), &sigs, 0, &dur);
+    for (int i = SIG_MAX + 1; i < SIGSET_SIZE; i++) {
+        expect_invalid(d, 1, sig_bit(i) | sig_bit(SIG_A), &sigs, 0, &dur);
+    }
     expect_invalid(d, 1, 0, NULL, ~0, &dur);
 
 

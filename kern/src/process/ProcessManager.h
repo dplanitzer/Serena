@@ -48,9 +48,8 @@ extern errno_t ProcessManager_GetProcessIds(ProcessManagerRef _Nonnull self, pid
 extern errno_t ProcessManager_WaitForChildState(ProcessManagerRef _Nonnull self, ProcessRef _Nonnull pp, int wstate, int match, pid_t id, int flags, proc_waitres_t* _Nonnull res);
 
 // Wakes up the vcpus of the parent of 'pp' that are waiting for a state change if
-// the parent observes 'pp'. Returns true if this is the case and false otherwise.
-// The caller must not hold the lock of 'pp'.
-extern bool ProcessManager_WakeupParent(ProcessManagerRef _Nonnull self, ProcessRef _Nonnull pp);
+// the parent observes 'pp'. The caller must not hold the lock of 'pp'.
+extern void ProcessManager_WakeupParent(ProcessManagerRef _Nonnull self, ProcessRef _Nonnull pp);
 
 
 // Registers the child process of 'pp' that is named by 'chg' with the event monitor
@@ -66,9 +65,9 @@ extern void ProcessManager_TerminateChildren(ProcessManagerRef _Nonnull self, Pr
 
 // Detaches the last vcpu 'vp' from the process 'pp' and enters the terminated
 // state. The process turns into a zombie if its parent observes it. Otherwise it
-// is reaped right away. Returns true if the parent observes the process and false
-// otherwise. The caller must not touch 'pp' anymore after this function returns.
-extern bool ProcessManager_PublishTermination(ProcessManagerRef _Nonnull self, ProcessRef _Nonnull pp, vcpu_t _Nonnull vp, int reason, int arg);
+// is reaped right away. The caller must not touch 'pp' anymore after this function
+// returns.
+extern void ProcessManager_PublishTermination(ProcessManagerRef _Nonnull self, ProcessRef _Nonnull pp, vcpu_t _Nonnull vp, int reason, int arg);
 
 
 // Finds the process that owns the memory that 'addr' points to. Returns true and
@@ -83,9 +82,6 @@ extern bool ProcessManager_GetMemoryInfoUnlocked(ProcessManagerRef _Nonnull self
 // different session.
 extern errno_t ProcessManager_ValidateProcessGroup(ProcessManagerRef _Nonnull self, pid_t pgrp, pid_t sid);
 
-
-// Send the signal 'signo' to one or multiple process(es).
-extern errno_t ProcessManager_SendSignal(ProcessManagerRef _Nonnull self, const sig_dispatch_t* _Nonnull dp);
 
 // Sends the process event 'event' to one or multiple processes on behalf of the user
 // 'uid'. 'target' is one of the PROC_TARGET_XXX values except for PROC_TARGET_PARENT.

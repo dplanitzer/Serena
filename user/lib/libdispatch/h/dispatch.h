@@ -315,14 +315,14 @@ extern int dispatch_item_on_proc_event(dispatch_t _Nonnull self, int event, disp
 extern int dispatch_item_on_child(dispatch_t _Nonnull self, pid_t pid, dispatch_item_t _Nonnull item);
 
 
-// Allocates a signal. If 'signo' is <= 0 then the first available USR signal
+// Allocates a signal. If 'signo' is < 0 then the first available signal
 // with lowest priority is allocated. The signal is allocated in the context of
 // the dispatcher 'self'. If 'signo' is a valid signal number in the range of
-// SIG_USER_MIN to SIG_USER_MAX and that signal isn't already allocated in the context
+// SIG_MIN to SIG_MAX and that signal isn't already allocated in the context
 // of the dispatcher, then this signal is marked as allocated. The number of the
 // allocated signal is returned on success and -1 otherwise. errno is set to
 // EBUSY if no (or not the requested) signal is available and EINVAL if 'signo'
-// is not a USR signal.
+// is not a valid signal number. Note that 0 is a valid signal number.
 // Signals are allocated on a per dispatcher basis since the semantic meaning of
 // a signal is potentially different from dispatcher to dispatcher. A signal
 // allocated by this function may be passed to some other API so that this API
@@ -330,13 +330,14 @@ extern int dispatch_item_on_child(dispatch_t _Nonnull self, pid_t pid, dispatch_
 // function to get the vcpu group that should be targeted by the signal.
 extern int dispatch_alloc_signal(dispatch_t _Nonnull self, int signo);
 
-// Frees an allocated signal. Does nothing if 'signo' is <= 0, the signal isn't
+// Frees an allocated signal. Does nothing if 'signo' is < 0, the signal isn't
 // allocated in the first place or it is the dispatcher's internal signal.
 extern void dispatch_free_signal(dispatch_t _Nonnull self, int signo);
 
 // Returns the vcpu group id that should be used in a sig_send() call to send a
 // signal to the dispatcher. The signal should be sent with scope
-// SIG_TARGET_VCPU_GROUP.
+// SIG_TARGET_VCPU_GROUP. Every worker of the dispatcher receives it. Use
+// dispatch_send_signal() instead if you can.
 extern vcpuid_t dispatch_signal_target(dispatch_t _Nonnull self);
 
 // Sends the signal 'signo' to a single vcpu controlled by the dispatcher 'self'.

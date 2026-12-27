@@ -25,15 +25,8 @@
 #define PROC_SHORT_NAME_SIZE    16
 
 
-// Signal routes
-struct sigroute {
-    deque_node_t    qe;
-    id_t            target_id;
-    int16_t         use_count;
-    int8_t          signo;
-    int8_t          target;
-};
-typedef struct sigroute* sigroute_t;
+// Number of chains in the vcpu id table. Must be a power of 2
+#define PROC_VCPU_CHAIN_COUNT   8
 
 
 // The reason for a state change
@@ -41,7 +34,6 @@ typedef struct state_change_reason {
     int      reason;    // reason for state change; 0 if no reason has been recorded yet or proc_wait() has already consumed it
     union {
         int exit_code;  // child process exit code
-        int signo;      // signal that caused the process to terminate
         int excptno;    // exception that caused the process to terminate
         int event;      // process event that caused the state change
     }           u;
@@ -105,6 +97,7 @@ typedef struct Process {
     size_t                          vcpu_lifetime_count;
     size_t                          vcpu_waiting_count;
     vcpuid_t                        next_avail_vcpuid;
+    vcpu_t _Nullable                vcpu_id_table[PROC_VCPU_CHAIN_COUNT];   // vcpu id -> vcpu. Changed with 'mtx' held and preemption disabled. So one of them is enough to do a lookup
 
     // Scheduling parameters
     int8_t                          quantum_boost;
@@ -141,9 +134,6 @@ typedef struct Process {
     // All VPs blocking on a sig_wait()
     struct waitqueue                siwa_queue;
     
-    // Signal routes
-    deque_t/*<struct sigroute>*/    sig_routes;
-
     // Process events. Observed by my own monitors
     EventSource                     evt_source;
 } Process;
@@ -211,11 +201,6 @@ extern void _proc_set_state(ProcessRef _Nonnull _Locked self, int state, int rea
 // nor the process manager lock.
 extern void _proc_notify_parent(ProcessRef _Nonnull self);
 
-// Sends SIG_CHILD to the parent process 'ppid'. The caller must hold neither
-// the process lock nor the process manager lock because the signal is delivered
-// through the process manager and it locks the parent.
-extern void _proc_send_sigchild(pid_t ppid);
-
 // Stop/continue the process. Both functions temporarily drop 'mtx' if they
 // notify the parent. A vcpu that stops its own process is suspended at the end
 // of its current system call.
@@ -235,10 +220,12 @@ extern void _proc_abort_other_vcpus(ProcessRef _Nonnull _Locked self);
 // aborted and EOK otherwise.
 extern errno_t _proc_reap_vcpus(ProcessRef _Nonnull self, bool abortable);
 
-extern void _proc_destroy_sigroutes(ProcessRef _Nonnull _Locked self);
-extern void _proc_destroy_sigroutes_except_for_vcpuid(ProcessRef _Nonnull _Locked self, vcpuid_t vid);
-extern void _proc_reassign_sigroutes_to_vcpuid(ProcessRef _Nonnull _Locked self, vcpuid_t oldid, vcpuid_t newid);
+// Assigns the id 'id' to the vcpu 'vp' and updates the vcpu id table of the process. 0
+// removes the vcpu from the table.
+extern void _proc_set_vcpu_id(ProcessRef _Nonnull _Locked self, vcpu_t _Nonnull vp, vcpuid_t id);
 
+// Returns the vcpu with the id 'id'. The caller must hold the process lock or it must
+// have disabled preemption.
 extern vcpu_t _Nullable _proc_vcpu_for_id(ProcessRef _Nonnull self, vcpuid_t id);
 
 #endif /* ProcessPriv_h */
