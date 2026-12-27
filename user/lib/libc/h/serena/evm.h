@@ -81,7 +81,8 @@ __CPP_BEGIN
 
 // Creates an event monitor and returns its descriptor. The monitor is able to queue
 // up to 'post_capacity' custom events. This may be 0 if you don't need custom
-// events. Fails with EINVAL if it is bigger than EVM_POST_CAPACITY_MAX.
+// events. Fails with EINVAL if it is bigger than EVM_POST_CAPACITY_MAX. Use
+// fd_close() to close/destroy the monitor.
 extern int evm_create(size_t post_capacity);
 
 // Controls the event sources of the monitor 'd'. Applies the changes in order. Stops at
@@ -95,7 +96,7 @@ extern int evm_create(size_t post_capacity);
 // or if a threshold is bigger than the capacity of the pipe or isn't supported.
 // Adding a child fails with ECHILD if there is no such child or if it isn't observed.
 // @Concurrency: Safe
-extern int evm_cntl(int d, const evm_change_t* _Nonnull changes, size_t count);
+extern int evm_cntl(int fd, const evm_change_t* _Nonnull changes, size_t count);
 
 // Waits until at least one event or one of the signals in 'sigs' is available or
 // until the timeout has occurred. Returns events *and* signals if both are
@@ -113,7 +114,7 @@ extern int evm_cntl(int d, const evm_change_t* _Nonnull changes, size_t count);
 // one of them if its source is one-shot. Otherwise more than one of them may be told
 // that the source is ready.
 // @Concurrency: Safe
-extern int evm_wait(int d, evm_event_t* _Nonnull events, size_t max_events, sigset_t sigs, sigset_t* _Nullable out_sigs, int flags, const nanotime_t* _Nullable wtp);
+extern int evm_wait(int fd, evm_event_t* _Nonnull events, size_t max_events, sigset_t sigs, sigset_t* _Nullable out_sigs, int flags, const nanotime_t* _Nullable wtp);
 
 // Queues a custom event. It is delivered with the type EVM_SRC_CUSTOM, the id 'id'
 // and 'arg0' and 'arg1' as data. Custom events are delivered in the order in which
@@ -121,7 +122,7 @@ extern int evm_wait(int d, evm_event_t* _Nonnull events, size_t max_events, sigs
 // Closing the monitor discards queued events. Freeing the memory to which their
 // arguments may point is up to you.
 // @Concurrency: Safe
-extern int evm_post(int d, int id, intptr_t arg0, intptr_t arg1);
+extern int evm_post(int fd, int id, intptr_t arg0, intptr_t arg1);
 
 __CPP_END
 
