@@ -112,12 +112,6 @@ extern void Process_Continue(ProcessRef _Nonnull self, int reason, int arg, bool
 // returned.
 extern errno_t Process_GetMatchingState(ProcessRef _Nonnull self, int mstate, proc_waitres_t* _Nonnull res);
 
-// Waits for the process 'self' to enter the state 'wstate'. Does not block the
-// caller and returns immediately with EAGAIN if 'flags' has NONBLOCKING set and
-// the current process state is not 'state'; otherwise returns EOK and a suitable
-// status report. Returns ECHILD if the requested child process does not exist.
-extern errno_t Process_WaitForState(ProcessRef _Nonnull self, int wstate, int match, pid_t id, int flags, proc_waitres_t* _Nonnull res);
-
 // Loads the executable at 'execPath' and prepares it for execution. The existing
 // vcpus are relinquished, signal routes are freed and all open descriptors are
 // closed if this is a replacement exec. The current (calling) vcpu becomes the

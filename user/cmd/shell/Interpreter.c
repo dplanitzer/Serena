@@ -251,6 +251,7 @@ static int Interpreter_ExecuteExternalCommand(InterpreterRef _Nonnull self, int 
     proc_spawnres_t sres;
     proc_spawnattr_t sa;
     proc_spawnattr_init(&sa);
+    proc_spawnattr_setobserved(&sa, true);
     if (Foreground_IsEnabled()) {
         // Ctrl-C should reach the command but not us
         proc_spawnattr_settype(&sa, SPAWN_GROUP_LEADER);

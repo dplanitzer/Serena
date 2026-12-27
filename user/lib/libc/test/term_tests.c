@@ -340,6 +340,7 @@ static pid_t start_child(int ctl, int app)
 
     // The child is suspended until its group is the foreground process group
     assert_ok(proc_spawnattr_init(&attr));
+    proc_spawnattr_setobserved(&attr, true);
     assert_ok(proc_spawnattr_settype(&attr, SPAWN_GROUP_LEADER));
     proc_spawnattr_setsuspended(&attr, true);
     assert_ok(proc_spawn_actions_init(&actions));
@@ -434,10 +435,6 @@ void term_int_test(int argc, char *argv[])
     const int app = fs_open(NULL, path, O_RDWR);
     assert_int_ge(0, app);
 
-    // Enable SIG_CHILD reception. proc_wait() relies on it to learn that a child
-    // has terminated
-    assert_ok(sig_route(SIG_ROUTE_ADD, SIG_CHILD, SIG_TARGET_VCPU, vcpu_id(vcpu_self())));
-
     const pid_t pid = start_child(ctl, app);
 
 
@@ -466,7 +463,6 @@ void term_int_test(int argc, char *argv[])
     assert_int_eq(ESRCH, errno);
     assert_ok(tty_setforeground(app, 0));
 
-    assert_ok(sig_route(SIG_ROUTE_DEL, SIG_CHILD, SIG_TARGET_VCPU, vcpu_id(vcpu_self())));
     assert_ok(fd_close(app));
     assert_ok(fd_close(ctl));
 }
@@ -665,7 +661,6 @@ void term_hotkeys_test(int argc, char *argv[])
 
     // Ctrl-Z stops the child and discards nothing
     assert_int_eq(O_NONBLOCK, fd_setflags(app, FD_FOP_REMOVE, O_NONBLOCK));
-    assert_ok(sig_route(SIG_ROUTE_ADD, SIG_CHILD, SIG_TARGET_VCPU, vcpu_id(vcpu_self())));
     const pid_t pid = start_child(ctl, app);
     while (tty_read_output(ctl, &NANOTIME_ZERO, buf, sizeof(buf)) > 0) {
         // Skip the newline of the child if it is still pending
@@ -690,7 +685,6 @@ void term_hotkeys_test(int argc, char *argv[])
     expect_input(app, "y");
     expect_output(ctl, "\030");
 
-    assert_ok(sig_route(SIG_ROUTE_DEL, SIG_CHILD, SIG_TARGET_VCPU, vcpu_id(vcpu_self())));
     assert_ok(fd_close(app));
     assert_ok(fd_close(ctl));
 }

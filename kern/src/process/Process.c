@@ -17,6 +17,7 @@ static void _proc_deinit(ProcessRef _Nonnull self)
     HandlerTable_Deinit(&self->HandlerTable);
     _proc_release_fs_state(self);
     _proc_destroy_sigroutes(self);
+    cnd_deinit(&self->rel.child_cnd);
     wq_deinit(&self->siwa_queue);
     wq_deinit(&self->clk_wait_queue);
     AddressSpace_Deinit(&self->addr_space);
@@ -459,8 +460,6 @@ errno_t Process_GetInfo(ProcessRef _Nonnull self, int flavor, proc_info_ref _Non
 // Otherwise does nothing. Nesting is not supported.
 void _proc_stop(ProcessRef _Nonnull _Locked self, int reason, int arg, bool notify_parent)
 {
-    vcpu_t this_vp = vcpu_current();
-
     if (self->run_state != PROC_STATE_RUNNING) {
         return;
     }
@@ -468,56 +467,22 @@ void _proc_stop(ProcessRef _Nonnull _Locked self, int reason, int arg, bool noti
     _proc_set_state(self, PROC_STATE_STOPPED, reason, arg);
 
 
-    // There are two possible ways that suspension may be done:
-    // *) A vcpu that is NOT part of the process triggers suspension:
-    //      -- all vcpus are suspended in a single atomic block
-    //      -- no suspension coordinator is recorded
-    //      -- we guarantee that all vcpus are suspended once we drop the proc lock
-    // *) A vcpu that belongs to the process triggers suspension:
-    //      -- all vcpus except the triggering one are suspended in a single atomic block
-    //      -- the triggering vcpu is recorded as the suspension coordinator inside the atomic block
-    //      -- the triggering vcpu is suspended after dropping the proc lock
-    if (this_vp->proc != self) {
-        // we can do the suspend in a single step if the vcpu that is triggering
-        // the suspend is not part of the process 'self'
-        this_vp = NULL;
-    }
-    self->stopper_vcpu = this_vp;
-
-
-    // suspend all vcpus except the one that is executing this function
+    // The vcpu that is triggering the stop may belong to the process. It has to
+    // finish what it is doing first and we're holding the process lock. That's
+    // why the suspension of all vcpus, including this one, is deferred until the
+    // vcpu leaves its current system call. A _proc_continue() that happens before
+    // this point simply cancels the suspension.
     deque_for_each(&self->vcpu_queue, deque_node_t, it,
-        vcpu_t cvp = vcpu_from_owner_qe(it);
-
-        if (cvp != this_vp) {
-            vcpu_suspend(cvp);
-        }
+        vcpu_suspend_deferred(vcpu_from_owner_qe(it));
     )
 
 
-    if (notify_parent || this_vp) {
-        // Drop the lock to notify the parent because the notification goes
-        // through the process manager and it locks the parent.
-        // If the vcpu that is triggering the suspend is a member of the process
-        // 'self', then we've suspended all other vcpus above and we're now
-        // suspending this vcpu. Suspend it with the lock dropped and reacquire
-        // the lock once the suspend returns since the caller expects the mutex
-        // locked. Note that the parent may continue us before we got suspended.
-        // _proc_continue() waits for our suspension in this case.
+    if (notify_parent) {
+        // Drop the lock because the notification goes through the process
+        // manager and it locks the parent
         mtx_unlock(&self->mtx);
-        if (notify_parent) {
-            _proc_notify_parent(self->ppid);
-        }
-        if (this_vp) {
-            vcpu_suspend(this_vp);
-        }
+        _proc_notify_parent(self);
         mtx_lock(&self->mtx);
-    }
-
-    // Another vcpu of the process may have become the stop coordinator while we
-    // didn't hold the lock
-    if (self->stopper_vcpu == this_vp) {
-        self->stopper_vcpu = NULL;
     }
 }
 
@@ -528,14 +493,6 @@ void _proc_continue(ProcessRef _Nonnull _Locked self, int reason, int arg, bool 
     if (self->run_state != PROC_STATE_STOPPED) {
         return;
     }
-
-    // see the explanation in _proc_stop(): wait until the suspension coordinator
-    // is suspended before proceeding with the resume. This is not necessary if
-    // no suspension coordinator has been recorded.
-    if (self->stopper_vcpu) {
-        vcpu_await_suspension(self->stopper_vcpu);
-    }
-
 
     _proc_set_state(self, PROC_STATE_RUNNING, reason, arg);
 
@@ -551,7 +508,7 @@ void _proc_continue(ProcessRef _Nonnull _Locked self, int reason, int arg, bool 
         // Drop the lock because the notification goes through the process
         // manager and it locks the parent
         mtx_unlock(&self->mtx);
-        _proc_notify_parent(self->ppid);
+        _proc_notify_parent(self);
         mtx_lock(&self->mtx);
     }
 }

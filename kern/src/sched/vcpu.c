@@ -321,6 +321,31 @@ catch:
     return err;
 }
 
+errno_t vcpu_suspend_deferred(vcpu_t _Nonnull self)
+{
+    decl_try_err();
+    const int sps = preempt_disable();
+
+    if (!vcpu_is_user(self)) {
+        // The suspension happens on the way back to user space
+        throw(EPERM);
+    }
+    if (self->suspension_count == INT16_MAX) {
+        throw(EINVAL);
+    }
+
+    self->suspension_count++;
+
+    if (self->suspension_count == 1 && self->run_state != VCPU_STATE_SUSPENDED) {
+        vcpu_send_signal(self, SIG_URGENT);
+    }
+
+catch:
+    preempt_restore(sps);
+
+    return err;
+}
+
 void _vcpu_do_deferred_suspend_np(vcpu_t _Nonnull self)
 {
     if (self->suspension_count > 0 && self->run_state != VCPU_STATE_SUSPENDED) {

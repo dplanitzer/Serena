@@ -72,15 +72,22 @@ Process events can't use the process lock, because rule 4 would then be violated
 ### Changes
 
 * `kpi/proc_spawn.h`: flag `_SPAWN_OBSERVED`. libc: `proc_spawnattr_setobserved()` and `proc_spawnattr_observed()`.
-* `ProcessPriv.h`: process flag `PROC_FLAG_OBSERVED`, protected by the process manager lock once the process is registered. A condition variable `child_cnd` in the parent, used with the process manager lock.
+* `ProcessPriv.h`: `is_observed` and the condition variable `child_cnd` in `proc_rel_t`, which belongs to the process manager and is protected by its lock. The flag can't be one of the process flags, because those are protected by the lock of the process.
 * `ProcessManager.c`: the search for a matching child ignores children that aren't observed. A new function does the search and the wait under the process manager lock.
-* `Process_State.c`: `Process_WaitForState()` uses this function.
+* `sys_proc.c`: `proc_wait()` calls this function. `Process_WaitForState()` is removed.
 * All programs that wait for a child set the attribute: `Interpreter.c`, `system_manager.c`, `user_manager.c`, `system.c`, and the tests in `proc_tests.c` and `term_tests.c`.
 * `sig_route()` calls for `SIG_CHILD` are removed, except in `user_manager.c`. It waits for its shell and for logout requests at the same time. The kernel keeps sending `SIG_CHILD` for observed children until step 7.
 
 ### Stop and Continue
 
 The child sets its state under its own lock, drops the lock, takes the process manager lock and wakes up the parent. The parent holds the process manager lock from the search until it is on the wait queue. A state change is therefore either found by the search or followed by a wakeup.
+
+A vcpu that stops its own process is no longer suspended right in the middle of the stop. This had two bugs:
+
+* A parent that resumed the child very quickly did so before the vcpu was suspended. The vcpu then went to sleep forever.
+* `_proc_continue()` waited for the suspension while holding the lock of the child. The child was able to wait for the process manager lock at this time, while a parent in `proc_wait()` held this lock and waited for the lock of the child.
+
+All vcpus, including the calling one, are now suspended at the end of their system call (`vcpu_suspend_deferred()`). A resume that happens earlier simply cancels the suspension.
 
 ### Termination
 
@@ -96,11 +103,12 @@ The order above isn't good enough here. The parent could find the terminated chi
 
 ### Termination of the Parent
 
-`_proc_terminate_and_reap_children()` is replaced. The process manager lock is held in 1 and while checking the condition in 3.
+`_proc_terminate_and_reap_children()` is replaced by `ProcessManager_TerminateChildren()`:
 
-1. Clear the observed flag of all children and reap those that have already terminated.
-2. Terminate all remaining children.
-3. Wait on `child_cnd` until the list of children is empty. This wait can not be aborted.
+1. Go through the children one by one. Clear the observed flag. Reap the child if it has already terminated and terminate it otherwise. The process manager lock is dropped while a child is terminated.
+2. Wait on `child_cnd` until the list of children is empty. This wait can not be aborted.
+
+This needs no memory and no permission check. The old code would have waited forever if it had run out of memory or if a child ran as a different user.
 
 New children can't appear, because all other vcpus of the process are already gone at this point.
 
@@ -112,7 +120,7 @@ New children can't appear, because all other vcpus of the process are already go
 * Two vcpus that wait for different children at the same time.
 * Suspend, resume, and a quick sequence of both.
 * A parent that exits with running, suspended and already terminated children, observed and not observed.
-* Stress test: spawn and exit 200 times. The number of processes and the amount of free memory must return to the old value.
+* Stress test: run a small command 100 times. The number of processes must return to the old value. There is no way to check the amount of free memory from user space yet.
 * By hand: logout, shutdown, killing `consoled`.
 
 ## Step 3: Signal Sets and the Event Monitor Core

@@ -393,10 +393,6 @@ errno_t Process_ReceiveInternalSignal(ProcessRef _Nonnull self, int target, vcpu
                 break;
         }
     }
-    else if (signo == SIG_CHILD && self->terminator_vcpu) {
-        // Auto-route SIG_CHILD to the exit coordinator because the process is terminating
-        vcpu_send_signal(self->terminator_vcpu, signo);
-    }
     mtx_unlock(&self->mtx);
 
     return err;

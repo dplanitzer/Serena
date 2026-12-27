@@ -39,7 +39,30 @@ extern size_t ProcessManager_GetProcessCount(ProcessManagerRef _Nonnull self);
 
 extern errno_t ProcessManager_GetProcessIds(ProcessManagerRef _Nonnull self, pid_t* _Nonnull buf, size_t bufSize, int* _Nonnull out_hasMore);
 
-extern errno_t ProcessManager_GetStatusForProcessMatchingState(ProcessManagerRef _Nonnull self, int mstate, pid_t ppid, int match, pid_t id, proc_waitres_t* _Nonnull res);
+// Waits until a child process of 'pp' enters the state 'wstate' and returns the
+// new state in 'res'. 'match' and 'id' select the child processes. Only takes
+// observed children into account. Reaps the child if it has terminated. Returns
+// ECHILD if there is no matching child, EAGAIN if 'flags' has WAIT_NONBLOCKING
+// set and no child is in the requested state and EABORTED if the calling vcpu is
+// aborted while it waits.
+extern errno_t ProcessManager_WaitForChildState(ProcessManagerRef _Nonnull self, ProcessRef _Nonnull pp, int wstate, int match, pid_t id, int flags, proc_waitres_t* _Nonnull res);
+
+// Wakes up the vcpus of the parent of 'pp' that are waiting for a state change if
+// the parent observes 'pp'. Returns true if this is the case and false otherwise.
+// The caller must not hold the lock of 'pp'.
+extern bool ProcessManager_WakeupParent(ProcessManagerRef _Nonnull self, ProcessRef _Nonnull pp);
+
+
+// Terminates all child processes of 'pp' and waits until all of them are gone.
+// The calling vcpu must be the last vcpu in 'pp' so that no new child processes
+// can appear.
+extern void ProcessManager_TerminateChildren(ProcessManagerRef _Nonnull self, ProcessRef _Nonnull pp);
+
+// Detaches the last vcpu 'vp' from the process 'pp' and enters the terminated
+// state. The process turns into a zombie if its parent observes it. Otherwise it
+// is reaped right away. Returns true if the parent observes the process and false
+// otherwise. The caller must not touch 'pp' anymore after this function returns.
+extern bool ProcessManager_PublishTermination(ProcessManagerRef _Nonnull self, ProcessRef _Nonnull pp, vcpu_t _Nonnull vp, int reason, int arg);
 
 
 // Finds the process that owns the memory that 'addr' points to. Returns true and

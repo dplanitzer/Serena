@@ -102,6 +102,12 @@ extern void proc_exec_vcpu_test(int argc, char *argv[]);
 extern void proc_exit_test(int argc, char *argv[]);
 extern void proc_setowner_test(int argc, char *argv[]);
 extern void host_shutdown_test(int argc, char *argv[]);
+extern void proc_child_test(int argc, char *argv[]);
+extern void proc_family_test(int argc, char *argv[]);
+extern void proc_observed_test(int argc, char *argv[]);
+extern void proc_stop_test(int argc, char *argv[]);
+extern void proc_stress_test(int argc, char *argv[]);
+extern void proc_wait_vcpu_test(int argc, char *argv[]);
 extern void proc_wd_test(int argc, char *argv[]);
 extern void proc_wd_child_test(int argc, char *argv[]);
 extern void proc_wd_script_test(int argc, char *argv[]);
@@ -268,6 +274,12 @@ static const test_t gTests[] = {
     {"proc_exec_vcpu", proc_exec_vcpu_test, true},
     {"proc_exit", proc_exit_test, true},
     {"proc_setowner", proc_setowner_test, false},
+    {"proc_child", proc_child_test, false},     // executed by the other proc tests
+    {"proc_family", proc_family_test, false},
+    {"proc_observed", proc_observed_test, false},
+    {"proc_stop", proc_stop_test, false},
+    {"proc_stress", proc_stress_test, false},
+    {"proc_wait_vcpu", proc_wait_vcpu_test, false},
     {"proc_wd", proc_wd_test, false},
     {"proc_wd_child", proc_wd_child_test, false},     // executed by proc_wd
     {"proc_wd_script", proc_wd_script_test, false},   // executed by proc_wd

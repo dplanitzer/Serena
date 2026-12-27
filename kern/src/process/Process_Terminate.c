@@ -36,25 +36,6 @@
 // proc_terminate() system call: simply sends a SIG_FORCE_QUIT to the process.
 //
 
-// Force quit all child processes and reap their corpses. Do not return to the
-// caller until all of them are dead and gone.
-static void _proc_terminate_and_reap_children(ProcessRef _Nonnull self)
-{
-    // Note that SIG_CHILD is getting auto-routed to us (exit coordinator) because
-    // the process is in exit state.
-    Process_SendSignal(self, SIG_TARGET_PROC_CHILDREN, self->pid, 0, SIG_FORCE_QUIT);
-
-    // Reap all zombies. There may have been zombies before we came here. That's
-    // why we unconditionally execute this loop.
-    for (;;) {
-        proc_waitres_t ps;
-
-        if (Process_WaitForState(self, WAIT_FOR_TERMINATED, WAIT_ANY, 0, _WAIT_NOCANCEL, &ps) == ECHILD) {
-            break;
-        }
-    }
-}
-
 // Initiate an abort of every vcpu in the process that isn't the running vcpu.
 void _proc_abort_other_vcpus(ProcessRef _Nonnull _Locked self)
 {
@@ -171,26 +152,21 @@ _Noreturn void Process_Terminate(ProcessRef _Nonnull self, int reason, int arg)
 
     (void)_proc_reap_vcpus(self, false);
 
-    _proc_terminate_and_reap_children(self);
+    ProcessManager_TerminateChildren(gProcessManager, self);
     _proc_zombify(self);
 
     // Detach myself from the process and enter the terminated state in one go.
-    // The parent may reap us and free the process as soon as we drop the lock
-    // because it may learn about our termination by polling. So we do all our
-    // process bookkeeping before dropping the lock and we don't touch the
-    // process anymore after that.
+    // The process may be reaped and freed as soon as this function returns: by
+    // the function itself if the parent doesn't observe us and by the parent
+    // otherwise.
     vcpu_t me_vp = vcpu_current();
-
-    mtx_lock(&self->mtx);
-    _proc_detach_vcpu(self, me_vp);
-    self->terminator_vcpu = NULL;
-
     const pid_t ppid = self->ppid;
-    _proc_set_state(self, PROC_STATE_TERMINATED, reason, arg);
-    mtx_unlock(&self->mtx);
+    const bool isObserved = ProcessManager_PublishTermination(gProcessManager, self, me_vp, reason, arg);
     // Do not touch 'self' anymore from here on
 
-    _proc_notify_parent(ppid);
+    if (isObserved) {
+        _proc_send_sigchild(ppid);
+    }
 
 
     // Finally relinquish myself

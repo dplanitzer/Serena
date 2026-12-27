@@ -52,6 +52,7 @@ void Process_Init(ProcessRef _Nonnull self, ProcessRef _Locked _Nullable parent,
 
     wq_init(&self->clk_wait_queue);
     wq_init(&self->siwa_queue);
+    cnd_init(&self->rel.child_cnd);
    
     // Nobody else knows about us yet. No need to take 'fs_mtx'
     self->fs_hierarchy = Object_Retain(fh);
@@ -143,6 +144,9 @@ errno_t Process_CreateUserChild(ProcessRef _Nonnull self, const proc_spawnattr_t
             cp->sid = 0;
             break;
     }
+
+    // Nobody else knows about the child yet. No need to take the process manager lock
+    cp->rel.is_observed = ((attr->flags & _SPAWN_OBSERVED) == _SPAWN_OBSERVED) ? true : false;
 
     if (attr->quantum_boost > 0) {
         cp->quantum_boost = VCPU_CLAMPED_QUANTUM_BOOST(attr->quantum_boost);

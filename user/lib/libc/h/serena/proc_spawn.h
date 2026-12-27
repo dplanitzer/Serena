@@ -22,6 +22,7 @@ __CPP_BEGIN
 // - inherits the parent's current working directory
 // - inherits the parent's FD_STDIN, FD_STDOUT and FD_STDERR if spawn actions is NULL
 // - child process is automatically resumed
+// - child process is not observed
 extern int proc_spawnattr_init(proc_spawnattr_t* _Nonnull attr);
 extern int proc_spawnattr_destroy(proc_spawnattr_t* _Nullable attr);
 
@@ -58,6 +59,14 @@ extern int proc_spawnattr_setgid(proc_spawnattr_t* _Nonnull attr, gid_t gid);
 // will resume it by calling proc_resume() when it is ready to do so.
 extern bool proc_spawnattr_suspended(const proc_spawnattr_t* _Nonnull attr);
 extern void proc_spawnattr_setsuspended(proc_spawnattr_t* _Nonnull attr, bool flag);
+
+// The parent process wants to observe the state changes of the new process with
+// proc_wait(). An observed process that has terminated stays around as a zombie
+// until its parent has picked up its state. So you should only turn this on if you
+// are going to call proc_wait(). A process that isn't observed is invisible to
+// proc_wait() and it goes away by itself when it terminates.
+extern bool proc_spawnattr_observed(const proc_spawnattr_t* _Nonnull attr);
+extern void proc_spawnattr_setobserved(proc_spawnattr_t* _Nonnull attr, bool flag);
 
 // Specify scheduling parameters for the new process.
 extern int proc_spawnattr_schedparam(const proc_spawnattr_t* _Nonnull attr, int type, int* _Nonnull param);

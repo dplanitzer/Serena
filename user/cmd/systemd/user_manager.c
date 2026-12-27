@@ -43,6 +43,7 @@ static pid_t start_shell(const char* _Nonnull shellPath)
 
     proc_spawnattr_init(&attr);
     proc_spawnattr_settype(&attr, SPAWN_GROUP_LEADER);
+    proc_spawnattr_setobserved(&attr, true);
 
     const int r = proc_spawn(NULL, shellPath, argv, (const char**)environ, &attr, NULL, &res);
 

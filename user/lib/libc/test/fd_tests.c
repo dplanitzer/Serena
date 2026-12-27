@@ -15,7 +15,6 @@
 #include <serena/proc_spawn.h>
 #include <serena/proc_wait.h>
 #include <serena/process.h>
-#include <serena/signal.h>
 #include <serena/vcpu.h>
 #include <serena/vcpu_acquire.h>
 #include "asserts.h"
@@ -171,14 +170,11 @@ void fd_share_test(int argc, char *argv[])
     argv2[1] = "fd_share_child";
     argv2[2] = NULL;
 
-    // Enable SIG_CHILD reception. proc_wait() relies on it to learn that a child
-    // has terminated
-    assert_ok(sig_route(SIG_ROUTE_ADD, SIG_CHILD, SIG_TARGET_VCPU, vcpu_id(vcpu_self())));
-
     assert_ok(pipe_create(fds));
     assert_int_eq(0, fd_setflags(fds[PIPE_FD_READ], FD_FOP_ADD, O_NONBLOCK));
 
     assert_ok(proc_spawnattr_init(&attr));
+    proc_spawnattr_setobserved(&attr, true);
     assert_ok(proc_spawn_actions_init(&actions));
     assert_ok(proc_spawn_actions_share_stdio(&actions));
     assert_ok(proc_spawn_actions_share_fd(&actions, fds[PIPE_FD_READ], CHILD_FD));
@@ -200,7 +196,6 @@ void fd_share_test(int argc, char *argv[])
 
     assert_ok(fd_close(fds[PIPE_FD_READ]));
     assert_ok(fd_close(fds[PIPE_FD_WRITE]));
-    assert_ok(sig_route(SIG_ROUTE_DEL, SIG_CHILD, SIG_TARGET_VCPU, vcpu_id(vcpu_self())));
 }
 
 // Runs in the process that fd_share_test() creates

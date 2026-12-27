@@ -16,9 +16,12 @@ __CPP_BEGIN
 // function returns immediately with the state change information or it fails with
 // EAGAIN if no state change has occurred. It fails with ECHILD if the specified
 // child does not exist. Returns 0 on success and -1 with errno set on failure.
-// NOTE: a blocking wait is woken up by SIG_CHILD, which is ignored by default.
-// Use sig_route() to route SIG_CHILD to the calling vcpu before you spawn the
-// child. Otherwise this function may block forever.
+// This function only takes child processes into account that were spawned with
+// proc_spawnattr_setobserved(). All others are treated as if they don't exist.
+// Only the most recent state change of a child is available and it is reported
+// once. Any vcpu may call this function and more than one vcpu may wait at the
+// same time.
+// @Concurrency: Safe
 extern int proc_wait(int wstate, int match, pid_t id, int flags, proc_waitres_t* _Nonnull res);
 
 __CPP_END

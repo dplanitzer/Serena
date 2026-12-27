@@ -270,6 +270,11 @@ extern void vcpu_yield(void);
 // to mask this as much as possible.
 extern errno_t vcpu_suspend(vcpu_t _Nonnull self);
 
+// Same as vcpu_suspend() but the suspension is also deferred if 'self' is the
+// calling vcpu. It enters the suspended state at the end of its current system
+// call. A vcpu_resume() that happens before this point cancels the suspension.
+extern errno_t vcpu_suspend_deferred(vcpu_t _Nonnull self);
+
 // Resumes the given virtual processor. The virtual processor is forcefully
 // resumed if 'force' is true. This means that it is resumed even if the
 // suspension count is > 1.

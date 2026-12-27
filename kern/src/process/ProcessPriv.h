@@ -11,6 +11,7 @@
 #include <filemanager/FSOperation.h>
 #include <handler/HandlerTable.h>
 #include <kpi/signal.h>
+#include <sched/cnd.h>
 #include <sched/mtx.h>
 #include <sched/waitqueue.h>
 #include <vm/AddressSpace.h>
@@ -52,6 +53,9 @@ typedef struct proc_rel {
     queue_node_t            pid_qe;     // pid_table chain entry.
     queue_t/*<Process>*/    children;
     queue_node_t            child_qe;
+    cnd_t                   child_cnd;      // Signaled when a child changes its state or goes away. Used with the process manager lock
+    bool                    is_observed;    // The parent wants to wait for my state changes. I turn into a zombie when I terminate, until the parent has picked up my state. Otherwise I'm reaped right away
+    bool                    is_abandoned;   // The parent is terminating and has told me to terminate too
 } proc_rel_t;
 
 
@@ -74,7 +78,6 @@ typedef struct Process {
 
     // Process state management
     vcpu_t _Nullable                terminator_vcpu;    // vcpu coordinating process termination
-    vcpu_t _Nullable                stopper_vcpu;       // vcpu coordinator a stop operation
     int8_t                          run_state;
     state_change_reason_t           run_state_reason;   // reason why we entered the current run state
     int8_t                          signo_causing_termination;  // original signal that will lead to a SIG_FORCE_QUIT
@@ -196,14 +199,19 @@ extern errno_t _proc_acquire_vcpu(ProcessRef _Nonnull _Locked self, vcpu_func_t 
 // Records the new run state and the reason for the state change.
 extern void _proc_set_state(ProcessRef _Nonnull _Locked self, int state, int reason, intptr_t arg);
 
+// Tells the parent process about a state change of 'self'. Does nothing if the
+// parent doesn't observe 'self'. The caller must hold neither the process lock
+// nor the process manager lock.
+extern void _proc_notify_parent(ProcessRef _Nonnull self);
+
 // Sends SIG_CHILD to the parent process 'ppid'. The caller must hold neither
 // the process lock nor the process manager lock because the signal is delivered
 // through the process manager and it locks the parent.
-extern void _proc_notify_parent(pid_t ppid);
+extern void _proc_send_sigchild(pid_t ppid);
 
 // Stop/continue the process. Both functions temporarily drop 'mtx' if they
-// notify the parent and _proc_stop() also drops it to suspend the calling vcpu
-// if it belongs to the process.
+// notify the parent. A vcpu that stops its own process is suspended at the end
+// of its current system call.
 extern void _proc_stop(ProcessRef _Nonnull _Locked self, int reason, int arg, bool notify_parent);
 extern void _proc_continue(ProcessRef _Nonnull _Locked self, int reason, int arg, bool notify_parent);
 

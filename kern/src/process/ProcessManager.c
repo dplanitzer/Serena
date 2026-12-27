@@ -275,88 +275,40 @@ size_t ProcessManager_GetProcessCount(ProcessManagerRef _Nonnull self)
 }
 
 
-struct matchres {
-    ProcessRef _Nullable        p;
-    proc_waitres_t* _Nonnull    r;
-};
-
-static errno_t _get_matching_state_of_process(ProcessManagerRef _Nonnull _Locked self, ProcessRef _Nonnull p, int mstate, struct matchres* _Nonnull res)
+// Checks whether an observed child process of 'pp' matches the state 'wstate' and
+// returns its state and the child if so. Returns ECHILD if there is no matching
+// child process and EAGAIN if there is one but it isn't in the requested state.
+static errno_t _get_matching_child_state(ProcessManagerRef _Nonnull _Locked self, ProcessRef _Nonnull pp, int wstate, int match, pid_t id, proc_waitres_t* _Nonnull res, ProcessRef _Nullable * _Nonnull pOutChild)
 {
-    const errno_t err = Process_GetMatchingState(p, mstate, res->r);
-
-    if (err == EOK) {
-        res->p = p;
-    }
-    return err;
-}
-
-static errno_t _get_status_for_pid_matching_state(ProcessManagerRef _Nonnull _Locked self, int mstate, pid_t ppid, pid_t pid, struct matchres* _Nonnull res)
-{
-    ProcessRef cp = _get_proc_by_pid(self, pid);
-
-    if (cp && cp->ppid == ppid) {
-        return _get_matching_state_of_process(self, cp, mstate, res);
-    }
-
-    return ECHILD;
-}
-
-static errno_t _get_status_for_pgrp_matching_state(ProcessManagerRef _Nonnull _Locked self, int mstate, pid_t ppid, pid_t pgrp, struct matchres* _Nonnull res)
-{
-    decl_try_err();
-    ProcessRef pp = _get_proc_by_pid(self, ppid);
-    size_t child_cnt = 0;
-
-    if (pp == NULL) {
-        return ESRCH;
-    }
+    bool hasChild = false;
 
     queue_for_each(&pp->rel.children, queue_node_t, it,
         ProcessRef cp = proc_from_child_qe(it);
 
-        if (cp->pgrp == pgrp) {
-            child_cnt++;
+        if (cp->rel.is_observed
+            && (match == WAIT_ANY || (match == WAIT_PID && cp->pid == id) || (match == WAIT_GROUP && cp->pgrp == id))) {
+            const errno_t err = Process_GetMatchingState(cp, wstate, res);
 
-            err = _get_matching_state_of_process(self, cp, mstate, res);
-            if (err == EOK || err != EAGAIN) {
+            if (err == EOK) {
+                *pOutChild = cp;
+            }
+            if (err != EAGAIN) {
                 return err;
             }
+            hasChild = true;
         }
     )
 
-    return (child_cnt > 0) ? EAGAIN : ECHILD;
+    return (hasChild) ? EAGAIN : ECHILD;
 }
 
-static errno_t _get_status_for_any_child_matching_state(ProcessManagerRef _Nonnull _Locked self, int mstate, pid_t ppid, struct matchres* _Nonnull res)
-{
-    ProcessRef pp = _get_proc_by_pid(self, ppid);
-
-    if (pp == NULL) {
-        return ESRCH;
-    }
-    if (queue_empty(&pp->rel.children)) {
-        return ECHILD;
-    }
-
-    queue_for_each(&pp->rel.children, queue_node_t, it,
-        ProcessRef cp = proc_from_child_qe(it);
-        const errno_t err = _get_matching_state_of_process(self, cp, mstate, res);
-
-        if (err == EOK || err != EAGAIN) {
-            return err;
-        }
-    )
-
-    return EAGAIN;
-}
-
-errno_t ProcessManager_GetStatusForProcessMatchingState(ProcessManagerRef _Nonnull self, int mstate, pid_t ppid, int match, pid_t id, proc_waitres_t* _Nonnull res)
+errno_t ProcessManager_WaitForChildState(ProcessManagerRef _Nonnull self, ProcessRef _Nonnull pp, int wstate, int match, pid_t id, int flags, proc_waitres_t* _Nonnull res)
 {
     decl_try_err();
-    struct matchres mr = {.p = NULL, .r = res};
+    ProcessRef cp = NULL;
     bool doRelease = false;
 
-    switch (mstate) {
+    switch (wstate) {
         case WAIT_FOR_ANY:
         case WAIT_FOR_RESUMED:
         case WAIT_FOR_SUSPENDED:
@@ -367,39 +319,154 @@ errno_t ProcessManager_GetStatusForProcessMatchingState(ProcessManagerRef _Nonnu
             return EINVAL;
     }
 
-    mtx_lock(&self->mtx);
     switch (match) {
         case WAIT_PID:
-            err = _get_status_for_pid_matching_state(self, mstate, ppid, id, &mr);
-            break;
-
         case WAIT_GROUP:
-            err = _get_status_for_pgrp_matching_state(self, mstate, ppid, id, &mr);
-            break;
-
         case WAIT_ANY:
-            err = _get_status_for_any_child_matching_state(self, mstate, ppid, &mr);
             break;
 
         default:
-            err = EINVAL;
-            break;
+            return EINVAL;
     }
 
-    // Reap the process if it has reached terminated state
-    if (err == EOK && mr.p && mr.r->state == PROC_STATE_TERMINATED) {
-        _deregister_process(self, mr.p);
+
+    // A child changes its state first and then takes our lock to wake us up. We
+    // hold the lock from the check until we are on the wait queue. So we either
+    // see the new state or we receive the wakeup.
+    mtx_lock(&self->mtx);
+    for (;;) {
+        err = _get_matching_child_state(self, pp, wstate, match, id, res, &cp);
+        if (err != EAGAIN || (flags & WAIT_NONBLOCKING) == WAIT_NONBLOCKING) {
+            break;
+        }
+
+        err = cnd_wait_abortable(&pp->rel.child_cnd, &self->mtx);
+        if (err != EOK) {
+            break;
+        }
+    }
+
+    // Reap the process if it has reached terminated state. Note that a child only
+    // enters this state while holding our lock
+    if (err == EOK && cp->run_state == PROC_STATE_TERMINATED) {
+        _deregister_process(self, cp);
         doRelease = true;
     }
-
     mtx_unlock(&self->mtx);
 
     if (doRelease) {
         // Drop our strong reference on the process after dropping our lock
-        Process_Release(mr.p);
+        Process_Release(cp);
     }
 
     return err;
+}
+
+static void _wakeup_parent(ProcessManagerRef _Nonnull _Locked self, ProcessRef _Nonnull pp)
+{
+    ProcessRef the_parent = _get_proc_by_pid(self, pp->ppid);
+
+    // There is no parent if 'pp' has already been reaped
+    if (the_parent) {
+        cnd_broadcast(&the_parent->rel.child_cnd);
+    }
+}
+
+bool ProcessManager_WakeupParent(ProcessManagerRef _Nonnull self, ProcessRef _Nonnull pp)
+{
+    mtx_lock(&self->mtx);
+    const bool isObserved = pp->rel.is_observed;
+    if (isObserved) {
+        _wakeup_parent(self, pp);
+    }
+    mtx_unlock(&self->mtx);
+
+    return isObserved;
+}
+
+void ProcessManager_TerminateChildren(ProcessManagerRef _Nonnull self, ProcessRef _Nonnull pp)
+{
+    mtx_lock(&self->mtx);
+
+    // Tell every child to terminate. Nobody is going to pick up their state
+    // anymore. So they have to reap themselves from now on and we reap those that
+    // are already zombies. A signal can't be delivered while holding our lock.
+    // That's why we do one child at a time.
+    for (;;) {
+        ProcessRef cp = NULL;
+
+        queue_for_each(&pp->rel.children, queue_node_t, it,
+            ProcessRef the_child = proc_from_child_qe(it);
+
+            if (!the_child->rel.is_abandoned) {
+                cp = the_child;
+                break;
+            }
+        )
+        if (cp == NULL) {
+            break;
+        }
+
+        const bool isZombie = (cp->run_state == PROC_STATE_TERMINATED) ? true : false;
+        cp->rel.is_abandoned = true;
+        cp->rel.is_observed = false;
+
+        if (isZombie) {
+            // We take over the reference of the process manager
+            _deregister_process(self, cp);
+        }
+        else {
+            Process_Retain(cp);
+        }
+        mtx_unlock(&self->mtx);
+
+        if (!isZombie) {
+            // This is not subject to permission checks. The child may run as a
+            // different user than we do
+            (void)Process_ReceiveInternalSignal(cp, SIG_TARGET_PROC, 0, SIG_FORCE_QUIT);
+        }
+        Process_Release(cp);
+
+        mtx_lock(&self->mtx);
+    }
+
+
+    // Every child wakes us up after it has reaped itself. This wait must not be
+    // aborted because we are already terminating
+    while (!queue_empty(&pp->rel.children)) {
+        (void)cnd_wait(&pp->rel.child_cnd, &self->mtx);
+    }
+
+    mtx_unlock(&self->mtx);
+}
+
+bool ProcessManager_PublishTermination(ProcessManagerRef _Nonnull self, ProcessRef _Nonnull pp, vcpu_t _Nonnull vp, int reason, int arg)
+{
+    // Our lock covers the state change, the decision who reaps the process and the
+    // wakeup. The parent could otherwise reap and free the process or stop
+    // observing it while we're still working on it.
+    mtx_lock(&self->mtx);
+
+    mtx_lock(&pp->mtx);
+    _proc_detach_vcpu(pp, vp);
+    pp->terminator_vcpu = NULL;
+    _proc_set_state(pp, PROC_STATE_TERMINATED, reason, arg);
+    mtx_unlock(&pp->mtx);
+
+    const bool isObserved = pp->rel.is_observed;
+    _wakeup_parent(self, pp);
+    if (!isObserved) {
+        _deregister_process(self, pp);
+    }
+
+    mtx_unlock(&self->mtx);
+
+    if (!isObserved) {
+        // Drop the strong reference of the process manager
+        Process_Release(pp);
+    }
+
+    return isObserved;
 }
 
 
