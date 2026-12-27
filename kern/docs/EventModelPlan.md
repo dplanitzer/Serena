@@ -253,7 +253,7 @@ Results for 2000 round trips. The monitor needs four system calls per round trip
 | A3000 | 1150 ms | 1883 ms |
 | A1200 | 2333 ms | 3834 ms |
 
-Idea for later: a flag for `evm_wait()` (e.g. `EVM_REARM`) that enables the sources again that the calling vcpu has received with its previous call. This would save the `evm_update()` call.
+Idea for later: a flag for `evm_wait()` that enables the sources again that the calling vcpu has received with its previous call. See [Possible Future Directions](#possible-future-directions).
 
 ## Step 5: Child Sources, Process Control and Process Events
 
@@ -401,7 +401,7 @@ The recommendation is to drop the feature and the test. Killing a vcpu that may 
 
 Added after step 8. The previous sections describe the state before this change.
 
-* One-shot mode is off by default and requested per source with `EVM_FLAG_ONESHOT`. This replaces the idea of an `EVM_REARM` flag.
+* One-shot mode is off by default and requested per source with `EVM_FLAG_ONESHOT`. This covers the most common use of the `EVM_REARM` idea. See [Possible Future Directions](#possible-future-directions) for the rest.
 * `evm_update()` is now called `evm_cntl()`.
 * A source that isn't one-shot goes on the `delivered` list of the monitor when its event is delivered. All of them go back to the ready list at the end of `EventMonitor_Wait()`, so that a single call doesn't report a source twice. The next call checks the source again.
 * libdispatch only uses one-shot sources if `maxConcurrency` is bigger than 1, and for child processes.
@@ -420,6 +420,45 @@ Results of `evm_pingpong` for 2000 round trips:
 | A1200 | 2334 ms | 3866 ms | 3350 ms |
 
 Without one-shot, a round trip is 10 to 13% faster on all machines.
+
+## Possible Future Directions
+
+### `EVM_REENABLE`: Enable One-Shot Sources in `evm_wait()`
+
+**Status:** deferred until there is a program that needs it. It's just a new flag, so adding it later doesn't break anything.
+
+A vcpu that shares a monitor with other vcpus needs an `evm_cntl()` call to enable its one-shot sources again. A flag for `evm_wait()` would save this call: "enable every source again whose event this vcpu has received and that is still disabled".
+
+**Semantics**
+
+* A source belongs to the vcpu that has received its last event. The flag never enables a source that belongs to a different vcpu, e.g. because the source was enabled early with `evm_cntl()` and another vcpu has received the next event.
+* The sources are enabled even if the call then times out or only returns signals. The vcpu has said that it is done with them by making the call.
+* Sources that were removed or closed in the meantime are ignored.
+* A vcpu must not use the flag if it passes events on to other vcpus. The kernel can't detect that they aren't done yet. The flag is therefore opt-in.
+
+**Implementation**
+
+* A registration stores the id of the vcpu that has received its event. This has to be the id and not a pointer, because vcpus are reused. Ids are not reused inside a process.
+* The monitor has a list of disabled one-shot sources. It uses `ready_qe`, which is free while a source is disabled.
+* `evm_wait()` first walks this list if the flag is set, and moves the sources that belong to the caller to the ready list. The list is protected by disabling preemption, like the ready list. It's short, because it only contains sources whose events are being handled right now.
+* `EVM_OP_ENABLE` and the removal of a registration take the source off the list.
+* `flags` of `evm_wait()` also contains `TIMER_ABSTIME`. The new flag needs a different bit and has to be masked out before the deadline is calculated.
+* This is about 40 to 60 lines in the kernel, without new locks.
+
+**Why It Is Deferred**
+
+libdispatch can't use it:
+
+* The worker that receives an event isn't always the one that executes the item. The kernel would have the wrong owner.
+* A worker may execute other items before it waits again. The source would stay disabled during this time, even if other workers are idle.
+* The dispatcher needs the result of `EVM_OP_ENABLE` to find out that a child was reaped.
+
+This only leaves programs with their own pool of vcpus, e.g. a server. They would save at most the 10 to 13% that `evm_pingpong` shows, and less if they do real work for every event. They can already receive several events with one `evm_wait()` call and enable all sources with one `evm_cntl()` call.
+
+### Other Ideas
+
+* `evm_pending()`: lets a busy worker find out whether events or signals are waiting. See section 9 of the design document.
+* Remove `kdispatch` from the kernel.
 
 ## Test Environment
 
