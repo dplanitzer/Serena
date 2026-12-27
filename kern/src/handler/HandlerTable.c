@@ -124,7 +124,7 @@ errno_t HandlerTable_AdoptHandler(HandlerTable* _Nonnull self, HandlerRef _Consu
     return err;
 }
 
-errno_t HandlerTable_CopyHandler(HandlerTable* _Nonnull self, int fd, HandlerRef _Nullable * _Nonnull pOutHandler)
+errno_t HandlerTable_CopyHandler(HandlerTable* _Nonnull self, int fd, HandlerRef _Nullable * _Nonnull pOutHandler, fd_flags_t* _Nullable pOutSlotFlags)
 {
     decl_try_err();
 
@@ -132,6 +132,9 @@ errno_t HandlerTable_CopyHandler(HandlerTable* _Nonnull self, int fd, HandlerRef
 
     if (fd >= 0 && fd <= self->max_fd_num && self->table[fd].hnd) {
         *pOutHandler = Object_Retain(self->table[fd].hnd);
+        if (pOutSlotFlags) {
+            *pOutSlotFlags = self->table[fd].flags;
+        }
     }
     else {
         err = EBADF;
@@ -352,6 +355,12 @@ void HandlerTable_CloseHandlersOnExec(HandlerTable* _Nonnull self)
         mtx_lock(&self->mtx);
 
         fd = __min(fd, self->max_fd_num);
+    }
+
+
+    // The new process image starts out with no descriptor flags
+    for (int i = 0; i <= self->max_fd_num; i++) {
+        self->table[i].flags = 0;
     }
 
     mtx_unlock(&self->mtx);

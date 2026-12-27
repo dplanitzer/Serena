@@ -11,7 +11,7 @@ errno_t NullHandler_Create(InodeRef _Nonnull ip, fd_flags_t flags, HandlerRef _N
     return PseudoHandler_Create(class(NullHandler), FD_TYPE_DEVICE, ip, flags, pOutHandler);
 }
 
-errno_t NullHandler_read(struct NullHandler* _Nonnull self, void* _Nonnull pBuffer, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead)
+errno_t NullHandler_read(struct NullHandler* _Nonnull self, fd_flags_t slotFlags, void* _Nonnull pBuffer, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead)
 {
     if ((Handler_GetFlags(self) & O_RDONLY) == 0) {
         return EBADF;
@@ -23,7 +23,7 @@ errno_t NullHandler_read(struct NullHandler* _Nonnull self, void* _Nonnull pBuff
     return EOK;
 }
 
-errno_t NullHandler_write(struct NullHandler* _Nonnull self, const void* _Nonnull pBuffer, ssize_t nBytesToWrite, ssize_t* _Nonnull nOutBytesWritten)
+errno_t NullHandler_write(struct NullHandler* _Nonnull self, fd_flags_t slotFlags, const void* _Nonnull pBuffer, ssize_t nBytesToWrite, ssize_t* _Nonnull nOutBytesWritten)
 {
     if ((Handler_GetFlags(self) & O_WRONLY ) == 0) {
         return EBADF;

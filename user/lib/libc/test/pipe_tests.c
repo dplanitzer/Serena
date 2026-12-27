@@ -4,6 +4,7 @@
 //
 
 #include <dispatch.h>
+#include <errno.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -100,4 +101,64 @@ void pipe2_test(int argc, char *argv[])
 
     assert_ok(dispatch_async(gDispatcher, (dispatch_async_func_t)OnWriteToPipe, (void*)fds[PIPE_FD_WRITE]));
     assert_ok(dispatch_async(gDispatcher, (dispatch_async_func_t)OnReadFromPipe, (void*)fds[PIPE_FD_READ]));
+}
+
+////////////////////////////////////////////////////////////////////////////////
+
+#define CAPACITY    1024
+#define BIG_SIZE    (CAPACITY + 500)
+
+static char gOutBuf[BIG_SIZE];
+static char gInBuf[BIG_SIZE];
+
+// A pipe has space for two atomic writes of the maximum size
+void pipe_capacity_test(int argc, char *argv[])
+{
+    int fds[2];
+
+    for (int i = 0; i < BIG_SIZE; i++) {
+        gOutBuf[i] = (char)(i * 7 + (i >> 8));   // every block of 256 bytes is different
+    }
+
+    assert_ok(pipe_create(fds));
+    const int rd = fds[PIPE_FD_READ];
+    const int wr = fds[PIPE_FD_WRITE];
+    assert_int_eq(0, fd_setflags(rd, FD_FOP_ADD, O_NONBLOCK));
+    assert_int_eq(0, fd_setflags(wr, FD_FOP_ADD, O_NONBLOCK));
+
+
+    // Fill the pipe
+    assert_ssize_eq(PIPE_BUF, fd_write(wr, gOutBuf, PIPE_BUF));
+    assert_ssize_eq(PIPE_BUF, fd_write(wr, &gOutBuf[PIPE_BUF], PIPE_BUF));
+    errno = 0;
+    assert_ssize_eq(-1, fd_write(wr, gOutBuf, 1));
+    assert_int_eq(EAGAIN, errno);
+
+
+    // An atomic write is done completely or not at all
+    assert_ssize_eq(PIPE_BUF - 1, fd_read(rd, gInBuf, PIPE_BUF - 1));
+    errno = 0;
+    assert_ssize_eq(-1, fd_write(wr, gOutBuf, PIPE_BUF));
+    assert_int_eq(EAGAIN, errno);
+    assert_ssize_eq(1, fd_read(rd, &gInBuf[PIPE_BUF - 1], 1));
+    assert_ssize_eq(PIPE_BUF, fd_write(wr, gOutBuf, PIPE_BUF));
+
+
+    // The data arrives in order, also across the end of the buffer
+    assert_ssize_eq(PIPE_BUF, fd_read(rd, &gInBuf[PIPE_BUF], PIPE_BUF));
+    assert_int_eq(0, memcmp(gInBuf, gOutBuf, 2 * PIPE_BUF));
+    assert_ssize_eq(PIPE_BUF, fd_read(rd, gInBuf, BIG_SIZE));
+    assert_int_eq(0, memcmp(gInBuf, gOutBuf, PIPE_BUF));
+
+
+    // A bigger write is cut off at the capacity of the pipe
+    assert_ssize_eq(CAPACITY, fd_write(wr, gOutBuf, BIG_SIZE));
+    assert_ssize_eq(CAPACITY, fd_read(rd, gInBuf, BIG_SIZE));
+    assert_int_eq(0, memcmp(gInBuf, gOutBuf, CAPACITY));
+    errno = 0;
+    assert_ssize_eq(-1, fd_read(rd, gInBuf, 1));
+    assert_int_eq(EAGAIN, errno);
+
+    assert_ok(fd_close(rd));
+    assert_ok(fd_close(wr));
 }

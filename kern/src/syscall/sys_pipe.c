@@ -19,7 +19,7 @@ SYSCALL_1(pipe_create, int* _Nonnull fds)
     bool rdAdopted = false;
     int fds[2];
 
-    try(Pipe_Create(PIPE_BUF, &pPipe));
+    try(Pipe_Create(PIPE_CAPACITY, &pPipe));
     try(PipeHandler_Create(pPipe, O_RDONLY, &rdHnd));
     try(PipeHandler_Create(pPipe, O_WRONLY, &wrHnd));
 

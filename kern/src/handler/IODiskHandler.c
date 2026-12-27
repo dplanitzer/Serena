@@ -26,7 +26,7 @@ void IODiskHandler_deinit(struct IODiskHandler* _Nonnull self)
     mtx_deinit(&self->mtx);
 }
 
-errno_t IODiskHandler_read(struct IODiskHandler* _Nonnull self, void* _Nonnull pBuffer, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead)
+errno_t IODiskHandler_read(struct IODiskHandler* _Nonnull self, fd_flags_t slotFlags, void* _Nonnull pBuffer, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead)
 {
     decl_try_err();
     const fd_flags_t flags = Handler_GetFlags(self);
@@ -44,7 +44,7 @@ errno_t IODiskHandler_read(struct IODiskHandler* _Nonnull self, void* _Nonnull p
     return err;
 }
 
-errno_t IODiskHandler_write(struct IODiskHandler* _Nonnull self, const void* _Nonnull pBuffer, ssize_t nBytesToWrite, ssize_t* _Nonnull nOutBytesWritten)
+errno_t IODiskHandler_write(struct IODiskHandler* _Nonnull self, fd_flags_t slotFlags, const void* _Nonnull pBuffer, ssize_t nBytesToWrite, ssize_t* _Nonnull nOutBytesWritten)
 {
     decl_try_err();
     const fd_flags_t flags = Handler_GetFlags(self);

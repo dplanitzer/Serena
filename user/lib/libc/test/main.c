@@ -47,6 +47,11 @@ extern void float32_test(int argc, char *argv[]);
 extern void float64_test(int argc, char *argv[]);
 
 // fd
+extern void fd_exec_test(int argc, char *argv[]);
+extern void fd_exec_child_test(int argc, char *argv[]);
+extern void fd_flags_test(int argc, char *argv[]);
+extern void fd_share_test(int argc, char *argv[]);
+extern void fd_share_child_test(int argc, char *argv[]);
 extern void overwrite_file_test(int argc, char *argv[]);
 
 // hid
@@ -85,6 +90,7 @@ extern void nanotime_test(int argc, char *argv[]);
 // pipe
 extern void pipe_test(int argc, char *argv[]);
 extern void pipe2_test(int argc, char *argv[]);
+extern void pipe_capacity_test(int argc, char *argv[]);
 
 // printf
 extern void printf_test(int argc, char *argv[]);
@@ -210,6 +216,12 @@ static const test_t gTests[] = {
     {"excpt_raise", excpt_raise_test, false},
     {"excpt_ret", excpt_return_test, false},
 
+    {"fd_exec", fd_exec_test, false},
+    {"fd_exec_child", fd_exec_child_test, false},     // executed by fd_exec
+    {"fd_flags", fd_flags_test, false},
+    {"fd_share", fd_share_test, false},
+    {"fd_share_child", fd_share_child_test, false},   // executed by fd_share
+
     {"fgets", fgets_test, false},
 
     {"file", overwrite_file_test, false},
@@ -247,6 +259,7 @@ static const test_t gTests[] = {
 
     {"pipe", pipe_test, false},
     {"pipe2", pipe2_test, true},
+    {"pipe_capacity", pipe_capacity_test, false},
 
     {"printf", printf_test, false},
     {"printf_fp", printf_fp_test, false},

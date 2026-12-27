@@ -75,7 +75,7 @@ int dd_dirnext(dd_dir_t dir, const dir_entry_t** pOutEntry)
 
     if (dir->nextEntryToRead >= dir->endOfBuffer) {
         ssize_t nBytesRead;
-        const errno_t err = Handler_Read(dir->hnd, dir->entbuf, sizeof(dir_entry_t) * __DIRENT_COUNT, &nBytesRead);
+        const errno_t err = Handler_Read(dir->hnd, 0, dir->entbuf, sizeof(dir_entry_t) * __DIRENT_COUNT, &nBytesRead);
 
         if (err != EOK) {
             errno = err;

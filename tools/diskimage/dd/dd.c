@@ -180,7 +180,7 @@ int dd_close(dd_fd_t fd)
 ssize_t dd_read(dd_fd_t fd, void *buf, size_t count)
 {
     ssize_t nBytesRead = 0;
-    const errno_t err = Handler_Read((HandlerRef)fd, buf, count, &nBytesRead);
+    const errno_t err = Handler_Read((HandlerRef)fd, 0, buf, count, &nBytesRead);
 
     if (err == EOK) {
         return nBytesRead;
@@ -194,7 +194,7 @@ ssize_t dd_read(dd_fd_t fd, void *buf, size_t count)
 ssize_t dd_write(dd_fd_t fd, const void *buf, size_t count)
 {
     ssize_t nBytesWritten = 0;
-    const errno_t err = Handler_Write((HandlerRef)fd, buf, count, &nBytesWritten);
+    const errno_t err = Handler_Write((HandlerRef)fd, 0, buf, count, &nBytesWritten);
 
     if (err == EOK) {
         return nBytesWritten;

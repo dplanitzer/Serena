@@ -49,18 +49,20 @@ extern errno_t HandlerTable_SetFlags(HandlerTable* _Nonnull self, int fd, int op
 // Returns the handler that is named by the descriptor 'fd'. The handler is
 // guaranteed to stay alive until it is released. You should release the handler
 // by calling Object_Release() once done. Returns the handler and EOK on success
-// and a suitable error and NULL otherwise.
-extern errno_t HandlerTable_CopyHandler(HandlerTable* _Nonnull self, int fd, HandlerRef _Nullable * _Nonnull pOutHandler);
+// and a suitable error otherwise. 'pOutSlotFlags' receives the descriptor flags
+// of 'fd' at the time of the call. They have to be passed to the read() and
+// write() methods of the handler.
+extern errno_t HandlerTable_CopyHandler(HandlerTable* _Nonnull self, int fd, HandlerRef _Nullable * _Nonnull pOutHandler, fd_flags_t* _Nullable pOutSlotFlags);
 
 // Creates a new named reference of the handler 'fd'. The new descriptor/name
 // value will be at least 'min_fd'. The new descriptor starts out with no
-// descriptor flags (e.g. O_PERSISTEXEC is clear).
+// descriptor flags (O_NONBLOCK and O_PERSISTEXEC are clear).
 extern errno_t HandlerTable_DupHandler(HandlerTable* _Nonnull self, int fd, int min_fd, int * _Nonnull pOutNewIoc);
 
 // Assigns a new reference of the existing handler 'fd' to 'target_fd'. If
 // 'target_fd" names an existing handler then this handler is implicitly
-// closed. 'target_fd' starts out with no descriptor flags (e.g. O_PERSISTEXEC
-// is clear).
+// closed. 'target_fd' starts out with no descriptor flags (O_NONBLOCK and
+// O_PERSISTEXEC are clear).
 extern errno_t HandlerTable_DupHandlerTo(HandlerTable* _Nonnull self, int fd, HandlerTable* _Nonnull other, int target_fd);
 
 // Closes the handler at the index 'fd'. Releasing a handler means that
@@ -73,7 +75,9 @@ extern errno_t HandlerTable_CloseHandler(HandlerTable* _Nonnull self, int fd);
 // Close all handlers.
 extern void HandlerTable_CloseAll(HandlerTable* _Nonnull self);
 
-// Closes all descriptors that don't have the O_PERSISTEXEC flag set.
+// Closes all descriptors that don't have the O_PERSISTEXEC flag set. Clears the
+// descriptor flags of all others. Must only be called once the exec can't fail
+// anymore.
 extern void HandlerTable_CloseHandlersOnExec(HandlerTable* _Nonnull self);
 
 #endif /* HandlerTable_h */

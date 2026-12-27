@@ -50,14 +50,14 @@ void TerminalControllerHandler_deinit(TerminalControllerHandlerRef _Nonnull self
     }
 }
 
-errno_t TerminalControllerHandler_read(TerminalControllerHandlerRef _Nonnull self, void* _Nonnull buf, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead)
+errno_t TerminalControllerHandler_read(TerminalControllerHandlerRef _Nonnull self, fd_flags_t slotFlags, void* _Nonnull buf, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead)
 {
-    const bool isNonBlocking = (Handler_GetFlags(self) & O_NONBLOCK) == O_NONBLOCK;
+    const bool isNonBlocking = (slotFlags & O_NONBLOCK) == O_NONBLOCK;
 
     return Terminal_ReadOutput(self->term, buf, nBytesToRead, (isNonBlocking) ? &NANOTIME_ZERO : &NANOTIME_INF, nOutBytesRead);
 }
 
-errno_t TerminalControllerHandler_write(TerminalControllerHandlerRef _Nonnull self, const void* _Nonnull buf, ssize_t nBytesToWrite, ssize_t* _Nonnull nOutBytesWritten)
+errno_t TerminalControllerHandler_write(TerminalControllerHandlerRef _Nonnull self, fd_flags_t slotFlags, const void* _Nonnull buf, ssize_t nBytesToWrite, ssize_t* _Nonnull nOutBytesWritten)
 {
     Terminal_WriteInput(self->term, buf, nBytesToWrite);
     *nOutBytesWritten = nBytesToWrite;

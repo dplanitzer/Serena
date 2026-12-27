@@ -40,7 +40,7 @@ void PipeHandler_deinit(PipeHandlerRef _Nonnull self)
     self->pipe = NULL;
 }
 
-errno_t PipeHandler_read(PipeHandlerRef _Nonnull self, void* _Nonnull pBuffer, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead)
+errno_t PipeHandler_read(PipeHandlerRef _Nonnull self, fd_flags_t slotFlags, void* _Nonnull pBuffer, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead)
 {
     const fd_flags_t flags = Handler_GetFlags(self);
 
@@ -49,10 +49,10 @@ errno_t PipeHandler_read(PipeHandlerRef _Nonnull self, void* _Nonnull pBuffer, s
     }
 
 
-    return Pipe_Read(self->pipe, pBuffer, nBytesToRead, (flags & O_NONBLOCK) == 0, nOutBytesRead);
+    return Pipe_Read(self->pipe, pBuffer, nBytesToRead, (slotFlags & O_NONBLOCK) == 0, nOutBytesRead);
 }
 
-errno_t PipeHandler_write(PipeHandlerRef _Nonnull self, const void* _Nonnull pBuffer, ssize_t nBytesToWrite, ssize_t* _Nonnull nOutBytesWritten)
+errno_t PipeHandler_write(PipeHandlerRef _Nonnull self, fd_flags_t slotFlags, const void* _Nonnull pBuffer, ssize_t nBytesToWrite, ssize_t* _Nonnull nOutBytesWritten)
 {
     const fd_flags_t flags = Handler_GetFlags(self);
     
@@ -61,7 +61,7 @@ errno_t PipeHandler_write(PipeHandlerRef _Nonnull self, const void* _Nonnull pBu
     }
 
 
-    return Pipe_Write(self->pipe, pBuffer, nBytesToWrite, (flags & O_NONBLOCK) == 0, nOutBytesWritten);
+    return Pipe_Write(self->pipe, pBuffer, nBytesToWrite, (slotFlags & O_NONBLOCK) == 0, nOutBytesWritten);
 }
 
 

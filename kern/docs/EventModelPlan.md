@@ -49,7 +49,7 @@ Process events can't use the process lock, because rule 4 would then be violated
 ### Changes
 
 * `Handler.h`: `O_SLOTMASK` becomes `O_PERSISTEXEC | O_NONBLOCK`. Both fit into the existing `uint8_t` of `fd_slot_t`.
-* `Handler.h`: `read()`, `write()` and `control()` get an additional parameter with the descriptor flags. All handler classes in `kern/src/handler` are adapted. Only the pipe, terminal, terminal controller and HID handlers look at it.
+* `Handler.h`: `read()` and `write()` get an additional parameter with the descriptor flags. All handler classes in `kern/src/handler` and the callers in `ldr_gemdos.c`, `proc_img.c` and `tools/diskimage/dd` are adapted. Only the pipe, terminal, terminal controller and HID handlers look at it. `control()` stays as it is, because no command depends on these flags.
 * `HandlerTable_CopyHandler()` also returns the descriptor flags. The handler and the flags must be read in the same critical section.
 * `HandlerTable_CloseHandlersOnExec()` clears the flags of the descriptors that survive. It is only called once the exec can no longer fail. This is correct and must stay this way.
 * `sys_pipe.c`: a new constant for the capacity, 1024 bytes. `PIPE_BUF` stays at 512.
@@ -62,9 +62,9 @@ Process events can't use the process lock, because rule 4 would then be violated
 ### Tests
 
 * New ctest `fd_flags`: a dup starts out blocking, the flag of one descriptor doesn't affect the other, `fd_flags()` returns the combined flags.
-* New ctest: a parent sets `O_NONBLOCK` on a pipe and shares it with a child. The child still blocks.
-* New ctest: both flags are clear after `proc_exec()`.
-* `pipe` and `pipe2` tests, extended by the new capacity.
+* New ctest `fd_share`: a parent sets `O_NONBLOCK` on a pipe and shares it with a child. The child still blocks.
+* New ctest `fd_exec`: both flags are clear after `proc_exec()`.
+* New ctest `pipe_capacity`, and the existing `pipe` and `pipe2` tests.
 * By hand: `status`, `snake`, the line editor of the shell.
 
 ## Step 2: Child State and Auto-Reap

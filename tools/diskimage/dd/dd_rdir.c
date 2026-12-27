@@ -197,7 +197,7 @@ int dd_rdir_next(dd_rdir_t it, const dd_rdir_entry_t **pOutEntry)
         rdir_frame *top = &it->stack[it->depth - 1];
         ssize_t nBytesRead;
 
-        const errno_t err = Handler_Read(top->dir, &it->dir_entry, sizeof(it->dir_entry), &nBytesRead);
+        const errno_t err = Handler_Read(top->dir, 0, &it->dir_entry, sizeof(it->dir_entry), &nBytesRead);
         if ((err != 0) || (err == 0 && nBytesRead == 0)) {
             if (err != 0) {
                 return fail(it, err);

@@ -37,6 +37,10 @@
 //   that it has received. The flags shall be kept unmodified throughout the
 //   execution of the operation.
 //
+// - O_NONBLOCK is not a handler flag. It belongs to the descriptor through which
+//   the operation is invoked. The read and write operations receive it in
+//   'slotFlags' (see O_SLOTMASK).
+//
 // - Code which wants to issue an operation on a handler has to hold a strong
 //   reference to the handler and has to maintain it until the operation has
 //   returned.
@@ -58,11 +62,13 @@ open_class_funcs(Handler, Object,
     // caller must not use it. An error condition is only returned if a channel
     // can not read at least one byte. If it can read at least one byte then the
     // number of bytes successfully read is returned and no error code.
-    errno_t (*read)(void* _Nonnull self, void* _Nonnull pBuffer, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead);
+    // 'slotFlags' are the flags of the descriptor that is used for the read. A
+    // read that would have to wait fails with EAGAIN if O_NONBLOCK is set.
+    errno_t (*read)(void* _Nonnull self, fd_flags_t slotFlags, void* _Nonnull pBuffer, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead);
 
     // Writes up to 'nBytesToWrite' bytes to the handler. Works similar to
     // how read() works.
-    errno_t (*write)(void* _Nonnull self, const void* _Nonnull pBuffer, ssize_t nBytesToWrite, ssize_t* _Nonnull nOutBytesWritten);
+    errno_t (*write)(void* _Nonnull self, fd_flags_t slotFlags, const void* _Nonnull pBuffer, ssize_t nBytesToWrite, ssize_t* _Nonnull nOutBytesWritten);
 
     // Sets the current file position of an handler. Returns ESPIPE by
     // default. A channel that supports seeking should override this method and
@@ -92,10 +98,12 @@ open_class_funcs(Handler, Object,
 
 // Descriptor flags that belong to a descriptor (a handler table slot) and not
 // to the handler. A handler is shared by all descriptors that refer to it, in
-// this process and in other processes. A handler never stores these flags.
-#define O_SLOTMASK  O_PERSISTEXEC
+// this process and in other processes. A handler never stores these flags. They
+// are passed to those handler methods that need them.
+#define O_SLOTMASK  (O_NONBLOCK | O_PERSISTEXEC)
 
-// Returns the handler flags that were passed to it at open() time.
+// Returns the handler flags that were passed to it at open() time. Never includes
+// the descriptor flags (O_SLOTMASK).
 #define Handler_GetFlags(/*_Nonnull*/ __self) \
 ((fd_flags_t)atomic_int_load(&((HandlerRef)(__self))->flags))
 
@@ -113,11 +121,11 @@ open_class_funcs(Handler, Object,
 extern errno_t Handler_SetFlags(HandlerRef _Nonnull self, int op, fd_flags_t flags, fd_flags_t* _Nullable pOldFlags);
 
 
-#define Handler_Read(__self, __pBuffer, __nBytesToRead, __nOutBytesRead) \
-invoke_n(read, Handler, __self, __pBuffer, __nBytesToRead, __nOutBytesRead)
+#define Handler_Read(__self, __slotFlags, __pBuffer, __nBytesToRead, __nOutBytesRead) \
+invoke_n(read, Handler, __self, __slotFlags, __pBuffer, __nBytesToRead, __nOutBytesRead)
 
-#define Handler_Write(__self, __pBuffer, __nBytesToWrite, __nOutBytesWritten) \
-invoke_n(write, Handler, __self, __pBuffer, __nBytesToWrite, __nOutBytesWritten)
+#define Handler_Write(__self, __slotFlags, __pBuffer, __nBytesToWrite, __nOutBytesWritten) \
+invoke_n(write, Handler, __self, __slotFlags, __pBuffer, __nBytesToWrite, __nOutBytesWritten)
 
 #define Handler_Seek(__self, __offset, __pOutNewPos, __whence) \
 invoke_n(seek, Handler, __self, __offset, __pOutNewPos, __whence)

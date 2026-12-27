@@ -33,11 +33,11 @@ void IOHIDHandler_deinit(struct IOHIDHandler* _Nonnull self)
 
 // Returns events in the order oldest to newest. As many events are returned as
 // fit in the provided buffer. Only blocks the caller if no events are queued.
-errno_t IOHIDHandler_read(struct IOHIDHandler* _Nonnull self, void* _Nonnull buf, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead)
+errno_t IOHIDHandler_read(struct IOHIDHandler* _Nonnull self, fd_flags_t slotFlags, void* _Nonnull buf, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead)
 {
     decl_try_err();
     const fd_flags_t flags = Handler_GetFlags(self);
-    const bool isNonBlocking = (flags & O_NONBLOCK) == O_NONBLOCK;
+    const bool isNonBlocking = (slotFlags & O_NONBLOCK) == O_NONBLOCK;
     const nanotime_t* timp = (isNonBlocking) ? &NANOTIME_ZERO : &NANOTIME_INF;
     hid_event_t* pe = buf;
     ssize_t nBytesRead = 0;

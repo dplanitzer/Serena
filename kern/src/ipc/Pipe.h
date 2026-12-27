@@ -19,6 +19,11 @@ enum {
 };
 
 
+// The size of the buffer of a pipe that user space creates. Bigger than PIPE_BUF
+// so that a writer can be woken up while the reader still has data to read.
+#define PIPE_CAPACITY   1024
+
+
 final_class(Pipe, Object);
 
 

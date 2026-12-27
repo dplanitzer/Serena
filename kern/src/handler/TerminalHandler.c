@@ -34,7 +34,7 @@ void TerminalHandler_deinit(TerminalHandlerRef _Nonnull self)
     self->term = NULL;
 }
 
-errno_t TerminalHandler_read(TerminalHandlerRef _Nonnull self, void* _Nonnull buf, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead)
+errno_t TerminalHandler_read(TerminalHandlerRef _Nonnull self, fd_flags_t slotFlags, void* _Nonnull buf, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead)
 {
     const fd_flags_t flags = Handler_GetFlags(self);
 
@@ -42,10 +42,10 @@ errno_t TerminalHandler_read(TerminalHandlerRef _Nonnull self, void* _Nonnull bu
         return EBADF;
     }
 
-    return Terminal_Read(self->term, buf, nBytesToRead, (flags & O_NONBLOCK) == 0, nOutBytesRead);
+    return Terminal_Read(self->term, buf, nBytesToRead, (slotFlags & O_NONBLOCK) == 0, nOutBytesRead);
 }
 
-errno_t TerminalHandler_write(TerminalHandlerRef _Nonnull self, const void* _Nonnull buf, ssize_t nBytesToWrite, ssize_t* _Nonnull nOutBytesWritten)
+errno_t TerminalHandler_write(TerminalHandlerRef _Nonnull self, fd_flags_t slotFlags, const void* _Nonnull buf, ssize_t nBytesToWrite, ssize_t* _Nonnull nOutBytesWritten)
 {
     const fd_flags_t flags = Handler_GetFlags(self);
 
@@ -53,7 +53,7 @@ errno_t TerminalHandler_write(TerminalHandlerRef _Nonnull self, const void* _Non
         return EBADF;
     }
 
-    return Terminal_Write(self->term, buf, nBytesToWrite, (flags & O_NONBLOCK) == 0, nOutBytesWritten);
+    return Terminal_Write(self->term, buf, nBytesToWrite, (slotFlags & O_NONBLOCK) == 0, nOutBytesWritten);
 }
 
 errno_t TerminalHandler_control(TerminalHandlerRef _Nonnull self, int cmd, va_list ap)
