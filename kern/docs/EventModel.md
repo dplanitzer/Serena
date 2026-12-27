@@ -373,7 +373,7 @@ One-shot is not the default, because GUI and terminal applications are expected 
 
 * A process event that arrives while its source is disabled is remembered and delivered after the enable.
 * A registration checks the current state too. A child that has terminated before the registration is reported right away.
-* Edge triggering may be added later if there is a real need for it.
+* Edge triggering may be added later if there is a real need for it. See [Possible Future Directions](EventModelPlan.md#possible-future-directions).
 
 ### Lifetime
 

@@ -455,6 +455,95 @@ libdispatch can't use it:
 
 This only leaves programs with their own pool of vcpus, e.g. a server. They would save at most the 10 to 13% that `evm_pingpong` shows, and less if they do real work for every event. They can already receive several events with one `evm_wait()` call and enable all sources with one `evm_cntl()` call.
 
+### `EVM_FLAG_EDGE_TRIGGERED`: Report Changes Instead of States
+
+**Status:** deferred until there is a program that needs it. It's a new flag for an existing field, so adding it later doesn't break anything.
+
+A level-triggered source is reported for as long as it is ready. An edge-triggered source is only reported again after something new has happened, e.g. more data has arrived. The main use is a condition that stays true while the program has nothing to do about it:
+
+* A descriptor that is almost always writable. The program could register it once and leave it registered. With level triggering, it has to add and remove the registration whenever it starts and stops having something to write.
+* A hangup or an error, which never goes away. It would be reported just once.
+
+**A Flag per Registration**
+
+The flag belongs in `evm_change_t.flags`, next to `EVM_FLAG_ONESHOT`, and not in `evm_create()`:
+
+* It's a contract with the code that handles this particular source. This code has to read or write until nothing is left. Different sources of one monitor are often handled by different code.
+* A program may want to mix the modes, e.g. level-triggered for input and edge-triggered for output.
+* libdispatch owns its monitor and shares it between unrelated items. A monitor-wide mode would apply to all of them.
+* `evm_create()` has no flags parameter. The registration already has one.
+
+**Semantics**
+
+* A source that is ready when it is added is reported right away.
+* After that, it is reported if there was at least one change since the last report **and** it is still ready when `evm_wait()` checks it. Changes are merged: ten writes to a pipe may produce just one event.
+* Every change counts, not just the one from "not ready" to "ready". More data in a pipe that wasn't empty is reported too. Programs must not rely on the number of events. An event may also turn out to be superfluous.
+* The event contains the current state and not what has changed. If a registration asks for both `FD_EVT_READABLE` and `FD_EVT_WRITABLE`, then a change of one of them also reports the other one if it is true.
+* The program has to read or write until it gets `EAGAIN`, so the descriptor needs `O_NONBLOCK`. Whatever is left over isn't reported until the next change. A program that forgets this hangs. This is why the mode must never be the default.
+* With a threshold, only changes that reach `min_read` or `min_write` are reported.
+* `EVM_OP_ENABLE` requests a new check: the source is reported again if it is still ready. This is useful for a program that stops early to give other sources a turn.
+* `EVM_FLAG_EDGE_TRIGGERED` together with `EVM_FLAG_ONESHOT` is `EINVAL`. The enable of a one-shot source checks the current state anyway, so the combination would add nothing.
+* It does **not** replace one-shot mode for monitors that are shared between vcpus. If more data arrives while vcpu A is still reading, then vcpu B receives an event for the same pipe.
+* Process events already work like this, because they are reported once per send. The flag makes no difference for them. A child is reported once per state change, even if the program doesn't call `proc_wait()`. Custom events aren't registered.
+
+Example for a pipe with `O_NONBLOCK`:
+
+```c
+if ((evt.events & FD_EVT_READABLE) != 0) {
+    while ((n = fd_read(fd, buf, sizeof(buf))) > 0) {
+        consume(buf, n);
+    }
+    // n == -1 and errno == EAGAIN: wait for the next event
+    // n == 0: end of file
+}
+```
+
+**Changes in the Event Monitor**
+
+The sources already tell the monitor about changes, and `delivered` already is the list of sources that were reported by the current `evm_wait()` call. The only question is whether a source goes back to the ready list at the end of the call:
+
+* `kpi/evm.h` and `sys_evm.c`: the new flag and the check for the combination with one-shot.
+* `EventSource.h`: a new `EVR_FLAG_EDGE_TRIGGERED`, set by `EventMonitor_AddRegistration()`.
+* `_check_claimed_registration()`: an edge-triggered source that is ready goes on the `delivered` list like a level-triggered one. But `EVR_FLAG_PENDING` isn't cleared. It says that a change has arrived during the check.
+* `_make_ready_np()`: sets `EVR_FLAG_PENDING` if the source is on the `delivered` list. Today it does nothing in this case.
+* `_requeue_delivered_np()`: an edge-triggered source only goes back to the ready list if `EVR_FLAG_PENDING` is set. Otherwise it is just taken off the `delivered` list and the next change makes it ready. This keeps the rule that a single call doesn't return a source twice, and no change is lost.
+* `EventMonitor_EnableRegistration()`: calls `EventMonitor_PostRegistration_np()` for an edge-triggered source, even though it is already enabled.
+
+This is about 15 to 20 lines, without new locks or fields. `query()` still runs before every delivery, so a change that somebody else has already dealt with isn't reported.
+
+**Changes in the Sources**
+
+This is the more important part. A level-triggered source is checked again by the next `evm_wait()` call. An edge-triggered source isn't. So there is a new rule for sources: **every** change that may make a source ready has to be posted, and `query()` must not have side effects that the source depends on. State of the existing sources:
+
+| Source | Ready for edge triggering? |
+|---|---|
+| Pipe | Yes. Every read, write and the last close of an end post. |
+| Terminal | Yes. However, the end of every write posts `FD_EVT_WRITABLE`, because it may be the turn of the next writer. A program that monitors this receives an event after each of its own writes. |
+| Child process | Yes. Every state change posts. |
+| Process events | Yes. No difference. |
+| HID manager | **No.** `IOHIDManager_GetAvailableEventCount()` starts the key repeat timer when it is called by `query()` and the queue is empty. This wouldn't happen anymore after the program has read all events, and keys would stop repeating. `IOHIDManager_GetNextEvent()` would have to start the timer when it runs out of events. Until then, the HID manager has to reject the flag. |
+
+New sources, e.g. message ports, should follow the rule from the start.
+
+**libdispatch**
+
+It doesn't need the flag for itself. A serial dispatcher is fine with level triggering and a concurrent one needs one-shot. An edge-triggered item in a concurrent dispatcher would need extra code: a change that arrives while the item is executing has to be remembered, so that the item runs again afterwards. If items should be able to use the mode, then `dispatch_item_on_fd()` needs a flags parameter, and it should only be supported by serial dispatchers at first.
+
+**Tests**
+
+* Data that was only partially read isn't reported again until more data arrives, or until `EVM_OP_ENABLE`.
+* A writable pipe and a hangup are reported once.
+* A writer that never stops, a reader that reads until `EAGAIN`: no data gets stuck. This test finds lost changes.
+* A single call with a big `max_events` doesn't return a source twice, even if data arrives during the call.
+* Remove, close and shutdown while a source is on the `delivered` list.
+* Key repeat with an edge-triggered HID descriptor.
+
+**Why It Is Deferred**
+
+* It doesn't save system calls for reading. The program needs one `evm_wait()` and at least one `fd_read()` in both modes, and usually a second `fd_read()` to get `EAGAIN`. The kernel only saves the additional check of the source.
+* Mistakes are hard to find: a program that doesn't read everything hangs, but only sometimes.
+* A program can already add and remove the registration for writing, or use a one-shot source for it and enable it when there is something to write.
+
 ### Other Ideas
 
 * `evm_pending()`: lets a busy worker find out whether events or signals are waiting. See section 9 of the design document.
