@@ -397,6 +397,19 @@ The recommendation is to drop the feature and the test. Killing a vcpu that may 
 * The lookup without the process lock saves little if nobody else uses the lock and the process has few vcpus: at most about 10% on the A1200, which is close to the resolution of the clock. The benefit is that the sender never has to wait for the lock. This wasn't measured, and there are no numbers from before step 8.
 * A round trip takes about half as long as one with a pipe and blocking reads between two processes (see step 4).
 
+## Refinement: One-Shot is Optional
+
+Added after step 8. The previous sections describe the state before this change.
+
+* One-shot mode is off by default and requested per source with `EVM_FLAG_ONESHOT`. This replaces the idea of an `EVM_REARM` flag.
+* `evm_update()` is now called `evm_cntl()`.
+* A source that isn't one-shot goes on the `delivered` list of the monitor when its event is delivered. All of them go back to the ready list at the end of `EventMonitor_Wait()`, so that a single call doesn't report a source twice. The next call checks the source again.
+* libdispatch only uses one-shot sources if `maxConcurrency` is bigger than 1, and for child processes.
+* A serial dispatcher no longer notices that an item has closed its descriptor. The rule is now the same for all dispatchers: cancel the item before you close the descriptor.
+* The shell, `status`, `systemd` and the C signal vcpu are single waiters and no longer enable their sources.
+* Bug fix: `systemd --user` used all of the CPU while its shell was suspended, because it only picked up the terminated state. The monitor reported the suspended state again and again.
+* Tests: `evm_level` and `evm_proc_level` in ctest. `evm_pingpong` measures both modes.
+
 ## Test Environment
 
 * New ctests go into `evm_tests.c`, `fd_tests.c` and the existing `proc_tests.c`, `sig_tests.c` and `term_tests.c`.

@@ -46,11 +46,13 @@ typedef struct EventSourceMethods {
 #define EVR_FLAG_PENDING    0x08    /* A post has arrived while the registration was claimed or disabled */
 #define EVR_FLAG_REMOVED    0x10    /* Must not be delivered anymore */
 #define EVR_FLAG_SIGNALED   0x20    /* See EventSource_Signal() */
+#define EVR_FLAG_ONESHOT    0x40    /* Disabled when its event is delivered. Constant */
+#define EVR_FLAG_DELIVERED  0x80    /* Is on the delivered list of the monitor. Goes back to the ready list */
 
 // Connects an event source with an event monitor.
 typedef struct EventRegistration {
     deque_node_t                        source_qe;  // EventSource.observers. Must be first. Protected by disabling preemption
-    deque_node_t                        ready_qe;   // EventMonitor.ready. Protected by disabling preemption
+    deque_node_t                        ready_qe;   // EventMonitor.ready or EventMonitor.delivered. Protected by disabling preemption
     struct EventRegistration* _Nullable next;       // Hash chain. Protected by the monitor lock
 
     struct EventMonitor* _Nonnull       monitor;    // Constant

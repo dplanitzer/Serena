@@ -24,24 +24,23 @@ static tty_hotkey_t gHotKeys[TTY_HOTKEY_COUNT];
 
 
 // Ctrl-\ does the same as Ctrl-C while the shell itself is in the foreground
-static bool update_monitor(int op)
+static bool register_events(void)
 {
     evm_change_t chg[2];
 
     memset(chg, 0, sizeof(chg));
-    chg[0].op = op;
+    chg[0].op = EVM_OP_ADD;
     chg[0].type = EVM_SRC_PROC;
     chg[0].id = PROC_EVT_INTERRUPT;
-    chg[1].op = op;
+    chg[1].op = EVM_OP_ADD;
     chg[1].type = EVM_SRC_PROC;
     chg[1].id = PROC_EVT_QUIT;
 
-    return (evm_update(gMonitor, chg, 2) == 2) ? true : false;
+    return (evm_cntl(gMonitor, chg, 2) == 2) ? true : false;
 }
 
 // Returns true if an interrupt has arrived before the time 'dur' is over. This consumes
-// the interrupt and the monitor doesn't report another one until discard_interrupt()
-// is called. So the caller has to remember it in 'gIsInterrupted'.
+// the interrupt. So the caller has to remember it in 'gIsInterrupted'.
 static bool wait_for_interrupt(const nanotime_t* _Nonnull dur)
 {
     evm_event_t evts[2];
@@ -51,11 +50,8 @@ static bool wait_for_interrupt(const nanotime_t* _Nonnull dur)
 
 static void discard_interrupt(void)
 {
-    // An interrupt may have arrived while the events were disabled. So enable them
-    // first and then remove what is there. Removing disables them again
-    do {
-        (void)update_monitor(EVM_OP_ENABLE);
-    } while (wait_for_interrupt(&NANOTIME_ZERO));
+    while (wait_for_interrupt(&NANOTIME_ZERO)) {
+    }
 
     gIsInterrupted = false;
 }
@@ -95,7 +91,7 @@ void Foreground_Init(void)
     if (gMonitor == -1) {
         return;
     }
-    if (!update_monitor(EVM_OP_ADD)) {
+    if (!register_events()) {
         (void)fd_close(gMonitor);
         gMonitor = -1;
         return;

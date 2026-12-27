@@ -119,22 +119,22 @@ void evm_post_test(int argc, char *argv[])
     memset(&chg, 0, sizeof(chg));
     chg.op = EVM_OP_REMOVE;
     chg.type = EVM_SRC_FD;
-    assert_int_eq(0, evm_update(d, &chg, 0));
+    assert_int_eq(0, evm_cntl(d, &chg, 0));
     errno = 0;
-    assert_int_eq(-1, evm_update(d, &chg, 1));
+    assert_int_eq(-1, evm_cntl(d, &chg, 1));
     assert_int_eq(ENOENT, errno);
     chg.op = EVM_OP_ENABLE;
     errno = 0;
-    assert_int_eq(-1, evm_update(d, &chg, 1));
+    assert_int_eq(-1, evm_cntl(d, &chg, 1));
     assert_int_eq(ENOENT, errno);
     chg.op = EVM_OP_ADD;
     chg.type = EVM_SRC_CUSTOM;
     errno = 0;
-    assert_int_eq(-1, evm_update(d, &chg, 1));
+    assert_int_eq(-1, evm_cntl(d, &chg, 1));
     assert_int_eq(EINVAL, errno);
     chg.op = 99;
     errno = 0;
-    assert_int_eq(-1, evm_update(d, &chg, 1));
+    assert_int_eq(-1, evm_cntl(d, &chg, 1));
     assert_int_eq(EINVAL, errno);
 
 

@@ -62,13 +62,18 @@ static bool has_shell_terminated(pid_t shellPid, int* _Nonnull exitCode)
 {
     proc_waitres_t res;
 
-    if (proc_wait(WAIT_FOR_TERMINATED, WAIT_PID, shellPid, WAIT_NONBLOCKING, &res) != 0) {
+    // The monitor reports every state change until we have picked it up. So we have to
+    // take those that we aren't interested in too
+    if (proc_wait(WAIT_FOR_ANY, WAIT_PID, shellPid, WAIT_NONBLOCKING, &res) != 0) {
         if (errno == EAGAIN) {
             return false;
         }
 
         *exitCode = fail("waiting for the shell failed");
         return true;
+    }
+    if (res.state != PROC_STATE_TERMINATED) {
+        return false;
     }
 
     // The user has ended the session if the shell has exited on its own. The exit
@@ -84,16 +89,16 @@ static bool has_shell_terminated(pid_t shellPid, int* _Nonnull exitCode)
     return true;
 }
 
-static int update_monitor(int monitor, int op, int type, int id)
+static int add_source(int monitor, int type, int id)
 {
     evm_change_t chg;
 
     memset(&chg, 0, sizeof(chg));
-    chg.op = op;
+    chg.op = EVM_OP_ADD;
     chg.type = type;
     chg.id = id;
 
-    return (evm_update(monitor, &chg, 1) == 1) ? 0 : -1;
+    return (evm_cntl(monitor, &chg, 1) == 1) ? 0 : -1;
 }
 
 static bool has_event(const evm_event_t* _Nonnull evts, int count, int type, int id)
@@ -137,9 +142,6 @@ static int wait_for_session_end(int monitor, pid_t shellPid)
         }
         else if (!has_shell_terminated(shellPid, &exitCode)) {
             // The shell was only stopped or continued
-            if (update_monitor(monitor, EVM_OP_ENABLE, EVM_SRC_CHILD, shellPid) != 0) {
-                return fail("unable to monitor the shell");
-            }
             continue;
         }
 
@@ -181,8 +183,8 @@ int run_user_manager(uid_t uid)
     // the monitor when we exit
     const int monitor = evm_create(0);
     if (monitor < 0
-        || update_monitor(monitor, EVM_OP_ADD, EVM_SRC_PROC, PROC_EVT_LOGOUT_REQUEST) != 0
-        || update_monitor(monitor, EVM_OP_ADD, EVM_SRC_PROC, PROC_EVT_SHUTDOWN_REQUEST) != 0) {
+        || add_source(monitor, EVM_SRC_PROC, PROC_EVT_LOGOUT_REQUEST) != 0
+        || add_source(monitor, EVM_SRC_PROC, PROC_EVT_SHUTDOWN_REQUEST) != 0) {
         return fail("unable to create the event monitor");
     }
 
@@ -193,7 +195,7 @@ int run_user_manager(uid_t uid)
     }
 
     // The shell may already have terminated. This is reported too
-    if (update_monitor(monitor, EVM_OP_ADD, EVM_SRC_CHILD, shellPid) != 0) {
+    if (add_source(monitor, EVM_SRC_CHILD, shellPid) != 0) {
         return fail("unable to monitor the shell");
     }
 

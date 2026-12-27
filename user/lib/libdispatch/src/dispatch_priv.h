@@ -68,6 +68,7 @@ struct dispatch_source {
     int                         type;           // EVM_SRC_XXX
     int                         id;
     uintptr_t                   serial;         // Unique number. Identifies the registration in the events that we receive
+    bool                        is_oneshot;     // The event monitor disables the source when it delivers an event
     bool                        is_registered;  // false if we know that the registration in the event monitor is gone
 };
 typedef struct dispatch_source* dispatch_source_t;

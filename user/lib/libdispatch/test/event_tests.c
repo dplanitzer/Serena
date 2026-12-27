@@ -32,7 +32,7 @@ typedef struct event_item {
     struct dispatch_item    super;
     int                     id;         // descriptor, event or pid
     int                     delay;      // time in ms that the item needs
-    bool                    doClose;    // close the descriptor after the first run
+    bool                    doClose;    // cancel the item and close the descriptor after the first run
     proc_waitres_t          ps;
     volatile bool           isInside;
     volatile int            runCount;
@@ -101,6 +101,7 @@ static void on_readable(dispatch_item_t _Nonnull item)
         dispatch_cancel_item(dispatch_current_queue(), item);
     }
     if (ip->doClose) {
+        dispatch_cancel_item(dispatch_current_queue(), item);
         assert_ok(fd_close(ip->id));
     }
     leave_item(ip);
@@ -194,14 +195,14 @@ static void check_fd(size_t minConcurrency, size_t maxConcurrency)
     assert_ok(fd_close(fds[0]));
 
 
-    // An item that closes its descriptor is retired
+    // An item cancels itself and closes its descriptor
     create_pipe(fds);
     init_item(&item, on_readable, fds[0]);
     item.doClose = true;
     assert_ok(dispatch_item_on_fd(dq, fds[0], FD_EVT_READABLE, &item.super));
     write_byte(fds[1]);
     wait_for(&item.retireCount, 1);
-    assert_int_eq(DISPATCH_STATE_FINISHED, item.super.state);
+    assert_int_eq(DISPATCH_STATE_CANCELLED, item.super.state);
     assert_int_eq(1, item.runCount);
     assert_ok(fd_close(fds[1]));
 

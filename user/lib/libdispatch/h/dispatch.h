@@ -286,22 +286,23 @@ extern int dispatch_item_on_signal(dispatch_t _Nonnull self, int signo, dispatch
 // finished. So the item never runs more than once at the same time, not even in a
 // concurrent dispatcher.
 //
-// The dispatcher takes ownership of the item. Cancel the item to remove it. The item
-// is also retired after it has run if its source no longer exists. This is the case if
-// the item has closed the descriptor or if it has reaped the child. If somebody else
-// closes the descriptor or reaps the child while the item is waiting, then the item
-// stays with the dispatcher until you cancel it. Cancel the item before you close its
-// descriptor from outside of the item.
+// The dispatcher takes ownership of the item. Cancel the item to remove it. Always do
+// this before you close its descriptor, even if the item itself closes it. The item
+// stays with the dispatcher until you cancel it otherwise.
+// An item for a child process is also retired after it has run if it has reaped the
+// child. If somebody else reaps the child while the item is waiting, then the item stays
+// with the dispatcher until you cancel it.
 //
 // The same source can be registered only once per dispatcher, but more than one
 // dispatcher may register it. Returns 0 on success and -1 with errno set on failure.
 // Fails with EBUSY if the item is already in use, EEXIST if the source is already
-// registered and ETERMINATED if the dispatcher is terminating. See evm_update() for
+// registered and ETERMINATED if the dispatcher is terminating. See evm_cntl() for
 // other errors.
 //
 // dispatch_item_on_fd(): 'events' is FD_EVT_READABLE and/or FD_EVT_WRITABLE. The item
 // is also scheduled on a hangup or an error. It is scheduled again if it doesn't read
-// all data. Use a descriptor with O_NONBLOCK set, since a different process may have
+// all data. The same is true for a hangup: the item is scheduled again until it is
+// cancelled. Use a descriptor with O_NONBLOCK set, since a different process may have
 // taken the data in the meantime.
 extern int dispatch_item_on_fd(dispatch_t _Nonnull self, int fd, unsigned int events, dispatch_item_t _Nonnull item);
 

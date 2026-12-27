@@ -309,15 +309,19 @@ An event monitor is a private descriptor. It is closed with `fd_close()`.
 #define EVM_SRC_CHILD   3   // 'id' is the pid of an observed child
 #define EVM_SRC_CUSTOM  4   // Posted with evm_post(). Needs no registration
 
-// evm_update() operations
+// evm_cntl() operations
 #define EVM_OP_ADD      1   // Register the source and enable it
 #define EVM_OP_REMOVE   2   // Remove the registration
-#define EVM_OP_ENABLE   3   // Enable the source again after an event was delivered
+#define EVM_OP_ENABLE   3   // Enable a one-shot source again after its event was delivered
+
+// evm_change flags
+#define EVM_FLAG_ONESHOT    0x01    // Disable the source when its event is delivered
 
 typedef struct evm_change {
     int                 op;
     int                 type;
     int                 id;
+    unsigned int        flags;          // EVM_FLAG_XXX
     unsigned int        events;         // FD_EVT_XXX
     size_t              min_read;       // 0 means default
     size_t              min_write;      // 0 means default
@@ -337,7 +341,7 @@ extern int evm_create(size_t post_capacity);
 
 // Applies the changes in order. Stops at the first one that fails. Returns the
 // number of applied changes, or -1 if the first one failed.
-extern int evm_update(int d, const evm_change_t* _Nonnull changes, size_t count);
+extern int evm_cntl(int d, const evm_change_t* _Nonnull changes, size_t count);
 
 // Waits for events and signals.
 extern int evm_wait(int d, evm_event_t* _Nonnull events, size_t max_events,
@@ -355,13 +359,17 @@ extern int evm_post(int d, int id, intptr_t arg0, intptr_t arg1);
 * A `sigs` value of 0 means that the caller isn't interested in signals. `out_sigs` may only be `NULL` in this case. The call fails with `EINVAL` otherwise, because a signal would get lost.
 * `out_sigs` follows the same rule as `sig_wait()`: the caller owns every signal in it.
 * The timeout works like in `sig_wait()`: a duration by default, an absolute time with `TIMER_ABSTIME`, and `NULL` for no timeout. The error is `ETIMEDOUT`. A duration of 0 polls.
-* Any number of vcpus may wait on the same monitor. An event is delivered to exactly one of them.
+* Any number of vcpus may wait on the same monitor. An event of a one-shot source is delivered to exactly one of them.
 
 ### Triggering
 
 Sources are **level-triggered**. The kernel checks the state of a source right before it delivers the event, and drops the event if the condition no longer holds.
 
-A source is **disabled when its event is delivered**. It stays quiet until the program enables it again with `EVM_OP_ENABLE`. Two vcpus can therefore never handle the same descriptor at the same time. An enable operation checks the current state, so nothing is lost in between.
+By default, a source is reported by every `evm_wait()` call for as long as it is ready. A single call returns a source just once if nobody else is waiting. This is the right mode if a single vcpu waits on the monitor, and it needs just one system call per event.
+
+A **one-shot** source (`EVM_FLAG_ONESHOT`) is disabled when its event is delivered. It stays quiet until the program enables it again with `EVM_OP_ENABLE`. Two vcpus can therefore never handle the same descriptor at the same time. An enable operation checks the current state, so nothing is lost in between. A program should request this mode if more than one vcpu waits on the same monitor.
+
+One-shot is not the default, because GUI and terminal applications are expected to use a serial dispatcher. Concurrent dispatchers are mostly meant for compute bound work.
 
 * A process event that arrives while its source is disabled is remembered and delivered after the enable.
 * A registration checks the current state too. A child that has terminated before the registration is reported right away.
@@ -401,7 +409,7 @@ evm_change_t chg[2] = {
 bool done = false;
 
 fd_setflags(fd, FD_FOP_ADD, O_NONBLOCK);
-evm_update(d, chg, 2);
+evm_cntl(d, chg, 2);
 
 while (!done) {
     evm_event_t evt;
@@ -411,13 +419,9 @@ while (!done) {
     }
 
     switch (evt.type) {
-        case EVM_SRC_FD: {
-            const evm_change_t en = {.op = EVM_OP_ENABLE, .type = EVM_SRC_FD, .id = fd};
-
+        case EVM_SRC_FD:
             done = !read_input(fd);     // false on EOF
-            evm_update(d, &en, 1);
             break;
-        }
 
         case EVM_SRC_PROC:
             done = true;
@@ -438,7 +442,9 @@ extern int dispatch_item_on_child(dispatch_t _Nonnull self, pid_t pid, dispatch_
 ```
 
 * The dispatcher creates its monitor when the first of these functions is called.
-* The source is enabled again after the item has finished. An item never runs twice at the same time.
+* An item never runs twice at the same time. A dispatcher with a `maxConcurrency` of 1 gets this for free, because its only worker doesn't wait for events while it executes an item. All others register their sources as one-shot and enable them again after the item has finished.
+* Child sources are always one-shot. The dispatcher finds out that a child was reaped when it tries to enable the source again, and retires the item.
+* An item for a descriptor has to be cancelled before the descriptor is closed.
 * Workers of a dispatcher without a monitor use `sig_wait()`. All others use `evm_wait()` with the signals of the dispatcher.
 * `dispatch_item_on_signal()` stays for vcpu signals.
 * `dispatch_send_signal()` selects the worker itself, since `SIG_TARGET_VCPU_GROUP_ASAM` is gone. The dispatcher knows which workers are idle. A worker must check for pending signals before it relinquishes itself, because they would be lost otherwise.
@@ -535,7 +541,7 @@ extern bool IOTimer_Cancel(IOTimerRef _Nonnull self);
 | `SIG_URGENT` | Privileged signal 30 |
 | `SIG_TARGET_VCPU_GROUP_ASAM` | Removed |
 | `SIG_USER_1` - `SIG_USER_16` | Signals 0 - 23 |
-| `sig_route()` | `evm_update()` |
+| `sig_route()` | `evm_cntl()` |
 | Process level targets of `sig_send()` | `proc_sendevent()` |
 
 ### Affected Components

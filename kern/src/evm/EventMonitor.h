@@ -41,6 +41,7 @@ typedef struct EventMonitor {
     // Protected by disabling preemption
     struct waitqueue                    wq;             // All vcpus that are blocked in EventMonitor_Wait()
     deque_t                             ready;          // Registrations that should be checked and 'custom_qe'. In round-robin order
+    deque_t                             delivered;      // Registrations without EVR_FLAG_ONESHOT whose event is about to be returned by EventMonitor_Wait()
     deque_node_t                        custom_qe;      // Is on the ready list if the custom event queue isn't empty
     custom_event_t* _Nullable           custom_queue;   // Ring buffer
     size_t                              custom_capacity;
@@ -72,7 +73,8 @@ extern errno_t EventMonitor_AddRegistration(EventMonitorRef _Nonnull self, const
 // Removes the registration of a source. Returns ENOENT if it isn't registered.
 extern errno_t EventMonitor_RemoveRegistration(EventMonitorRef _Nonnull self, int type, int id);
 
-// Enables a source again. Returns ENOENT if it isn't registered.
+// Enables a one-shot source again. Does nothing if the source is already enabled. This
+// is always the case if it isn't one-shot. Returns ENOENT if it isn't registered.
 extern errno_t EventMonitor_EnableRegistration(EventMonitorRef _Nonnull self, int type, int id);
 
 // Called when the state of the source to which 'reg' belongs may have changed.

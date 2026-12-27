@@ -68,7 +68,7 @@ static void __sig_deliver(int event)
     }
 }
 
-static int __sig_update_monitor(int op, int event)
+static int __sig_cntl_monitor(int op, int event)
 {
     evm_change_t chg;
 
@@ -77,7 +77,7 @@ static int __sig_update_monitor(int op, int event)
     chg.type = EVM_SRC_PROC;
     chg.id = event;
 
-    return (evm_update(__gSigMonitor, &chg, 1) == 1) ? 0 : -1;
+    return (evm_cntl(__gSigMonitor, &chg, 1) == 1) ? 0 : -1;
 }
 
 // The signal vcpu waits for the registered process events and invokes the
@@ -95,11 +95,8 @@ static void __sig_vcpu_run(void* _Nullable arg)
             continue;
         }
 
+        // An event that arrives while the handler is running is delivered afterwards
         __sig_deliver(evt.id);
-
-        // An event that has arrived while the handler was running is delivered now.
-        // This fails if the handler was reset to SIG_DFL. This is fine
-        (void)__sig_update_monitor(EVM_OP_ENABLE, evt.id);
     }
 }
 
@@ -130,7 +127,7 @@ static int __sig_monitor(int sig, bool doMonitor)
         }
     }
 
-    if (__sig_update_monitor((doMonitor) ? EVM_OP_ADD : EVM_OP_REMOVE, __sig_proc_event(sig)) != 0) {
+    if (__sig_cntl_monitor((doMonitor) ? EVM_OP_ADD : EVM_OP_REMOVE, __sig_proc_event(sig)) != 0) {
         return -1;
     }
 

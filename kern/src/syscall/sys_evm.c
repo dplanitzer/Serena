@@ -52,6 +52,10 @@ static errno_t _apply_change(ProcessRef _Nonnull pp, EventMonitorRef _Nonnull em
 {
     switch (chg->op) {
         case EVM_OP_ADD:
+            if ((chg->flags & ~EVM_FLAG_ONESHOT) != 0) {
+                return EINVAL;
+            }
+
             switch (chg->type) {
                 case EVM_SRC_FD:
                     return HandlerTable_MonitorDescriptor(&pp->HandlerTable, em, chg);
@@ -81,7 +85,7 @@ static errno_t _apply_change(ProcessRef _Nonnull pp, EventMonitorRef _Nonnull em
     }
 }
 
-SYSCALL_4(evm_update, int d, const evm_change_t* _Nonnull changes, size_t count, size_t* _Nonnull pOutCount)
+SYSCALL_4(evm_cntl, int d, const evm_change_t* _Nonnull changes, size_t count, size_t* _Nonnull pOutCount)
 {
     decl_try_err();
     const evm_change_t* changes = pa->changes;
