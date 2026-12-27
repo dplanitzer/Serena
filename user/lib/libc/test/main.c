@@ -40,6 +40,7 @@ extern void evm_fd_child_test(int argc, char *argv[]);
 extern void evm_fd_mt_test(int argc, char *argv[]);
 extern void evm_fd_test(int argc, char *argv[]);
 extern void evm_hid_test(int argc, char *argv[]);
+extern void evm_level_test(int argc, char *argv[]);
 extern void evm_mt_test(int argc, char *argv[]);
 extern void evm_pingpong_test(int argc, char *argv[]);
 extern void evm_pipe_test(int argc, char *argv[]);
@@ -48,6 +49,7 @@ extern void evm_private_test(int argc, char *argv[]);
 extern void evm_proc_child_test(int argc, char *argv[]);
 extern void evm_proc_dflt_test(int argc, char *argv[]);
 extern void evm_proc_event_test(int argc, char *argv[]);
+extern void evm_proc_level_test(int argc, char *argv[]);
 extern void evm_proc_perm_test(int argc, char *argv[]);
 extern void evm_proc_target_test(int argc, char *argv[]);
 extern void evm_reopen_test(int argc, char *argv[]);
@@ -250,6 +252,7 @@ static const test_t gTests[] = {
     {"evm_fd_child", evm_fd_child_test, false}, // executed by the other evm tests
     {"evm_fd_mt", evm_fd_mt_test, false},
     {"evm_hid", evm_hid_test, false},
+    {"evm_level", evm_level_test, false},
     {"evm_mt", evm_mt_test, false},
     {"evm_pingpong", evm_pingpong_test, false},
     {"evm_pipe", evm_pipe_test, false},
@@ -258,6 +261,7 @@ static const test_t gTests[] = {
     {"evm_proc_child", evm_proc_child_test, false}, // executed by the other evm tests
     {"evm_proc_dflt", evm_proc_dflt_test, false},
     {"evm_proc_event", evm_proc_event_test, false},
+    {"evm_proc_level", evm_proc_level_test, false},
     {"evm_proc_perm", evm_proc_perm_test, false},
     {"evm_proc_target", evm_proc_target_test, false},
     {"evm_reopen", evm_reopen_test, false},

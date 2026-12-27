@@ -63,7 +63,7 @@ SYSCALL_REF(pipe_create);
 SYSCALL_REF(tty_create);
 
 SYSCALL_REF(evm_create);
-SYSCALL_REF(evm_update);
+SYSCALL_REF(evm_cntl);
 SYSCALL_REF(evm_wait);
 SYSCALL_REF(evm_post);
 
@@ -167,7 +167,7 @@ static const syscall_entry_t g_syscall_table[] = {
     SYSCALL_ENTRY(proc_info, SC_ERRNO),
     SYSCALL_ENTRY(vcpu_getdata, SC_PTR),
     SYSCALL_ENTRY(vcpu_setdata, SC_INT),
-    SYSCALL_ENTRY(evm_update, SC_ERRNO),
+    SYSCALL_ENTRY(evm_cntl, SC_ERRNO),
     SYSCALL_ENTRY(sig_wait, SC_ERRNO),
     SYSCALL_ENTRY(evm_wait, SC_ERRNO),
     SYSCALL_ENTRY(sig_pending, SC_ERRNO),

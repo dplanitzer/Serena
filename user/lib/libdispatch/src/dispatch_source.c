@@ -10,7 +10,7 @@
 #include <serena/fd.h>
 
 
-static int _update_monitor(dispatch_t _Nonnull _Locked self, int op, dispatch_source_t _Nonnull source, unsigned int events)
+static int _cntl_monitor(dispatch_t _Nonnull _Locked self, int op, dispatch_source_t _Nonnull source, unsigned int events)
 {
     evm_change_t chg;
 
@@ -18,10 +18,11 @@ static int _update_monitor(dispatch_t _Nonnull _Locked self, int op, dispatch_so
     chg.op = op;
     chg.type = source->type;
     chg.id = source->id;
+    chg.flags = (op == EVM_OP_ADD && source->is_oneshot) ? EVM_FLAG_ONESHOT : 0;
     chg.events = events;
     chg.context = (void*)source->serial;
 
-    return (evm_update(self->monitor, &chg, 1) == 1) ? 0 : -1;
+    return (evm_cntl(self->monitor, &chg, 1) == 1) ? 0 : -1;
 }
 
 static dispatch_source_t _Nullable _find_source_for_item(dispatch_t _Nonnull _Locked self, dispatch_item_t _Nonnull item)
@@ -40,7 +41,7 @@ static void _destroy_source(dispatch_t _Nonnull _Locked self, dispatch_source_t 
 {
     if (source->is_registered) {
         // Fails if the descriptor was closed or the child was reaped. This is fine
-        (void)_update_monitor(self, EVM_OP_REMOVE, source, 0);
+        (void)_cntl_monitor(self, EVM_OP_REMOVE, source, 0);
     }
 
     deque_remove(&self->sources, &source->source_qe);
@@ -83,7 +84,15 @@ static int _dispatch_item_on_source(dispatch_t _Nonnull _Locked self, int type, 
     source->id = id;
     source->serial = ++self->next_source_serial;
 
-    if (_update_monitor(self, EVM_OP_ADD, source, events) != 0) {
+    // The only worker of a serial dispatcher doesn't wait for events while it executes an
+    // item or while there is something on the work queue. So a source can stay enabled all
+    // the time. This saves a system call per event. In a concurrent dispatcher, another
+    // worker would receive the same event again while the item is still executing.
+    // A child is always one-shot because we find out that it was reaped when we try to
+    // enable it again.
+    source->is_oneshot = (self->attr.maxConcurrency > 1 || type == EVM_SRC_CHILD);
+
+    if (_cntl_monitor(self, EVM_OP_ADD, source, events) != 0) {
         const int saved_errno = errno;
 
         free(source);
@@ -138,8 +147,9 @@ int _dispatch_submit_item_for_event(dispatch_t _Nonnull _Locked self, const evm_
     return 0;
 }
 
-// Enables the source again after its item has finished. Returns false if this isn't
-// possible because the source is gone or the dispatcher is terminating.
+// Gets the item ready for the next event after it has finished. Enables its source again
+// if it is one-shot. Returns false if this isn't possible because the source is gone or
+// the dispatcher is terminating.
 bool _dispatch_rearm_source_item(dispatch_t _Nonnull _Locked self, dispatch_item_t _Nonnull item)
 {
     if (self->state >= _DISPATCHER_STATE_TERMINATING) {
@@ -147,7 +157,10 @@ bool _dispatch_rearm_source_item(dispatch_t _Nonnull _Locked self, dispatch_item
     }
 
     dispatch_source_t source = _find_source_for_item(self, item);
-    if (source == NULL || !source->is_registered || _update_monitor(self, EVM_OP_ENABLE, source, 0) != 0) {
+    if (source == NULL || !source->is_registered) {
+        return false;
+    }
+    if (source->is_oneshot && _cntl_monitor(self, EVM_OP_ENABLE, source, 0) != 0) {
         return false;
     }
 

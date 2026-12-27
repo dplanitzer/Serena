@@ -26,9 +26,28 @@ __CPP_BEGIN
 // private to the process: fd_dup(), fd_dup_to(), sharing it with a new process and
 // setting O_PERSISTEXEC fail with EPERM. proc_exec() closes it.
 //
-// A source is disabled when its event is delivered. It stays quiet until it is
-// enabled again with EVM_OP_ENABLE. The kernel then checks the current state of the
-// source. So nothing is lost in between.
+// Sources are level-triggered: a source is reported by every evm_wait() call for as long
+// as it is ready. E.g. a pipe is reported until all data was read from it. So you don't
+// have to read everything at once. On the other hand, you have to do something about
+// every event. evm_wait() returns the same event right away otherwise. E.g. remove a
+// descriptor that has reported FD_EVT_HANGUP or one that is writable while you have
+// nothing to write.
+//
+// One-shot mode (EVM_FLAG_ONESHOT):
+// Turn this mode on if more than one vcpu waits on the same monitor. Leave it off if a
+// single vcpu does all the work. This is an example of what may happen without it:
+// 1. Data arrives in a pipe. Vcpu A receives the event FD_EVT_READABLE.
+// 2. The pipe is still readable because A hasn't called fd_read() yet.
+// 3. Vcpu B receives an event for the same pipe.
+// 4. A and B read from the pipe at the same time. Each one gets some part of the data,
+//    or one of them blocks because the other one has taken everything.
+// The kernel doesn't know when A is done. A may have to read more than once to get a
+// whole message. A one-shot source is disabled when its event is delivered to A. It
+// stays quiet until A enables it again with EVM_OP_ENABLE. The kernel then checks the
+// current state of the source. So nothing is lost in between. This costs one more
+// evm_cntl() call per event, but a single call is able to enable many sources.
+// The mode is selected for every source separately when it is added. Custom events are
+// delivered exactly once and don't need it.
 //
 // Descriptors (EVM_SRC_FD):
 // Pipes, terminals and the HID manager can be registered. 'events' is a combination
@@ -50,6 +69,8 @@ __CPP_BEGIN
 // once at least one monitor has registered it. This is also true while the registration
 // is disabled. An event that arrives in the meantime is delivered after the enable. The
 // only exception is PROC_EVT_CONTINUE, which always resumes the process.
+// There's nothing to read here. So an event is reported once and not until something was
+// done about it. It is also reported just once if it was sent again before the delivery.
 //
 // Child processes (EVM_SRC_CHILD):
 // 'id' is the pid of a child that was spawned with proc_spawnattr_setobserved(). The
@@ -60,20 +81,22 @@ __CPP_BEGIN
 
 // Creates an event monitor and returns its descriptor. The monitor is able to queue
 // up to 'post_capacity' custom events. This may be 0 if you don't need custom
-// events. Fails with EINVAL if it is bigger than EVM_POST_CAPACITY_MAX.
+// events. Fails with EINVAL if it is bigger than EVM_POST_CAPACITY_MAX. Use
+// fd_close() to close/destroy the monitor.
 extern int evm_create(size_t post_capacity);
 
-// Applies the changes to the registrations of the monitor 'd' in order. Stops at
+// Controls the event sources of the monitor 'd'. Applies the changes in order. Stops at
 // the first one that fails. Returns the number of applied changes, or -1 with errno
 // set if the first one failed. Fails with ENOENT if a source that should be removed
 // or enabled isn't registered and with EEXIST if a source is already registered.
+// Enabling a source that isn't one-shot or that is already enabled has no effect.
 // Adding a descriptor fails with EBADF if it isn't open or if its access mode doesn't
 // allow the requested events. It fails with EINVAL if it is something that can't be
 // registered (e.g. a file or a directory), if it doesn't support the requested events
 // or if a threshold is bigger than the capacity of the pipe or isn't supported.
 // Adding a child fails with ECHILD if there is no such child or if it isn't observed.
 // @Concurrency: Safe
-extern int evm_update(int d, const evm_change_t* _Nonnull changes, size_t count);
+extern int evm_cntl(int fd, const evm_change_t* _Nonnull changes, size_t count);
 
 // Waits until at least one event or one of the signals in 'sigs' is available or
 // until the timeout has occurred. Returns events *and* signals if both are
@@ -88,9 +111,10 @@ extern int evm_update(int d, const evm_change_t* _Nonnull changes, size_t count)
 // The timeout is a duration by default. Pass TIMER_ABSTIME in 'flags' to make it an
 // absolute time value. A NULL 'wtp' waits without a timeout. A duration of 0 polls.
 // Any number of vcpus may wait on the same monitor. An event is delivered to exactly
-// one of them.
+// one of them if its source is one-shot. Otherwise more than one of them may be told
+// that the source is ready.
 // @Concurrency: Safe
-extern int evm_wait(int d, evm_event_t* _Nonnull events, size_t max_events, sigset_t sigs, sigset_t* _Nullable out_sigs, int flags, const nanotime_t* _Nullable wtp);
+extern int evm_wait(int fd, evm_event_t* _Nonnull events, size_t max_events, sigset_t sigs, sigset_t* _Nullable out_sigs, int flags, const nanotime_t* _Nullable wtp);
 
 // Queues a custom event. It is delivered with the type EVM_SRC_CUSTOM, the id 'id'
 // and 'arg0' and 'arg1' as data. Custom events are delivered in the order in which
@@ -98,7 +122,7 @@ extern int evm_wait(int d, evm_event_t* _Nonnull events, size_t max_events, sigs
 // Closing the monitor discards queued events. Freeing the memory to which their
 // arguments may point is up to you.
 // @Concurrency: Safe
-extern int evm_post(int d, int id, intptr_t arg0, intptr_t arg1);
+extern int evm_post(int fd, int id, intptr_t arg0, intptr_t arg1);
 
 __CPP_END
 

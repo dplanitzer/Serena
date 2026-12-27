@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ext/atomic.h>
 #include <ext/nanotime.h>
 #include <kpi/hid_keys.h>
 #include <serena/clock.h>
@@ -70,14 +71,30 @@ static int change_fd(int d, int op, int fd, unsigned int events, size_t minRead,
     chg.min_read = minRead;
     chg.min_write = minWrite;
     chg.context = context;
+    chg.flags = (op == EVM_OP_ADD) ? EVM_FLAG_ONESHOT : 0;
     errno = 0;
-    return evm_update(d, &chg, 1);
+    return evm_cntl(d, &chg, 1);
 }
 
 // The context of a registration is &gBuf[fd]
 static void add_fd(int d, int fd, unsigned int events)
 {
     assert_int_eq(1, change_fd(d, EVM_OP_ADD, fd, events, 0, 0, &gBuf[fd]));
+}
+
+static int add_fd_flags(int d, int fd, unsigned int events, unsigned int flags)
+{
+    evm_change_t chg;
+
+    memset(&chg, 0, sizeof(chg));
+    chg.op = EVM_OP_ADD;
+    chg.type = EVM_SRC_FD;
+    chg.id = fd;
+    chg.flags = flags;
+    chg.events = events;
+    chg.context = &gBuf[fd];
+    errno = 0;
+    return evm_cntl(d, &chg, 1);
 }
 
 static void add_fd_fails(int d, int fd, unsigned int events, size_t minRead, size_t minWrite, int err)
@@ -468,7 +485,7 @@ void evm_fd_test(int argc, char *argv[])
     chg[1] = chg[0];
     chg[2] = chg[0];
     chg[2].op = EVM_OP_ADD;
-    assert_int_eq(1, evm_update(d, chg, 3));
+    assert_int_eq(1, evm_cntl(d, chg, 3));
     not_registered(d, fds[0]);
 
 
@@ -1002,6 +1019,128 @@ void evm_hid_test(int argc, char *argv[])
 
 
 ////////////////////////////////////////////////////////////////////////////////
+// evm_level_test
+
+static volatile atomic_int  gLevelCount;
+
+static void level_waiter(void* _Nullable arg)
+{
+    evm_event_t evt;
+
+    assert_int_eq(1, evm_wait(gMonitor, &evt, 1, 0, NULL, 0, NULL));
+    atomic_int_fetch_add(&gLevelCount, 1);
+}
+
+// Sources without one-shot mode
+void evm_level_test(int argc, char *argv[])
+{
+    evm_event_t evt[4];
+    int fds[2], fds2[2];
+    int prevId = -1;
+
+    const int d = make_monitor();
+    assert_ok(pipe_create(fds));
+    assert_ok(pipe_create(fds2));
+
+    // Unknown flag
+    assert_int_eq(-1, add_fd_flags(d, fds[0], FD_EVT_READABLE, 0x8000));
+    assert_int_eq(EINVAL, errno);
+
+
+    // Reported until all data was read. But only once per call
+    assert_int_eq(1, add_fd_flags(d, fds[0], FD_EVT_READABLE, 0));
+    expect_nothing(d);
+    put(fds[1], 3);
+    expect_event(d, fds[0], FD_EVT_READABLE, 3, 0);
+    expect_event(d, fds[0], FD_EVT_READABLE, 3, 0);
+    assert_ssize_eq(2, fd_read(fds[0], gBuf, 2));
+    expect_event(d, fds[0], FD_EVT_READABLE, 1, 0);
+    assert_ssize_eq(1, fd_read(fds[0], gBuf, 1));
+    expect_nothing(d);
+    put(fds[1], 1);
+    expect_event(d, fds[0], FD_EVT_READABLE, 1, 0);
+
+    // Enabling it is allowed but has no effect
+    enable_fd(d, fds[0]);
+    expect_event(d, fds[0], FD_EVT_READABLE, 1, 0);
+
+
+    // Two sources are both reported by a single call and they take turns otherwise
+    assert_int_eq(1, add_fd_flags(d, fds2[0], FD_EVT_READABLE, 0));
+    put(fds2[1], 1);
+    for (int i = 0; i < 3; i++) {
+        assert_int_eq(2, evm_wait(d, evt, 4, 0, NULL, 0, &NANOTIME_ZERO));
+        assert_true(evt[0].id != evt[1].id);
+    }
+    for (int i = 0; i < 6; i++) {
+        assert_int_eq(1, evm_wait(d, evt, 1, 0, NULL, 0, &NANOTIME_ZERO));
+        assert_true(evt[0].id != prevId);
+        prevId = evt[0].id;
+    }
+
+
+    // One of them is one-shot
+    remove_fd(d, fds2[0]);
+    add_fd(d, fds2[0], FD_EVT_READABLE);
+    assert_int_eq(2, evm_wait(d, evt, 4, 0, NULL, 0, &NANOTIME_ZERO));
+    expect_event(d, fds[0], FD_EVT_READABLE, 1, 0);
+    enable_fd(d, fds2[0]);
+    assert_int_eq(2, evm_wait(d, evt, 4, 0, NULL, 0, &NANOTIME_ZERO));
+
+
+    // Remove and close while they are ready
+    remove_fd(d, fds[0]);
+    expect_nothing(d);
+    assert_int_eq(1, add_fd_flags(d, fds[0], FD_EVT_READABLE, 0));
+    expect_event(d, fds[0], FD_EVT_READABLE, 1, 0);
+    assert_ok(fd_close(fds[0]));
+    expect_nothing(d);
+    assert_ok(fd_close(fds[1]));
+
+
+    // A hangup doesn't go away
+    remove_fd(d, fds2[0]);
+    assert_int_eq(1, add_fd_flags(d, fds2[0], FD_EVT_READABLE, 0));
+    assert_ssize_eq(1, fd_read(fds2[0], gBuf, 1));
+    assert_ok(fd_close(fds2[1]));
+    for (int i = 0; i < 3; i++) {
+        assert_int_eq(1, evm_wait(d, evt, 4, 0, NULL, 0, &NANOTIME_ZERO));
+        assert_true((evt[0].events & FD_EVT_HANGUP) != 0);
+    }
+    assert_ok(fd_close(fds2[0]));
+    expect_nothing(d);
+    assert_ok(fd_close(d));
+
+
+    // Two vcpus wait and nobody reads the data. Both are told about it. Only one of
+    // them if the source is one-shot
+    for (int i = 0; i < 2; i++) {
+        const bool isOneShot = (i == 1);
+
+        gMonitor = make_monitor();
+        atomic_int_store(&gLevelCount, 0);
+        assert_ok(pipe_create(fds));
+        assert_int_eq(1, add_fd_flags(gMonitor, fds[0], FD_EVT_READABLE, (isOneShot) ? EVM_FLAG_ONESHOT : 0));
+        start_vcpu(level_waiter, NULL);
+        start_vcpu(level_waiter, NULL);
+        delay_ms(200);
+        put(fds[1], 1);
+        delay_ms(500);
+        assert_int_eq((isOneShot) ? 1 : 2, atomic_int_load(&gLevelCount));
+
+        if (isOneShot) {
+            enable_fd(gMonitor, fds[0]);
+            delay_ms(200);
+            assert_int_eq(2, atomic_int_load(&gLevelCount));
+        }
+        assert_ok(fd_close(fds[0]));
+        assert_ok(fd_close(fds[1]));
+        assert_ok(fd_close(gMonitor));
+    }
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
 // evm_pingpong_test
 
 #define PINGPONG_COUNT  2000
@@ -1050,7 +1189,19 @@ void evm_pingpong_test(int argc, char *argv[])
         enable_fd(d, pong[0]);
     }
     t = now_ms() - t;
-    printf("monitor:       %d round trips in %ldms\n", PINGPONG_COUNT, t);
+    printf("one-shot:      %d round trips in %ldms\n", PINGPONG_COUNT, t);
+
+
+    remove_fd(d, pong[0]);
+    assert_int_eq(1, add_fd_flags(d, pong[0], FD_EVT_READABLE, 0));
+    t = now_ms();
+    for (int i = 0; i < PINGPONG_COUNT; i++) {
+        assert_ssize_eq(1, fd_write(ping[1], &b, 1));
+        assert_int_eq(1, evm_wait(d, &evt, 1, 0, NULL, 0, NULL));
+        assert_ssize_eq(1, fd_read(pong[0], &b, 1));
+    }
+    t = now_ms() - t;
+    printf("not one-shot:  %d round trips in %ldms\n", PINGPONG_COUNT, t);
 
 
     assert_ok(fd_close(ping[1]));

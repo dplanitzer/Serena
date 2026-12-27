@@ -94,16 +94,34 @@ static EventRegistration* _Nullable * _Nonnull _find_registration(EventMonitorRe
 }
 
 // Puts 'reg' on the ready list and wakes up a waiter. Does nothing if it is already
-// on the list because a waiter was woken up for it when it was added.
+// on the list because a waiter was woken up for it when it was added. Does nothing
+// either if it is on the delivered list. It is about to go back to the ready list and
+// this wakes up a waiter too.
 // @Entry Condition: preemption disabled
 static void _make_ready_np(EventMonitorRef _Nonnull self, EventRegistration* _Nonnull reg, int pri_boost)
 {
-    if ((reg->flags & EVR_FLAG_READY) == 0) {
+    if ((reg->flags & (EVR_FLAG_READY | EVR_FLAG_DELIVERED)) == 0) {
         reg->flags |= EVR_FLAG_READY;
         deque_add_last(&self->ready, &reg->ready_qe);
 
         // The caller may hold a lock that the waiter needs. So don't switch to it yet
         wq_wakeup_np(&self->wq, WAKEUP_ONE | WAKEUP_NO_IMMED_CSW, pri_boost);
+    }
+}
+
+// Moves the registrations whose events were delivered back to the ready list. Their
+// sources may still be ready. The next waiter finds out.
+// @Entry Condition: preemption disabled
+static void _requeue_delivered_np(EventMonitorRef _Nonnull self)
+{
+    deque_node_t* qe;
+
+    while ((qe = deque_remove_first(&self->delivered)) != NULL) {
+        EventRegistration* reg = deque_node_as(qe, ready_qe, EventRegistration);
+
+        reg->flags &= ~EVR_FLAG_DELIVERED;
+        reg->flags |= EVR_FLAG_READY;
+        deque_add_last(&self->ready, &reg->ready_qe);
     }
 }
 
@@ -121,6 +139,10 @@ static void _unlink_registration(EventMonitorRef _Nonnull _Locked self, EventReg
     if ((reg->flags & EVR_FLAG_READY) != 0) {
         deque_remove(&self->ready, &reg->ready_qe);
         reg->flags &= ~EVR_FLAG_READY;
+    }
+    else if ((reg->flags & EVR_FLAG_DELIVERED) != 0) {
+        deque_remove(&self->delivered, &reg->ready_qe);
+        reg->flags &= ~EVR_FLAG_DELIVERED;
     }
     preempt_restore(sps);
 
@@ -150,6 +172,9 @@ errno_t EventMonitor_AddRegistration(EventMonitorRef _Nonnull self, const evm_ch
     reg->context = chg->context;
     reg->use_count = 1;
     reg->flags = EVR_FLAG_ENABLED;
+    if ((chg->flags & EVM_FLAG_ONESHOT) != 0) {
+        reg->flags |= EVR_FLAG_ONESHOT;
+    }
 
 
     mtx_lock(&self->mtx);
@@ -339,9 +364,17 @@ static bool _check_claimed_registration(EventMonitorRef _Nonnull self, EventRegi
     if ((reg->flags & EVR_FLAG_REMOVED) != 0) {
         isReady = false;
     }
-    else if (isReady) {
+    else if (isReady && (reg->flags & EVR_FLAG_ONESHOT) != 0) {
         // Stays quiet until the program enables it again
         reg->flags &= ~EVR_FLAG_ENABLED;
+    }
+    else if (isReady) {
+        // The source may still be ready after the program has handled the event. It has
+        // to be checked again. But not before the end of this EventMonitor_Wait() call
+        // because it would return the same event more than once otherwise
+        reg->flags &= ~EVR_FLAG_PENDING;
+        reg->flags |= EVR_FLAG_DELIVERED;
+        deque_add_last(&self->delivered, &reg->ready_qe);
     }
     else if ((reg->flags & EVR_FLAG_PENDING) != 0) {
         // The state may have changed after we've looked at it
@@ -430,9 +463,13 @@ errno_t EventMonitor_Wait(EventMonitorRef _Nonnull self, evm_event_t* _Nonnull e
             isDone = (err != EOK);
         }
 
+        if (isDone) {
+            _requeue_delivered_np(self);
+        }
         if (isDone && !deque_empty(&self->ready)) {
             // We may have been woken up for an event that we don't take because of
-            // e.g. an abort or a timeout. Pass the wakeup on
+            // e.g. an abort or a timeout. Pass the wakeup on. The source of an event
+            // that we do take may still be ready too, unless it is one-shot
             wq_wakeup_np(&self->wq, WAKEUP_ONE | WAKEUP_NO_IMMED_CSW, 0);
         }
         preempt_restore(sps);

@@ -253,7 +253,7 @@ Results for 2000 round trips. The monitor needs four system calls per round trip
 | A3000 | 1150 ms | 1883 ms |
 | A1200 | 2333 ms | 3834 ms |
 
-Idea for later: a flag for `evm_wait()` (e.g. `EVM_REARM`) that enables the sources again that the calling vcpu has received with its previous call. This would save the `evm_update()` call.
+Idea for later: a flag for `evm_wait()` that enables the sources again that the calling vcpu has received with its previous call. See [Possible Future Directions](#possible-future-directions).
 
 ## Step 5: Child Sources, Process Control and Process Events
 
@@ -396,6 +396,158 @@ The recommendation is to drop the feature and the test. Killing a vcpu that may 
 * The cost of a signal doesn't depend on the number of vcpus in the process.
 * The lookup without the process lock saves little if nobody else uses the lock and the process has few vcpus: at most about 10% on the A1200, which is close to the resolution of the clock. The benefit is that the sender never has to wait for the lock. This wasn't measured, and there are no numbers from before step 8.
 * A round trip takes about half as long as one with a pipe and blocking reads between two processes (see step 4).
+
+## Refinement: One-Shot is Optional
+
+Added after step 8. The previous sections describe the state before this change.
+
+* One-shot mode is off by default and requested per source with `EVM_FLAG_ONESHOT`. This covers the most common use of the `EVM_REARM` idea. See [Possible Future Directions](#possible-future-directions) for the rest.
+* `evm_update()` is now called `evm_cntl()`.
+* A source that isn't one-shot goes on the `delivered` list of the monitor when its event is delivered. All of them go back to the ready list at the end of `EventMonitor_Wait()`, so that a single call doesn't report a source twice. The next call checks the source again.
+* libdispatch only uses one-shot sources if `maxConcurrency` is bigger than 1, and for child processes.
+* A serial dispatcher no longer notices that an item has closed its descriptor. The rule is now the same for all dispatchers: cancel the item before you close the descriptor.
+* The shell, `status`, `systemd` and the C signal vcpu are single waiters and no longer enable their sources.
+* Bug fix: `systemd --user` used all of the CPU while its shell was suspended, because it only picked up the terminated state. The monitor reported the suspended state again and again.
+* Tests: `evm_level` and `evm_proc_level` in ctest. `evm_pingpong` measures both modes.
+
+Results of `evm_pingpong` for 2000 round trips:
+
+| Machine | Blocking read | One-shot | Not one-shot |
+|---|---|---|---|
+| A4000T | 200 ms | 350 ms | 316 ms |
+| A4000 | 450 ms | 750 ms | 667 ms |
+| A3000 | 1134 ms | 1917 ms | 1667 ms |
+| A1200 | 2334 ms | 3866 ms | 3350 ms |
+
+Without one-shot, a round trip is 10 to 13% faster on all machines.
+
+## Possible Future Directions
+
+### `EVM_REENABLE`: Enable One-Shot Sources in `evm_wait()`
+
+**Status:** deferred until there is a program that needs it. It's just a new flag, so adding it later doesn't break anything.
+
+A vcpu that shares a monitor with other vcpus needs an `evm_cntl()` call to enable its one-shot sources again. A flag for `evm_wait()` would save this call: "enable every source again whose event this vcpu has received and that is still disabled".
+
+**Semantics**
+
+* A source belongs to the vcpu that has received its last event. The flag never enables a source that belongs to a different vcpu, e.g. because the source was enabled early with `evm_cntl()` and another vcpu has received the next event.
+* The sources are enabled even if the call then times out or only returns signals. The vcpu has said that it is done with them by making the call.
+* Sources that were removed or closed in the meantime are ignored.
+* A vcpu must not use the flag if it passes events on to other vcpus. The kernel can't detect that they aren't done yet. The flag is therefore opt-in.
+
+**Implementation**
+
+* A registration stores the id of the vcpu that has received its event. This has to be the id and not a pointer, because vcpus are reused. Ids are not reused inside a process.
+* The monitor has a list of disabled one-shot sources. It uses `ready_qe`, which is free while a source is disabled.
+* `evm_wait()` first walks this list if the flag is set, and moves the sources that belong to the caller to the ready list. The list is protected by disabling preemption, like the ready list. It's short, because it only contains sources whose events are being handled right now.
+* `EVM_OP_ENABLE` and the removal of a registration take the source off the list.
+* `flags` of `evm_wait()` also contains `TIMER_ABSTIME`. The new flag needs a different bit and has to be masked out before the deadline is calculated.
+* This is about 40 to 60 lines in the kernel, without new locks.
+
+**Why It Is Deferred**
+
+libdispatch can't use it:
+
+* The worker that receives an event isn't always the one that executes the item. The kernel would have the wrong owner.
+* A worker may execute other items before it waits again. The source would stay disabled during this time, even if other workers are idle.
+* The dispatcher needs the result of `EVM_OP_ENABLE` to find out that a child was reaped.
+
+This only leaves programs with their own pool of vcpus, e.g. a server. They would save at most the 10 to 13% that `evm_pingpong` shows, and less if they do real work for every event. They can already receive several events with one `evm_wait()` call and enable all sources with one `evm_cntl()` call.
+
+### `EVM_FLAG_EDGE_TRIGGERED`: Report Changes Instead of States
+
+**Status:** deferred until there is a program that needs it. It's a new flag for an existing field, so adding it later doesn't break anything.
+
+A level-triggered source is reported for as long as it is ready. An edge-triggered source is only reported again after something new has happened, e.g. more data has arrived. The main use is a condition that stays true while the program has nothing to do about it:
+
+* A descriptor that is almost always writable. The program could register it once and leave it registered. With level triggering, it has to add and remove the registration whenever it starts and stops having something to write.
+* A hangup or an error, which never goes away. It would be reported just once.
+
+**A Flag per Registration**
+
+The flag belongs in `evm_change_t.flags`, next to `EVM_FLAG_ONESHOT`, and not in `evm_create()`:
+
+* It's a contract with the code that handles this particular source. This code has to read or write until nothing is left. Different sources of one monitor are often handled by different code.
+* A program may want to mix the modes, e.g. level-triggered for input and edge-triggered for output.
+* libdispatch owns its monitor and shares it between unrelated items. A monitor-wide mode would apply to all of them.
+* `evm_create()` has no flags parameter. The registration already has one.
+
+**Semantics**
+
+* A source that is ready when it is added is reported right away.
+* After that, it is reported if there was at least one change since the last report **and** it is still ready when `evm_wait()` checks it. Changes are merged: ten writes to a pipe may produce just one event.
+* Every change counts, not just the one from "not ready" to "ready". More data in a pipe that wasn't empty is reported too. Programs must not rely on the number of events. An event may also turn out to be superfluous.
+* The event contains the current state and not what has changed. If a registration asks for both `FD_EVT_READABLE` and `FD_EVT_WRITABLE`, then a change of one of them also reports the other one if it is true.
+* The program has to read or write until it gets `EAGAIN`, so the descriptor needs `O_NONBLOCK`. Whatever is left over isn't reported until the next change. A program that forgets this hangs. This is why the mode must never be the default.
+* With a threshold, only changes that reach `min_read` or `min_write` are reported.
+* `EVM_OP_ENABLE` requests a new check: the source is reported again if it is still ready. This is useful for a program that stops early to give other sources a turn.
+* `EVM_FLAG_EDGE_TRIGGERED` together with `EVM_FLAG_ONESHOT` is `EINVAL`. The enable of a one-shot source checks the current state anyway, so the combination would add nothing.
+* It does **not** replace one-shot mode for monitors that are shared between vcpus. If more data arrives while vcpu A is still reading, then vcpu B receives an event for the same pipe.
+* Process events already work like this, because they are reported once per send. The flag makes no difference for them. A child is reported once per state change, even if the program doesn't call `proc_wait()`. Custom events aren't registered.
+
+Example for a pipe with `O_NONBLOCK`:
+
+```c
+if ((evt.events & FD_EVT_READABLE) != 0) {
+    while ((n = fd_read(fd, buf, sizeof(buf))) > 0) {
+        consume(buf, n);
+    }
+    // n == -1 and errno == EAGAIN: wait for the next event
+    // n == 0: end of file
+}
+```
+
+**Changes in the Event Monitor**
+
+The sources already tell the monitor about changes, and `delivered` already is the list of sources that were reported by the current `evm_wait()` call. The only question is whether a source goes back to the ready list at the end of the call:
+
+* `kpi/evm.h` and `sys_evm.c`: the new flag and the check for the combination with one-shot.
+* `EventSource.h`: a new `EVR_FLAG_EDGE_TRIGGERED`, set by `EventMonitor_AddRegistration()`.
+* `_check_claimed_registration()`: an edge-triggered source that is ready goes on the `delivered` list like a level-triggered one. But `EVR_FLAG_PENDING` isn't cleared. It says that a change has arrived during the check.
+* `_make_ready_np()`: sets `EVR_FLAG_PENDING` if the source is on the `delivered` list. Today it does nothing in this case.
+* `_requeue_delivered_np()`: an edge-triggered source only goes back to the ready list if `EVR_FLAG_PENDING` is set. Otherwise it is just taken off the `delivered` list and the next change makes it ready. This keeps the rule that a single call doesn't return a source twice, and no change is lost.
+* `EventMonitor_EnableRegistration()`: calls `EventMonitor_PostRegistration_np()` for an edge-triggered source, even though it is already enabled.
+
+This is about 15 to 20 lines, without new locks or fields. `query()` still runs before every delivery, so a change that somebody else has already dealt with isn't reported.
+
+**Changes in the Sources**
+
+This is the more important part. A level-triggered source is checked again by the next `evm_wait()` call. An edge-triggered source isn't. So there is a new rule for sources: **every** change that may make a source ready has to be posted, and `query()` must not have side effects that the source depends on. State of the existing sources:
+
+| Source | Ready for edge triggering? |
+|---|---|
+| Pipe | Yes. Every read, write and the last close of an end post. |
+| Terminal | Yes. However, the end of every write posts `FD_EVT_WRITABLE`, because it may be the turn of the next writer. A program that monitors this receives an event after each of its own writes. |
+| Child process | Yes. Every state change posts. |
+| Process events | Yes. No difference. |
+| HID manager | **No.** `IOHIDManager_GetAvailableEventCount()` starts the key repeat timer when it is called by `query()` and the queue is empty. This wouldn't happen anymore after the program has read all events, and keys would stop repeating. `IOHIDManager_GetNextEvent()` would have to start the timer when it runs out of events. Until then, the HID manager has to reject the flag. |
+
+New sources, e.g. message ports, should follow the rule from the start.
+
+**libdispatch**
+
+It doesn't need the flag for itself. A serial dispatcher is fine with level triggering and a concurrent one needs one-shot. An edge-triggered item in a concurrent dispatcher would need extra code: a change that arrives while the item is executing has to be remembered, so that the item runs again afterwards. If items should be able to use the mode, then `dispatch_item_on_fd()` needs a flags parameter, and it should only be supported by serial dispatchers at first.
+
+**Tests**
+
+* Data that was only partially read isn't reported again until more data arrives, or until `EVM_OP_ENABLE`.
+* A writable pipe and a hangup are reported once.
+* A writer that never stops, a reader that reads until `EAGAIN`: no data gets stuck. This test finds lost changes.
+* A single call with a big `max_events` doesn't return a source twice, even if data arrives during the call.
+* Remove, close and shutdown while a source is on the `delivered` list.
+* Key repeat with an edge-triggered HID descriptor.
+
+**Why It Is Deferred**
+
+* It doesn't save system calls for reading. The program needs one `evm_wait()` and at least one `fd_read()` in both modes, and usually a second `fd_read()` to get `EAGAIN`. The kernel only saves the additional check of the source.
+* Mistakes are hard to find: a program that doesn't read everything hangs, but only sometimes.
+* A program can already add and remove the registration for writing, or use a one-shot source for it and enable it when there is something to write.
+
+### Other Ideas
+
+* `evm_pending()`: lets a busy worker find out whether events or signals are waiting. See section 9 of the design document.
+* Remove `kdispatch` from the kernel.
 
 ## Test Environment
 

@@ -263,17 +263,17 @@ static void cleanup(void)
     ft_cleanup();
 }
 
-static int update_monitor(int op, int type, int id)
+static int add_source(int type, int id)
 {
     evm_change_t chg;
 
     memset(&chg, 0, sizeof(chg));
-    chg.op = op;
+    chg.op = EVM_OP_ADD;
     chg.type = type;
     chg.id = id;
     chg.events = (type == EVM_SRC_FD) ? FD_EVT_READABLE : 0;
 
-    return (evm_update(g_monitor, &chg, 1) == 1) ? 0 : -1;
+    return (evm_cntl(g_monitor, &chg, 1) == 1) ? 0 : -1;
 }
 
 // Reads all pending input. Returns true if the user wants to quit
@@ -293,11 +293,12 @@ static bool should_quit(void)
 
 static void main_loop(void)
 {
-    // Something like a file can't be monitored. We just look at the input whenever we
-    // update the screen in this case
-    const bool has_input = update_monitor(EVM_OP_ADD, EVM_SRC_FD, FD_STDIN) == 0;
     nanotime_t interval, now, deadline;
     evm_event_t evt;
+
+    // Something like a file can't be monitored. We just look at the input whenever we
+    // update the screen in this case
+    (void)add_source(EVM_SRC_FD, FD_STDIN);
 
     nanotime_from_sec(&interval, 1);
     clock_time(CLOCK_MONOTONIC, &deadline);
@@ -307,12 +308,6 @@ static void main_loop(void)
         if (nanotime_ge(&now, &deadline)) {
             display_status();
             nanotime_add(&deadline, &now, &interval);
-        }
-
-
-        // Everything that has arrived since we have looked at the input is reported now
-        if (has_input) {
-            (void)update_monitor(EVM_OP_ENABLE, EVM_SRC_FD, FD_STDIN);
         }
 
         // Ctrl-C: quit the same way as 'q' does so that we clean up the screen
@@ -328,7 +323,7 @@ int main(int argc, char* argv[])
 
     // main_loop() picks the interrupt up
     g_monitor = evm_create(0);
-    if (g_monitor == -1 || update_monitor(EVM_OP_ADD, EVM_SRC_PROC, PROC_EVT_INTERRUPT) != 0) {
+    if (g_monitor == -1 || add_source(EVM_SRC_PROC, PROC_EVT_INTERRUPT) != 0) {
         fiprintf(stderr, "%s: %s\n", argv[0], strerror(errno));
         return EXIT_FAILURE;
     }

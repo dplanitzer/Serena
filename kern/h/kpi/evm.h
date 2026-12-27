@@ -19,10 +19,14 @@ __CPP_BEGIN
 #define EVM_SRC_CUSTOM  4   /* Posted with evm_post(). Needs no registration */
 
 
-// evm_update() operations
+// evm_cntl() operations
 #define EVM_OP_ADD      1   /* Register the source and enable it */
 #define EVM_OP_REMOVE   2   /* Remove the registration */
-#define EVM_OP_ENABLE   3   /* Enable the source again after an event was delivered */
+#define EVM_OP_ENABLE   3   /* Enable a one-shot source again after its event was delivered */
+
+
+// evm_change flags
+#define EVM_FLAG_ONESHOT    0x01    /* Disable the source when its event is delivered. It stays quiet until EVM_OP_ENABLE */
 
 
 // Biggest number of custom events that a monitor is able to queue up
@@ -35,6 +39,7 @@ typedef struct evm_change {
     int             op;
     int             type;
     int             id;
+    unsigned int    flags;          // EVM_FLAG_XXX
     unsigned int    events;         // Descriptor: FD_EVT_XXX
     size_t          min_read;       // Pipe: report READABLE once this many bytes are readable. 0 means default (1)
     size_t          min_write;      // Pipe: report WRITABLE once this many bytes are writable. 0 means default (PIPE_BUF)

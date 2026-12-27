@@ -45,11 +45,12 @@ static int update(int d, int op, int type, int id)
     chg.type = type;
     chg.id = id;
     if (op == EVM_OP_ADD) {
+        chg.flags = EVM_FLAG_ONESHOT;
         chg.context = (void*)(id + 1000);
     }
 
     errno = 0;
-    return evm_update(d, &chg, 1);
+    return evm_cntl(d, &chg, 1);
 }
 
 static void expect_update_error(int d, int op, int type, int id, int err)
@@ -252,7 +253,7 @@ void evm_proc_event_test(int argc, char *argv[])
     chg.id = PROC_EVT_QUIT;
     chg.events = FD_EVT_READABLE;
     errno = 0;
-    assert_int_eq(-1, evm_update(d1, &chg, 1));
+    assert_int_eq(-1, evm_cntl(d1, &chg, 1));
     assert_int_eq(EINVAL, errno);
 
 
@@ -629,6 +630,63 @@ void evm_state_test(int argc, char *argv[])
     assert_ok(fd_close(d1));
     assert_ok(proc_suspend(pid));
     expect_event(d2, EVM_SRC_CHILD, pid);
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// evm_proc_level_test
+
+static void add_level(int d, int type, int id)
+{
+    evm_change_t chg;
+
+    memset(&chg, 0, sizeof(chg));
+    chg.op = EVM_OP_ADD;
+    chg.type = type;
+    chg.id = id;
+    assert_int_eq(1, evm_cntl(d, &chg, 1));
+}
+
+static void expect_one(int d, int type, int id)
+{
+    evm_event_t evt[4];
+
+    assert_int_eq(1, evm_wait(d, evt, 4, 0, NULL, 0, &NANOTIME_ZERO));
+    assert_int_eq(type, evt[0].type);
+    assert_int_eq(id, evt[0].id);
+}
+
+// Process events and child processes without one-shot mode
+void evm_proc_level_test(int argc, char *argv[])
+{
+    const int d = create_monitor();
+    evm_event_t evt;
+
+    // A process event is reported once. No need to enable it again
+    add_level(d, EVM_SRC_PROC, PROC_EVT_WIN_CHANGE);
+    expect_nothing(d);
+    for (int i = 0; i < 3; i++) {
+        send_to_self(PROC_EVT_WIN_CHANGE);
+        expect_one(d, EVM_SRC_PROC, PROC_EVT_WIN_CHANGE);
+        expect_nothing(d);
+    }
+    send_to_self(PROC_EVT_WIN_CHANGE);
+    send_to_self(PROC_EVT_WIN_CHANGE);
+    expect_one(d, EVM_SRC_PROC, PROC_EVT_WIN_CHANGE);
+    expect_nothing(d);
+
+
+    // A child is reported until its state is picked up
+    const pid_t pid = spawn_child("exit", 9);
+    add_level(d, EVM_SRC_CHILD, pid);
+    assert_int_eq(1, evm_wait(d, &evt, 1, 0, NULL, 0, NULL));
+    assert_int_eq(pid, evt.id);
+    expect_one(d, EVM_SRC_CHILD, pid);
+    expect_one(d, EVM_SRC_CHILD, pid);
+    expect_state(pid, WAIT_NONBLOCKING, PROC_STATE_TERMINATED, WAIT_REASON_EXITED, 9);
+    expect_nothing(d);
+
+    assert_ok(fd_close(d));
 }
 
 

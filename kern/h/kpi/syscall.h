@@ -62,7 +62,7 @@ enum {
     SC_proc_info,           // int proc_info(pid_t id, int flavor, proc_info_ref _Nonnull info)
     SC_vcpu_getdata,        // intptr_t __vcpu_getdata(void)
     SC_vcpu_setdata,        // int __vcpu_setdata(intptr_t data)
-    SC_evm_update,          // int evm_update(int d, const evm_change_t* _Nonnull changes, size_t count, size_t* _Nonnull out_count)
+    SC_evm_cntl,            // int evm_cntl(int d, const evm_change_t* _Nonnull changes, size_t count, size_t* _Nonnull out_count)
     SC_sig_wait,            // int sig_wait(sigset_t set, int flags, const nanotime_t* _Nullable wtp, sigset_t* _Nonnull out_sigs)
     SC_evm_wait,            // int evm_wait(int d, evm_event_t* _Nonnull events, size_t max_events, sigset_t sigs, sigset_t* _Nullable out_sigs, int flags, const nanotime_t* _Nullable wtp, size_t* _Nonnull out_count)
     SC_sig_pending,         // int sig_pending(sigset_t* _Nonnull set)
