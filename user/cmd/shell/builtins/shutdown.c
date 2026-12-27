@@ -7,7 +7,7 @@
 #include "Utilities.h"
 #include <errno.h>
 #include <stdio.h>
-#include <serena/signal.h>
+#include <serena/proc_event.h>
 #include <clap.h>
 #include <flowterm.h>
 
@@ -27,7 +27,7 @@ static int do_shutdown(const char* _Nonnull proc_name)
     ft_cursor(FT_OFF);
     ft_flush();
 
-    if (signal_session_leader(SIG_USER_2) == 0) {
+    if (notify_session_leader(PROC_EVT_SHUTDOWN_REQUEST) == 0) {
         wait_forever();
         /* NOT REACHED */
     }

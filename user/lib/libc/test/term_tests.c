@@ -10,6 +10,7 @@
 #include <serena/clock.h>
 #include <serena/fd.h>
 #include <serena/file.h>
+#include <serena/proc_event.h>
 #include <serena/proc_spawn.h>
 #include <serena/proc_wait.h>
 #include <serena/process.h>
@@ -445,8 +446,8 @@ void term_int_test(int argc, char *argv[])
     assert_ssize_eq(3, fd_write(ctl, "abc", 3));
     assert_ssize_eq(3, fd_write(ctl, "d" CTRL_C "e", 3));
     assert_ok(proc_wait(WAIT_FOR_TERMINATED, WAIT_PID, pid, 0, &ps));
-    assert_int_eq(WAIT_REASON_SIGNALED, ps.reason);
-    assert_int_eq(SIG_INTERRUPT, ps.u.signo);
+    assert_int_eq(WAIT_REASON_EVENT, ps.reason);
+    assert_int_eq(PROC_EVT_INTERRUPT, ps.u.event);
     expect_input(app, "e");
     assert_ssize_eq(1, fd_read(ctl, buf, sizeof(buf)));
     assert_char_eq(24, buf[0]);
@@ -585,7 +586,7 @@ void term_hotkeys_test(int argc, char *argv[])
 
 
     // The rest needs a foreground process group. Our own one is good enough as long
-    // as we stay away from the keys that send a signal
+    // as we stay away from the keys that send an event
     assert_ok(proc_info(proc_self(), PROC_INFO_BASIC, &info));
     assert_ok(tty_setforeground(app, info.pgrp));
 
@@ -669,8 +670,8 @@ void term_hotkeys_test(int argc, char *argv[])
     assert_ssize_eq(2, fd_write(app, "ab", 2));
     write_input(ctl, "x\032y");
     assert_ok(proc_wait(WAIT_FOR_SUSPENDED, WAIT_PID, pid, 0, &ps));
-    assert_int_eq(WAIT_REASON_SIGNALED, ps.reason);
-    assert_int_eq(SIG_STOP, ps.u.signo);
+    assert_int_eq(WAIT_REASON_EVENT, ps.reason);
+    assert_int_eq(PROC_EVT_STOP, ps.u.event);
     expect_input(app, "xy");
     expect_output(ctl, "ab");
     assert_ok(proc_resume(pid));
@@ -680,8 +681,8 @@ void term_hotkeys_test(int argc, char *argv[])
     assert_ssize_eq(2, fd_write(app, "ab", 2));
     write_input(ctl, "x\034y");
     assert_ok(proc_wait(WAIT_FOR_TERMINATED, WAIT_PID, pid, 0, &ps));
-    assert_int_eq(WAIT_REASON_SIGNALED, ps.reason);
-    assert_int_eq(SIG_QUIT, ps.u.signo);
+    assert_int_eq(WAIT_REASON_EVENT, ps.reason);
+    assert_int_eq(PROC_EVT_QUIT, ps.u.event);
     expect_input(app, "y");
     expect_output(ctl, "\030");
 

@@ -1,6 +1,6 @@
 # Event Model: Implementation Plan
 
-**Status:** 2026-12-27. Steps 1 to 5 are done. Step 6 is implemented but not built and tested yet.
+**Status:** 2026-12-27. Steps 1 to 6 are done. Step 7 is implemented but not built and tested yet.
 
 This is the plan for implementing the design in [EventModel.md](EventModel.md). The design document says *what* we build and *why*. This document says in which order, in which files and how we check the result.
 
@@ -342,8 +342,16 @@ By hand on the emulator and on a real machine, because this step touches everyth
 * `consoled` is killed and restarted while a user is logged in.
 * `term_int`, `term_hotkeys` and `signal` tests in ctest.
 
+### Changes to the Plan
+
+* `Foreground_IsInterrupted()` consumes the event and remembers it in `gIsInterrupted`. The sources stay disabled until `discard_interrupt()` is called.
+* `status` updates the screen once per second and sleeps in between. It polled its input four times per second before. It still works if its input can't be monitored, e.g. a file.
+* `status` and the shell get no process events if the monitor can't be created. `status` exits with an error in this case. The shell works without foreground process groups.
+* The kernel still sends `SIG_CHILD`, but nobody listens for it anymore. It is removed in step 8.
+
 ## Step 8: Cleanup and Renumbering
 
+* Remove `SIG_CHILD` and `_proc_send_sigchild()`.
 * Remove `sig_route()`, `struct sigroute`, all process level targets, the default handling in `Process_Signal.c`, `SIG_TARGET_VCPU_GROUP_ASAM` and `WAIT_REASON_SIGNALED`.
 * `kpi/signal.h` and `kern/signal.h` as described in the design. Signals 0 to 23 for everybody, 24 to 31 for the kernel.
 * `sig_bit()` without the subtraction. The kernel versions of `SIG_URGENT` and the abort signal get their new numbers.

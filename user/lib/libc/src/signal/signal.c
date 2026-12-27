@@ -7,10 +7,12 @@
 #include <errno.h>
 #include <stdbool.h>
 #include <stddef.h>
-#include <ext/nanotime.h>
+#include <string.h>
+#include <serena/evm.h>
 #include <serena/exception.h>
 #include <serena/mtx.h>
-#include <serena/signal.h>
+#include <serena/proc_event.h>
+#include <serena/process.h>
 #include <serena/vcpu.h>
 #include <serena/vcpu_acquire.h>
 #include <__stdlib.h>
@@ -50,52 +52,72 @@ static int __sig_from_excpt(int code)
 ////////////////////////////////////////////////////////////////////////////////
 // SIGINT, SIGTERM
 
-static void __sig_deliver(int signo)
+static void __sig_deliver(int event)
 {
-    const int sig = (signo == SIG_INTERRUPT) ? SIGINT : SIGTERM;
+    const int sig = (event == PROC_EVT_INTERRUPT) ? SIGINT : SIGTERM;
     const __sighandler_t func = __gSigHandler[sig];
 
     if (func == SIG_DFL) {
-        // The handler was reset to SIG_DFL while the signal was in flight.
-        // The route is gone by now. Re-send the signal to trigger the
+        // The handler was reset to SIG_DFL while the event was in flight. The
+        // registration is gone by now. Re-send the event to trigger the
         // default action.
-        sig_send(SIG_TARGET_PROC, 0, signo);
+        proc_sendevent(PROC_TARGET_PROCESS, PROC_SELF, event);
     }
     else if (func != SIG_IGN) {
         func(sig);
     }
 }
 
-// The signal vcpu waits for the routed Serena signals and invokes the
+static int __sig_update_monitor(int op, int event)
+{
+    evm_change_t chg;
+
+    memset(&chg, 0, sizeof(chg));
+    chg.op = op;
+    chg.type = EVM_SRC_PROC;
+    chg.id = event;
+
+    return (evm_update(__gSigMonitor, &chg, 1) == 1) ? 0 : -1;
+}
+
+// The signal vcpu waits for the registered process events and invokes the
 // corresponding C signal handlers.
 static void __sig_vcpu_run(void* _Nullable arg)
 {
-    sigset_t sigs;
+    evm_event_t evt;
 
     for (;;) {
-        if (sig_wait(sig_bit(SIG_INTERRUPT) | sig_bit(SIG_QUIT), 0, &NANOTIME_INF, &sigs) != 0) {
+        if (evm_wait(__gSigMonitor, &evt, 1, 0, NULL, 0, NULL) != 1) {
+            if (errno == EBADF) {
+                // The application has closed a descriptor that it doesn't own
+                return;
+            }
             continue;
         }
 
-        if ((sigs & sig_bit(SIG_QUIT)) != 0) {
-            __sig_deliver(SIG_QUIT);
-        }
-        if ((sigs & sig_bit(SIG_INTERRUPT)) != 0) {
-            __sig_deliver(SIG_INTERRUPT);
-        }
+        __sig_deliver(evt.id);
+
+        // An event that has arrived while the handler was running is delivered now.
+        // This fails if the handler was reset to SIG_DFL. This is fine
+        (void)__sig_update_monitor(EVM_OP_ENABLE, evt.id);
     }
 }
 
 // Expects the lock to be held
-static int __sig_setroute(int sig, bool doRoute)
+static int __sig_monitor(int sig, bool doMonitor)
 {
-    const int signo = __sig_serena_signo(sig);
-
-    if (__gSigRouted[sig] == doRoute) {
+    if (__gSigMonitored[sig] == doMonitor) {
         return 0;
     }
 
-    if (doRoute) {
+    if (doMonitor) {
+        if (__gSigMonitor == -1) {
+            __gSigMonitor = evm_create(0);
+            if (__gSigMonitor == -1) {
+                return -1;
+            }
+        }
+
         if (__gSigVcpu == NULL) {
             vcpu_attr_t attr;
 
@@ -106,18 +128,13 @@ static int __sig_setroute(int sig, bool doRoute)
                 return -1;
             }
         }
-
-        if (sig_route(SIG_ROUTE_ADD, signo, SIG_TARGET_VCPU, vcpu_id(__gSigVcpu)) != 0) {
-            return -1;
-        }
-    }
-    else {
-        if (sig_route(SIG_ROUTE_DEL, signo, SIG_TARGET_VCPU, vcpu_id(__gSigVcpu)) != 0) {
-            return -1;
-        }
     }
 
-    __gSigRouted[sig] = doRoute;
+    if (__sig_update_monitor((doMonitor) ? EVM_OP_ADD : EVM_OP_REMOVE, __sig_proc_event(sig)) != 0) {
+        return -1;
+    }
+
+    __gSigMonitored[sig] = doMonitor;
     return 0;
 }
 
@@ -186,18 +203,18 @@ void (* _Nullable signal(int sig, void (* _Nullable func)(int)))(int)
     mtx_lock(&__gSigLock);
     oldFunc = __gSigHandler[sig];
 
-    if (__sig_serena_signo(sig) > 0) {
+    if (__sig_proc_event(sig) > 0) {
         if (func != SIG_DFL) {
             // Set the handler first so that the signal vcpu sees it as soon as
-            // the route is in place
+            // the event is registered
             __gSigHandler[sig] = func;
-            r = __sig_setroute(sig, true);
+            r = __sig_monitor(sig, true);
             if (r != 0) {
                 __gSigHandler[sig] = oldFunc;
             }
         }
         else {
-            r = __sig_setroute(sig, false);
+            r = __sig_monitor(sig, false);
             if (r == 0) {
                 __gSigHandler[sig] = func;
             }

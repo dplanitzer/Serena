@@ -43,7 +43,7 @@ IOCMD_MAKE(IOPROTO_TTY, 2, _IOCMD_ACC_RDWR, 0)
 
 // Sets the foreground process group of the terminal. The group must belong to
 // the session of the caller. 0 means that there is no foreground process group.
-// Hot keys like Ctrl-C send a signal to the foreground process group. They are
+// Hot keys like Ctrl-C send a process event to the foreground process group. They are
 // ordinary input if there is no foreground process group. See tty_hotkey_t.
 // tty_setforeground(pid_t pgrp)
 #define IOCMD_TTY_SET_FOREGROUND \
@@ -72,9 +72,9 @@ IOCMD_MAKE(IOPROTO_TTY, 8, _IOCMD_ACC_RDWR, 0)
 
 // Hot key actions
 #define TTY_ACTION_NONE         0   // The byte is ordinary input
-#define TTY_ACTION_INTERRUPT    1   // Ctrl-C: sends SIG_INTERRUPT to the foreground process group. Discards all pending input and output
-#define TTY_ACTION_QUIT         2   // Ctrl-\: sends SIG_QUIT to the foreground process group. Discards all pending input and output
-#define TTY_ACTION_STOP         3   // Ctrl-Z: sends SIG_STOP to the foreground process group. Discards nothing
+#define TTY_ACTION_INTERRUPT    1   // Ctrl-C: sends PROC_EVT_INTERRUPT to the foreground process group. Discards all pending input and output
+#define TTY_ACTION_QUIT         2   // Ctrl-\: sends PROC_EVT_QUIT to the foreground process group. Discards all pending input and output
+#define TTY_ACTION_STOP         3   // Ctrl-Z: sends PROC_EVT_STOP to the foreground process group. Discards nothing
 #define TTY_ACTION_EOF          4   // Ctrl-D: read() returns the input that comes before it and the next read() returns 0
 #define TTY_ACTION_XOFF         5   // Ctrl-S: pauses the output
 #define TTY_ACTION_XON          6   // Ctrl-Q: resumes the output

@@ -19,8 +19,7 @@
 #include <ext/stdlib.h>
 #include <ext/string.h>
 #include <ext/nanotime.h>
-#include <serena/signal.h>
-#include <serena/vcpu.h>
+#include <serena/proc_event.h>
 
 
 #define INFO_HEIGHT 5
@@ -519,11 +518,7 @@ static void on_interrupt(dispatch_item_t _Nonnull item)
 static void setup_interrupt(void)
 {
     interrupt_item.func = on_interrupt;
-
-    if (dispatch_item_on_signal(dispatch_main_queue(), SIG_INTERRUPT, &interrupt_item) == 0) {
-        // The main queue runs on the main vcpu
-        (void) sig_route(SIG_ROUTE_ADD, SIG_INTERRUPT, SIG_TARGET_VCPU_GROUP, dispatch_signal_target(dispatch_main_queue()));
-    }
+    (void) dispatch_item_on_proc_event(dispatch_main_queue(), PROC_EVT_INTERRUPT, &interrupt_item);
 }
 
 

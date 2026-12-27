@@ -9,7 +9,8 @@
 #include <stdio.h>
 #include <ext/nanotime.h>
 #include <serena/clock.h>
-#include <serena/signal.h>
+#include <serena/proc_event.h>
+#include <serena/process.h>
 #include "asserts.h"
 
 
@@ -67,27 +68,41 @@ void signal_test(int argc, char *argv[])
     }
 
 
-    // SIG_INTERRUPT and SIG_QUIT sent to the process are delivered to the
+    // PROC_EVT_INTERRUPT and PROC_EVT_QUIT sent to the process are delivered to the
     // SIGINT and SIGTERM handlers
     gSigCount = 0;
     signal(SIGINT, count_handler);
-    assert_ok(sig_send(SIG_TARGET_PROC, 0, SIG_INTERRUPT));
+    assert_ok(proc_sendevent(PROC_TARGET_PROCESS, PROC_SELF, PROC_EVT_INTERRUPT));
     wait_for_handler();
     assert_int_eq(1, gSigCount);
     assert_int_eq(SIGINT, gLastSig);
 
+    // The handler is called again for the next event
+    gSigCount = 0;
+    assert_ok(proc_sendevent(PROC_TARGET_PROCESS, PROC_SELF, PROC_EVT_INTERRUPT));
+    wait_for_handler();
+    assert_int_eq(1, gSigCount);
+
+    // Register again after a reset
+    gSigCount = 0;
+    signal(SIGINT, SIG_DFL);
+    signal(SIGINT, count_handler);
+    assert_ok(proc_sendevent(PROC_TARGET_PROCESS, PROC_SELF, PROC_EVT_INTERRUPT));
+    wait_for_handler();
+    assert_int_eq(1, gSigCount);
+
     gSigCount = 0;
     signal(SIGTERM, count_handler);
-    assert_ok(sig_send(SIG_TARGET_PROC, 0, SIG_QUIT));
+    assert_ok(proc_sendevent(PROC_TARGET_PROCESS, PROC_SELF, PROC_EVT_QUIT));
     wait_for_handler();
     assert_int_eq(1, gSigCount);
     assert_int_eq(SIGTERM, gLastSig);
 
 
-    // SIG_IGN: the process survives a SIG_INTERRUPT
+    // SIG_IGN: the process survives a PROC_EVT_INTERRUPT
     gSigCount = 0;
     signal(SIGINT, SIG_IGN);
-    assert_ok(sig_send(SIG_TARGET_PROC, 0, SIG_INTERRUPT));
+    assert_ok(proc_sendevent(PROC_TARGET_PROCESS, PROC_SELF, PROC_EVT_INTERRUPT));
     wait_for_handler();
     assert_int_eq(0, gSigCount);
 

@@ -8,11 +8,9 @@
 #include <hal/clock.h>
 #include <kern/cbuf.h>
 #include <kern/kernlib.h>
-#include <kern/signal.h>
 #include <kpi/fd.h>
 #include <kpi/proc_event.h>
 #include <kpi/process.h>
-#include <kpi/signal.h>
 #include <kpi/uid.h>
 #include <process/ProcessManager.h>
 #include <sched/cnd.h>
@@ -579,22 +577,6 @@ errno_t Terminal_ReadOutput(TerminalRef _Nonnull self, void* _Nonnull buf, ssize
     return err;
 }
 
-static errno_t _signal_group(pid_t pgrp, int signo)
-{
-    sig_dispatch_t dp;
-
-    // Send the signal on behalf of kerneld so that it reaches the group no
-    // matter which user it runs as
-    dp.sndr.pid = PID_KERNELD;
-    dp.sndr.uid = UID_ROOT;
-    dp.rcvr.target = SIG_TARGET_PROC_GROUP;
-    dp.rcvr.id = pgrp;
-    dp.rcvr.vid = 0;
-    dp.signo = signo;
-
-    return ProcessManager_SendSignal(gProcessManager, &dp);
-}
-
 // Adds all of 'buf' to the input buffer or nothing at all. This way a key that
 // produces an escape sequence is never cut in half.
 static void _put_input(TerminalRef _Nonnull _Locked self, const char* _Nonnull buf, size_t nbytes)
@@ -606,35 +588,36 @@ static void _put_input(TerminalRef _Nonnull _Locked self, const char* _Nonnull b
     }
 }
 
-// Sends the signal of the hot key 'action' to the foreground process group. Returns
-// false if the group is gone, which makes the hot key ordinary input. Note that this
-// function temporarily drops the terminal lock.
-static bool _signal_foreground_group(TerminalRef _Nonnull _Locked self, int action)
+// Sends the process event of the hot key 'action' to the foreground process group.
+// Returns false if the group is gone, which makes the hot key ordinary input. Note that
+// this function temporarily drops the terminal lock.
+static bool _notify_foreground_group(TerminalRef _Nonnull _Locked self, int action)
 {
     const pid_t pgrp = self->foregroundGroup;
-    int signo;
+    int event;
 
     switch (action) {
-        case TTY_ACTION_INTERRUPT:  signo = SIG_INTERRUPT; break;
-        case TTY_ACTION_QUIT:       signo = SIG_QUIT; break;
-        default:                    signo = SIG_STOP; break;
+        case TTY_ACTION_INTERRUPT:  event = PROC_EVT_INTERRUPT; break;
+        case TTY_ACTION_QUIT:       event = PROC_EVT_QUIT; break;
+        default:                    event = PROC_EVT_STOP; break;
     }
 
     if (action != TTY_ACTION_STOP) {
         // Discard the output because the user would otherwise have to wait until
-        // all of it has been drawn. Do it before we send the signal. Someone who
+        // all of it has been drawn. Do it before we send the event. Someone who
         // reacts to the termination of the group (e.g. the shell) may write to the
-        // terminal as soon as the signal has been sent and this output must not
+        // terminal as soon as the event has been sent and this output must not
         // get lost
         self->isOutputPaused = false;
         _discard_output(self);
     }
 
-    // Don't hold our lock while sending the signal. The receivers may be
-    // about to close the terminal. Blocked writers wake up after the signal
-    // so that they don't fill up the output buffer again
+    // Don't hold our lock while sending the event. The receivers may be
+    // about to close the terminal. Blocked writers wake up after the event
+    // so that they don't fill up the output buffer again. We send it as root so that
+    // it reaches the group no matter which user it runs as
     mtx_unlock(&self->mtx);
-    const errno_t err = _signal_group(pgrp, signo);
+    const errno_t err = ProcessManager_SendEvent(gProcessManager, UID_ROOT, PROC_TARGET_GROUP, pgrp, event);
     mtx_lock(&self->mtx);
 
     if (action != TTY_ACTION_STOP) {
@@ -664,14 +647,14 @@ void Terminal_WriteInput(TerminalRef _Nonnull self, const void* _Nonnull buf, ss
         switch (action) {
             case TTY_ACTION_INTERRUPT:
             case TTY_ACTION_QUIT:
-                if (_signal_foreground_group(self, action)) {
+                if (_notify_foreground_group(self, action)) {
                     cbuf_clear(&self->input);
                     start = i + 1;
                 }
                 break;
 
             case TTY_ACTION_STOP:
-                if (_signal_foreground_group(self, action)) {
+                if (_notify_foreground_group(self, action)) {
                     _put_input(self, &p[start], i - start);
                     start = i + 1;
                 }

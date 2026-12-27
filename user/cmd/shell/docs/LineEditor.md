@@ -38,7 +38,7 @@ The prompt always appears at the start of a line. If a command doesn't end its o
 
 Press Ctrl-c while a command is running to terminate it. This also stops the rest of the line that you have entered, including any loop or script that has started the command. Built-in commands which don't take long, like `list`, complete first.
 
-Ctrl-\\ does the same as Ctrl-c, except that it sends a different signal to the command (`SIG_QUIT` instead of `SIG_INTERRUPT`). It may work if a command does not react to Ctrl-c.
+Ctrl-\\ does the same as Ctrl-c, except that it sends a different process event to the command (`PROC_EVT_QUIT` instead of `PROC_EVT_INTERRUPT`). It may work if a command does not react to Ctrl-c.
 
 ## Other Hot Keys
 

@@ -23,9 +23,9 @@ extern int read_contents_of_file(const char* _Nonnull path, char* _Nullable * _N
 // Returns true if the answer is yes. Ctrl-C and Ctrl-D mean no.
 extern bool confirm_prompt(const char* _Nonnull prompt);
 
-// Sends the signal 'signo' to the leader of our session. This is systemd in the session of
-// a user. Returns 0 on success and -1 with errno set on failure.
-extern int signal_session_leader(int signo);
+// Sends the process event 'event' to the leader of our session. This is systemd in the
+// session of a user. Returns 0 on success and -1 with errno set on failure.
+extern int notify_session_leader(int event);
 
 // Waits until this process is terminated.
 _Noreturn extern void wait_forever(void);

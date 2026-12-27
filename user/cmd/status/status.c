@@ -13,8 +13,10 @@
 #include <string.h>
 #include <ext/math.h>
 #include <ext/nanotime.h>
-#include <serena/signal.h>
-#include <serena/vcpu.h>
+#include <serena/clock.h>
+#include <serena/evm.h>
+#include <serena/fd.h>
+#include <serena/proc_event.h>
 #include "run_proc.h"
 #include "table.h"
 #include "utils.h"
@@ -40,6 +42,7 @@ static run_proc_t** g_rps;
 static size_t       g_rps_capacity;
 static int          g_sort_by = COL_PID;
 static table_t*     g_table;
+static int          g_monitor = -1;
 
 
 static const table_column_t g_table_cols[] = {
@@ -260,32 +263,62 @@ static void cleanup(void)
     ft_cleanup();
 }
 
+static int update_monitor(int op, int type, int id)
+{
+    evm_change_t chg;
+
+    memset(&chg, 0, sizeof(chg));
+    chg.op = op;
+    chg.type = type;
+    chg.id = id;
+    chg.events = (type == EVM_SRC_FD) ? FD_EVT_READABLE : 0;
+
+    return (evm_update(g_monitor, &chg, 1) == 1) ? 0 : -1;
+}
+
+// Reads all pending input. Returns true if the user wants to quit
+static bool should_quit(void)
+{
+    int ch;
+
+    while ((ch = ft_getchar(FT_NONBLOCKING)) != 0) {
+        // EOF: the input has reached its end or an error occurred
+        if (ch == 'q' || ch == 'Q' || ch == 'x' || ch == 'X' || ch == EOF) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 static void main_loop(void)
 {
-    sigset_t sigs;
-    nanotime_t wt;
-    nanotime_from_ms(&wt, 250);
-    unsigned int counter = 0;
+    // Something like a file can't be monitored. We just look at the input whenever we
+    // update the screen in this case
+    const bool has_input = update_monitor(EVM_OP_ADD, EVM_SRC_FD, FD_STDIN) == 0;
+    nanotime_t interval, now, deadline;
+    evm_event_t evt;
 
-    for (;;) {
-        // Ctrl-C: quit the same way as 'q' does so that we clean up the screen
-        if (sig_wait(sig_bit(SIG_INTERRUPT), 0, &wt, &sigs) == 0) {
-            break;
-        }
+    nanotime_from_sec(&interval, 1);
+    clock_time(CLOCK_MONOTONIC, &deadline);
 
-
-        // EOF: the input has reached its end or an error occurred
-        const int ch = ft_getchar(FT_NONBLOCKING);
-        if (ch == 'q' || ch == 'Q' || ch == 'x' || ch == 'X' || ch == EOF) {
-            break;
-        }
-
-
-        if (counter % 4 == 0) {
+    while (!should_quit()) {
+        clock_time(CLOCK_MONOTONIC, &now);
+        if (nanotime_ge(&now, &deadline)) {
             display_status();
+            nanotime_add(&deadline, &now, &interval);
         }
 
-        counter++;
+
+        // Everything that has arrived since we have looked at the input is reported now
+        if (has_input) {
+            (void)update_monitor(EVM_OP_ENABLE, EVM_SRC_FD, FD_STDIN);
+        }
+
+        // Ctrl-C: quit the same way as 'q' does so that we clean up the screen
+        if (evm_wait(g_monitor, &evt, 1, 0, NULL, TIMER_ABSTIME, &deadline) == 1 && evt.type == EVM_SRC_PROC) {
+            break;
+        }
     }
 }
 
@@ -293,8 +326,12 @@ int main(int argc, char* argv[])
 {
     clap_parse(0, params, argc, argv);
 
-    // main_loop() picks the signal up. Ctrl-C simply terminates us if this fails
-    (void)sig_route(SIG_ROUTE_ADD, SIG_INTERRUPT, SIG_TARGET_VCPU, VCPUID_MAIN);
+    // main_loop() picks the interrupt up
+    g_monitor = evm_create(0);
+    if (g_monitor == -1 || update_monitor(EVM_OP_ADD, EVM_SRC_PROC, PROC_EVT_INTERRUPT) != 0) {
+        fiprintf(stderr, "%s: %s\n", argv[0], strerror(errno));
+        return EXIT_FAILURE;
+    }
 
     const char* err = init();
     if (err == NULL) {

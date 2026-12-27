@@ -4,11 +4,12 @@
 //
 
 #include <__stdlib.h>
-#include <serena/signal.h>
+#include <serena/proc_event.h>
 
 mtx_t                       __gSigLock;
 __sighandler_t volatile     __gSigHandler[__SIG_COUNT];
-bool                        __gSigRouted[__SIG_COUNT];
+bool                        __gSigMonitored[__SIG_COUNT];
+int                         __gSigMonitor = -1;
 vcpu_t _Nullable            __gSigVcpu;
 bool                        __gHasExcptHandler;
 excpt_handler_t             __gPrevExcptHandler;
@@ -35,11 +36,11 @@ bool __sig_isvalid(int sig)
     }
 }
 
-int __sig_serena_signo(int sig)
+int __sig_proc_event(int sig)
 {
     switch (sig) {
-        case SIGINT:    return SIG_INTERRUPT;
-        case SIGTERM:   return SIG_QUIT;
+        case SIGINT:    return PROC_EVT_INTERRUPT;
+        case SIGTERM:   return PROC_EVT_QUIT;
         default:        return 0;
     }
 }

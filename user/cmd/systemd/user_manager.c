@@ -9,18 +9,20 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ext/stdio.h>
+#include <serena/evm.h>
+#include <serena/proc_event.h>
 #include <serena/proc_spawn.h>
 #include <serena/proc_wait.h>
 #include <serena/process.h>
-#include <serena/signal.h>
-#include <serena/vcpu.h>
 
 
-// The shell uses these signals to ask us to end the session.
+// The shell sends PROC_EVT_LOGOUT_REQUEST or PROC_EVT_SHUTDOWN_REQUEST to ask us to end the
+// session.
 // XXX Replace them with messages once we have a messaging system. This will allow us to
 // XXX check whether the sender has the right to log out the user or shut down the machine
-#define SIG_LOGOUT_REQUEST      SIG_USER_1
-#define SIG_SHUTDOWN_REQUEST    SIG_USER_2
+
+// Number of event sources: logout, shutdown and the shell
+#define EVENT_COUNT     3
 
 
 static int fail(const char* _Nonnull what)
@@ -82,40 +84,67 @@ static bool has_shell_terminated(pid_t shellPid, int* _Nonnull exitCode)
     return true;
 }
 
-static bool is_shutdown_pending(void)
+static int update_monitor(int monitor, int op, int type, int id)
 {
-    sigset_t sigs;
+    evm_change_t chg;
 
-    return (sig_pending(&sigs) == 0 && (sigs & sig_bit(SIG_SHUTDOWN_REQUEST)) != 0) ? true : false;
+    memset(&chg, 0, sizeof(chg));
+    chg.op = op;
+    chg.type = type;
+    chg.id = id;
+
+    return (evm_update(monitor, &chg, 1) == 1) ? 0 : -1;
+}
+
+static bool has_event(const evm_event_t* _Nonnull evts, int count, int type, int id)
+{
+    for (int i = 0; i < count; i++) {
+        if (evts[i].type == type && evts[i].id == id) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+static bool is_shutdown_pending(int monitor)
+{
+    evm_event_t evts[EVENT_COUNT];
+    const int count = evm_wait(monitor, evts, EVENT_COUNT, 0, NULL, 0, &NANOTIME_ZERO);
+
+    return has_event(evts, count, EVM_SRC_PROC, PROC_EVT_SHUTDOWN_REQUEST);
 }
 
 // Waits until the login shell terminates or a process in the session requests a logout
 // or shutdown. Returns the reason for the end of the session (SESSION_EXIT_XXX).
-static int wait_for_session_end(pid_t shellPid)
+static int wait_for_session_end(int monitor, pid_t shellPid)
 {
-    const sigset_t set = sig_bit(SIG_CHILD) | sig_bit(SIG_LOGOUT_REQUEST) | sig_bit(SIG_SHUTDOWN_REQUEST);
-    sigset_t sigs;
+    evm_event_t evts[EVENT_COUNT];
     int exitCode;
 
     for (;;) {
-        if (sig_wait(set, 0, NULL, &sigs) != 0) {
+        const int count = evm_wait(monitor, evts, EVENT_COUNT, 0, NULL, 0, NULL);
+        if (count < 0) {
             return fail("waiting for the end of the session failed");
         }
 
-        // More than one signal may have arrived. A shutdown wins over everything else
-        if ((sigs & sig_bit(SIG_SHUTDOWN_REQUEST)) != 0) {
+        // More than one event may have arrived. A shutdown wins over everything else
+        if (has_event(evts, count, EVM_SRC_PROC, PROC_EVT_SHUTDOWN_REQUEST)) {
             return SESSION_EXIT_SHUTDOWN;
         }
-        if ((sigs & sig_bit(SIG_LOGOUT_REQUEST)) != 0) {
+        if (has_event(evts, count, EVM_SRC_PROC, PROC_EVT_LOGOUT_REQUEST)) {
             exitCode = SESSION_EXIT_LOGOUT;
         }
         else if (!has_shell_terminated(shellPid, &exitCode)) {
-            // SIG_CHILD also tells us that the shell was stopped or continued
+            // The shell was only stopped or continued
+            if (update_monitor(monitor, EVM_OP_ENABLE, EVM_SRC_CHILD, shellPid) != 0) {
+                return fail("unable to monitor the shell");
+            }
             continue;
         }
 
         // Don't lose a shutdown request that has arrived in the meantime
-        return (is_shutdown_pending()) ? SESSION_EXIT_SHUTDOWN : exitCode;
+        return (is_shutdown_pending(monitor)) ? SESSION_EXIT_SHUTDOWN : exitCode;
     }
 }
 
@@ -148,12 +177,13 @@ int run_user_manager(uid_t uid)
     }
 
 
-    // Do this before we start the shell so that we don't miss a signal. SIG_CHILD tells
-    // us that the shell has terminated
-    if (sig_route(SIG_ROUTE_ADD, SIG_CHILD, SIG_TARGET_VCPU, VCPUID_MAIN) != 0
-        || sig_route(SIG_ROUTE_ADD, SIG_LOGOUT_REQUEST, SIG_TARGET_VCPU, VCPUID_MAIN) != 0
-        || sig_route(SIG_ROUTE_ADD, SIG_SHUTDOWN_REQUEST, SIG_TARGET_VCPU, VCPUID_MAIN) != 0) {
-        return fail("unable to route signals");
+    // Do this before we start the shell so that we don't miss a request. The kernel closes
+    // the monitor when we exit
+    const int monitor = evm_create(0);
+    if (monitor < 0
+        || update_monitor(monitor, EVM_OP_ADD, EVM_SRC_PROC, PROC_EVT_LOGOUT_REQUEST) != 0
+        || update_monitor(monitor, EVM_OP_ADD, EVM_SRC_PROC, PROC_EVT_SHUTDOWN_REQUEST) != 0) {
+        return fail("unable to create the event monitor");
     }
 
 
@@ -162,7 +192,12 @@ int run_user_manager(uid_t uid)
         return fail(shellPath);
     }
 
-    const int exitCode = wait_for_session_end(shellPid);
+    // The shell may already have terminated. This is reported too
+    if (update_monitor(monitor, EVM_OP_ADD, EVM_SRC_CHILD, shellPid) != 0) {
+        return fail("unable to monitor the shell");
+    }
+
+    const int exitCode = wait_for_session_end(monitor, shellPid);
     end_session();
 
     return exitCode;

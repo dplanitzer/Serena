@@ -20,8 +20,8 @@ __CPP_BEGIN
 // system call. CPU exceptions are reported through the exception API in
 // <serena/exception.h> instead. The C signals map to these mechanisms like this:
 //
-// SIGINT   Serena SIG_INTERRUPT signal
-// SIGTERM  Serena SIG_QUIT signal
+// SIGINT   process event PROC_EVT_INTERRUPT
+// SIGTERM  process event PROC_EVT_QUIT
 // SIGFPE   integer and floating point CPU exceptions (EXCPT_INT_xxx, EXCPT_FLT_xxx,
 //          EXCPT_BOUNDS_EXCEEDED)
 // SIGILL   illegal and privileged instruction CPU exceptions
@@ -30,11 +30,11 @@ __CPP_BEGIN
 // SIGABRT  raised by abort()
 //
 // SIGINT/SIGTERM: setting a handler or SIG_IGN makes libc acquire a dedicated
-// 'signal vcpu' the first time this is done. This vcpu receives the routed
-// signal and calls the handler. Consequently a handler runs concurrently with
+// 'signal vcpu' and create a private event monitor the first time this is done. This
+// vcpu waits on the monitor and calls the handler. Consequently a handler runs concurrently with
 // the rest of the program on its own vcpu. It does not interrupt any other vcpu
 // or system call. Handlers are executed one at a time. SIG_DFL removes the
-// route and restores the default action (process termination).
+// registration and restores the default action (process termination).
 //
 // SIGFPE/SIGILL/SIGSEGV: setting a handler installs a process-wide exception
 // handler with excpt_sethandler(EXCPT_FLAG_PROC, ...). The handler is invoked
@@ -49,7 +49,7 @@ __CPP_BEGIN
 // Handlers are not reset to SIG_DFL when they are invoked.
 //
 // raise() invokes a handler synchronously on the calling vcpu. Default actions:
-// SIGINT/SIGTERM send the corresponding Serena signal to the calling process
+// SIGINT/SIGTERM send the corresponding process event to the calling process
 // (the process terminates asynchronously and raise() may return), SIGABRT and
 // the CPU exception signals raise a matching CPU exception in the calling vcpu.
 

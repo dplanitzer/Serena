@@ -7,7 +7,8 @@
 #include <errno.h>
 #include <__stdlib.h>
 #include <serena/exception.h>
-#include <serena/signal.h>
+#include <serena/proc_event.h>
+#include <serena/process.h>
 
 int raise(int sig)
 {
@@ -31,7 +32,7 @@ int raise(int sig)
     switch (sig) {
         case SIGINT:
         case SIGTERM:
-            return (sig_send(SIG_TARGET_PROC, 0, __sig_serena_signo(sig)) == 0) ? 0 : -1;
+            return proc_sendevent(PROC_TARGET_PROCESS, PROC_SELF, __sig_proc_event(sig));
 
         case SIGABRT:
             excpt_raise(EXCPT_FORCED_ABORT, NULL);

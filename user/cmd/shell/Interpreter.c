@@ -15,9 +15,9 @@
 #include <ext/stdlib.h>
 #include <ext/stdio.h>
 #include <serena/exception.h>
+#include <serena/proc_event.h>
 #include <serena/proc_wait.h>
 #include <serena/proc_spawn.h>
-#include <serena/signal.h>
 
 //
 // Notes:
@@ -279,7 +279,7 @@ static int Interpreter_ExecuteExternalCommand(InterpreterRef _Nonnull self, int 
         // non-blocking input, etc)
         ft_reset();
     }
-    if (ps.reason == WAIT_REASON_SIGNALED && (ps.u.signo == SIG_INTERRUPT || ps.u.signo == SIG_QUIT)) {
+    if (ps.reason == WAIT_REASON_EVENT && (ps.u.event == PROC_EVT_INTERRUPT || ps.u.event == PROC_EVT_QUIT)) {
         err = EINTERRUPTED;
         goto catch;
     }
