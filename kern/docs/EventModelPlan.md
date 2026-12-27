@@ -1,6 +1,6 @@
 # Event Model: Implementation Plan
 
-**Status:** 2026-12-27. Steps 1 to 4 are done. Step 5 is implemented and built but not tested yet.
+**Status:** 2026-12-27. Steps 1 to 5 are done. Step 6 is implemented but not built and tested yet.
 
 This is the plan for implementing the design in [EventModel.md](EventModel.md). The design document says *what* we build and *why*. This document says in which order, in which files and how we check the result.
 
@@ -251,6 +251,9 @@ Results for 2000 round trips. The monitor needs four system calls per round trip
 | A4000T | 200 ms | 350 ms |
 | A4000 | 450 ms | 750 ms |
 | A3000 | 1150 ms | 1883 ms |
+| A1200 | 2333 ms | 3834 ms |
+
+Idea for later: a flag for `evm_wait()` (e.g. `EVM_REARM`) that enables the sources again that the calling vcpu has received with its previous call. This would save the `evm_update()` call.
 
 ## Step 5: Child Sources, Process Control and Process Events
 
@@ -289,6 +292,9 @@ The terminal still sends the old signals for Ctrl-C and friends. Nothing changes
 * A suspended dispatcher waits for signals only. Events stay in the monitor.
 * Cancelling an item removes the registration first. An event that another worker has already received is recognized by looking up the item under the dispatcher lock. The dispatcher must not trust the `context` pointer without this check.
 * `dispatch_send_signal()` selects an idle worker, or any worker if none is idle.
+* Every registration has a serial number, which is passed to the monitor as the `context`. It identifies events of an old registration, even if the number of a descriptor or the pid was reused.
+* An item is retired after it has run if its source is gone, e.g. because it has closed the descriptor or reaped the child.
+* A worker that receives signals and an event at the same time wakes up other workers for the additional items.
 * A worker checks for pending signals before it relinquishes itself.
 
 ### Tests
@@ -299,6 +305,10 @@ The terminal still sends the old signals for Ctrl-C and friends. Nothing changes
 * Cancel while the item is waiting, scheduled and executing. Cancel and free in a loop while events arrive.
 * Suspend, resume and terminate with registered sources.
 * The existing `dqtest`.
+
+### Known Limitation
+
+A signal that arrives while its item is executing is lost if a different worker of a concurrent dispatcher receives it. This was already the case before this step. Process events, descriptors and child processes don't have this problem.
 
 ## Step 7: The Switch
 

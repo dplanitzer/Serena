@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <serena/fd.h>
 #include <serena/signal.h>
 #include <serena/spinlock.h>
 
@@ -49,6 +50,7 @@ static bool _dispatch_init(dispatch_t _Nonnull self, const dispatch_attr_t* _Non
     self->attr = *attr;
     self->state = _DISPATCHER_STATE_ACTIVE;
     self->alloced_sigs = sig_bit(_SIG_DISPATCH);
+    self->monitor = -1;
 
     err = cnd_init(&self->cond);
     if (err != 0) {
@@ -131,7 +133,13 @@ int dispatch_destroy(dispatch_t _Nullable self)
             self->sigtraps = NULL;
         }
 
+        if (self->monitor != -1) {
+            fd_close(self->monitor);
+            self->monitor = -1;
+        }
+
         self->workers = DEQUE_INIT;
+        self->sources = DEQUE_INIT;
         self->work_queue = QUEUE_INIT;
         self->zombie_items = QUEUE_INIT;
         self->timers = QUEUE_INIT;
@@ -192,7 +200,7 @@ int _dispatch_ensure_worker_capacity(dispatch_t _Nonnull self, int reason)
     bool doCreate = false;
 
     if (self->worker_count < self->attr.minConcurrency || self->worker_count == 0) {
-        // Timers and signal monitors need at least one worker too
+        // Timers, signal monitors and event sources need at least one worker too
         doCreate = true;
     }
     else if (reason == _DISPATCH_EWC_WORK_ITEM && self->worker_count < self->attr.maxConcurrency) {
@@ -213,20 +221,73 @@ int _dispatch_ensure_worker_capacity(dispatch_t _Nonnull self, int reason)
     return 0;
 }
 
+// Returns a worker that is waiting for work and NULL if there is none.
+dispatch_worker_t _Nullable _dispatch_idle_worker(dispatch_t _Nonnull _Locked self)
+{
+    deque_for_each(&self->workers, struct dispatch_worker, it,
+        if (it->is_idle) {
+            return it;
+        }
+    )
+
+    return NULL;
+}
+
 // Wakes up one worker that is waiting for work. Returns true if an idle worker
 // was found and false otherwise.
 static bool _dispatch_wakeup_idle_worker(dispatch_t _Nonnull _Locked self)
 {
+    dispatch_worker_t worker = _dispatch_idle_worker(self);
+
+    if (worker) {
+        // Clear the flag so that the next submit wakes up a different worker
+        worker->is_idle = false;
+        _dispatch_worker_wakeup(worker);
+        return true;
+    }
+
+    return false;
+}
+
+// Returns true if at least one worker is waiting on the event monitor or will do so
+// soon.
+bool _dispatch_has_waiting_worker(dispatch_t _Nonnull _Locked self)
+{
     deque_for_each(&self->workers, struct dispatch_worker, it,
-        if (it->is_idle) {
-            // Clear the flag so that the next submit wakes up a different worker
-            it->is_idle = false;
-            _dispatch_worker_wakeup(it);
+        if (it->is_idle || it->is_starting) {
             return true;
         }
     )
 
     return false;
+}
+
+// Nobody notices that an event has arrived if all workers are busy. Adds one more
+// worker in this case if we are allowed to. Must be called before a worker starts to
+// execute an item.
+void _dispatch_ensure_waiting_worker(dispatch_t _Nonnull _Locked self)
+{
+    if (self->armed_source_count > 0
+        && self->state == _DISPATCHER_STATE_ACTIVE
+        && self->worker_count < self->attr.maxConcurrency
+        && !_dispatch_has_waiting_worker(self)) {
+        // It's fine if this fails. The event is handled once a worker has finished
+        (void)_dispatch_acquire_worker_with_ownership(self, _DISPATCH_ACQUIRE_VCPU);
+    }
+}
+
+// Called by a worker that has added 'count' items to the work queue. The worker takes
+// the first item on the queue itself. This function finds workers for the others.
+void _dispatch_share_items(dispatch_t _Nonnull _Locked self, int count)
+{
+    const queue_node_t* np = self->work_queue.first;
+
+    while (count-- > 0 && np && np->next) {
+        if (!_dispatch_wakeup_idle_worker(self)) {
+            (void)_dispatch_ensure_worker_capacity(self, _DISPATCH_EWC_WORK_ITEM);
+        }
+        np = np->next;
+    }
 }
 
 
@@ -270,7 +331,12 @@ static void _dispatch_drain_items(dispatch_t _Nonnull _Locked self)
 
         // The item never ran: retire it in cancelled state
         cip->flags |= _DISPATCH_ITEM_FLAG_CANCELLED;
-        _dispatch_retire_item(self, cip);
+        if (cip->type == _DISPATCH_TYPE_USER_SOURCE_ITEM) {
+            _dispatch_retire_source_item(self, cip);
+        }
+        else {
+            _dispatch_retire_item(self, cip);
+        }
     }
 }
 
@@ -393,6 +459,7 @@ bool _dispatch_item_has_func(dispatch_item_t _Nonnull item, dispatch_item_func_t
         case _DISPATCH_TYPE_USER_ITEM:
         case _DISPATCH_TYPE_USER_SIGNAL_ITEM:
         case _DISPATCH_TYPE_USER_TIMER:
+        case _DISPATCH_TYPE_USER_SOURCE_ITEM:
             hasFunc = func == item->func;
             hasArg = true;
             break;
@@ -462,13 +529,14 @@ bool _dispatch_isactive(dispatch_t _Nonnull _Locked self)
     return false;
 }
 
-// Returns true if 'item' is scheduled, executing or waiting as an armed signal
-// monitor. Such an item can not be submitted again.
-static bool _dispatch_item_isbusy(dispatch_item_t _Nonnull item)
+// Returns true if 'item' is scheduled, executing or waiting for a signal or an event.
+// Such an item can not be submitted again.
+bool _dispatch_item_isbusy(dispatch_item_t _Nonnull item)
 {
     return (item->state == DISPATCH_STATE_SCHEDULED
             || item->state == DISPATCH_STATE_EXECUTING
-            || (item->state == DISPATCH_STATE_IDLE && item->type == _DISPATCH_TYPE_USER_SIGNAL_ITEM)) ? true : false;
+            || (item->state == DISPATCH_STATE_IDLE
+                && (item->type == _DISPATCH_TYPE_USER_SIGNAL_ITEM || item->type == _DISPATCH_TYPE_USER_SOURCE_ITEM))) ? true : false;
 }
 
 int dispatch_item_async(dispatch_t _Nonnull self, int flags, dispatch_item_t _Nonnull item)
@@ -609,6 +677,11 @@ static void _dispatch_do_cancel_item(dispatch_t _Nonnull self, dispatch_item_t _
                 item->flags |= _DISPATCH_ITEM_FLAG_CANCELLED;
                 _dispatch_withdraw_signal_item(self, item);
             }
+            // Same for an item that waits for an event
+            else if (item->type == _DISPATCH_TYPE_USER_SOURCE_ITEM) {
+                item->flags |= _DISPATCH_ITEM_FLAG_CANCELLED;
+                _dispatch_withdraw_source_item(self, item);
+            }
             break;
 
         case DISPATCH_STATE_SCHEDULED:
@@ -629,6 +702,10 @@ static void _dispatch_do_cancel_item(dispatch_t _Nonnull self, dispatch_item_t _
                 
                 case _DISPATCH_TYPE_USER_SIGNAL_ITEM:
                     _dispatch_withdraw_signal_item(self, item);
+                    break;
+
+                case _DISPATCH_TYPE_USER_SOURCE_ITEM:
+                    _dispatch_withdraw_source_item(self, item);
                     break;
 
                 default:
@@ -946,9 +1023,10 @@ void dispatch_terminate(dispatch_t _Nonnull self, int flags)
         if ((flags & DISPATCH_TERMINATE_CANCEL_ALL) == DISPATCH_TERMINATE_CANCEL_ALL) {
             _dispatch_drain_items(self);
         }
-        // Timers and signal monitors are drained no matter what
+        // Timers, signal monitors and event sources are drained no matter what
         _dispatch_drain_timers(self);
         _dispatch_drain_signal_items(self);
+        _dispatch_drain_source_items(self);
 
 
         // Wake up all workers to inform them about the state change

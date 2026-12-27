@@ -181,12 +181,14 @@ sigset_t _dispatch_armed_sigs(dispatch_t _Nonnull _Locked self)
 
 // Moves the signal monitors of all signals in 'sigs' from their signal traps to
 // the work queue. The most important signal goes first. This function is called
-// from the worker that received the signals. No need to wake up any worker since
-// the calling worker is awake and will pick up the items.
-void _dispatch_submit_items_for_signals(dispatch_t _Nonnull _Locked self, sigset_t sigs)
+// from the worker that received the signals. This worker is awake and will pick up
+// the first item. Returns the number of items. See _dispatch_share_items()
+int _dispatch_submit_items_for_signals(dispatch_t _Nonnull _Locked self, sigset_t sigs)
 {
+    int count = 0;
+
     if (self->sigtraps == NULL) {
-        return;
+        return 0;
     }
 
     for (int signo = SIG_MIN; sigs != 0; signo++) {
@@ -199,10 +201,13 @@ void _dispatch_submit_items_for_signals(dispatch_t _Nonnull _Locked self, sigset
                 dispatch_item_t item = (dispatch_item_t)queue_remove_first(&stp->monitors);
 
                 _dispatch_enqueue_item(self, item);
+                count++;
             }
             sigs &= ~sigbit;
         }
     }
+
+    return count;
 }
 
 
@@ -221,10 +226,7 @@ int dispatch_item_on_signal(dispatch_t _Nonnull self, int signo, dispatch_item_t
     }
 
     mtx_lock(&self->mutex);
-    // The item must not be scheduled, executing or already armed as a signal
-    // monitor (a monitor waits for its signal in idle state)
-    if (item->state == DISPATCH_STATE_SCHEDULED || item->state == DISPATCH_STATE_EXECUTING
-        || (item->state == DISPATCH_STATE_IDLE && item->type == _DISPATCH_TYPE_USER_SIGNAL_ITEM)) {
+    if (_dispatch_item_isbusy(item)) {
         errno = EBUSY;
     }
     else if (_dispatch_isactive(self)) {
@@ -304,13 +306,27 @@ static int _dispatch_send_signal(dispatch_t _Nonnull self, int signo, bool broad
     }
 
     mtx_lock(&self->mutex);
-    if (self->attr.maxConcurrency == 1 && self->workers.first) {
-        id = ((dispatch_worker_t)self->workers.first)->id;
+    dispatch_worker_t worker = NULL;
+
+    if (!broadcast || self->attr.maxConcurrency == 1) {
+        // Prefer a worker that is able to handle the signal right away
+        worker = _dispatch_idle_worker(self);
+        if (worker == NULL) {
+            worker = (dispatch_worker_t)self->workers.first;
+        }
+    }
+
+    if (worker) {
+        if ((worker->hotsigs & sig_bit(signo)) != 0) {
+            // The signal wakes it up. The next submit should pick a different worker
+            worker->is_idle = false;
+        }
+        id = worker->id;
         target = SIG_TARGET_VCPU;
     }
     else {
         id = self->group_id;
-        target = (broadcast) ? SIG_TARGET_VCPU_GROUP : SIG_TARGET_VCPU_GROUP_ASAM;
+        target = SIG_TARGET_VCPU_GROUP;
     }
 
     r = sig_send(target, id, signo);
