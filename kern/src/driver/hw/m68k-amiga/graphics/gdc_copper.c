@@ -232,13 +232,12 @@ void sprite_ctl_cancel(int spridx)
 
 // Signal sent by the Copper scheduler when a new Copper program has started
 // running and the previously running one has been retired
-#define SIG_COPRUN  SIG_USER_1
+#define SIG_COPRUN  0
 
 static copper_prog_t _Nullable     g_copprg_cache;
 static size_t                      g_copprg_cache_count;
 static vcpu_t _Nonnull             g_copper_vp;
 static struct waitqueue            g_copper_wq;
-static sigset_t                    g_copper_sigs;
 
 
 static errno_t _create_copper_prog(size_t instr_count, copper_prog_t _Nullable * _Nonnull pOutProg)
@@ -377,14 +376,13 @@ static void copper_manager(void* ignore)
 
     for (;;) {
         copper_prog_t prog;
-        int signo;
 
         while ((prog = copper_acquire_retired_prog()) != NULL) {
             _cache_copper_prog(prog);
         }
 
         gdcUnlock();
-        vcpu_sigwait(&g_copper_wq, &g_copper_sigs, 0, TICKS_MAX, &signo);
+        vcpu_sigwait(&g_copper_wq, sig_bit(SIG_COPRUN), 0, TICKS_MAX, NULL);
         gdcLock();
     }
 
@@ -396,7 +394,6 @@ errno_t _gdcInitCopper(void)
     decl_try_err();
 
     wq_init(&g_copper_wq);
-    g_copper_sigs = sig_bit(SIG_COPRUN);
 
     try(IOAcquireVirtualProcessor((vcpu_func_t)copper_manager, NULL, VCPU_QOS_URGENT, VCPU_PRI_NORMAL, &g_copper_vp));
     IOResumeVirtualProcessor(g_copper_vp);

@@ -55,17 +55,17 @@ extern int tty_foreground(int fd, pid_t* _Nonnull pgrp);
 
 // Application end: sets the foreground process group of the terminal. The group
 // must belong to the session of the caller. 0 means that there is no foreground
-// process group. Hot keys like Ctrl-C send a signal to the foreground process group.
-// They are ordinary input if there is no foreground process group.
+// process group. Hot keys like Ctrl-C send a process event to the foreground process
+// group. They are ordinary input if there is no foreground process group.
 // @Concurrency: Safe
 extern int tty_setforeground(int fd, pid_t pgrp);
 
 
 // Hot keys: control characters that trigger an action instead of being delivered to
 // the application as input. A new terminal has these hot keys:
-// Ctrl-C   TTY_ACTION_INTERRUPT    sends SIG_INTERRUPT to the foreground process group
-// Ctrl-\   TTY_ACTION_QUIT         sends SIG_QUIT to the foreground process group
-// Ctrl-Z   TTY_ACTION_STOP         sends SIG_STOP to the foreground process group
+// Ctrl-C   TTY_ACTION_INTERRUPT    sends PROC_EVT_INTERRUPT to the foreground process group
+// Ctrl-\   TTY_ACTION_QUIT         sends PROC_EVT_QUIT to the foreground process group
+// Ctrl-Z   TTY_ACTION_STOP         sends PROC_EVT_STOP to the foreground process group
 // Ctrl-D   TTY_ACTION_EOF          a read() returns 0 (end of file)
 // Ctrl-S   TTY_ACTION_XOFF         pauses the output
 // Ctrl-Q   TTY_ACTION_XON          resumes the output

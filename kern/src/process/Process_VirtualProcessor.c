@@ -112,7 +112,7 @@ errno_t _proc_acquire_vcpu(ProcessRef _Nonnull _Locked self, vcpu_func_t _Nonnul
     
     // Setup tag, id, group id, etc
     vp->tag = (is_user) ? VP_TAG_USER : VP_TAG_SYS;
-    vp->id = self->next_avail_vcpuid++;
+    _proc_set_vcpu_id(self, vp, self->next_avail_vcpuid++);
     vp->group_id = attr->group_id;
     vp->proc = self;
     vp->udata = udata;
@@ -171,6 +171,7 @@ void _proc_detach_vcpu(ProcessRef _Nonnull _Locked self, vcpu_t _Nonnull vp)
     assert(vp->proc == self);
 
     deque_remove(&self->vcpu_queue, &vp->owner_qe);
+    _proc_set_vcpu_id(self, vp, 0);
 
     self->rq_usr_ticks += vp->usr_ticks;
     self->rq_sys_ticks += vp->sys_ticks;
@@ -244,17 +245,43 @@ _Noreturn void Process_RelinquishCurrentVirtualProcessor(ProcessRef _Nonnull sel
     /* NOT REACHED */
 }
 
+void _proc_set_vcpu_id(ProcessRef _Nonnull _Locked self, vcpu_t _Nonnull vp, vcpuid_t id)
+{
+    // Process_SendSignal() looks at the table without taking our lock
+    const int sps = preempt_disable();
+
+    if (vp->id != 0) {
+        vcpu_t* pp = &self->vcpu_id_table[vp->id & (PROC_VCPU_CHAIN_COUNT - 1)];
+
+        while (*pp && *pp != vp) {
+            pp = &(*pp)->id_next;
+        }
+        if (*pp) {
+            *pp = vp->id_next;
+        }
+    }
+
+    vp->id = id;
+    vp->id_next = NULL;
+
+    if (id != 0) {
+        vcpu_t* pp = &self->vcpu_id_table[id & (PROC_VCPU_CHAIN_COUNT - 1)];
+
+        vp->id_next = *pp;
+        *pp = vp;
+    }
+    preempt_restore(sps);
+}
+
 vcpu_t _Nullable _proc_vcpu_for_id(ProcessRef _Nonnull self, vcpuid_t id)
 {
-    deque_for_each(&self->vcpu_queue, deque_node_t, it,
-        vcpu_t cvp = vcpu_from_owner_qe(it);
+    vcpu_t cvp = self->vcpu_id_table[id & (PROC_VCPU_CHAIN_COUNT - 1)];
 
-        if (cvp->id == id) {
-            return cvp;
-        }
-    )
+    while (cvp && cvp->id != id) {
+        cvp = cvp->id_next;
+    }
 
-    return NULL;
+    return cvp;
 }
 
 errno_t Process_GetVirtualProcessorIds(ProcessRef _Nonnull self, vcpuid_t* _Nonnull buf, size_t bufSize, int* _Nonnull out_hasMore)

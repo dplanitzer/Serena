@@ -5,6 +5,7 @@
 
 #include "syscalldecls.h"
 #include <filesystem/Inode.h>
+#include <kpi/proc_event.h>
 #include <kpi/process.h>
 #include <process/ProcessManager.h>
 
@@ -125,7 +126,77 @@ SYSCALL_5(proc_wait, int wstate, int match, pid_t id, int flags, proc_waitres_t*
         return EINVAL;
     }
 
-    return Process_WaitForState(vp->proc, pa->wstate, pa->match, pa->id, pa->flags, pa->res);
+    return ProcessManager_WaitForChildState(gProcessManager, vp->proc, pa->wstate, pa->match, pa->id, pa->flags, pa->res);
+}
+
+static errno_t _control_process(ProcessRef _Nonnull pp, pid_t pid, int op)
+{
+    decl_try_err();
+
+    if (pid == PROC_SELF || pid == pp->pid) {
+        Process_Control(pp, op);
+        return EOK;
+    }
+
+    ProcessRef the_pp = ProcessManager_CopyProcessForPid(gProcessManager, pid);
+    if (the_pp == NULL) {
+        return ESRCH;
+    }
+
+    err = perm_check_proc_control(Process_GetUserId(pp), Process_GetId(the_pp), Process_GetUserId(the_pp));
+    if (err == EOK) {
+        Process_Control(the_pp, op);
+    }
+    Process_Release(the_pp);
+
+    return err;
+}
+
+SYSCALL_1(proc_terminate, pid_t pid)
+{
+    return _control_process(vp->proc, pa->pid, kProcessControl_Terminate);
+}
+
+SYSCALL_1(proc_suspend, pid_t pid)
+{
+    return _control_process(vp->proc, pa->pid, kProcessControl_Suspend);
+}
+
+SYSCALL_1(proc_resume, pid_t pid)
+{
+    return _control_process(vp->proc, pa->pid, kProcessControl_Resume);
+}
+
+SYSCALL_3(proc_sendevent, int target, pid_t id, int event)
+{
+    ProcessRef pp = vp->proc;
+    int target = pa->target;
+    pid_t id = pa->id;
+
+    switch (target) {
+        case PROC_TARGET_PROCESS:
+        case PROC_TARGET_CHILDREN:
+            id = (id == PROC_SELF) ? pp->pid : id;
+            break;
+
+        case PROC_TARGET_PARENT:
+            target = PROC_TARGET_PROCESS;
+            id = pp->ppid;
+            break;
+
+        case PROC_TARGET_GROUP:
+            id = (id == PROC_SELF) ? pp->pgrp : id;
+            break;
+
+        case PROC_TARGET_SESSION:
+            id = (id == PROC_SELF) ? pp->sid : id;
+            break;
+
+        default:
+            return EINVAL;
+    }
+
+    return ProcessManager_SendEvent(gProcessManager, Process_GetUserId(pp), target, id, pa->event);
 }
 
 SYSCALL_3(proc_info, pid_t pid, int flavor, proc_info_ref _Nonnull info)

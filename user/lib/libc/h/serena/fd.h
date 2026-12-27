@@ -74,12 +74,13 @@ extern int fd_type(int fd);
 
 // Returns a copy of the current descriptor flags. -1 is returned and errno is
 // set to a suitable error if the descriptor 'fd' is not valid.
-// Note that O_PERSISTEXEC belongs to the descriptor 'fd' itself while all other
-// flags belong to the I/O channel that 'fd' refers to. The I/O channel may be
-// shared with other descriptors in this or other processes (e.g. after a
-// fd_dup() or if it was passed to a child process). A new descriptor that
-// fd_dup(), fd_dup_to() or a spawn action creates starts out without
-// O_PERSISTEXEC.
+// Note that O_NONBLOCK and O_PERSISTEXEC belong to the descriptor 'fd' itself
+// while all other flags belong to the I/O channel that 'fd' refers to. The I/O
+// channel may be shared with other descriptors in this or other processes (e.g.
+// after a fd_dup() or if it was passed to a child process). A new descriptor that
+// fd_dup(), fd_dup_to() or a spawn action creates starts out without O_NONBLOCK
+// and O_PERSISTEXEC. proc_exec() clears both flags on all descriptors that stay
+// open.
 // @Concurrency: Safe
 extern fd_flags_t fd_flags(int fd);
 

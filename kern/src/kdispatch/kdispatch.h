@@ -280,10 +280,10 @@ extern errno_t kdispatch_repeating(kdispatch_t _Nonnull self, int flags, const n
 // armed as a signal monitor.
 extern errno_t kdispatch_item_on_signal(kdispatch_t _Nonnull self, int signo, kdispatch_item_t _Nonnull item);
 
-// Allocates a signal. If 'signo' is <= 0 then the first available USR signal
+// Allocates a signal. If 'signo' is < 0 then the first available signal
 // with lowest priority is allocated. The signal is allocated in the context of
 // the dispatcher 'self'. If 'signo' is a valid signal number in the range of
-// SIG_USER_MIN to SIG_USER_MAX and that signal isn't already allocated in the context
+// SIG_MIN to SIG_MAX and that signal isn't already allocated in the context
 // of the dispatcher, then this signal is marked as allocated. The number of the
 // allocated signal is returned on success and -1 otherwise.
 // Signals are allocated on a per dispatcher basis since the semantic meaning of
@@ -293,7 +293,7 @@ extern errno_t kdispatch_item_on_signal(kdispatch_t _Nonnull self, int signo, kd
 // function to get the vcpu group that should be targeted by the signal.
 extern int kdispatch_alloc_signal(kdispatch_t _Nonnull self, int signo);
 
-// Frees an allocated signal. Does nothing if 'signo' is <= 0, the signal isn't
+// Frees an allocated signal. Does nothing if 'signo' is < 0, the signal isn't
 // allocated in the first place or it is the dispatcher's internal signal.
 extern void kdispatch_free_signal(kdispatch_t _Nonnull self, int signo);
 

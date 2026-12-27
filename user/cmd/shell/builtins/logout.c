@@ -7,7 +7,7 @@
 #include "Utilities.h"
 #include <errno.h>
 #include <stdlib.h>
-#include <serena/signal.h>
+#include <serena/proc_event.h>
 #include <clap.h>
 
 
@@ -27,7 +27,7 @@ static int do_logout(InterpreterRef _Nonnull ip, const char* _Nonnull proc_name)
         /* NOT REACHED */
     }
 
-    if (signal_session_leader(SIG_USER_1) == 0) {
+    if (notify_session_leader(PROC_EVT_LOGOUT_REQUEST) == 0) {
         // Don't execute any more commands. We'll be terminated together with the session
         wait_forever();
         /* NOT REACHED */

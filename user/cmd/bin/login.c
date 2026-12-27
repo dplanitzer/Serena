@@ -51,8 +51,8 @@ _Noreturn static void fail(const char* _Nonnull what)
 // descriptor for the terminal that will become stderr of the user's session.
 static int open_terminal(const char* _Nonnull termPath)
 {
-    // Every stdio descriptor gets its own I/O channel. They would otherwise share flags
-    // like O_NONBLOCK
+    // Every stdio descriptor gets its own I/O channel with just the access mode that it
+    // needs
     const int in_fd = fs_open(NULL, termPath, O_RDONLY);
     const int out_fd = fs_open(NULL, termPath, O_WRONLY);
     const int err_fd = fs_open(NULL, termPath, O_WRONLY);

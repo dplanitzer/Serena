@@ -5,6 +5,7 @@
 
 #include "IOLib.h"
 #include "IORegistry.h"
+#include "IOTimer.h"
 #include <sched/sched.h>
 #include <ext/nanotime.h>
 #include <hal/clock.h>
@@ -29,6 +30,7 @@ errno_t IOInit(void)
     Class* pcls;
 
     wq_init(&g_sleep_wq);
+    try(IOTimer_StartService());
 
 
     // Create devfs and the I/O registry

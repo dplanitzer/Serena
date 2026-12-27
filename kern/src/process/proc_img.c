@@ -338,7 +338,7 @@ errno_t proc_img_open_file(proc_img_t* _Nonnull pimg, const char* _Nonnull path)
 
 
     // Read the file prefix and leave the seek position at the end of the prefix.
-    err = Handler_Read(pimg->file, pimg->prefix_buf, PROC_IMG_PREFIX_SIZE, &pimg->prefix_length);
+    err = Handler_Read(pimg->file, 0, pimg->prefix_buf, PROC_IMG_PREFIX_SIZE, &pimg->prefix_length);
 
 catch:
     if (err != EOK) {

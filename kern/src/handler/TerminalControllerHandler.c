@@ -50,14 +50,14 @@ void TerminalControllerHandler_deinit(TerminalControllerHandlerRef _Nonnull self
     }
 }
 
-errno_t TerminalControllerHandler_read(TerminalControllerHandlerRef _Nonnull self, void* _Nonnull buf, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead)
+errno_t TerminalControllerHandler_read(TerminalControllerHandlerRef _Nonnull self, fd_flags_t slotFlags, void* _Nonnull buf, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead)
 {
-    const bool isNonBlocking = (Handler_GetFlags(self) & O_NONBLOCK) == O_NONBLOCK;
+    const bool isNonBlocking = (slotFlags & O_NONBLOCK) == O_NONBLOCK;
 
     return Terminal_ReadOutput(self->term, buf, nBytesToRead, (isNonBlocking) ? &NANOTIME_ZERO : &NANOTIME_INF, nOutBytesRead);
 }
 
-errno_t TerminalControllerHandler_write(TerminalControllerHandlerRef _Nonnull self, const void* _Nonnull buf, ssize_t nBytesToWrite, ssize_t* _Nonnull nOutBytesWritten)
+errno_t TerminalControllerHandler_write(TerminalControllerHandlerRef _Nonnull self, fd_flags_t slotFlags, const void* _Nonnull buf, ssize_t nBytesToWrite, ssize_t* _Nonnull nOutBytesWritten)
 {
     Terminal_WriteInput(self->term, buf, nBytesToWrite);
     *nOutBytesWritten = nBytesToWrite;
@@ -130,10 +130,22 @@ errno_t TerminalControllerHandler_control(TerminalControllerHandlerRef _Nonnull 
     }
 }
 
+errno_t TerminalControllerHandler_getEventSource(TerminalControllerHandlerRef _Nonnull self, evm_change_t* _Nonnull chg, EventSource* _Nullable * _Nonnull pOutSource)
+{
+    return Terminal_GetEventSource(self->term, kTerminalEnd_Controller, chg, pOutSource);
+}
+
+bool TerminalControllerHandler_queryEvents(TerminalControllerHandlerRef _Nonnull self, const EventRegistration* _Nonnull reg, evm_event_t* _Nonnull evt)
+{
+    return Terminal_QueryEvents(self->term, kTerminalEnd_Controller, reg, evt);
+}
+
 
 class_func_defs(TerminalControllerHandler, PseudoHandler,
 override_func_def(deinit, TerminalControllerHandler, Object)
 override_func_def(read, TerminalControllerHandler, Handler)
 override_func_def(write, TerminalControllerHandler, Handler)
 override_func_def(control, TerminalControllerHandler, Handler)
+override_func_def(getEventSource, TerminalControllerHandler, Handler)
+override_func_def(queryEvents, TerminalControllerHandler, Handler)
 );

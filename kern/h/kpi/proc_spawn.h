@@ -23,6 +23,7 @@
 #define _SPAWN_UID          2
 #define _SPAWN_GID          4
 #define _SPAWN_SUSPENDED    8
+#define _SPAWN_OBSERVED     16
 
 #define _SPAWNATTR_VERSION  1
 

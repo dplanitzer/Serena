@@ -5,6 +5,7 @@
 
 #include "IOHIDHandler.h"
 #include <ext/nanotime.h>
+#include <kpi/fd.h>
 
 
 errno_t IOHIDHandler_Create(InodeRef _Nonnull ip, fd_flags_t flags, HandlerRef _Nullable * _Nonnull pOutHandler)
@@ -33,11 +34,11 @@ void IOHIDHandler_deinit(struct IOHIDHandler* _Nonnull self)
 
 // Returns events in the order oldest to newest. As many events are returned as
 // fit in the provided buffer. Only blocks the caller if no events are queued.
-errno_t IOHIDHandler_read(struct IOHIDHandler* _Nonnull self, void* _Nonnull buf, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead)
+errno_t IOHIDHandler_read(struct IOHIDHandler* _Nonnull self, fd_flags_t slotFlags, void* _Nonnull buf, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead)
 {
     decl_try_err();
     const fd_flags_t flags = Handler_GetFlags(self);
-    const bool isNonBlocking = (flags & O_NONBLOCK) == O_NONBLOCK;
+    const bool isNonBlocking = (slotFlags & O_NONBLOCK) == O_NONBLOCK;
     const nanotime_t* timp = (isNonBlocking) ? &NANOTIME_ZERO : &NANOTIME_INF;
     hid_event_t* pe = buf;
     ssize_t nBytesRead = 0;
@@ -223,9 +224,38 @@ errno_t IOHIDHandler_control(struct IOHIDHandler* _Nonnull self, int cmd, va_lis
     }
 }
 
+errno_t IOHIDHandler_getEventSource(struct IOHIDHandler* _Nonnull self, evm_change_t* _Nonnull chg, EventSource* _Nullable * _Nonnull pOutSource)
+{
+    // There is a reader only if we are open for reading
+    if ((Handler_GetFlags(self) & O_RDONLY) == 0) {
+        return EBADF;
+    }
+    if ((chg->events & FD_EVT_WRITABLE) != 0 || chg->min_read != 0 || chg->min_write != 0) {
+        return EINVAL;
+    }
+
+    *pOutSource = &self->reader.source;
+    return EOK;
+}
+
+bool IOHIDHandler_queryEvents(struct IOHIDHandler* _Nonnull self, const EventRegistration* _Nonnull reg, evm_event_t* _Nonnull evt)
+{
+    const size_t count = IOHIDManager_GetAvailableEventCount(gIOHIDManager, &self->reader);
+
+    if (count == 0 || (reg->events & FD_EVT_READABLE) == 0) {
+        return false;
+    }
+
+    evt->events = FD_EVT_READABLE;
+    evt->data[0] = (intptr_t)(count * sizeof(hid_event_t));
+    return true;
+}
+
 
 class_func_defs(IOHIDHandler, PseudoHandler,
 override_func_def(deinit, IOHIDHandler, Object)
 override_func_def(read, IOHIDHandler, Handler)
 override_func_def(control, IOHIDHandler, Handler)
+override_func_def(getEventSource, IOHIDHandler, Handler)
+override_func_def(queryEvents, IOHIDHandler, Handler)
 );

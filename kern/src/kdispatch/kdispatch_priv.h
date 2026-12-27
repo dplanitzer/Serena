@@ -132,7 +132,7 @@ extern void _kdispatch_worker_run(kdispatch_worker_t _Nonnull self);
 
 // Signal used to indicate that a new work item has been added to the dispatcher.
 // This signal is marked as allocated.
-#define _SIG_DISPATCH   SIG_USER_MAX
+#define _SIG_DISPATCH   SIG_MAX
 
 
 struct kdispatch {
@@ -186,7 +186,7 @@ extern void _kdispatch_retire_timer(kdispatch_t _Nonnull _Locked self, kdispatch
 
 extern void _kdispatch_withdraw_signal_item(kdispatch_t _Nonnull self, kdispatch_item_t _Nonnull item);
 extern void _kdispatch_retire_signal_item(kdispatch_t _Nonnull self, kdispatch_item_t _Nonnull item);
-extern void _kdispatch_submit_items_for_signal(kdispatch_t _Nonnull _Locked self, int signo);
+extern void _kdispatch_submit_items_for_signals(kdispatch_t _Nonnull _Locked self, sigset_t sigs);
 extern bool _kdispatch_rearm_signal_item(kdispatch_t _Nonnull _Locked self, kdispatch_item_t _Nonnull item);
 extern void _kdispatch_drain_signal_items(kdispatch_t _Nonnull _Locked self);
 extern sigset_t _kdispatch_armed_sigs(kdispatch_t _Nonnull _Locked self);

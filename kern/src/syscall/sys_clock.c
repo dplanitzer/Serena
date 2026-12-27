@@ -14,8 +14,6 @@ SYSCALL_3(clock_sleep, int clockid, int flags, const nanotime_t* _Nonnull wtp)
 {
     decl_try_err();
     ProcessRef pp = vp->proc;
-    const sigset_t sigs = SIGSET_EMPTY;
-    int signo;
 
     // Validate and use copies of the arguments. Another vcpu could change them
     // in user space memory between our check and our use of them
@@ -35,7 +33,7 @@ SYSCALL_3(clock_sleep, int clockid, int flags, const nanotime_t* _Nonnull wtp)
 
     const ticks_t deadline = wq_calc_deadline(g_mono_clock, flags, &wt);
     const int sps = preempt_disable();
-    err = vcpu_sigwait(&pp->clk_wait_queue, &sigs, 0, deadline, &signo);
+    err = vcpu_sigwait(&pp->clk_wait_queue, SIGSET_EMPTY, 0, deadline, NULL);
     preempt_restore(sps);
 
     // Reaching the deadline is the normal way for a sleep to end. Only an

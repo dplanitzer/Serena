@@ -9,7 +9,6 @@
 #include <ext/nanotime.h>
 #include <hal/clock.h>
 #include <hal/sched.h>
-#include <kpi/signal.h>
 #include <kern/sigset.h>
 #include <process/ProcessPriv.h>
 
@@ -33,7 +32,7 @@
 // turned off by passing the SIGWAIT_NOABORT flag. Note however that this flag
 // should not be used lightly and only in circumstances that absolutely require
 // that a wait ignores aborting signals since this also means that sigwait()
-// will ignore a pending SIG_FORCE_QUIT signal.
+// will ignore a pending SIG_ABORT signal.
 //
 // Note that all aborting and urgent signals are sticky signals (see SIGSET_STICKY).
 // They are sticky in the sense that they remain pending for the full duration of
@@ -42,7 +41,7 @@
 //
 // The vcpu_syscall_epilog() function handles vcpu aborts and urgent signals. A
 // system call is aborted, the vcpu relinquished or the whole process terminated
-// if a SIG_FORCE_QUIT is pending. A pending SIG_URGENT causes the vcpu to
+// if a SIG_ABORT is pending. A pending SIG_URGENT causes the vcpu to
 // inspect some of its kernel state (i.e. suspend related state) and update its
 // overall state accordingly.
 
@@ -65,7 +64,7 @@ errno_t vcpu_send_signal_boost(vcpu_t _Nonnull self, int signo, int pri_boost)
 {
     decl_try_err();
 
-    if (signo < SIG_MIN || signo > SIG_MAX) {
+    if (signo < SIG_MIN || signo > SIG_PRIV_MAX) {
         return EINVAL;
     }
 
@@ -73,7 +72,7 @@ errno_t vcpu_send_signal_boost(vcpu_t _Nonnull self, int signo, int pri_boost)
     const int sps = preempt_disable();
     self->pending_sigs |= sigbit;
 
-    if (signo == SIG_FORCE_QUIT) {
+    if (signo == SIG_ABORT) {
         // Do a force resume to ensure that the guy picks up the termination
         // request right away.
         vcpu_resume(self, true);
@@ -88,29 +87,14 @@ errno_t vcpu_send_signal_boost(vcpu_t _Nonnull self, int signo, int pri_boost)
 }
 
 
-// NOTE: assumes that 'set' has at least one signal set
-static int _get_highest_pri_sig(sigset_t set)
-{
-    int signo = 0;
-
-    for (int i = SIG_MIN; i <= SIG_MAX; i++) {
-        if ((set & sig_bit(i)) != 0) {
-            signo = i;
-            break;
-        }
-    }
-
-    return signo;
-}
-
-errno_t vcpu_sigwait(waitqueue_t _Nonnull wq, const sigset_t* _Nonnull set, int flags, const ticks_t deadline, int* _Nonnull signo)
+errno_t vcpu_sigwait(waitqueue_t _Nonnull wq, sigset_t set, int flags, const ticks_t deadline, sigset_t* _Nullable out_sigs)
 {
     decl_try_err();
     sigset_t awaiting_sigs, consumable_sigs;
     const bool doAbort = (flags & SIGWAIT_NOABORT) == 0;
 
 
-    consumable_sigs = *set;
+    consumable_sigs = set;
     consumable_sigs &= ~SIGSET_ABORTS;
     consumable_sigs &= ~SIGSET_URGENTS;
 
@@ -131,11 +115,13 @@ errno_t vcpu_sigwait(waitqueue_t _Nonnull wq, const sigset_t* _Nonnull set, int 
                 break;
             }
 
-            // Check for signals in 'set' next
-            const int hp_sig = _get_highest_pri_sig(vp->pending_sigs & consumable_sigs);
-        
-            vp->pending_sigs &= ~sig_bit(hp_sig);
-            *signo = hp_sig;
+            // Consume all signals in 'set' next
+            const sigset_t sigs = vp->pending_sigs & consumable_sigs;
+
+            vp->pending_sigs &= ~sigs;
+            if (out_sigs) {
+                *out_sigs = sigs;
+            }
             break;
         }
 
@@ -166,7 +152,7 @@ void vcpu_syscall_epilog(vcpu_t _Nonnull self)
             preempt_restore(sps);
 
             if (self->proc->terminator_vcpu) {
-                Process_Terminate(self->proc, WAIT_REASON_SIGNALED, self->proc->signo_causing_termination);
+                Process_Terminate(self->proc, self->proc->termination_reason, self->proc->termination_arg);
             }
             else {
                 Process_RelinquishCurrentVirtualProcessor(self->proc);

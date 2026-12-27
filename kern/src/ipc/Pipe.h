@@ -7,6 +7,7 @@
 #define Pipe_h
 
 #include <stdbool.h>
+#include <evm/EventSource.h>
 #include <kern/errno.h>
 #include <kobj/Object.h>
 #include <kpi/pipe.h>
@@ -17,6 +18,11 @@ enum {
     kPipeEnd_Read,
     kPipeEnd_Write
 };
+
+
+// The size of the buffer of a pipe that user space creates. Bigger than PIPE_BUF
+// so that a writer can be woken up while the reader still has data to read.
+#define PIPE_CAPACITY   1024
 
 
 final_class(Pipe, Object);
@@ -33,6 +39,17 @@ extern size_t Pipe_GetNonBlockingReadableCount(PipeRef _Nonnull self);
 
 // Returns the number of bytes that can be written without blocking.
 extern size_t Pipe_GetNonBlockingWritableCount(PipeRef _Nonnull self);
+
+// Prepares the registration of an event monitor for the given end of the pipe.
+// Replaces default thresholds with the real ones and returns the event source that
+// has to be observed. Returns EINVAL if a threshold is bigger than the capacity.
+extern errno_t Pipe_GetEventSource(PipeRef _Nonnull self, int end, evm_change_t* _Nonnull chg, EventSource* _Nullable * _Nonnull pOutSource);
+
+// Checks whether an end of the pipe is ready with respect to 'reg'. The read end
+// reports FD_EVT_HANGUP if all write ends are closed and the write end reports
+// FD_EVT_ERROR if all read ends are closed. The threshold for reading doesn't apply
+// anymore after a hangup because no more data will arrive.
+extern bool Pipe_QueryEvents(PipeRef _Nonnull self, int end, const EventRegistration* _Nonnull reg, evm_event_t* _Nonnull evt);
 
 // Reads up to 'nBytesToRead' bytes from the pipe. Blocks the caller while the
 // pipe is empty and at least one write end is open. Returns as soon as some

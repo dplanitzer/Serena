@@ -118,8 +118,6 @@ errno_t Process_Exec(ProcessRef _Nonnull self, InodeRef _Nullable wdir, const ch
             throw(err);
         }
 
-        _proc_destroy_sigroutes_except_for_vcpuid(self, me_vp->id);
-
         // Closing the handlers may take a while. We do it after we've dropped
         // our lock. All other vcpus are gone and no new one can be acquired
         // until we're done. Thus nobody can use the handlers meanwhile.
@@ -136,9 +134,8 @@ errno_t Process_Exec(ProcessRef _Nonnull self, InodeRef _Nullable wdir, const ch
         
 
         // Rename this vcpu so that it will be known as the main vcpu 
-        _proc_reassign_sigroutes_to_vcpuid(self, me_vp->id, VCPUID_MAIN);
+        _proc_set_vcpu_id(self, me_vp, VCPUID_MAIN);
         self->next_avail_vcpuid = VCPUID_MAIN + 1;
-        me_vp->id = VCPUID_MAIN;
         me_vp->group_id = VCPUID_MAIN_GROUP;
 
 

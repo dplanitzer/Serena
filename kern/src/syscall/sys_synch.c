@@ -129,23 +129,10 @@ static void _relinquish_woa(woa_hdr_t _Nonnull wp)
 SYSCALL_4(woa_wait, volatile atomic_int* _Nonnull addr, int expected, int flags, const nanotime_t* _Nullable wtp)
 {
     decl_try_err();
-    const int flags = pa->flags;
-    const nanotime_t* wtp = pa->wtp;
-    ticks_t deadline = TICKS_MAX;
+    ticks_t deadline;
 
-    if ((flags & ~TIMER_ABSTIME) != 0) {
-        return EINVAL;
-    }
-
-    if (wtp) {
-        // Validate and use a copy of the timeout. Another vcpu could change it
-        // in user space memory between our check and our use of it
-        const nanotime_t wt = *wtp;
-
-        if (!nanotime_isvalid(&wt)) {
-            return EINVAL;
-        }
-        deadline = wq_calc_deadline(g_mono_clock, flags, &wt);
+    if ((err = syscall_calc_deadline(pa->flags, pa->wtp, &deadline)) != EOK) {
+        return err;
     }
 
 

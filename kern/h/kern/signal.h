@@ -7,31 +7,18 @@
 #define _KERN_SIGNAL_H 1
 
 #include <kpi/signal.h>
-#include <kpi/types.h>
 
-typedef struct sig_sndr {
-    pid_t   pid;
-    uid_t   uid;
-} sig_sndr_t;
+// Privileged signals. Only the kernel is able to send them and user space doesn't get
+// to see them. They only say how the vcpu should be woken up. The reason is stored in
+// the state of the vcpu or its process.
+//
+// Use SIG_MAX to check a signal number that comes from user space and SIG_PRIV_MAX
+// where privileged signals are allowed.
+#define SIG_PRIV_MIN    24
+#define SIG_PRIV_MAX    31
 
-typedef struct sig_rcvr {
-    int         target;
-    pid_t       id;     // pid, pgrp, sid
-    vcpuid_t    vid;    // vcpu, vcpu group
-} sig_rcvr_t;
-
-
-#define sig_make_sender(__pid, __uid) \
-(sig_sndr_t){__pid, __uid}
-
-#define sig_make_receiver(__target, __pid, __vid) \
-(sig_rcvr_t){__target, __pid, __vid}
-
-
-typedef struct sig_dispatch {
-    sig_sndr_t  sndr;
-    sig_rcvr_t  rcvr;
-    int         signo;
-} sig_dispatch_t;
+#define SIG_ABORT       31  // Aborts the ongoing system call. The vcpu then relinquishes itself or terminates the process
+#define SIG_URGENT      30  // Some important system state has changed. The vcpu should enter the kernel and reevaluate its state now
+#define SIG_CANCEL      29  // Reserved: will abort a single wait and leave the vcpu alive
 
 #endif /* _KERN_SIGNAL_H */

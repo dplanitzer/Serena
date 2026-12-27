@@ -340,7 +340,7 @@ __sys_entry:
 ; void sig_urgent(void)
 ; void sig_urgent_end(void)
 _sig_urgent:
-    move.l  #63, -(sp)   ; SC_sig_urgent
+    move.l  #62, -(sp)   ; SC_sig_urgent. Checked in syscalls.c
     subq.l  #4, sp
     trap    #0
     addq.l  #8, sp

@@ -21,6 +21,7 @@ class_ref(DiskCache);
 class_ref(DiskContainer);
 class_ref(DiskDriver);
 class_ref(DriverHandler);
+class_ref(EventMonitorHandler);
 class_ref(FileHierarchy);
 class_ref(Filesystem);
 class_ref(FilesystemManager);

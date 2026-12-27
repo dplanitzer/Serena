@@ -40,7 +40,7 @@ void PipeHandler_deinit(PipeHandlerRef _Nonnull self)
     self->pipe = NULL;
 }
 
-errno_t PipeHandler_read(PipeHandlerRef _Nonnull self, void* _Nonnull pBuffer, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead)
+errno_t PipeHandler_read(PipeHandlerRef _Nonnull self, fd_flags_t slotFlags, void* _Nonnull pBuffer, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead)
 {
     const fd_flags_t flags = Handler_GetFlags(self);
 
@@ -49,10 +49,10 @@ errno_t PipeHandler_read(PipeHandlerRef _Nonnull self, void* _Nonnull pBuffer, s
     }
 
 
-    return Pipe_Read(self->pipe, pBuffer, nBytesToRead, (flags & O_NONBLOCK) == 0, nOutBytesRead);
+    return Pipe_Read(self->pipe, pBuffer, nBytesToRead, (slotFlags & O_NONBLOCK) == 0, nOutBytesRead);
 }
 
-errno_t PipeHandler_write(PipeHandlerRef _Nonnull self, const void* _Nonnull pBuffer, ssize_t nBytesToWrite, ssize_t* _Nonnull nOutBytesWritten)
+errno_t PipeHandler_write(PipeHandlerRef _Nonnull self, fd_flags_t slotFlags, const void* _Nonnull pBuffer, ssize_t nBytesToWrite, ssize_t* _Nonnull nOutBytesWritten)
 {
     const fd_flags_t flags = Handler_GetFlags(self);
     
@@ -61,7 +61,20 @@ errno_t PipeHandler_write(PipeHandlerRef _Nonnull self, const void* _Nonnull pBu
     }
 
 
-    return Pipe_Write(self->pipe, pBuffer, nBytesToWrite, (flags & O_NONBLOCK) == 0, nOutBytesWritten);
+    return Pipe_Write(self->pipe, pBuffer, nBytesToWrite, (slotFlags & O_NONBLOCK) == 0, nOutBytesWritten);
+}
+
+#define _pipe_end(__self) \
+(((Handler_GetFlags(__self) & O_RDONLY) == O_RDONLY) ? kPipeEnd_Read : kPipeEnd_Write)
+
+errno_t PipeHandler_getEventSource(PipeHandlerRef _Nonnull self, evm_change_t* _Nonnull chg, EventSource* _Nullable * _Nonnull pOutSource)
+{
+    return Pipe_GetEventSource(self->pipe, _pipe_end(self), chg, pOutSource);
+}
+
+bool PipeHandler_queryEvents(PipeHandlerRef _Nonnull self, const EventRegistration* _Nonnull reg, evm_event_t* _Nonnull evt)
+{
+    return Pipe_QueryEvents(self->pipe, _pipe_end(self), reg, evt);
 }
 
 
@@ -69,4 +82,6 @@ class_func_defs(PipeHandler, Handler,
 override_func_def(deinit, PipeHandler, Object)
 override_func_def(read, PipeHandler, Handler)
 override_func_def(write, PipeHandler, Handler)
+override_func_def(getEventSource, PipeHandler, Handler)
+override_func_def(queryEvents, PipeHandler, Handler)
 );

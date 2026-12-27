@@ -63,7 +63,7 @@ errno_t Process_AcquireWorkingDirectory(ProcessRef _Nonnull self, int wd, InodeR
         return EOK;
     }
 
-    err = HandlerTable_CopyHandler(&self->HandlerTable, wd, &hnd);
+    err = HandlerTable_CopyHandler(&self->HandlerTable, wd, &hnd, NULL);
     if (err != EOK) {
         return err;
     }

@@ -33,6 +33,31 @@ extern void rdir_test(int argc, char *argv[]);
 // env
 extern void env_test(int argc, char *argv[]);
 
+// evm
+extern void evm_child_test(int argc, char *argv[]);
+extern void evm_exit_test(int argc, char *argv[]);
+extern void evm_fd_child_test(int argc, char *argv[]);
+extern void evm_fd_mt_test(int argc, char *argv[]);
+extern void evm_fd_test(int argc, char *argv[]);
+extern void evm_hid_test(int argc, char *argv[]);
+extern void evm_mt_test(int argc, char *argv[]);
+extern void evm_pingpong_test(int argc, char *argv[]);
+extern void evm_pipe_test(int argc, char *argv[]);
+extern void evm_post_test(int argc, char *argv[]);
+extern void evm_private_test(int argc, char *argv[]);
+extern void evm_proc_child_test(int argc, char *argv[]);
+extern void evm_proc_dflt_test(int argc, char *argv[]);
+extern void evm_proc_event_test(int argc, char *argv[]);
+extern void evm_proc_perm_test(int argc, char *argv[]);
+extern void evm_proc_target_test(int argc, char *argv[]);
+extern void evm_reopen_test(int argc, char *argv[]);
+extern void evm_state_test(int argc, char *argv[]);
+extern void evm_state_mt_test(int argc, char *argv[]);
+extern void evm_term_test(int argc, char *argv[]);
+extern void evm_threshold_test(int argc, char *argv[]);
+extern void evm_timeout_test(int argc, char *argv[]);
+extern void evm_wait_test(int argc, char *argv[]);
+
 // excpt
 extern void excpt_crash_test(int argc, char *argv[]);
 extern void excpt_handler_test(int argc, char *argv[]);
@@ -47,6 +72,11 @@ extern void float32_test(int argc, char *argv[]);
 extern void float64_test(int argc, char *argv[]);
 
 // fd
+extern void fd_exec_test(int argc, char *argv[]);
+extern void fd_exec_child_test(int argc, char *argv[]);
+extern void fd_flags_test(int argc, char *argv[]);
+extern void fd_share_test(int argc, char *argv[]);
+extern void fd_share_child_test(int argc, char *argv[]);
 extern void overwrite_file_test(int argc, char *argv[]);
 
 // hid
@@ -85,6 +115,7 @@ extern void nanotime_test(int argc, char *argv[]);
 // pipe
 extern void pipe_test(int argc, char *argv[]);
 extern void pipe2_test(int argc, char *argv[]);
+extern void pipe_capacity_test(int argc, char *argv[]);
 
 // printf
 extern void printf_test(int argc, char *argv[]);
@@ -96,6 +127,12 @@ extern void proc_exec_vcpu_test(int argc, char *argv[]);
 extern void proc_exit_test(int argc, char *argv[]);
 extern void proc_setowner_test(int argc, char *argv[]);
 extern void host_shutdown_test(int argc, char *argv[]);
+extern void proc_child_test(int argc, char *argv[]);
+extern void proc_family_test(int argc, char *argv[]);
+extern void proc_observed_test(int argc, char *argv[]);
+extern void proc_stop_test(int argc, char *argv[]);
+extern void proc_stress_test(int argc, char *argv[]);
+extern void proc_wait_vcpu_test(int argc, char *argv[]);
 extern void proc_wd_test(int argc, char *argv[]);
 extern void proc_wd_child_test(int argc, char *argv[]);
 extern void proc_wd_script_test(int argc, char *argv[]);
@@ -117,7 +154,10 @@ extern void sem_test(int argc, char *argv[]);
 extern void setjmp_test(int argc, char *argv[]);
 
 // sig
-extern void sig_send_no_perm_test(int argc, char *argv[]);
+extern void sig_pingpong_test(int argc, char *argv[]);
+extern void sig_send_test(int argc, char *argv[]);
+extern void sig_vcpus_test(int argc, char *argv[]);
+extern void sig_wait_test(int argc, char *argv[]);
 
 // signal
 extern void signal_test(int argc, char *argv[]);
@@ -170,7 +210,6 @@ extern void uint64_test(int argc, char *argv[]);
 extern void vcpu_acquire_test(int argc, char *argv[]);
 extern void vcpu_main_test(int argc, char *argv[]);
 extern void vcpu_scheduling_test(int argc, char *argv[]);
-extern void vcpu_sigkill_test(int argc, char *argv[]);
 extern void vcpu_stack_test(int argc, char *argv[]);
 extern void vcpu_suspend_test(int argc, char *argv[]);
 
@@ -205,10 +244,40 @@ static const test_t gTests[] = {
 
     {"env", env_test, false},
 
+    {"evm_child", evm_child_test, false},       // executed by the other evm tests
+    {"evm_exit", evm_exit_test, false},
+    {"evm_fd", evm_fd_test, false},
+    {"evm_fd_child", evm_fd_child_test, false}, // executed by the other evm tests
+    {"evm_fd_mt", evm_fd_mt_test, false},
+    {"evm_hid", evm_hid_test, false},
+    {"evm_mt", evm_mt_test, false},
+    {"evm_pingpong", evm_pingpong_test, false},
+    {"evm_pipe", evm_pipe_test, false},
+    {"evm_post", evm_post_test, false},
+    {"evm_private", evm_private_test, false},
+    {"evm_proc_child", evm_proc_child_test, false}, // executed by the other evm tests
+    {"evm_proc_dflt", evm_proc_dflt_test, false},
+    {"evm_proc_event", evm_proc_event_test, false},
+    {"evm_proc_perm", evm_proc_perm_test, false},
+    {"evm_proc_target", evm_proc_target_test, false},
+    {"evm_reopen", evm_reopen_test, false},
+    {"evm_state", evm_state_test, false},
+    {"evm_state_mt", evm_state_mt_test, false},
+    {"evm_term", evm_term_test, false},
+    {"evm_threshold", evm_threshold_test, false},
+    {"evm_timeout", evm_timeout_test, false},
+    {"evm_wait", evm_wait_test, false},
+
     {"excpt_crash", excpt_crash_test, false},
     {"excpt_handler", excpt_handler_test, false},
     {"excpt_raise", excpt_raise_test, false},
     {"excpt_ret", excpt_return_test, false},
+
+    {"fd_exec", fd_exec_test, false},
+    {"fd_exec_child", fd_exec_child_test, false},     // executed by fd_exec
+    {"fd_flags", fd_flags_test, false},
+    {"fd_share", fd_share_test, false},
+    {"fd_share_child", fd_share_child_test, false},   // executed by fd_share
 
     {"fgets", fgets_test, false},
 
@@ -247,6 +316,7 @@ static const test_t gTests[] = {
 
     {"pipe", pipe_test, false},
     {"pipe2", pipe2_test, true},
+    {"pipe_capacity", pipe_capacity_test, false},
 
     {"printf", printf_test, false},
     {"printf_fp", printf_fp_test, false},
@@ -255,6 +325,12 @@ static const test_t gTests[] = {
     {"proc_exec_vcpu", proc_exec_vcpu_test, true},
     {"proc_exit", proc_exit_test, true},
     {"proc_setowner", proc_setowner_test, false},
+    {"proc_child", proc_child_test, false},     // executed by the other proc tests
+    {"proc_family", proc_family_test, false},
+    {"proc_observed", proc_observed_test, false},
+    {"proc_stop", proc_stop_test, false},
+    {"proc_stress", proc_stress_test, false},
+    {"proc_wait_vcpu", proc_wait_vcpu_test, false},
     {"proc_wd", proc_wd_test, false},
     {"proc_wd_child", proc_wd_child_test, false},     // executed by proc_wd
     {"proc_wd_script", proc_wd_script_test, false},   // executed by proc_wd
@@ -272,7 +348,10 @@ static const test_t gTests[] = {
 
     {"setjmp", setjmp_test, false},
 
-    {"sig_send_no_perm", sig_send_no_perm_test, false},
+    {"sig_pingpong", sig_pingpong_test, false},
+    {"sig_send", sig_send_test, false},
+    {"sig_vcpus", sig_vcpus_test, false},
+    {"sig_wait", sig_wait_test, false},
 
     {"signal", signal_test, false},
     {"signal_abort", signal_abort_test, false},
@@ -309,7 +388,6 @@ static const test_t gTests[] = {
     {"vcpu_aq", vcpu_acquire_test, true},
     {"vcpu_main", vcpu_main_test, false},
     {"vcpu_sched", vcpu_scheduling_test, true},
-    {"vcpu_sigkill", vcpu_sigkill_test, true},
     {"vcpu_stack", vcpu_stack_test, false},
     {"vcpu_suspend", vcpu_suspend_test, true},
 

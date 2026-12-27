@@ -13,6 +13,9 @@
 #include <stdnoreturn.h>
 #include <ext/queue.h>
 #include <ext/nanotime.h>
+#include <kpi/fd.h>
+#include <kpi/proc_event.h>
+#include <kpi/types.h>
 #include <kpi/vcpu.h>
 
 __CPP_BEGIN
@@ -277,14 +280,49 @@ extern int dispatch_repeating(dispatch_t _Nonnull self, int flags, const nanotim
 // the same time.
 extern int dispatch_item_on_signal(dispatch_t _Nonnull self, int signo, dispatch_item_t _Nonnull item);
 
-// Allocates a signal. If 'signo' is <= 0 then the first available USR signal
+// Registers the given item with an event source: a descriptor, a process event or a
+// child process. The item is scheduled every time the source has an event for it. The
+// source stays quiet from the time at which the item is scheduled until the item has
+// finished. So the item never runs more than once at the same time, not even in a
+// concurrent dispatcher.
+//
+// The dispatcher takes ownership of the item. Cancel the item to remove it. The item
+// is also retired after it has run if its source no longer exists. This is the case if
+// the item has closed the descriptor or if it has reaped the child. If somebody else
+// closes the descriptor or reaps the child while the item is waiting, then the item
+// stays with the dispatcher until you cancel it. Cancel the item before you close its
+// descriptor from outside of the item.
+//
+// The same source can be registered only once per dispatcher, but more than one
+// dispatcher may register it. Returns 0 on success and -1 with errno set on failure.
+// Fails with EBUSY if the item is already in use, EEXIST if the source is already
+// registered and ETERMINATED if the dispatcher is terminating. See evm_update() for
+// other errors.
+//
+// dispatch_item_on_fd(): 'events' is FD_EVT_READABLE and/or FD_EVT_WRITABLE. The item
+// is also scheduled on a hangup or an error. It is scheduled again if it doesn't read
+// all data. Use a descriptor with O_NONBLOCK set, since a different process may have
+// taken the data in the meantime.
+extern int dispatch_item_on_fd(dispatch_t _Nonnull self, int fd, unsigned int events, dispatch_item_t _Nonnull item);
+
+// 'event' is a PROC_EVT_XXX code. The default action of the event is disabled while an
+// item is registered.
+extern int dispatch_item_on_proc_event(dispatch_t _Nonnull self, int event, dispatch_item_t _Nonnull item);
+
+// 'pid' is a child process that was spawned with proc_spawnattr_setobserved(). The item
+// is scheduled when the state of the child has changed. It should call proc_wait() with
+// WAIT_NONBLOCKING to get the new state. The item is scheduled again if it doesn't.
+extern int dispatch_item_on_child(dispatch_t _Nonnull self, pid_t pid, dispatch_item_t _Nonnull item);
+
+
+// Allocates a signal. If 'signo' is < 0 then the first available signal
 // with lowest priority is allocated. The signal is allocated in the context of
 // the dispatcher 'self'. If 'signo' is a valid signal number in the range of
-// SIG_USER_MIN to SIG_USER_MAX and that signal isn't already allocated in the context
+// SIG_MIN to SIG_MAX and that signal isn't already allocated in the context
 // of the dispatcher, then this signal is marked as allocated. The number of the
 // allocated signal is returned on success and -1 otherwise. errno is set to
 // EBUSY if no (or not the requested) signal is available and EINVAL if 'signo'
-// is not a USR signal.
+// is not a valid signal number. Note that 0 is a valid signal number.
 // Signals are allocated on a per dispatcher basis since the semantic meaning of
 // a signal is potentially different from dispatcher to dispatcher. A signal
 // allocated by this function may be passed to some other API so that this API
@@ -292,13 +330,14 @@ extern int dispatch_item_on_signal(dispatch_t _Nonnull self, int signo, dispatch
 // function to get the vcpu group that should be targeted by the signal.
 extern int dispatch_alloc_signal(dispatch_t _Nonnull self, int signo);
 
-// Frees an allocated signal. Does nothing if 'signo' is <= 0, the signal isn't
+// Frees an allocated signal. Does nothing if 'signo' is < 0, the signal isn't
 // allocated in the first place or it is the dispatcher's internal signal.
 extern void dispatch_free_signal(dispatch_t _Nonnull self, int signo);
 
 // Returns the vcpu group id that should be used in a sig_send() call to send a
 // signal to the dispatcher. The signal should be sent with scope
-// SIG_TARGET_VCPU_GROUP.
+// SIG_TARGET_VCPU_GROUP. Every worker of the dispatcher receives it. Use
+// dispatch_send_signal() instead if you can.
 extern vcpuid_t dispatch_signal_target(dispatch_t _Nonnull self);
 
 // Sends the signal 'signo' to a single vcpu controlled by the dispatcher 'self'.

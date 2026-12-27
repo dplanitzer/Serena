@@ -11,6 +11,7 @@
 #include <ext/nanotime.h>
 #include <serena/clock.h>
 #include <serena/cnd.h>
+#include <serena/evm.h>
 #include <serena/signal.h>
 #include <serena/sigset.h>
 #include <serena/vcpu.h>
@@ -60,6 +61,18 @@ struct dispatch_sigtrap {
 typedef struct dispatch_sigtrap* dispatch_sigtrap_t;
 
 
+// Connects an item with a source of the event monitor
+struct dispatch_source {
+    deque_node_t                source_qe;
+    dispatch_item_t _Nonnull    item;
+    int                         type;           // EVM_SRC_XXX
+    int                         id;
+    uintptr_t                   serial;         // Unique number. Identifies the registration in the events that we receive
+    bool                        is_registered;  // false if we know that the registration in the event monitor is gone
+};
+typedef struct dispatch_source* dispatch_source_t;
+
+
 // _dispatch_worker_create() adoption mode
 #define _DISPATCH_ACQUIRE_VCPU      0
 #define _DISPATCH_ADOPT_MAIN_VCPU   1
@@ -81,6 +94,7 @@ struct dispatch_worker {
     int8_t                      adoption;  // _DISPATCH_XXX_VCPU; tells us whether the worker acquired or adopted its vcpu
     bool                        allow_relinquish;   // whether the worker is free to relinquish or not
     bool                        is_suspended;   // set to true by the worker when it has picked up on the dispatcher suspending state
+    bool                        is_starting;    // set to true until the worker looks for work for the first time
     bool                        is_idle;        // set to true by the worker when it is waiting for work; cleared by the worker when it wakes up or by the submitter that wakes it up
 };
 typedef struct dispatch_worker* dispatch_worker_t;
@@ -118,6 +132,7 @@ extern vcpu_key_t __os_dispatch_key;
 #define _DISPATCH_TYPE_USER_TIMER       0x03    // user owned
 #define _DISPATCH_TYPE_CONV_ITEM        0x04    // cacheable, dispatcher owned
 #define _DISPATCH_TYPE_CONV_TIMER       0x05    // cacheable, dispatcher owned
+#define _DISPATCH_TYPE_USER_SOURCE_ITEM 0x06    // user owned
 
 
 // Dispatcher state
@@ -132,11 +147,12 @@ extern vcpu_key_t __os_dispatch_key;
 #define _DISPATCH_EWC_WORK_ITEM     0
 #define _DISPATCH_EWC_SIGNAL_ITEM   1
 #define _DISPATCH_EWC_TIMER         2
+#define _DISPATCH_EWC_SOURCE_ITEM   3
 
 
 // Signal used to indicate that a new work item has been added to the dispatcher.
 // This signal is marked as allocated.
-#define _SIG_DISPATCH   SIG_USER_MAX
+#define _SIG_DISPATCH   SIG_MAX
 
 
 struct dispatch {
@@ -162,6 +178,11 @@ struct dispatch {
     dispatch_sigtrap_t _Nullable    sigtraps;
     sigset_t                        alloced_sigs;
 
+    int                             monitor;            // Descriptor of the event monitor. -1 until the first source is added. Constant from then on
+    deque_t                         sources;
+    size_t                          armed_source_count; // Number of sources whose item is waiting for an event
+    uintptr_t                       next_source_serial;
+
     volatile int                    state;
     int                             suspension_count;
 
@@ -177,9 +198,14 @@ extern void _dispatch_cache_item(dispatch_t _Nonnull _Locked self, dispatch_item
 extern dispatch_item_t _Nullable _dispatch_acquire_cached_conv_item(dispatch_t _Nonnull _Locked self, dispatch_item_func_t func);
 extern void _dispatch_wakeup_all_workers(dispatch_t _Nonnull self);
 extern int _dispatch_ensure_worker_capacity(dispatch_t _Nonnull self, int reason);
+extern bool _dispatch_has_waiting_worker(dispatch_t _Nonnull _Locked self);
+extern void _dispatch_ensure_waiting_worker(dispatch_t _Nonnull _Locked self);
+extern void _dispatch_share_items(dispatch_t _Nonnull _Locked self, int count);
+extern dispatch_worker_t _Nullable _dispatch_idle_worker(dispatch_t _Nonnull _Locked self);
 extern void _dispatch_enqueue_item(dispatch_t _Nonnull _Locked self, dispatch_item_t _Nonnull item);
 extern bool _dispatch_withdraw_item(dispatch_t _Nonnull _Locked self, dispatch_item_t _Nonnull item);
 extern bool _dispatch_isactive(dispatch_t _Nonnull _Locked self);
+extern bool _dispatch_item_isbusy(dispatch_item_t _Nonnull item);
 
 
 extern void _dispatch_rearm_timer(dispatch_t _Nonnull _Locked self, dispatch_timer_t _Nonnull timer);
@@ -190,10 +216,16 @@ extern void _dispatch_retire_timer(dispatch_t _Nonnull _Locked self, dispatch_ti
 
 extern void _dispatch_withdraw_signal_item(dispatch_t _Nonnull self, dispatch_item_t _Nonnull item);
 extern void _dispatch_retire_signal_item(dispatch_t _Nonnull self, dispatch_item_t _Nonnull item);
-extern void _dispatch_submit_items_for_signal(dispatch_t _Nonnull _Locked self, int signo);
+extern int _dispatch_submit_items_for_signals(dispatch_t _Nonnull _Locked self, sigset_t sigs);
 extern bool _dispatch_rearm_signal_item(dispatch_t _Nonnull _Locked self, dispatch_item_t _Nonnull item);
 extern void _dispatch_drain_signal_items(dispatch_t _Nonnull _Locked self);
 extern sigset_t _dispatch_armed_sigs(dispatch_t _Nonnull _Locked self);
+
+extern int _dispatch_submit_item_for_event(dispatch_t _Nonnull _Locked self, const evm_event_t* _Nonnull evt);
+extern bool _dispatch_rearm_source_item(dispatch_t _Nonnull _Locked self, dispatch_item_t _Nonnull item);
+extern void _dispatch_retire_source_item(dispatch_t _Nonnull _Locked self, dispatch_item_t _Nonnull item);
+extern void _dispatch_withdraw_source_item(dispatch_t _Nonnull _Locked self, dispatch_item_t _Nonnull item);
+extern void _dispatch_drain_source_items(dispatch_t _Nonnull _Locked self);
 
 _Noreturn extern void _dispatch_relinquish_worker(dispatch_t _Nonnull _Locked self, dispatch_worker_t _Nonnull worker);
 

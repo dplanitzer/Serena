@@ -6,6 +6,7 @@
 #ifndef hid_evs_h
 #define hid_evs_h
 
+#include <stdbool.h>
 #include <kpi/hid_event.h>
 
 
@@ -55,5 +56,9 @@ extern void hid_evs_reset(hid_evs_t* _Nonnull self);
 // synthesize a key repeat event and return it to the user or whether it should
 // wait for events to arrive.
 extern hid_action_t hid_evs_tickle(hid_evs_t* _Nonnull self, const hid_event_t* _Nullable evt, hid_evs_res_t* _Nonnull result);
+
+// Returns true if a key is repeating. 'pOutDeadline' is the time of the next repeat
+// and 'pOutKeyCode' the key in this case. Does not change the state.
+extern bool hid_evs_get_next_repeat(const hid_evs_t* _Nonnull self, nanotime_t* _Nonnull pOutDeadline, hid_key_t* _Nonnull pOutKeyCode);
 
 #endif /* hid_evs_h */

@@ -19,10 +19,8 @@
 #include <serena/process.h>
 #include <serena/proc_spawn.h>
 #include <serena/proc_wait.h>
-#include <serena/signal.h>
 #include <serena/tty.h>
 #include <serena/uid.h>
-#include <serena/vcpu.h>
 
 
 #define CONSOLED_PATH       "/System/Commands/consoled"
@@ -33,7 +31,6 @@
 enum {
     EXIT_MOUNT_DEV = 1,     // unable to mount /dev
     EXIT_MOUNT_TTY,         // unable to mount /tty
-    EXIT_SIGNALS,           // unable to route SIG_CHILD
     EXIT_TERMINAL,          // unable to create a terminal
     EXIT_CONSOLED_START,    // unable to start consoled
     EXIT_CONSOLED_FAILED,   // consoled has terminated repeatedly
@@ -144,6 +141,7 @@ static pid_t start_proc(const char* _Nonnull procPath, const char* _Nullable arg
 
     proc_spawnattr_init(&attr);
     proc_spawnattr_settype(&attr, SPAWN_SESSION_LEADER);
+    proc_spawnattr_setobserved(&attr, true);
     proc_spawn_actions_init(&actions);
 
     r = proc_spawn_actions_share_fd(&actions, stdinFd, FD_STDIN);
@@ -309,14 +307,6 @@ _Noreturn void run_system_manager(void)
     }
     if (fs_mount(FS_MOUNT_CATALOG, FS_CATALOG_TTY, "/tty", "") != 0) {
         halt_machine(EXIT_MOUNT_TTY, "unable to mount /tty", strerror(errno));
-        /* NOT REACHED */
-    }
-
-
-    // Enable SIG_CHILD reception. proc_wait() relies on it to learn that a child
-    // has terminated
-    if (sig_route(SIG_ROUTE_ADD, SIG_CHILD, SIG_TARGET_VCPU, VCPUID_MAIN) != 0) {
-        halt_machine(EXIT_SIGNALS, "unable to route SIG_CHILD", strerror(errno));
         /* NOT REACHED */
     }
 

@@ -203,10 +203,7 @@ void proc_wd_test(int argc, char *argv[])
     assert_not_null(wd);
     assert_ok(proc_setcwd("/tmp"));
     assert_ok(proc_spawnattr_init(&attr));
-
-    // Enable SIG_CHILD reception. proc_wait() relies on it to learn that a child
-    // has terminated
-    assert_ok(sig_route(SIG_ROUTE_ADD, SIG_CHILD, SIG_TARGET_VCPU, vcpu_id(vcpu_self())));
+    proc_spawnattr_setobserved(&attr, true);
 
 
     // Not found without the working directory override
@@ -272,7 +269,6 @@ void proc_wd_test(int argc, char *argv[])
     assert_int_eq(EBADF, errno);
 
     assert_ok(proc_spawnattr_destroy(&attr));
-    assert_ok(sig_route(SIG_ROUTE_DEL, SIG_CHILD, SIG_TARGET_VCPU, vcpu_id(vcpu_self())));
 
 
     // Replaces this process. The new image prints the final "ok"
@@ -313,4 +309,318 @@ void host_shutdown_test(int argc, char *argv[])
     errno = 0;
     assert_int_eq(-1, host_shutdown(0));
     assert_int_eq(EPERM, errno);
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// Child processes
+
+#define CTEST_PATH      CTEST_DIR "/ctest"
+#define STOP_COUNT      50
+#define STRESS_COUNT    100
+
+static void delay_ms(int ms)
+{
+    nanotime_t dly;
+
+    nanotime_from_ms(&dly, ms);
+    clock_sleep(CLOCK_MONOTONIC, 0, &dly);
+}
+
+// Starts proc_child_test() in a new process. 'arg' is the argument of 'mode'
+static pid_t spawn_child(const char* _Nonnull mode, int arg, bool observed)
+{
+    proc_spawnattr_t attr;
+    proc_spawnres_t res;
+    const char* argv2[5];
+    char buf[12];
+
+    sprintf(buf, "%d", arg);
+    argv2[0] = "ctest";
+    argv2[1] = "proc_child";
+    argv2[2] = mode;
+    argv2[3] = buf;
+    argv2[4] = NULL;
+
+    assert_ok(proc_spawnattr_init(&attr));
+    assert_false(proc_spawnattr_observed(&attr));
+    proc_spawnattr_setobserved(&attr, observed);
+    assert_bool_eq(observed, proc_spawnattr_observed(&attr));
+    assert_ok(proc_spawn(NULL, CTEST_PATH, argv2, NULL, &attr, NULL, &res));
+    assert_ok(proc_spawnattr_destroy(&attr));
+
+    return res.pid;
+}
+
+// Running processes and zombies exist
+static bool proc_exists(pid_t pid)
+{
+    proc_user_info_t info;
+
+    return (proc_info(pid, PROC_INFO_USER, &info) == 0) ? true : false;
+}
+
+static void wait_until_gone(pid_t pid)
+{
+    for (int i = 0; i < 100 && proc_exists(pid); i++) {
+        delay_ms(50);
+    }
+    assert_false(proc_exists(pid));
+}
+
+static size_t get_proc_count(void)
+{
+    host_rescounts_info_t info;
+
+    assert_ok(host_info(HOST_INFO_RESCOUNTS, &info));
+    return info.proc_count;
+}
+
+static void expect_exit(pid_t pid, int status)
+{
+    proc_waitres_t ps;
+
+    assert_ok(proc_wait(WAIT_FOR_TERMINATED, WAIT_PID, pid, 0, &ps));
+    assert_int_eq(pid, ps.pid);
+    assert_int_eq(PROC_STATE_TERMINATED, ps.state);
+    assert_int_eq(WAIT_REASON_EXITED, ps.reason);
+    assert_int_eq(status, ps.u.status);
+}
+
+static void expect_wait_error(int match, pid_t id, int flags, int err)
+{
+    proc_waitres_t ps;
+
+    errno = 0;
+    assert_int_eq(-1, proc_wait(WAIT_FOR_ANY, match, id, flags, &ps));
+    assert_int_eq(err, errno);
+}
+
+
+// Runs in the processes that the tests below create
+void proc_child_test(int argc, char *argv[])
+{
+    if (argc != 4) {
+        puts("This test is executed by the other proc tests");
+        exit(1);
+    }
+
+    const char* mode = argv[2];
+    const int arg = atoi(argv[3]);
+
+    if (!strcmp(mode, "exit")) {
+        proc_exit(arg);
+    }
+    else if (!strcmp(mode, "delay")) {
+        // Exits with status 3 after 'arg' milliseconds
+        delay_ms(arg);
+        proc_exit(3);
+    }
+    else if (!strcmp(mode, "hang")) {
+        just_wait("hanging");
+    }
+    else if (!strcmp(mode, "stop")) {
+        // Stops itself 'arg' times
+        for (int i = 0; i < arg; i++) {
+            assert_ok(proc_suspend(proc_self()));
+        }
+        proc_exit(0);
+    }
+    else if (!strcmp(mode, "parent")) {
+        // Leaves all kinds of children behind
+        const pid_t zombie = spawn_child("exit", 0, true);
+        (void)spawn_child("exit", 0, false);
+        (void)spawn_child("hang", 0, true);
+        (void)spawn_child("hang", 0, false);
+        const pid_t stopped = spawn_child("hang", 0, true);
+        proc_waitres_t ps;
+
+        assert_ok(proc_suspend(stopped));
+        assert_ok(proc_wait(WAIT_FOR_SUSPENDED, WAIT_PID, stopped, 0, &ps));
+        delay_ms(500);
+        assert_true(proc_exists(zombie));
+        proc_exit(0);
+    }
+    assert_true(false);
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// proc_observed_test
+
+void proc_observed_test(int argc, char *argv[])
+{
+    // No children at all
+    expect_wait_error(WAIT_ANY, 0, 0, ECHILD);
+
+
+    // A child that isn't observed is invisible and goes away on its own
+    pid_t pid = spawn_child("delay", 500, false);
+    assert_true(proc_exists(pid));
+    expect_wait_error(WAIT_PID, pid, 0, ECHILD);
+    expect_wait_error(WAIT_ANY, 0, 0, ECHILD);
+    wait_until_gone(pid);
+
+
+    // An observed child that terminates before we wait
+    pid = spawn_child("exit", 7, true);
+    delay_ms(500);
+    assert_true(proc_exists(pid));
+    expect_exit(pid, 7);
+    assert_false(proc_exists(pid));
+    expect_wait_error(WAIT_PID, pid, 0, ECHILD);
+
+
+    // An observed child that terminates while we wait
+    pid = spawn_child("delay", 500, true);
+    expect_wait_error(WAIT_PID, pid, WAIT_NONBLOCKING, EAGAIN);
+    expect_wait_error(WAIT_GROUP, pid, 0, ECHILD);
+    expect_exit(pid, 3);
+    assert_false(proc_exists(pid));
+
+
+    // Both kinds of children at the same time
+    const pid_t pid2 = spawn_child("hang", 0, false);
+    proc_waitres_t ps;
+
+    pid = spawn_child("delay", 300, true);
+    assert_ok(proc_wait(WAIT_FOR_TERMINATED, WAIT_ANY, 0, 0, &ps));
+    assert_int_eq(pid, ps.pid);
+    expect_wait_error(WAIT_ANY, 0, 0, ECHILD);
+    assert_ok(proc_terminate(pid2));
+    wait_until_gone(pid2);
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// proc_wait_vcpu_test
+
+static volatile int gWaiterCount;
+
+static void child_waiter(void* _Nullable arg)
+{
+    expect_exit((pid_t)arg, 3);
+    gWaiterCount++;
+}
+
+// Two vcpus wait for different children. Neither of them is the main vcpu
+void proc_wait_vcpu_test(int argc, char *argv[])
+{
+    const pid_t pid1 = spawn_child("delay", 1500, true);
+    const pid_t pid2 = spawn_child("delay", 500, true);
+    vcpu_attr_t attr;
+
+    vcpu_attr_init(&attr);
+    assert_not_null(vcpu_acquire(child_waiter, (void*)pid1, &attr));
+    assert_not_null(vcpu_acquire(child_waiter, (void*)pid2, &attr));
+
+    for (int i = 0; i < 100 && gWaiterCount < 2; i++) {
+        delay_ms(50);
+    }
+    assert_int_eq(2, gWaiterCount);
+    expect_wait_error(WAIT_ANY, 0, 0, ECHILD);
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// proc_stop_test
+
+void proc_stop_test(int argc, char *argv[])
+{
+    proc_waitres_t ps;
+
+    // We stop and resume the child
+    pid_t pid = spawn_child("hang", 0, true);
+    for (int i = 0; i < STOP_COUNT; i++) {
+        assert_ok(proc_suspend(pid));
+        assert_ok(proc_wait(WAIT_FOR_SUSPENDED, WAIT_PID, pid, 0, &ps));
+        assert_int_eq(PROC_STATE_STOPPED, ps.state);
+        assert_ok(proc_resume(pid));
+        assert_ok(proc_wait(WAIT_FOR_RESUMED, WAIT_PID, pid, 0, &ps));
+        assert_int_eq(PROC_STATE_RUNNING, ps.state);
+    }
+    assert_ok(proc_terminate(pid));
+    assert_ok(proc_wait(WAIT_FOR_TERMINATED, WAIT_PID, pid, 0, &ps));
+    assert_int_eq(WAIT_REASON_FORCED, ps.reason);
+
+
+    // The child stops itself and we resume it as fast as we can. It must never get
+    // stuck
+    pid = spawn_child("stop", STOP_COUNT, true);
+    for (int i = 0; i < STOP_COUNT; i++) {
+        assert_ok(proc_wait(WAIT_FOR_SUSPENDED, WAIT_PID, pid, 0, &ps));
+        assert_ok(proc_resume(pid));
+    }
+    expect_exit(pid, 0);
+
+
+    // A stopped process can be terminated
+    pid = spawn_child("hang", 0, false);
+    assert_ok(proc_suspend(pid));
+    assert_ok(proc_terminate(pid));
+    wait_until_gone(pid);
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// proc_family_test
+
+// A process that exits takes all of its children with it
+void proc_family_test(int argc, char *argv[])
+{
+    const size_t count = get_proc_count();
+
+    pid_t pid = spawn_child("parent", 0, true);
+    expect_exit(pid, 0);
+    assert_size_eq(count, get_proc_count());
+
+    pid = spawn_child("parent", 0, false);
+    wait_until_gone(pid);
+    assert_size_eq(count, get_proc_count());
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// proc_stress_test
+
+// Runs a small command many times
+void proc_stress_test(int argc, char *argv[])
+{
+    const size_t count = get_proc_count();
+    proc_spawn_actions_t actions;
+    proc_spawnattr_t attr;
+    proc_spawnres_t res;
+    const char* argv2[2];
+
+    argv2[0] = "cpu";
+    argv2[1] = NULL;
+
+    const int fd = fs_open(NULL, "/dev/null", O_RDWR);
+    assert_int_ge(0, fd);
+    assert_ok(proc_spawn_actions_init(&actions));
+    for (int i = FD_STDIN; i <= FD_STDERR; i++) {
+        assert_ok(proc_spawn_actions_share_fd(&actions, fd, i));
+    }
+    assert_ok(proc_spawnattr_init(&attr));
+
+    for (int i = 0; i < STRESS_COUNT; i++) {
+        const bool observed = (i & 1) ? true : false;
+
+        proc_spawnattr_setobserved(&attr, observed);
+        assert_ok(proc_spawn(NULL, "/System/Commands/cpu", argv2, NULL, &attr, &actions, &res));
+        if (observed) {
+            expect_exit(res.pid, 0);
+        }
+    }
+    wait_until_gone(res.pid);
+
+    // Those that aren't observed may still be busy with terminating
+    for (int i = 0; i < 100 && get_proc_count() != count; i++) {
+        delay_ms(50);
+    }
+    assert_size_eq(count, get_proc_count());
+
+    assert_ok(proc_spawnattr_destroy(&attr));
+    assert_ok(proc_spawn_actions_destroy(&actions));
+    assert_ok(fd_close(fd));
 }

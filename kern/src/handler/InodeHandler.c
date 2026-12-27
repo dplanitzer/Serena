@@ -27,7 +27,7 @@ void InodeHandler_deinit(InodeHandlerRef _Nonnull self)
     self->ino = NULL;
 }
 
-errno_t InodeHandler_read(InodeHandlerRef _Nonnull self, void* _Nonnull pBuffer, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead)
+errno_t InodeHandler_read(InodeHandlerRef _Nonnull self, fd_flags_t slotFlags, void* _Nonnull pBuffer, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead)
 {
     decl_try_err();
     const fd_flags_t flags = Handler_GetFlags(self);
@@ -44,7 +44,7 @@ errno_t InodeHandler_read(InodeHandlerRef _Nonnull self, void* _Nonnull pBuffer,
     return err;
 }
 
-errno_t InodeHandler_write(InodeHandlerRef _Nonnull self, const void* _Nonnull pBuffer, ssize_t nBytesToWrite, ssize_t* _Nonnull nOutBytesWritten)
+errno_t InodeHandler_write(InodeHandlerRef _Nonnull self, fd_flags_t slotFlags, const void* _Nonnull pBuffer, ssize_t nBytesToWrite, ssize_t* _Nonnull nOutBytesWritten)
 {
     decl_try_err();
     const fd_flags_t flags = Handler_GetFlags(self);

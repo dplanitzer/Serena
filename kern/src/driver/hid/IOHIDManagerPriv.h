@@ -13,6 +13,7 @@
 #endif
 #include "IOHIDDevice.h"
 #include "IOHIDDisplay.h"
+#include <driver/IOTimer.h>
 #include <hal/clock.h>
 #include <hal/irq.h>
 #include <kpi/hid_keys.h>
@@ -21,8 +22,8 @@
 #include <sched/vcpu.h>
 
 
-#define SIGVBL  SIG_USER_1
-#define SIGSCR  SIG_USER_2
+#define SIGVBL  0
+#define SIGSCR  1
 
 
 // Size of the event queue. Must be a power of 2. Every key press takes up two
@@ -106,6 +107,7 @@ final_class_ivars(IOHIDManager, Object,
     size_t                      evqOverflowCount;
     hid_event_t* _Nonnull       evqQueue;
     deque_t                     readers;    // Last one is the active reader.
+    IOTimerRef _Nonnull         evqRepeatTimer; // Tells the event monitors that a key repeat is due
 
 
     // Keyboard Configuration

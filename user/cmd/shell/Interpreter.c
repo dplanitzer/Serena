@@ -15,9 +15,9 @@
 #include <ext/stdlib.h>
 #include <ext/stdio.h>
 #include <serena/exception.h>
+#include <serena/proc_event.h>
 #include <serena/proc_wait.h>
 #include <serena/proc_spawn.h>
-#include <serena/signal.h>
 
 //
 // Notes:
@@ -251,6 +251,7 @@ static int Interpreter_ExecuteExternalCommand(InterpreterRef _Nonnull self, int 
     proc_spawnres_t sres;
     proc_spawnattr_t sa;
     proc_spawnattr_init(&sa);
+    proc_spawnattr_setobserved(&sa, true);
     if (Foreground_IsEnabled()) {
         // Ctrl-C should reach the command but not us
         proc_spawnattr_settype(&sa, SPAWN_GROUP_LEADER);
@@ -278,7 +279,7 @@ static int Interpreter_ExecuteExternalCommand(InterpreterRef _Nonnull self, int 
         // non-blocking input, etc)
         ft_reset();
     }
-    if (ps.reason == WAIT_REASON_SIGNALED && (ps.u.signo == SIG_INTERRUPT || ps.u.signo == SIG_QUIT)) {
+    if (ps.reason == WAIT_REASON_EVENT && (ps.u.event == PROC_EVT_INTERRUPT || ps.u.event == PROC_EVT_QUIT)) {
         err = EINTERRUPTED;
         goto catch;
     }

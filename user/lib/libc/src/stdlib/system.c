@@ -8,9 +8,7 @@
 #include <stddef.h>
 #include <serena/file.h>
 #include <serena/proc_wait.h>
-#include <serena/signal.h>
 #include <serena/proc_spawn.h>
-#include <serena/vcpu.h>
 
 
 static const char* __shellPath = "/System/Commands/shell";
@@ -31,7 +29,6 @@ static int __has_shell(void)
 
 static int __system(const char *string)
 {
-    vcpuid_t vp_id = vcpu_id(vcpu_self());
     int r = 0;
     proc_spawnattr_t sa;
     proc_spawnres_t sres;
@@ -39,23 +36,17 @@ static int __system(const char *string)
     proc_waitres_t ps;
 
     proc_spawnattr_init(&sa);
+    proc_spawnattr_setobserved(&sa, true);
 
     argv[0] = __shellPath;
     argv[1] = "-c";
     argv[2] = string;
     argv[3] = NULL;
 
-    // Enable SIG_CHILD reception
-    sig_route(SIG_ROUTE_ADD, SIG_CHILD, SIG_TARGET_VCPU, vp_id);
-
-
     r = proc_spawn(NULL, __shellPath, argv, NULL, &sa, NULL, &sres);
     if (r == 0) {
         r = proc_wait(WAIT_FOR_TERMINATED, WAIT_PID, sres.pid, 0, &ps);
     }
-
-    
-    sig_route(SIG_ROUTE_DEL, SIG_CHILD, SIG_TARGET_VCPU, vp_id);
     proc_spawnattr_destroy(&sa);
 
     return (r == 0) ? (ps.reason == WAIT_REASON_EXITED) ? ps.u.status : EXIT_FAILURE : -1;

@@ -48,5 +48,15 @@
 #define FD_TYPE_INODE       1
 #define FD_TYPE_DEVICE      2
 #define FD_TYPE_PIPE        3
+#define FD_TYPE_EVENT_MONITOR   4
+
+
+// Descriptor events. A program receives them through an event monitor. READABLE
+// and WRITABLE are only reported if the program has asked for them. HANGUP and
+// ERROR are always reported.
+#define FD_EVT_READABLE 0x01    /* A read makes progress */
+#define FD_EVT_WRITABLE 0x02    /* A write makes progress */
+#define FD_EVT_HANGUP   0x04    /* Pipe: all write ends are closed. Terminal: the controller is gone */
+#define FD_EVT_ERROR    0x08    /* The descriptor has failed. Pipe: all read ends are closed */
 
 #endif /* _KPI_FD_H */

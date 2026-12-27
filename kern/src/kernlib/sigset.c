@@ -3,15 +3,14 @@
 // Copyright (c) 2025 Dietmar Planitzer
 //
 
-#include <limits.h>
 #include <kern/sigset.h>
 
 
 const sigset_t SIGSET_EMPTY = 0;
-const sigset_t SIGSET_NON_ROUTABLE = sig_bit(SIG_FORCE_QUIT) | sig_bit(SIG_FORCE_STOP) | sig_bit(SIG_CONTINUE) | sig_bit(SIG_URGENT);
-const sigset_t SIGSET_URGENTS = sig_bit(SIG_FORCE_QUIT) | sig_bit(SIG_URGENT);
-const sigset_t SIGSET_ABORTS = sig_bit(SIG_FORCE_QUIT);
-const sigset_t SIGSET_STICKY = sig_bit(SIG_FORCE_QUIT) | sig_bit(SIG_URGENT);
+const sigset_t SIGSET_PRIVILEGED = 0xff000000;
+const sigset_t SIGSET_URGENTS = sig_bit(SIG_ABORT) | sig_bit(SIG_URGENT);
+const sigset_t SIGSET_ABORTS = sig_bit(SIG_ABORT);
+const sigset_t SIGSET_STICKY = sig_bit(SIG_ABORT) | sig_bit(SIG_URGENT);
 
 
 errno_t sigset_init(sigset_t* _Nonnull set, int signo)
@@ -27,8 +26,8 @@ void sigset_clear(sigset_t* _Nonnull set)
 
 void sigset_fill(sigset_t* _Nonnull set)
 {
-#if SIGSET_SIZE == UINT_WIDTH
-    *set = UINT_MAX;
+#if SIGSET_SIZE == 32
+    *set = UINT32_MAX;
 #else
 #error "unknown sigset size"
 #endif
@@ -36,7 +35,7 @@ void sigset_fill(sigset_t* _Nonnull set)
 
 errno_t sigset_add(sigset_t* _Nonnull set, int signo)
 {
-    if (signo < SIG_MIN || signo > SIG_MAX) {
+    if (signo < SIG_MIN || signo > SIG_PRIV_MAX) {
         return EINVAL;
     }
 
@@ -51,7 +50,7 @@ void sigset_addall(sigset_t* _Nonnull set, const sigset_t* _Nonnull oth)
 
 errno_t sigset_remove(sigset_t* _Nonnull set, int signo)
 {
-    if (signo < SIG_MIN || signo > SIG_MAX) {
+    if (signo < SIG_MIN || signo > SIG_PRIV_MAX) {
         return EINVAL;
     }
 
@@ -66,7 +65,7 @@ void sigset_removeall(sigset_t* _Nonnull set, const sigset_t* _Nonnull oth)
 
 bool sigset_contains(const sigset_t* _Nonnull set, int signo)
 {
-    if (signo < SIG_MIN || signo > SIG_MAX) {
+    if (signo < SIG_MIN || signo > SIG_PRIV_MAX) {
         return false;
     }
 

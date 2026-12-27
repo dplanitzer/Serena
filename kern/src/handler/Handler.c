@@ -18,6 +18,7 @@ errno_t Handler_Create(Class* _Nonnull pClass, int type, fd_flags_t oflags, Hand
         // The descriptor flags (O_SLOTMASK) are stored in the handler table
         atomic_int_store(&self->flags, oflags & ~O_SLOTMASK);
         self->type = type;
+        self->isPrivate = false;
     }
     *pOutHandler = self;
     
@@ -72,12 +73,12 @@ errno_t Handler_SetFlags(HandlerRef _Nonnull self, int op, fd_flags_t flags, fd_
 }
 
 
-errno_t Handler_read(HandlerRef _Nonnull self, void* _Nonnull pBuffer, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead)
+errno_t Handler_read(HandlerRef _Nonnull self, fd_flags_t slotFlags, void* _Nonnull pBuffer, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead)
 {
     return EINVAL;
 }
 
-errno_t Handler_write(HandlerRef _Nonnull self, const void* _Nonnull pBuffer, ssize_t nBytesToWrite, ssize_t* _Nonnull nOutBytesWritten)
+errno_t Handler_write(HandlerRef _Nonnull self, fd_flags_t slotFlags, const void* _Nonnull pBuffer, ssize_t nBytesToWrite, ssize_t* _Nonnull nOutBytesWritten)
 {
     return EINVAL;
 }
@@ -135,6 +136,20 @@ errno_t Handler_truncate(HandlerRef _Nonnull self, off_t length)
     return EINVAL;
 }
 
+void Handler_shutdown(HandlerRef _Nonnull self)
+{
+}
+
+errno_t Handler_getEventSource(HandlerRef _Nonnull self, struct evm_change* _Nonnull chg, struct EventSource* _Nullable * _Nonnull pOutSource)
+{
+    return EINVAL;
+}
+
+bool Handler_queryEvents(HandlerRef _Nonnull self, const struct EventRegistration* _Nonnull reg, struct evm_event* _Nonnull evt)
+{
+    return false;
+}
+
 
 class_func_defs(Handler, Object,
 func_def(read, Handler)
@@ -143,4 +158,7 @@ func_def(seek, Handler)
 func_def(control, Handler)
 func_def(getAttributes, Handler)
 func_def(truncate, Handler)
+func_def(shutdown, Handler)
+func_def(getEventSource, Handler)
+func_def(queryEvents, Handler)
 );

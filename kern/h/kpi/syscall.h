@@ -57,15 +57,14 @@ enum {
     SC_vcpu_yield,          // void vcpu_yield(void)
     SC_fd_type,             // int fd_type(int fd, int* _Nonnull type)
     SC_tty_create,          // int tty_create(char* _Nonnull buf, size_t bufsiz, fs_perms_t perms, int* _Nonnull fd)
-    SC_unused_4,            // UNUSED
+    SC_evm_create,          // int evm_create(size_t post_capacity, int* _Nonnull d)
     SC_proc_setowner,       // int proc_setowner(uid_t uid, gid_t gid)
     SC_proc_info,           // int proc_info(pid_t id, int flavor, proc_info_ref _Nonnull info)
-    SC_sig_route,           // int sig_route(int op, int signo, int target, id_t id)
     SC_vcpu_getdata,        // intptr_t __vcpu_getdata(void)
     SC_vcpu_setdata,        // int __vcpu_setdata(intptr_t data)
-    SC_unused_6,            // UNUSED
-    SC_sig_wait,            // int sig_wait(const sigset_t* _Nonnull set, int flags, const nanotime_t* _Nullable wtp, int* _Nonnull signo)
-    SC_unused_7,            // UNUSED
+    SC_evm_update,          // int evm_update(int d, const evm_change_t* _Nonnull changes, size_t count, size_t* _Nonnull out_count)
+    SC_sig_wait,            // int sig_wait(sigset_t set, int flags, const nanotime_t* _Nullable wtp, sigset_t* _Nonnull out_sigs)
+    SC_evm_wait,            // int evm_wait(int d, evm_event_t* _Nonnull events, size_t max_events, sigset_t sigs, sigset_t* _Nullable out_sigs, int flags, const nanotime_t* _Nullable wtp, size_t* _Nonnull out_count)
     SC_sig_pending,         // int sig_pending(sigset_t* _Nonnull set)
     SC_host_filesystems,    // int host_filesystems(fsid_t* _Nonnull buf, size_t bufSize, int* _Nonnull out_hasMore)
     SC_fs_info,             // int fs_info(fsid_t fsid, int flavor, fs_info_ref _Nonnull info)
@@ -89,9 +88,13 @@ enum {
     SC_vcpu_setstate,       // int vcpu_setstate(vcpuid_t id, int flavor, const vcpu_state_ref _Nonnull state)
     SC_fs_setlabel,         // int fs_setlabel(fsid_t fsid, const char* _Nonnull label)
     SC_woa_wakeup,          // int woa_wakeup(volatile atomic_int* _Nonnull addr, int flags)
-    SC_unused_8,            // UNUSED
+    SC_evm_post,            // int evm_post(int d, int id, intptr_t arg0, intptr_t arg1)
     SC_fd_dup,              // int fd_dup(int fd, int min_fd, int* _Nonnull new_fd)
     SC_proc_self,           // pid_t proc_self(void)
+    SC_proc_terminate,      // int proc_terminate(pid_t pid)
+    SC_proc_suspend,        // int proc_suspend(pid_t pid)
+    SC_proc_resume,         // int proc_resume(pid_t pid)
+    SC_proc_sendevent,      // int proc_sendevent(int target, pid_t id, int event)
 
     _SC_COUNT               // Number of system calls. Must be last
 };

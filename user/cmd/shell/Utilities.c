@@ -15,8 +15,8 @@
 #include <ext/nanotime.h>
 #include <serena/clock.h>
 #include <serena/file.h>
+#include <serena/proc_event.h>
 #include <serena/process.h>
-#include <serena/signal.h>
 
 
 void print_error(const char* _Nonnull proc_name, const char* _Nullable path, int err)
@@ -153,7 +153,7 @@ bool confirm_prompt(const char* _Nonnull prompt)
     return isConfirmed;
 }
 
-int signal_session_leader(int signo)
+int notify_session_leader(int event)
 {
     proc_ids_info_t info;
 
@@ -161,9 +161,9 @@ int signal_session_leader(int signo)
         return -1;
     }
 
-    // A session is identified by the pid of its leader. Note that SIG_TARGET_SESSION
-    // would send the signal to every process in the session
-    return sig_send(SIG_TARGET_PROC, info.sid, signo);
+    // A session is identified by the pid of its leader. Note that PROC_TARGET_SESSION
+    // would send the event to every process in the session
+    return proc_sendevent(PROC_TARGET_PROCESS, info.sid, event);
 }
 
 _Noreturn void wait_forever(void)

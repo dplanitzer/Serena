@@ -124,6 +124,22 @@ void proc_spawnattr_setsuspended(proc_spawnattr_t* _Nonnull attr, bool flag)
 }
 
 
+bool proc_spawnattr_observed(const proc_spawnattr_t* _Nonnull attr)
+{
+    return (attr->flags & _SPAWN_OBSERVED) == _SPAWN_OBSERVED ? true : false;
+}
+
+void proc_spawnattr_setobserved(proc_spawnattr_t* _Nonnull attr, bool flag)
+{
+    if (flag) {
+        attr->flags |= _SPAWN_OBSERVED;
+    }
+    else {
+        attr->flags &= ~_SPAWN_OBSERVED;
+    }
+}
+
+
 int proc_spawnattr_schedparam(const proc_spawnattr_t* _Nonnull attr, int type, int* _Nonnull param)
 {
     switch (type) {

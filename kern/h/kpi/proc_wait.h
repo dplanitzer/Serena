@@ -23,14 +23,12 @@
 
 // proc_wait() flags
 #define WAIT_NONBLOCKING    1   /* Do not block waiting for a status change. Return EAGAIN if no status change found.*/
-#if defined(__KERNEL__)
-#define _WAIT_NOCANCEL      2
-#endif
 
 // Reason for a status change
 #define WAIT_REASON_EXITED      1
-#define WAIT_REASON_SIGNALED    2
-#define WAIT_REASON_EXCEPTION   3
+#define WAIT_REASON_EXCEPTION   2
+#define WAIT_REASON_FORCED      3   /* proc_terminate(), proc_suspend() or proc_resume(). No extra information */
+#define WAIT_REASON_EVENT       4   /* Default action of a process event */
 
 
 // Result of a proc_wait() call.
@@ -40,8 +38,8 @@ typedef struct proc_waitres {
     int     reason;     // reason for state change
     union {
         int status;     // child process exit status
-        int signo;      // signal that caused the process to terminate
         int excptno;    // exception that caused the process to terminate
+        int event;      // process event (PROC_EVT_XXX) that caused the state change
     }       u;
     intptr_t    reserved[5];
 } proc_waitres_t;

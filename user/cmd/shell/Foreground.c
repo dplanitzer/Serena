@@ -4,44 +4,59 @@
 //
 
 #include "Foreground.h"
+#include <string.h>
 #include <serena/clock.h>
+#include <serena/evm.h>
 #include <serena/fd.h>
+#include <serena/proc_event.h>
 #include <serena/process.h>
-#include <serena/signal.h>
 #include <serena/tty.h>
-#include <serena/vcpu.h>
 
 
 static bool     gIsEnabled;
 static bool     gIsInterrupted;
+static int      gMonitor = -1;      // Receives PROC_EVT_INTERRUPT and PROC_EVT_QUIT
 static pid_t    gShellGroup;
 static tty_hotkey_t gHotKeys[TTY_HOTKEY_COUNT];
-
-// Ctrl-\ does the same as Ctrl-C while the shell itself is in the foreground
-#define INTERRUPT_SIGS  (sig_bit(SIG_INTERRUPT) | sig_bit(SIG_QUIT))
 
 // NOTE: we ignore the errors of tty_setforeground(). It fails if the terminal was hung
 // up or the group is already gone. There's nothing that we could do about it.
 
 
-static bool is_interrupt_pending(void)
+// Ctrl-\ does the same as Ctrl-C while the shell itself is in the foreground
+static bool update_monitor(int op)
 {
-    sigset_t sigs;
+    evm_change_t chg[2];
 
-    return (sig_pending(&sigs) == 0 && (sigs & INTERRUPT_SIGS) != 0) ? true : false;
+    memset(chg, 0, sizeof(chg));
+    chg[0].op = op;
+    chg[0].type = EVM_SRC_PROC;
+    chg[0].id = PROC_EVT_INTERRUPT;
+    chg[1].op = op;
+    chg[1].type = EVM_SRC_PROC;
+    chg[1].id = PROC_EVT_QUIT;
+
+    return (evm_update(gMonitor, chg, 2) == 2) ? true : false;
+}
+
+// Returns true if an interrupt has arrived before the time 'dur' is over. This consumes
+// the interrupt and the monitor doesn't report another one until discard_interrupt()
+// is called. So the caller has to remember it in 'gIsInterrupted'.
+static bool wait_for_interrupt(const nanotime_t* _Nonnull dur)
+{
+    evm_event_t evts[2];
+
+    return (evm_wait(gMonitor, evts, 2, 0, NULL, 0, dur) > 0) ? true : false;
 }
 
 static void discard_interrupt(void)
 {
-    const sigset_t sigs = INTERRUPT_SIGS;
-    int signo;
+    // An interrupt may have arrived while the events were disabled. So enable them
+    // first and then remove what is there. Removing disables them again
+    do {
+        (void)update_monitor(EVM_OP_ENABLE);
+    } while (wait_for_interrupt(&NANOTIME_ZERO));
 
-    // Doesn't block because a signal is already pending
-    while (is_interrupt_pending()) {
-        if (sig_wait(&sigs, 0, NULL, &signo) != 0) {
-            break;
-        }
-    }
     gIsInterrupted = false;
 }
 
@@ -72,9 +87,17 @@ void Foreground_Init(void)
 
     if (tty_foreground(FD_STDIN, &pgrp) != 0
         || proc_info(proc_self(), PROC_INFO_BASIC, &info) != 0
-        || tty_hotkeys(FD_STDIN, gHotKeys, TTY_HOTKEY_COUNT) != 0
-        || sig_route(SIG_ROUTE_ADD, SIG_INTERRUPT, SIG_TARGET_VCPU, VCPUID_MAIN) != 0
-        || sig_route(SIG_ROUTE_ADD, SIG_QUIT, SIG_TARGET_VCPU, VCPUID_MAIN) != 0) {
+        || tty_hotkeys(FD_STDIN, gHotKeys, TTY_HOTKEY_COUNT) != 0) {
+        return;
+    }
+
+    gMonitor = evm_create(0);
+    if (gMonitor == -1) {
+        return;
+    }
+    if (!update_monitor(EVM_OP_ADD)) {
+        (void)fd_close(gMonitor);
+        gMonitor = -1;
         return;
     }
 
@@ -103,7 +126,7 @@ bool Foreground_IsEnabled(void)
 void Foreground_Begin(void)
 {
     if (gIsEnabled) {
-        // A signal that was sent just before the previous line ended may have
+        // An interrupt that was sent just before the previous line ended may have
         // arrived late
         discard_interrupt();
         (void)tty_setforeground(FD_STDIN, gShellGroup);
@@ -128,7 +151,7 @@ void Foreground_SetCommand(pid_t pgrp)
         (void)tty_setforeground(FD_STDIN, (pgrp > 0) ? pgrp : gShellGroup);
 
         if (pgrp > 0 && Foreground_IsInterrupted()) {
-            (void)sig_send(SIG_TARGET_PROC_GROUP, pgrp, SIG_INTERRUPT);
+            (void)proc_sendevent(PROC_TARGET_GROUP, pgrp, PROC_EVT_INTERRUPT);
         }
     }
 }
@@ -151,7 +174,7 @@ void Foreground_Resume(void)
 bool Foreground_IsInterrupted(void)
 {
     if (!gIsInterrupted && gIsEnabled) {
-        gIsInterrupted = is_interrupt_pending();
+        gIsInterrupted = wait_for_interrupt(&NANOTIME_ZERO);
     }
     return gIsInterrupted;
 }
@@ -163,13 +186,10 @@ void Foreground_Interrupt(void)
 
 void Foreground_Sleep(const nanotime_t* _Nonnull dur)
 {
-    const sigset_t sigs = INTERRUPT_SIGS;
-    int signo;
-
     if (!gIsEnabled) {
         (void)clock_sleep(CLOCK_MONOTONIC, 0, dur);
     }
-    else if (sig_wait(&sigs, 0, dur, &signo) == 0) {
+    else if (!gIsInterrupted && wait_for_interrupt(dur)) {
         Foreground_Interrupt();
     }
 }

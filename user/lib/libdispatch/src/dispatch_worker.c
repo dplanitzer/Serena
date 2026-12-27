@@ -52,6 +52,7 @@ dispatch_worker_t _Nullable _dispatch_worker_create(dispatch_t _Nonnull owner, i
         // A new worker must also listen to the signals for which signal
         // monitors are already armed
         self->hotsigs = sig_bit(_SIG_DISPATCH) | _dispatch_armed_sigs(owner);
+        self->is_starting = true;
 
 
         switch (adoption) {
@@ -96,23 +97,81 @@ void _dispatch_worker_wakeup(dispatch_worker_t _Nonnull _Locked self)
 ////////////////////////////////////////////////////////////////////////////////
 // MARK: Work Loop
 
+// Waits for a signal or an event. Drops the dispatcher lock while waiting. Queues the
+// items for the signals and the event that were received. Returns 0 on success and an
+// error code otherwise.
+static int _wait_for_work(dispatch_worker_t _Nonnull _Locked self, int flags, const nanotime_t* _Nonnull deadline)
+{
+    dispatch_t q = self->owner;
+    const int monitor = q->monitor;
+    const sigset_t hotsigs = self->hotsigs;
+    sigset_t sigs = 0;
+    evm_event_t evt;
+    int r;
+
+    // A submitter wakes us up by clearing 'is_idle' and sending us
+    // _SIG_DISPATCH. The signal stays pending if it arrives before we
+    // enter the wait, so the wakeup can not get lost.
+    self->is_idle = true;
+    mtx_unlock(&q->mutex);
+    if (monitor == -1) {
+        r = sig_wait(hotsigs, flags, deadline, &sigs);
+    }
+    else {
+        // Take a single event only. Another worker may be able to handle the next one
+        // while we're still busy with this one
+        r = evm_wait(monitor, &evt, 1, hotsigs, &sigs, flags, deadline);
+    }
+    const int err = (r >= 0) ? 0 : errno;
+    mtx_lock(&q->mutex);
+    self->is_idle = false;
+
+    if (err == 0) {
+        int count = _dispatch_submit_items_for_signals(q, sigs & ~sig_bit(_SIG_DISPATCH));
+
+        if (r > 0) {
+            count += _dispatch_submit_item_for_event(q, &evt);
+        }
+        if (q->state == _DISPATCHER_STATE_ACTIVE) {
+            _dispatch_share_items(q, count);
+        }
+    }
+
+    return err;
+}
+
+// Picks up signals that have arrived after the last wait. They would be lost if the
+// worker relinquishes itself. Returns true if there are any.
+static bool _take_pending_signals(dispatch_worker_t _Nonnull _Locked self)
+{
+    sigset_t sigs;
+
+    if (sig_wait(self->hotsigs, 0, &NANOTIME_ZERO, &sigs) != 0) {
+        return false;
+    }
+
+    (void)_dispatch_submit_items_for_signals(self->owner, sigs & ~sig_bit(_SIG_DISPATCH));
+    return true;
+}
+
 static void _wait_for_resume(dispatch_worker_t _Nonnull _Locked self)
 {
     dispatch_t q = self->owner;
-    int signo = 0;
+    sigset_t sigs = 0;
 
     self->is_suspended = true;
     cnd_broadcast(&q->cond);
 
+    // Only wait for signals. Events stay in the event monitor until the resume
     while (q->state == _DISPATCHER_STATE_SUSPENDING || q->state == _DISPATCHER_STATE_SUSPENDED) {
         mtx_unlock(&q->mutex);
-        const int r = sig_wait(&self->hotsigs, 0, &NANOTIME_INF, &signo);
+        const int r = sig_wait(self->hotsigs, 0, &NANOTIME_INF, &sigs);
         mtx_lock(&q->mutex);
 
-        // sig_wait() consumed the signal. Queue the signal monitors now so that
-        // the signal isn't lost. They execute after the resume
-        if (r == 0 && signo != _SIG_DISPATCH && q->sigtraps) {
-            _dispatch_submit_items_for_signal(q, signo);
+        // sig_wait() consumed the signals. Queue the signal monitors now so that
+        // the signals aren't lost. They execute after the resume
+        if (r == 0) {
+            (void)_dispatch_submit_items_for_signals(q, sigs & ~sig_bit(_SIG_DISPATCH));
         }
     }
 
@@ -129,13 +188,19 @@ static bool _should_relinquish(dispatch_worker_t _Nonnull _Locked self)
     dispatch_t q = self->owner;
     const int has_armed_sigs = (self->hotsigs & ~sig_bit(_SIG_DISPATCH)) != 0;
     const int has_armed_timers = q->timers.first != NULL;
+    const int has_sources = !deque_empty(&q->sources);
 
-    if (!has_armed_sigs && !has_armed_timers && q->worker_count > q->attr.minConcurrency) {
+    // Somebody has to wait for events while the other workers are busy
+    if (q->armed_source_count > 0 && !_dispatch_has_waiting_worker(q)) {
+        return false;
+    }
+
+    if (!has_armed_sigs && !has_armed_timers && !has_sources && q->worker_count > q->attr.minConcurrency) {
         return true;
     }
 
-    // Keep at least one worker alive if signal handlers or timers are armed
-    if ((has_armed_sigs || has_armed_timers) && q->worker_count > q->attr.minConcurrency && q->worker_count > 1) {
+    // Keep at least one worker alive if signal handlers, timers or sources are armed
+    if ((has_armed_sigs || has_armed_timers || has_sources) && q->worker_count > q->attr.minConcurrency && q->worker_count > 1) {
         return true;
     }
 
@@ -149,7 +214,9 @@ static int _get_next_work(dispatch_worker_t _Nonnull _Locked self)
     dispatch_t q = self->owner;
     bool mayRelinquish = false;
     nanotime_t now, deadline;
-    int flags, signo = _SIG_DISPATCH;
+    int flags;
+
+    self->is_starting = false;
 
     for (;;) {
         // Don't pick up any work while the dispatcher is suspending or suspended
@@ -193,6 +260,10 @@ static int _get_next_work(dispatch_worker_t _Nonnull _Locked self)
             return 1;
         }
         if (mayRelinquish) {
+            if (_take_pending_signals(self)) {
+                mayRelinquish = false;
+                continue;
+            }
             return 1;
         }
 
@@ -218,24 +289,12 @@ static int _get_next_work(dispatch_worker_t _Nonnull _Locked self)
         // new work has arrived in the meantime or if not then we are free
         // to relinquish the VP since it hasn't done anything useful for a
         // longer time.
-        // A submitter wakes us up by clearing 'is_idle' and sending us
-        // _SIG_DISPATCH. The signal stays pending if it arrives before we
-        // enter the wait, so the wakeup can not get lost.
-        self->is_idle = true;
-        mtx_unlock(&q->mutex);
-        const int r = sig_wait(&self->hotsigs, flags, &deadline, &signo);
-        const int saved_errno = errno;
-        mtx_lock(&q->mutex);
-        self->is_idle = false;
+        const int err = _wait_for_work(self, flags, &deadline);
 
         // 'mayRelinquish' only takes effect if the work queue is still empty
         // in the next iteration
-        if (r != 0 && saved_errno == ETIMEDOUT && _should_relinquish(self)) {
+        if (err == ETIMEDOUT && _should_relinquish(self)) {
             mayRelinquish = true;
-        }
-
-        if (r == 0 && signo != _SIG_DISPATCH && q->sigtraps) {
-            _dispatch_submit_items_for_signal(q, signo);
         }
     }
 }
@@ -252,6 +311,7 @@ void _dispatch_worker_run(dispatch_worker_t _Nonnull self)
         dispatch_item_t ip = self->current_item;
 
         ip->state = DISPATCH_STATE_EXECUTING;
+        _dispatch_ensure_waiting_worker(q);
         mtx_unlock(&q->mutex);
 
 
@@ -274,6 +334,13 @@ void _dispatch_worker_run(dispatch_worker_t _Nonnull self)
                 }
                 else {
                     _dispatch_retire_signal_item(q, ip);
+                }
+                break;
+
+            case _DISPATCH_TYPE_USER_SOURCE_ITEM:
+                if ((ip->flags & _DISPATCH_ITEM_FLAG_CANCELLED) != 0
+                    || !_dispatch_rearm_source_item(q, ip)) {
+                    _dispatch_retire_source_item(q, ip);
                 }
                 break;
 

@@ -15,7 +15,7 @@
 #include <hal/cpu.h>
 #include <hal/sys_desc.h>
 #include <kpi/exception.h>
-#include <kpi/signal.h>
+#include <kern/signal.h>
 #include <kpi/types.h>
 #include <kpi/vcpu.h>
 #include <sched/stack.h>
@@ -149,6 +149,9 @@ struct vcpu {
 
     // kdispatch
     void* _Nullable _Weak           dispatch_worker;        // kdispatch_worker if this VP is part of a dispatcher
+
+    // Process
+    struct vcpu* _Nullable          id_next;                // Next VP in the same chain of the vcpu id table of the process
 };
 
 
@@ -230,13 +233,14 @@ vcpu_send_signal_boost(__self, __signo, 0)
 // Blocks the caller until either one of the signals in 'set' arrives, a timeout
 // happens or an abort signal arrives. Returns EABORTED and leaves the signal
 // pending if an abort signal has arrived and SIGWAIT_NOABORT isn't specified.
-// Ignores aborting signals altogether if SIGWAIT_NOABORT is specified. If a
-// non-aborting signal arrives, that signal is consumed, stored in 'signo' and
-// EOK is returned.
+// Ignores aborting signals altogether if SIGWAIT_NOABORT is specified. If
+// non-aborting signals have arrived, then all pending signals that are in 'set'
+// are consumed, returned in 'out_sigs' and EOK is returned. The caller has to
+// handle every signal in 'out_sigs'. A signal that it ignores is lost.
 // Returns ETIMEDOUT if 'deadline' is an absolute ticks value < TICKS_MAX and
 // no signal has arrived before 'deadline'. Use the wq_calc_deadline() function
 // to calculate the deadline value based on a nanotime_t timeout. 
-extern errno_t vcpu_sigwait(waitqueue_t _Nonnull wq, const sigset_t* _Nonnull set, int flags, const ticks_t deadline, int* _Nonnull signo);
+extern errno_t vcpu_sigwait(waitqueue_t _Nonnull wq, sigset_t set, int flags, const ticks_t deadline, sigset_t* _Nullable out_sigs);
 
 // Return EABORTED if the current vcpu has an aborting signal pending.
 // @Entry Condition: preemption disabled
@@ -269,6 +273,11 @@ extern void vcpu_yield(void);
 // the vcpu will officially enter suspended state. Suspension related API try
 // to mask this as much as possible.
 extern errno_t vcpu_suspend(vcpu_t _Nonnull self);
+
+// Same as vcpu_suspend() but the suspension is also deferred if 'self' is the
+// calling vcpu. It enters the suspended state at the end of its current system
+// call. A vcpu_resume() that happens before this point cancels the suspension.
+extern errno_t vcpu_suspend_deferred(vcpu_t _Nonnull self);
 
 // Resumes the given virtual processor. The virtual processor is forcefully
 // resumed if 'force' is true. This means that it is resumed even if the

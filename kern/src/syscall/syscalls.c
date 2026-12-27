@@ -62,6 +62,11 @@ SYSCALL_REF(pipe_create);
 
 SYSCALL_REF(tty_create);
 
+SYSCALL_REF(evm_create);
+SYSCALL_REF(evm_update);
+SYSCALL_REF(evm_wait);
+SYSCALL_REF(evm_post);
+
 SYSCALL_REF(proc_exit);
 SYSCALL_REF(proc_spawn);
 SYSCALL_REF(proc_property);
@@ -75,6 +80,10 @@ SYSCALL_REF(proc_vcpus);
 SYSCALL_REF(proc_setumask);
 SYSCALL_REF(proc_setowner);
 SYSCALL_REF(proc_self);
+SYSCALL_REF(proc_terminate);
+SYSCALL_REF(proc_suspend);
+SYSCALL_REF(proc_resume);
+SYSCALL_REF(proc_sendevent);
 
 
 SYSCALL_REF(vm_allocate);
@@ -82,7 +91,6 @@ SYSCALL_REF(vm_allocate);
 SYSCALL_REF(sig_wait);
 SYSCALL_REF(sig_pending);
 SYSCALL_REF(sig_send);
-SYSCALL_REF(sig_route);
 SYSCALL_REF(sig_urgent);
 
 SYSCALL_REF(woa_wait);
@@ -154,15 +162,14 @@ static const syscall_entry_t g_syscall_table[] = {
     SYSCALL_ENTRY(vcpu_yield, SC_VOID),
     SYSCALL_ENTRY(fd_type, SC_ERRNO),
     SYSCALL_ENTRY(tty_create, SC_ERRNO),
-    SYSCALL_ENTRY(nosys, SC_ERRNO),             // UNUSED
+    SYSCALL_ENTRY(evm_create, SC_ERRNO),
     SYSCALL_ENTRY(proc_setowner, SC_ERRNO),
     SYSCALL_ENTRY(proc_info, SC_ERRNO),
-    SYSCALL_ENTRY(sig_route, SC_ERRNO),
     SYSCALL_ENTRY(vcpu_getdata, SC_PTR),
     SYSCALL_ENTRY(vcpu_setdata, SC_INT),
-    SYSCALL_ENTRY(nosys, SC_ERRNO),             // UNUSED
+    SYSCALL_ENTRY(evm_update, SC_ERRNO),
     SYSCALL_ENTRY(sig_wait, SC_ERRNO),
-    SYSCALL_ENTRY(nosys, SC_ERRNO),             // UNUSED
+    SYSCALL_ENTRY(evm_wait, SC_ERRNO),
     SYSCALL_ENTRY(sig_pending, SC_ERRNO),
     SYSCALL_ENTRY(host_filesystems, SC_ERRNO),
     SYSCALL_ENTRY(fs_info, SC_ERRNO),
@@ -186,14 +193,21 @@ static const syscall_entry_t g_syscall_table[] = {
     SYSCALL_ENTRY(vcpu_setstate, SC_ERRNO),
     SYSCALL_ENTRY(fs_setlabel, SC_ERRNO),
     SYSCALL_ENTRY(woa_wakeup, SC_ERRNO),
-    SYSCALL_ENTRY(nosys, SC_ERRNO),             // UNUSED
+    SYSCALL_ENTRY(evm_post, SC_ERRNO),
     SYSCALL_ENTRY(fd_dup, SC_ERRNO),
     SYSCALL_ENTRY(proc_self, SC_INT),
+    SYSCALL_ENTRY(proc_terminate, SC_ERRNO),
+    SYSCALL_ENTRY(proc_suspend, SC_ERRNO),
+    SYSCALL_ENTRY(proc_resume, SC_ERRNO),
+    SYSCALL_ENTRY(proc_sendevent, SC_ERRNO),
 };
 
 // Every system call number must have an entry. A missing entry would leave a
 // NULL function pointer at the end of the table
 __STATIC_ASSERT(sizeof(g_syscall_table) / sizeof(g_syscall_table[0]) == SYSCALL_COUNT, syscall_table_complete);
+
+// _sig_urgent() in cpu_vectors.s uses the number directly
+__STATIC_ASSERT(SC_sig_urgent == 62, sig_urgent_number);
 
 ////////////////////////////////////////////////////////////////////////////////
 

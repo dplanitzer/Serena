@@ -7,9 +7,11 @@
 #include "ProcessPriv.h"
 #include <assert.h>
 #include <limits.h>
+#include <evm/EventMonitor.h>
 #include <ext/hash.h>
 #include <kern/kalloc.h>
 #include <kern/kernlib.h>
+#include <kpi/proc_event.h>
 #include <sched/mtx.h>
 
 
@@ -210,6 +212,11 @@ static void _deregister_process(ProcessManagerRef _Nonnull _Locked self, Process
     ProcessRef the_parent = _get_proc_by_pid(self, pp->ppid);
     assert(the_parent != NULL);
 
+    // Nobody can add a registration because this needs our lock
+    if (!EventSource_IsEmpty(&pp->rel.state_source)) {
+        HandlerTable_RemoveRegistrations(&the_parent->HandlerTable, EVM_SRC_CHILD, pp->pid);
+    }
+
     ProcessRef prev_child = NULL;
     queue_for_each(&the_parent->rel.children, queue_node_t, it,
         ProcessRef cp = proc_from_child_qe(it);
@@ -275,88 +282,40 @@ size_t ProcessManager_GetProcessCount(ProcessManagerRef _Nonnull self)
 }
 
 
-struct matchres {
-    ProcessRef _Nullable        p;
-    proc_waitres_t* _Nonnull    r;
-};
-
-static errno_t _get_matching_state_of_process(ProcessManagerRef _Nonnull _Locked self, ProcessRef _Nonnull p, int mstate, struct matchres* _Nonnull res)
+// Checks whether an observed child process of 'pp' matches the state 'wstate' and
+// returns its state and the child if so. Returns ECHILD if there is no matching
+// child process and EAGAIN if there is one but it isn't in the requested state.
+static errno_t _get_matching_child_state(ProcessManagerRef _Nonnull _Locked self, ProcessRef _Nonnull pp, int wstate, int match, pid_t id, proc_waitres_t* _Nonnull res, ProcessRef _Nullable * _Nonnull pOutChild)
 {
-    const errno_t err = Process_GetMatchingState(p, mstate, res->r);
-
-    if (err == EOK) {
-        res->p = p;
-    }
-    return err;
-}
-
-static errno_t _get_status_for_pid_matching_state(ProcessManagerRef _Nonnull _Locked self, int mstate, pid_t ppid, pid_t pid, struct matchres* _Nonnull res)
-{
-    ProcessRef cp = _get_proc_by_pid(self, pid);
-
-    if (cp && cp->ppid == ppid) {
-        return _get_matching_state_of_process(self, cp, mstate, res);
-    }
-
-    return ECHILD;
-}
-
-static errno_t _get_status_for_pgrp_matching_state(ProcessManagerRef _Nonnull _Locked self, int mstate, pid_t ppid, pid_t pgrp, struct matchres* _Nonnull res)
-{
-    decl_try_err();
-    ProcessRef pp = _get_proc_by_pid(self, ppid);
-    size_t child_cnt = 0;
-
-    if (pp == NULL) {
-        return ESRCH;
-    }
+    bool hasChild = false;
 
     queue_for_each(&pp->rel.children, queue_node_t, it,
         ProcessRef cp = proc_from_child_qe(it);
 
-        if (cp->pgrp == pgrp) {
-            child_cnt++;
+        if (cp->rel.is_observed
+            && (match == WAIT_ANY || (match == WAIT_PID && cp->pid == id) || (match == WAIT_GROUP && cp->pgrp == id))) {
+            const errno_t err = Process_GetMatchingState(cp, wstate, res);
 
-            err = _get_matching_state_of_process(self, cp, mstate, res);
-            if (err == EOK || err != EAGAIN) {
+            if (err == EOK) {
+                *pOutChild = cp;
+            }
+            if (err != EAGAIN) {
                 return err;
             }
+            hasChild = true;
         }
     )
 
-    return (child_cnt > 0) ? EAGAIN : ECHILD;
+    return (hasChild) ? EAGAIN : ECHILD;
 }
 
-static errno_t _get_status_for_any_child_matching_state(ProcessManagerRef _Nonnull _Locked self, int mstate, pid_t ppid, struct matchres* _Nonnull res)
-{
-    ProcessRef pp = _get_proc_by_pid(self, ppid);
-
-    if (pp == NULL) {
-        return ESRCH;
-    }
-    if (queue_empty(&pp->rel.children)) {
-        return ECHILD;
-    }
-
-    queue_for_each(&pp->rel.children, queue_node_t, it,
-        ProcessRef cp = proc_from_child_qe(it);
-        const errno_t err = _get_matching_state_of_process(self, cp, mstate, res);
-
-        if (err == EOK || err != EAGAIN) {
-            return err;
-        }
-    )
-
-    return EAGAIN;
-}
-
-errno_t ProcessManager_GetStatusForProcessMatchingState(ProcessManagerRef _Nonnull self, int mstate, pid_t ppid, int match, pid_t id, proc_waitres_t* _Nonnull res)
+errno_t ProcessManager_WaitForChildState(ProcessManagerRef _Nonnull self, ProcessRef _Nonnull pp, int wstate, int match, pid_t id, int flags, proc_waitres_t* _Nonnull res)
 {
     decl_try_err();
-    struct matchres mr = {.p = NULL, .r = res};
+    ProcessRef cp = NULL;
     bool doRelease = false;
 
-    switch (mstate) {
+    switch (wstate) {
         case WAIT_FOR_ANY:
         case WAIT_FOR_RESUMED:
         case WAIT_FOR_SUSPENDED:
@@ -367,39 +326,170 @@ errno_t ProcessManager_GetStatusForProcessMatchingState(ProcessManagerRef _Nonnu
             return EINVAL;
     }
 
-    mtx_lock(&self->mtx);
     switch (match) {
         case WAIT_PID:
-            err = _get_status_for_pid_matching_state(self, mstate, ppid, id, &mr);
-            break;
-
         case WAIT_GROUP:
-            err = _get_status_for_pgrp_matching_state(self, mstate, ppid, id, &mr);
-            break;
-
         case WAIT_ANY:
-            err = _get_status_for_any_child_matching_state(self, mstate, ppid, &mr);
             break;
 
         default:
-            err = EINVAL;
-            break;
+            return EINVAL;
     }
 
-    // Reap the process if it has reached terminated state
-    if (err == EOK && mr.p && mr.r->state == PROC_STATE_TERMINATED) {
-        _deregister_process(self, mr.p);
+
+    // A child changes its state first and then takes our lock to wake us up. We
+    // hold the lock from the check until we are on the wait queue. So we either
+    // see the new state or we receive the wakeup.
+    mtx_lock(&self->mtx);
+    for (;;) {
+        err = _get_matching_child_state(self, pp, wstate, match, id, res, &cp);
+        if (err != EAGAIN || (flags & WAIT_NONBLOCKING) == WAIT_NONBLOCKING) {
+            break;
+        }
+
+        err = cnd_wait_abortable(&pp->rel.child_cnd, &self->mtx);
+        if (err != EOK) {
+            break;
+        }
+    }
+
+    // Reap the process if it has reached terminated state. Note that a child only
+    // enters this state while holding our lock
+    if (err == EOK && cp->run_state == PROC_STATE_TERMINATED) {
+        _deregister_process(self, cp);
         doRelease = true;
     }
-
     mtx_unlock(&self->mtx);
 
     if (doRelease) {
         // Drop our strong reference on the process after dropping our lock
-        Process_Release(mr.p);
+        Process_Release(cp);
     }
 
     return err;
+}
+
+static void _wakeup_parent(ProcessManagerRef _Nonnull _Locked self, ProcessRef _Nonnull pp)
+{
+    ProcessRef the_parent = _get_proc_by_pid(self, pp->ppid);
+
+    // There is no parent if 'pp' has already been reaped
+    if (the_parent) {
+        cnd_broadcast(&the_parent->rel.child_cnd);
+        EventSource_Post(&pp->rel.state_source, 0);
+    }
+}
+
+void ProcessManager_WakeupParent(ProcessManagerRef _Nonnull self, ProcessRef _Nonnull pp)
+{
+    mtx_lock(&self->mtx);
+    if (pp->rel.is_observed) {
+        _wakeup_parent(self, pp);
+    }
+    mtx_unlock(&self->mtx);
+}
+
+errno_t ProcessManager_MonitorChild(ProcessManagerRef _Nonnull self, ProcessRef _Nonnull pp, EventMonitorRef _Nonnull monitor, const evm_change_t* _Nonnull chg)
+{
+    errno_t err = ECHILD;
+
+    mtx_lock(&self->mtx);
+    queue_for_each(&pp->rel.children, queue_node_t, it,
+        ProcessRef cp = proc_from_child_qe(it);
+
+        if (cp->pid == chg->id) {
+            if (cp->rel.is_observed) {
+                err = EventMonitor_AddRegistration(monitor, chg, &cp->rel.state_source, &g_process_state_methods, cp);
+            }
+            break;
+        }
+    )
+    mtx_unlock(&self->mtx);
+
+    return err;
+}
+
+void ProcessManager_TerminateChildren(ProcessManagerRef _Nonnull self, ProcessRef _Nonnull pp)
+{
+    mtx_lock(&self->mtx);
+
+    // Tell every child to terminate. Nobody is going to pick up their state
+    // anymore. So they have to reap themselves from now on and we reap those that
+    // are already zombies. A child can't be terminated while holding our lock.
+    // That's why we do one child at a time.
+    for (;;) {
+        ProcessRef cp = NULL;
+
+        queue_for_each(&pp->rel.children, queue_node_t, it,
+            ProcessRef the_child = proc_from_child_qe(it);
+
+            if (!the_child->rel.is_abandoned) {
+                cp = the_child;
+                break;
+            }
+        )
+        if (cp == NULL) {
+            break;
+        }
+
+        const bool isZombie = (cp->run_state == PROC_STATE_TERMINATED) ? true : false;
+        cp->rel.is_abandoned = true;
+        cp->rel.is_observed = false;
+
+        if (isZombie) {
+            // We take over the reference of the process manager
+            _deregister_process(self, cp);
+        }
+        else {
+            Process_Retain(cp);
+        }
+        mtx_unlock(&self->mtx);
+
+        if (!isZombie) {
+            // This is not subject to permission checks. The child may run as a
+            // different user than we do
+            Process_Control(cp, kProcessControl_Terminate);
+        }
+        Process_Release(cp);
+
+        mtx_lock(&self->mtx);
+    }
+
+
+    // Every child wakes us up after it has reaped itself. This wait must not be
+    // aborted because we are already terminating
+    while (!queue_empty(&pp->rel.children)) {
+        (void)cnd_wait(&pp->rel.child_cnd, &self->mtx);
+    }
+
+    mtx_unlock(&self->mtx);
+}
+
+void ProcessManager_PublishTermination(ProcessManagerRef _Nonnull self, ProcessRef _Nonnull pp, vcpu_t _Nonnull vp, int reason, int arg)
+{
+    // Our lock covers the state change, the decision who reaps the process and the
+    // wakeup. The parent could otherwise reap and free the process or stop
+    // observing it while we're still working on it.
+    mtx_lock(&self->mtx);
+
+    mtx_lock(&pp->mtx);
+    _proc_detach_vcpu(pp, vp);
+    pp->terminator_vcpu = NULL;
+    _proc_set_state(pp, PROC_STATE_TERMINATED, reason, arg);
+    mtx_unlock(&pp->mtx);
+
+    const bool isObserved = pp->rel.is_observed;
+    _wakeup_parent(self, pp);
+    if (!isObserved) {
+        _deregister_process(self, pp);
+    }
+
+    mtx_unlock(&self->mtx);
+
+    if (!isObserved) {
+        // Drop the strong reference of the process manager
+        Process_Release(pp);
+    }
 }
 
 
@@ -455,44 +545,28 @@ bool ProcessManager_GetMemoryInfoUnlocked(ProcessManagerRef _Nonnull self, const
     return false;
 }
 
-// Signals are delivered without holding the process manager lock: delivering a
-// signal locks the receiving process and it may stop the process, which notifies
+// Process events are delivered without holding the process manager lock: delivering an
+// event locks the receiving process and it may stop the process, which notifies
 // its parent through the process manager, and it may suspend the sending vcpu if
 // it belongs to the receiving process. We take strong references to the
 // receivers while holding the lock and we deliver after dropping the lock.
 
-// Number of receivers a process collection signal can be delivered to without
-// allocating memory
-#define SIG_COLLECTION_INLINE_COUNT 16
+// Number of receivers an event can be delivered to without allocating memory
+#define EVENT_INLINE_COUNT 16
 
-
-static errno_t _send_signal_to_proc(ProcessManagerRef _Nonnull self, const sig_dispatch_t* _Nonnull dp)
+// Returns true if 'cp' is a member of the process collection 'target', 'id'.
+static bool _is_collection_member(ProcessRef _Nonnull cp, int target, pid_t id)
 {
-    ProcessRef target_p = ProcessManager_CopyProcessForPid(self, dp->rcvr.id);
-
-    if (target_p == NULL) {
-        return ESRCH;
-    }
-
-    const errno_t err = Process_ReceiveSignal(target_p, &dp->sndr, dp->rcvr.target, dp->rcvr.vid, dp->signo);
-    Process_Release(target_p);
-
-    return err;
-}
-
-// Returns true if 'cp' is a member of the process collection that 'dp' targets.
-static bool _is_collection_member(ProcessRef _Nonnull cp, const sig_dispatch_t* _Nonnull dp)
-{
-    switch (dp->rcvr.target) {
-        case SIG_TARGET_PROC_CHILDREN:
+    switch (target) {
+        case PROC_TARGET_CHILDREN:
             // kerneld is its own parent but not its own child
-            return (cp->ppid == dp->rcvr.id && cp->pid != dp->rcvr.id) ? true : false;
+            return (cp->ppid == id && cp->pid != id) ? true : false;
 
-        case SIG_TARGET_PROC_GROUP:
-            return (cp->pgrp == dp->rcvr.id) ? true : false;
+        case PROC_TARGET_GROUP:
+            return (cp->pgrp == id) ? true : false;
 
-        case SIG_TARGET_SESSION:
-            return (cp->sid == dp->rcvr.id) ? true : false;
+        case PROC_TARGET_SESSION:
+            return (cp->sid == id) ? true : false;
 
         default:
             abort();
@@ -501,9 +575,9 @@ static bool _is_collection_member(ProcessRef _Nonnull cp, const sig_dispatch_t* 
     }
 }
 
-// Returns the number of processes in the collection that 'dp' targets. Stores
+// Returns the number of processes in the collection 'target', 'id'. Stores
 // strong references to the first 'bufCount' of them in 'buf'.
-static size_t _get_collection_members(ProcessManagerRef _Nonnull _Locked self, const sig_dispatch_t* _Nonnull dp, ProcessRef _Nonnull * _Nullable buf, size_t bufCount)
+static size_t _get_collection_members(ProcessManagerRef _Nonnull _Locked self, int target, pid_t id, ProcessRef _Nonnull * _Nullable buf, size_t bufCount)
 {
     size_t count = 0;
 
@@ -511,7 +585,7 @@ static size_t _get_collection_members(ProcessManagerRef _Nonnull _Locked self, c
         queue_for_each(&self->pid_table[i], queue_node_t, it,
             ProcessRef cp = proc_from_pid_qe(it);
 
-            if (_is_collection_member(cp, dp)) {
+            if (_is_collection_member(cp, target, id)) {
                 if (count < bufCount) {
                     buf[count] = Process_Retain(cp);
                 }
@@ -523,35 +597,85 @@ static size_t _get_collection_members(ProcessManagerRef _Nonnull _Locked self, c
     return count;
 }
 
-static errno_t _send_signal_to_proc_collection(ProcessManagerRef _Nonnull self, const sig_dispatch_t* _Nonnull dp)
+// Returns strong references to all processes in the collection 'target', 'id'. Uses
+// 'inline_procs' if they fit and allocates memory otherwise. Returns ESRCH if there
+// are none.
+static errno_t _copy_collection_members(ProcessManagerRef _Nonnull self, int target, pid_t id, ProcessRef _Nonnull * _Nonnull inline_procs, ProcessRef _Nonnull * _Nonnull * _Nonnull pOutProcs, size_t* _Nonnull pOutCount)
 {
     decl_try_err();
-    ProcessRef inline_procs[SIG_COLLECTION_INLINE_COUNT];
     ProcessRef* procs = inline_procs;
+    size_t count;
+
+    mtx_lock(&self->mtx);
+    count = _get_collection_members(self, target, id, NULL, 0);
+    if (count > EVENT_INLINE_COUNT) {
+        err = kalloc(sizeof(ProcessRef) * count, (void**)&procs);
+    }
+    if (err == EOK) {
+        count = _get_collection_members(self, target, id, procs, count);
+        if (count == 0) {
+            err = ESRCH;
+        }
+    }
+    mtx_unlock(&self->mtx);
+
+    *pOutProcs = procs;
+    *pOutCount = count;
+    return err;
+}
+
+static errno_t _send_event_to_proc(ProcessRef _Nonnull pp, uid_t uid, int event)
+{
+    const errno_t err = perm_check_proc_control(uid, Process_GetId(pp), Process_GetUserId(pp));
+
+    if (err == EOK) {
+        Process_ReceiveEvent(pp, event);
+    }
+    return err;
+}
+
+errno_t ProcessManager_SendEvent(ProcessManagerRef _Nonnull self, uid_t uid, int target, pid_t id, int event)
+{
+    decl_try_err();
+    ProcessRef inline_procs[EVENT_INLINE_COUNT];
+    ProcessRef* procs;
     size_t count;
     bool hasSuccess = false;
     errno_t first_err = EOK;
 
-    mtx_lock(&self->mtx);
-    count = _get_collection_members(self, dp, NULL, 0);
-    if (count > SIG_COLLECTION_INLINE_COUNT) {
-        err = kalloc(sizeof(ProcessRef) * count, (void**)&procs);
+    if (event < PROC_EVT_MIN || event > PROC_EVT_MAX) {
+        return EINVAL;
     }
-    if (err == EOK) {
-        count = _get_collection_members(self, dp, procs, count);
-    }
-    mtx_unlock(&self->mtx);
 
+    switch (target) {
+        case PROC_TARGET_PROCESS: {
+            ProcessRef pp = ProcessManager_CopyProcessForPid(self, id);
+
+            if (pp == NULL) {
+                return ESRCH;
+            }
+            err = _send_event_to_proc(pp, uid, event);
+            Process_Release(pp);
+            return err;
+        }
+
+        case PROC_TARGET_CHILDREN:
+        case PROC_TARGET_GROUP:
+        case PROC_TARGET_SESSION:
+            break;
+
+        default:
+            return EINVAL;
+    }
+
+
+    err = _copy_collection_members(self, target, id, inline_procs, &procs, &count);
     if (err != EOK) {
         return err;
     }
-    if (count == 0) {
-        return ESRCH;
-    }
-
 
     for (size_t i = 0; i < count; i++) {
-        err = Process_ReceiveSignal(procs[i], &dp->sndr, SIG_TARGET_PROC, 0, dp->signo);
+        err = _send_event_to_proc(procs[i], uid, event);
         if (err == EOK) {
             hasSuccess = true;
         }
@@ -566,26 +690,6 @@ static errno_t _send_signal_to_proc_collection(ProcessManagerRef _Nonnull self, 
         kfree(procs);
     }
 
-
-    // We were able to send the signal to at least one guy -> we count the whole
-    // operation as successful
+    // The operation is successful if at least one process has accepted the event
     return (hasSuccess) ? EOK : first_err;
-}
-
-errno_t ProcessManager_SendSignal(ProcessManagerRef _Nonnull self, const sig_dispatch_t* _Nonnull dp)
-{
-    switch (dp->rcvr.target) {
-        case SIG_TARGET_VCPU:
-        case SIG_TARGET_VCPU_GROUP:
-        case SIG_TARGET_PROC:
-            return _send_signal_to_proc(self, dp);
-
-        case SIG_TARGET_PROC_CHILDREN:
-        case SIG_TARGET_PROC_GROUP:
-        case SIG_TARGET_SESSION:
-            return _send_signal_to_proc_collection(self, dp);
-
-        default:
-            return EINVAL;
-    }
 }

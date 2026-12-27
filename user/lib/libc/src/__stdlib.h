@@ -39,14 +39,15 @@ typedef void (*__sighandler_t)(int);
 
 extern mtx_t                        __gSigLock;
 extern __sighandler_t volatile      __gSigHandler[__SIG_COUNT];
-extern bool                         __gSigRouted[__SIG_COUNT];
+extern bool                         __gSigMonitored[__SIG_COUNT];
+extern int                          __gSigMonitor;
 extern vcpu_t _Nullable             __gSigVcpu;
 extern bool                         __gHasExcptHandler;
 extern excpt_handler_t              __gPrevExcptHandler;
 
-// Returns the Serena signal that corresponds to the C signal 'sig'; 0 if 'sig'
-// is not backed by a Serena signal
-extern int __sig_serena_signo(int sig);
+// Returns the process event that corresponds to the C signal 'sig'; 0 if 'sig'
+// is not backed by a process event
+extern int __sig_proc_event(int sig);
 extern bool __sig_isvalid(int sig);
 
 

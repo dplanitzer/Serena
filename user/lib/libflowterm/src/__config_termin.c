@@ -26,9 +26,9 @@ void __ft_config_termin(unsigned int flags)
     }
 }
 
-// Unconditionally switches the terminal input back to blocking mode. We can't trust
-// g_termin_flags here because O_NONBLOCK is shared with all processes that use the
-// same terminal input. E.g. a child process may have turned it on.
+// Unconditionally switches the terminal input back to blocking mode. We don't trust
+// g_termin_flags here because the application may have changed O_NONBLOCK itself with
+// fd_setflags(). Other processes can't change it because it belongs to our descriptor.
 void __ft_reset_termin(void)
 {
     if (__ft_termin_fd >= 0) {
