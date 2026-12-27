@@ -50,29 +50,38 @@ static int __sig_from_excpt(int code)
 ////////////////////////////////////////////////////////////////////////////////
 // SIGINT, SIGTERM
 
+static void __sig_deliver(int signo)
+{
+    const int sig = (signo == SIG_INTERRUPT) ? SIGINT : SIGTERM;
+    const __sighandler_t func = __gSigHandler[sig];
+
+    if (func == SIG_DFL) {
+        // The handler was reset to SIG_DFL while the signal was in flight.
+        // The route is gone by now. Re-send the signal to trigger the
+        // default action.
+        sig_send(SIG_TARGET_PROC, 0, signo);
+    }
+    else if (func != SIG_IGN) {
+        func(sig);
+    }
+}
+
 // The signal vcpu waits for the routed Serena signals and invokes the
 // corresponding C signal handlers.
 static void __sig_vcpu_run(void* _Nullable arg)
 {
-    const sigset_t sigs = sig_bit(SIG_INTERRUPT) | sig_bit(SIG_QUIT);
-    int signo;
+    sigset_t sigs;
 
     for (;;) {
-        if (sig_wait(&sigs, 0, &NANOTIME_INF, &signo) != 0) {
+        if (sig_wait(sig_bit(SIG_INTERRUPT) | sig_bit(SIG_QUIT), 0, &NANOTIME_INF, &sigs) != 0) {
             continue;
         }
 
-        const int sig = (signo == SIG_INTERRUPT) ? SIGINT : SIGTERM;
-        const __sighandler_t func = __gSigHandler[sig];
-
-        if (func == SIG_DFL) {
-            // The handler was reset to SIG_DFL while the signal was in flight.
-            // The route is gone by now. Re-send the signal to trigger the
-            // default action.
-            sig_send(SIG_TARGET_PROC, 0, signo);
+        if ((sigs & sig_bit(SIG_QUIT)) != 0) {
+            __sig_deliver(SIG_QUIT);
         }
-        else if (func != SIG_IGN) {
-            func(sig);
+        if ((sigs & sig_bit(SIG_INTERRUPT)) != 0) {
+            __sig_deliver(SIG_INTERRUPT);
         }
     }
 }

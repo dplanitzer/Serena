@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (c) 2026 Dietmar Planitzer
+//
+
+#ifndef EventSource_h
+#define EventSource_h
+
+#include <stdbool.h>
+#include <ext/queue.h>
+#include <kern/errno.h>
+#include <kpi/evm.h>
+
+struct EventMonitor;
+struct EventRegistration;
+
+
+// An event source is embedded in the object that generates events, e.g. a pipe. It
+// maintains the list of registrations that want to know about a state change of
+// this object. The list is protected by disabling preemption.
+typedef struct EventSource {
+    deque_t/*<EventRegistration>*/  observers;
+} EventSource;
+
+
+// The operations that an event monitor needs to find out about the state of the
+// object that contains an event source.
+typedef struct EventSourceMethods {
+
+    // Makes sure that 'object' stays alive until release() is called. Invoked with
+    // the monitor lock held. Must not take any other lock.
+    void (* _Nonnull retain)(void* _Nonnull object);
+    void (* _Nonnull release)(void* _Nonnull object);
+
+    // Checks the current state of 'object'. Returns true if the object is ready and
+    // stores the details in the 'events' and 'data' fields of 'evt'. Invoked
+    // without holding any lock. May block for a short time.
+    bool (* _Nonnull query)(void* _Nonnull object, const struct EventRegistration* _Nonnull reg, evm_event_t* _Nonnull evt);
+} EventSourceMethods;
+
+
+// Registration states. Protected by disabling preemption
+#define EVR_FLAG_ENABLED    0x01    /* The program wants to receive an event */
+#define EVR_FLAG_READY      0x02    /* Is on the ready list of the monitor */
+#define EVR_FLAG_CLAIMED    0x04    /* A waiter is checking the state of the source right now */
+#define EVR_FLAG_PENDING    0x08    /* A post has arrived while the registration was claimed or disabled */
+#define EVR_FLAG_REMOVED    0x10    /* Must not be delivered anymore */
+
+// Connects an event source with an event monitor.
+typedef struct EventRegistration {
+    deque_node_t                        source_qe;  // EventSource.observers. Must be first. Protected by disabling preemption
+    deque_node_t                        ready_qe;   // EventMonitor.ready. Protected by disabling preemption
+    struct EventRegistration* _Nullable next;       // Hash chain. Protected by the monitor lock
+
+    struct EventMonitor* _Nonnull       monitor;    // Constant
+    EventSource* _Nonnull               source;     // Constant
+    const EventSourceMethods* _Nonnull  methods;    // Constant
+    void* _Nonnull                      object;     // Constant. Weak reference
+
+    int                                 type;       // Constant
+    int                                 id;         // Constant
+    unsigned int                        events;     // Constant
+    size_t                              min_read;   // Constant
+    size_t                              min_write;  // Constant
+    void* _Nullable                     context;    // Constant
+
+    int                                 use_count;  // Protected by disabling preemption
+    unsigned int                        flags;      // Protected by disabling preemption
+} EventRegistration;
+
+
+extern void EventSource_Init(EventSource* _Nonnull self);
+
+// All registrations must have been removed.
+extern void EventSource_Deinit(EventSource* _Nonnull self);
+
+// Tells all monitors that are observing this source that the state of the source
+// may have changed. May be called while holding any lock. Never does an immediate
+// context switch.
+extern void EventSource_Post(EventSource* _Nonnull self);
+
+#endif /* EventSource_h */

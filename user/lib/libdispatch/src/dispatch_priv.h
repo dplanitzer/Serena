@@ -190,7 +190,7 @@ extern void _dispatch_retire_timer(dispatch_t _Nonnull _Locked self, dispatch_ti
 
 extern void _dispatch_withdraw_signal_item(dispatch_t _Nonnull self, dispatch_item_t _Nonnull item);
 extern void _dispatch_retire_signal_item(dispatch_t _Nonnull self, dispatch_item_t _Nonnull item);
-extern void _dispatch_submit_items_for_signal(dispatch_t _Nonnull _Locked self, int signo);
+extern void _dispatch_submit_items_for_signals(dispatch_t _Nonnull _Locked self, sigset_t sigs);
 extern bool _dispatch_rearm_signal_item(dispatch_t _Nonnull _Locked self, dispatch_item_t _Nonnull item);
 extern void _dispatch_drain_signal_items(dispatch_t _Nonnull _Locked self);
 extern sigset_t _dispatch_armed_sigs(dispatch_t _Nonnull _Locked self);

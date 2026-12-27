@@ -1,6 +1,6 @@
 # Event Model: Implementation Plan
 
-**Status:** draft, 2026-12-26. Nothing is implemented yet.
+**Status:** 2026-12-27. Steps 1 and 2 are done. Step 3 is implemented but not tested yet.
 
 This is the plan for implementing the design in [EventModel.md](EventModel.md). The design document says *what* we build and *why*. This document says in which order, in which files and how we check the result.
 
@@ -132,6 +132,7 @@ New children can't appear, because all other vcpus of the process are already go
 * Users in the kernel: `IOHIDManager.c`, `gdc_copper.c`, `kdispatch_worker.c`, `sys_clock.c`, `sys_host.c`.
 * Users in user space: `dispatch_worker.c`, `Foreground.c`, `user_manager.c`, `status.c`, `signal.c`.
 * The dispatchers have to submit the items of *every* signal in the returned set.
+* `sig_wait()` returns `EINVAL` for `SIG_FORCE_QUIT` and `SIG_URGENT` already now, and `sig_pending()` leaves them out.
 
 `_reports_collector_loop()` in `IOHIDManager.c` uses 0 as "no signal". This would be `SIGVBL` after the renumbering. The set solves this problem on the way.
 
@@ -141,13 +142,13 @@ New children can't appear, because all other vcpus of the process are already go
 * `user/lib/libc/h/serena/evm.h`: the functions.
 * `kern/src/evm/`: a new kernel package. It needs a `serena_add_package()` line in `kern/CMakeLists.txt`.
   * `EventMonitor.c`, `EventMonitor.h`: the monitor itself.
-  * `EventSource.c`, `EventSource.h`: registrations, observer lists and posting. This is all that a source needs to know.
+  * `EventSource.c`, `EventSource.h`: the observer list that is embedded in a source, posting, and the functions that a monitor needs to query a source. This is all that a source needs to know.
 * `kern/src/handler/EventMonitorHandler.c`, `.h`: connects a monitor to a descriptor. Needs an entry in `AnyRefs.h`.
 * `kern/src/syscall/sys_evm.c`: `evm_create()`, `evm_update()`, `evm_wait()`, `evm_post()`.
 
 ### Private Descriptors
 
-* `Handler` gets a way to say that it is private.
+* `Handler` gets a flag that says that it is private and a method `shutdown()` that is called when the descriptor of a private handler is closed.
 * `HandlerTable_DupHandler()` and `HandlerTable_DupHandlerTo()` fail with `EPERM` for a private handler. This covers dup, passing and sharing. There is always just one descriptor for a monitor.
 * Closing the descriptor shuts the monitor down: it is marked as closed and all waiters are woken up. This can't be left to the destruction of the handler, because every blocked `evm_wait()` holds a reference to it. The waiters would wait forever.
 * `HandlerTable_SetFlags()` fails with `EPERM` if someone tries to set `O_PERSISTEXEC`.
@@ -192,7 +193,7 @@ A ring buffer that is allocated by `evm_create()`. It is protected by disabling 
 
 ### Tests
 
-This step has no real sources. That is intentional, because it allows us to test the difficult part alone.
+This step has no real sources. That is intentional, because it allows us to test waiting and waking alone. `EVM_OP_ADD` fails with `ENOTSUP` for now. The registration states above are therefore implemented but nothing executes them before step 4, which has to test them thoroughly.
 
 * Post and receive: order, payload, `EAGAIN` when the queue is full.
 * Timeouts: 0, relative, absolute, none.

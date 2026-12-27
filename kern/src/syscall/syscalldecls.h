@@ -116,5 +116,24 @@ struct args##__name { \
 }; \
 intptr_t _SYSCALL_##__name(vcpu_t _Nonnull vp, const struct args##__name* _Nonnull pa)
 
+#define SYSCALL_8(__name, __p1, __p2, __p3, __p4, __p5, __p6, __p7, __p8) \
+struct args##__name { \
+    syscall_args_t  h; \
+    __p1; \
+    __p2; \
+    __p3; \
+    __p4; \
+    __p5; \
+    __p6; \
+    __p7; \
+    __p8; \
+}; \
+intptr_t _SYSCALL_##__name(vcpu_t _Nonnull vp, const struct args##__name* _Nonnull pa)
+
+
+// Validates the timeout parameters of a system call and calculates the deadline.
+// 'flags' may only contain TIMER_ABSTIME. 'wtp' is a pointer to user space memory;
+// NULL means that there is no timeout.
+extern errno_t syscall_calc_deadline(int flags, const nanotime_t* _Nullable wtp, ticks_t* _Nonnull pOutDeadline);
 
 #endif /* _SYSCALLDECLS_H_ */

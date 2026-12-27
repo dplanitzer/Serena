@@ -262,15 +262,14 @@ static void cleanup(void)
 
 static void main_loop(void)
 {
-    const sigset_t sigs = sig_bit(SIG_INTERRUPT);
-    int signo;
+    sigset_t sigs;
     nanotime_t wt;
     nanotime_from_ms(&wt, 250);
     unsigned int counter = 0;
 
     for (;;) {
         // Ctrl-C: quit the same way as 'q' does so that we clean up the screen
-        if (sig_wait(&sigs, 0, &wt, &signo) == 0) {
+        if (sig_wait(sig_bit(SIG_INTERRUPT), 0, &wt, &sigs) == 0) {
             break;
         }
 

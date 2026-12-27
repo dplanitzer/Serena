@@ -93,31 +93,28 @@ static bool is_shutdown_pending(void)
 // or shutdown. Returns the reason for the end of the session (SESSION_EXIT_XXX).
 static int wait_for_session_end(pid_t shellPid)
 {
-    const sigset_t sigs = sig_bit(SIG_CHILD) | sig_bit(SIG_LOGOUT_REQUEST) | sig_bit(SIG_SHUTDOWN_REQUEST);
-    int exitCode, signo;
+    const sigset_t set = sig_bit(SIG_CHILD) | sig_bit(SIG_LOGOUT_REQUEST) | sig_bit(SIG_SHUTDOWN_REQUEST);
+    sigset_t sigs;
+    int exitCode;
 
     for (;;) {
-        if (sig_wait(&sigs, 0, NULL, &signo) != 0) {
+        if (sig_wait(set, 0, NULL, &sigs) != 0) {
             return fail("waiting for the end of the session failed");
         }
 
-        switch (signo) {
-            case SIG_LOGOUT_REQUEST:
-                exitCode = SESSION_EXIT_LOGOUT;
-                break;
-
-            case SIG_SHUTDOWN_REQUEST:
-                return SESSION_EXIT_SHUTDOWN;
-
-            default:
-                // SIG_CHILD also tells us that the shell was stopped or continued
-                if (!has_shell_terminated(shellPid, &exitCode)) {
-                    continue;
-                }
-                break;
+        // More than one signal may have arrived. A shutdown wins over everything else
+        if ((sigs & sig_bit(SIG_SHUTDOWN_REQUEST)) != 0) {
+            return SESSION_EXIT_SHUTDOWN;
+        }
+        if ((sigs & sig_bit(SIG_LOGOUT_REQUEST)) != 0) {
+            exitCode = SESSION_EXIT_LOGOUT;
+        }
+        else if (!has_shell_terminated(shellPid, &exitCode)) {
+            // SIG_CHILD also tells us that the shell was stopped or continued
+            continue;
         }
 
-        // Don't lose a shutdown request that has arrived at the same time
+        // Don't lose a shutdown request that has arrived in the meantime
         return (is_shutdown_pending()) ? SESSION_EXIT_SHUTDOWN : exitCode;
     }
 }

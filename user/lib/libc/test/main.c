@@ -33,6 +33,15 @@ extern void rdir_test(int argc, char *argv[]);
 // env
 extern void env_test(int argc, char *argv[]);
 
+// evm
+extern void evm_child_test(int argc, char *argv[]);
+extern void evm_exit_test(int argc, char *argv[]);
+extern void evm_mt_test(int argc, char *argv[]);
+extern void evm_post_test(int argc, char *argv[]);
+extern void evm_private_test(int argc, char *argv[]);
+extern void evm_timeout_test(int argc, char *argv[]);
+extern void evm_wait_test(int argc, char *argv[]);
+
 // excpt
 extern void excpt_crash_test(int argc, char *argv[]);
 extern void excpt_handler_test(int argc, char *argv[]);
@@ -130,6 +139,7 @@ extern void setjmp_test(int argc, char *argv[]);
 
 // sig
 extern void sig_send_no_perm_test(int argc, char *argv[]);
+extern void sig_wait_test(int argc, char *argv[]);
 
 // signal
 extern void signal_test(int argc, char *argv[]);
@@ -217,6 +227,14 @@ static const test_t gTests[] = {
 
     {"env", env_test, false},
 
+    {"evm_child", evm_child_test, false},       // executed by the other evm tests
+    {"evm_exit", evm_exit_test, false},
+    {"evm_mt", evm_mt_test, false},
+    {"evm_post", evm_post_test, false},
+    {"evm_private", evm_private_test, false},
+    {"evm_timeout", evm_timeout_test, false},
+    {"evm_wait", evm_wait_test, false},
+
     {"excpt_crash", excpt_crash_test, false},
     {"excpt_handler", excpt_handler_test, false},
     {"excpt_raise", excpt_raise_test, false},
@@ -298,6 +316,7 @@ static const test_t gTests[] = {
     {"setjmp", setjmp_test, false},
 
     {"sig_send_no_perm", sig_send_no_perm_test, false},
+    {"sig_wait", sig_wait_test, false},
 
     {"signal", signal_test, false},
     {"signal_abort", signal_abort_test, false},

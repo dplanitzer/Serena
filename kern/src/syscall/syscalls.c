@@ -62,6 +62,11 @@ SYSCALL_REF(pipe_create);
 
 SYSCALL_REF(tty_create);
 
+SYSCALL_REF(evm_create);
+SYSCALL_REF(evm_update);
+SYSCALL_REF(evm_wait);
+SYSCALL_REF(evm_post);
+
 SYSCALL_REF(proc_exit);
 SYSCALL_REF(proc_spawn);
 SYSCALL_REF(proc_property);
@@ -154,15 +159,15 @@ static const syscall_entry_t g_syscall_table[] = {
     SYSCALL_ENTRY(vcpu_yield, SC_VOID),
     SYSCALL_ENTRY(fd_type, SC_ERRNO),
     SYSCALL_ENTRY(tty_create, SC_ERRNO),
-    SYSCALL_ENTRY(nosys, SC_ERRNO),             // UNUSED
+    SYSCALL_ENTRY(evm_create, SC_ERRNO),
     SYSCALL_ENTRY(proc_setowner, SC_ERRNO),
     SYSCALL_ENTRY(proc_info, SC_ERRNO),
     SYSCALL_ENTRY(sig_route, SC_ERRNO),
     SYSCALL_ENTRY(vcpu_getdata, SC_PTR),
     SYSCALL_ENTRY(vcpu_setdata, SC_INT),
-    SYSCALL_ENTRY(nosys, SC_ERRNO),             // UNUSED
+    SYSCALL_ENTRY(evm_update, SC_ERRNO),
     SYSCALL_ENTRY(sig_wait, SC_ERRNO),
-    SYSCALL_ENTRY(nosys, SC_ERRNO),             // UNUSED
+    SYSCALL_ENTRY(evm_wait, SC_ERRNO),
     SYSCALL_ENTRY(sig_pending, SC_ERRNO),
     SYSCALL_ENTRY(host_filesystems, SC_ERRNO),
     SYSCALL_ENTRY(fs_info, SC_ERRNO),
@@ -186,7 +191,7 @@ static const syscall_entry_t g_syscall_table[] = {
     SYSCALL_ENTRY(vcpu_setstate, SC_ERRNO),
     SYSCALL_ENTRY(fs_setlabel, SC_ERRNO),
     SYSCALL_ENTRY(woa_wakeup, SC_ERRNO),
-    SYSCALL_ENTRY(nosys, SC_ERRNO),             // UNUSED
+    SYSCALL_ENTRY(evm_post, SC_ERRNO),
     SYSCALL_ENTRY(fd_dup, SC_ERRNO),
     SYSCALL_ENTRY(proc_self, SC_INT),
 };

@@ -1005,7 +1005,7 @@ static void _collect_framebuffer_size(IOHIDManagerRef _Nonnull self)
 
 static void _reports_collector_loop(IOHIDManagerRef _Nonnull self)
 {
-    int signo = 0;
+    sigset_t sigs = 0;
 
     IORegistry_StartMatching(gIORegistry, g_hid_cats, (IOMatchCallback)_matching_driver, self);
 
@@ -1016,28 +1016,26 @@ static void _reports_collector_loop(IOHIDManagerRef _Nonnull self)
         clock_gettime(g_mono_clock, &self->now);
 
 
-        switch (signo) {
-            case SIGVBL: {
-                bool r = false;
+        if ((sigs & sig_bit(SIGSCR)) != 0) {
+            _collect_framebuffer_size(self);
+        }
 
-                r |= _collect_keyboard_reports(self);
-                r |= _collect_pointing_device_reports(self);
-                r |= _collect_gamepad_reports(self);
+        if ((sigs & sig_bit(SIGVBL)) != 0) {
+            bool r = false;
 
-                if (r) {
-                    cnd_broadcast(&self->evqCnd);
-                }
-                break;
+            r |= _collect_keyboard_reports(self);
+            r |= _collect_pointing_device_reports(self);
+            r |= _collect_gamepad_reports(self);
+
+            if (r) {
+                cnd_broadcast(&self->evqCnd);
             }
-
-            case SIGSCR:
-                _collect_framebuffer_size(self);
-                break;
         }
 
 
         mtx_unlock(&self->mtx);
-        vcpu_sigwait(&self->reportsWaitQueue, &self->reportSigs, 0, TICKS_MAX, &signo);
+        sigs = 0;
+        vcpu_sigwait(&self->reportsWaitQueue, self->reportSigs, 0, TICKS_MAX, &sigs);
         mtx_lock(&self->mtx);
     }
 

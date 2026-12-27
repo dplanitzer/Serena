@@ -33,14 +33,11 @@ static bool is_interrupt_pending(void)
 
 static void discard_interrupt(void)
 {
-    const sigset_t sigs = INTERRUPT_SIGS;
-    int signo;
+    sigset_t sigs;
 
     // Doesn't block because a signal is already pending
-    while (is_interrupt_pending()) {
-        if (sig_wait(&sigs, 0, NULL, &signo) != 0) {
-            break;
-        }
+    if (is_interrupt_pending()) {
+        (void)sig_wait(INTERRUPT_SIGS, 0, NULL, &sigs);
     }
     gIsInterrupted = false;
 }
@@ -163,13 +160,12 @@ void Foreground_Interrupt(void)
 
 void Foreground_Sleep(const nanotime_t* _Nonnull dur)
 {
-    const sigset_t sigs = INTERRUPT_SIGS;
-    int signo;
+    sigset_t sigs;
 
     if (!gIsEnabled) {
         (void)clock_sleep(CLOCK_MONOTONIC, 0, dur);
     }
-    else if (sig_wait(&sigs, 0, dur, &signo) == 0) {
+    else if (sig_wait(INTERRUPT_SIGS, 0, dur, &sigs) == 0) {
         Foreground_Interrupt();
     }
 }

@@ -99,20 +99,20 @@ void _dispatch_worker_wakeup(dispatch_worker_t _Nonnull _Locked self)
 static void _wait_for_resume(dispatch_worker_t _Nonnull _Locked self)
 {
     dispatch_t q = self->owner;
-    int signo = 0;
+    sigset_t sigs = 0;
 
     self->is_suspended = true;
     cnd_broadcast(&q->cond);
 
     while (q->state == _DISPATCHER_STATE_SUSPENDING || q->state == _DISPATCHER_STATE_SUSPENDED) {
         mtx_unlock(&q->mutex);
-        const int r = sig_wait(&self->hotsigs, 0, &NANOTIME_INF, &signo);
+        const int r = sig_wait(self->hotsigs, 0, &NANOTIME_INF, &sigs);
         mtx_lock(&q->mutex);
 
-        // sig_wait() consumed the signal. Queue the signal monitors now so that
-        // the signal isn't lost. They execute after the resume
-        if (r == 0 && signo != _SIG_DISPATCH && q->sigtraps) {
-            _dispatch_submit_items_for_signal(q, signo);
+        // sig_wait() consumed the signals. Queue the signal monitors now so that
+        // the signals aren't lost. They execute after the resume
+        if (r == 0) {
+            _dispatch_submit_items_for_signals(q, sigs & ~sig_bit(_SIG_DISPATCH));
         }
     }
 
@@ -149,7 +149,8 @@ static int _get_next_work(dispatch_worker_t _Nonnull _Locked self)
     dispatch_t q = self->owner;
     bool mayRelinquish = false;
     nanotime_t now, deadline;
-    int flags, signo = _SIG_DISPATCH;
+    sigset_t sigs = 0;
+    int flags;
 
     for (;;) {
         // Don't pick up any work while the dispatcher is suspending or suspended
@@ -223,7 +224,7 @@ static int _get_next_work(dispatch_worker_t _Nonnull _Locked self)
         // enter the wait, so the wakeup can not get lost.
         self->is_idle = true;
         mtx_unlock(&q->mutex);
-        const int r = sig_wait(&self->hotsigs, flags, &deadline, &signo);
+        const int r = sig_wait(self->hotsigs, flags, &deadline, &sigs);
         const int saved_errno = errno;
         mtx_lock(&q->mutex);
         self->is_idle = false;
@@ -234,8 +235,8 @@ static int _get_next_work(dispatch_worker_t _Nonnull _Locked self)
             mayRelinquish = true;
         }
 
-        if (r == 0 && signo != _SIG_DISPATCH && q->sigtraps) {
-            _dispatch_submit_items_for_signal(q, signo);
+        if (r == 0) {
+            _dispatch_submit_items_for_signals(q, sigs & ~sig_bit(_SIG_DISPATCH));
         }
     }
 }

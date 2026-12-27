@@ -88,29 +88,14 @@ errno_t vcpu_send_signal_boost(vcpu_t _Nonnull self, int signo, int pri_boost)
 }
 
 
-// NOTE: assumes that 'set' has at least one signal set
-static int _get_highest_pri_sig(sigset_t set)
-{
-    int signo = 0;
-
-    for (int i = SIG_MIN; i <= SIG_MAX; i++) {
-        if ((set & sig_bit(i)) != 0) {
-            signo = i;
-            break;
-        }
-    }
-
-    return signo;
-}
-
-errno_t vcpu_sigwait(waitqueue_t _Nonnull wq, const sigset_t* _Nonnull set, int flags, const ticks_t deadline, int* _Nonnull signo)
+errno_t vcpu_sigwait(waitqueue_t _Nonnull wq, sigset_t set, int flags, const ticks_t deadline, sigset_t* _Nullable out_sigs)
 {
     decl_try_err();
     sigset_t awaiting_sigs, consumable_sigs;
     const bool doAbort = (flags & SIGWAIT_NOABORT) == 0;
 
 
-    consumable_sigs = *set;
+    consumable_sigs = set;
     consumable_sigs &= ~SIGSET_ABORTS;
     consumable_sigs &= ~SIGSET_URGENTS;
 
@@ -131,11 +116,13 @@ errno_t vcpu_sigwait(waitqueue_t _Nonnull wq, const sigset_t* _Nonnull set, int 
                 break;
             }
 
-            // Check for signals in 'set' next
-            const int hp_sig = _get_highest_pri_sig(vp->pending_sigs & consumable_sigs);
-        
-            vp->pending_sigs &= ~sig_bit(hp_sig);
-            *signo = hp_sig;
+            // Consume all signals in 'set' next
+            const sigset_t sigs = vp->pending_sigs & consumable_sigs;
+
+            vp->pending_sigs &= ~sigs;
+            if (out_sigs) {
+                *out_sigs = sigs;
+            }
             break;
         }
 

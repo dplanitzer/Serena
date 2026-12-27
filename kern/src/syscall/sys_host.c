@@ -123,8 +123,6 @@ SYSCALL_1(host_shutdown, int flags)
 {
     decl_try_err();
     ProcessRef pp = vp->proc;
-    const sigset_t sigs = SIGSET_EMPTY;
-    int signo;
 
     err = perm_check_host_shutdown(pp->pid);
     if (err != EOK) {
@@ -141,7 +139,7 @@ SYSCALL_1(host_shutdown, int flags)
     // The hardware can't be turned off by software (e.g. Amiga). Wait until the user
     // turns it off. Not even a termination of the calling process ends this wait.
     for (;;) {
-        (void)vcpu_sigwait(&pp->clk_wait_queue, &sigs, SIGWAIT_NOABORT, TICKS_MAX, &signo);
+        (void)vcpu_sigwait(&pp->clk_wait_queue, SIGSET_EMPTY, SIGWAIT_NOABORT, TICKS_MAX, NULL);
     }
 
     /* NOT REACHED */

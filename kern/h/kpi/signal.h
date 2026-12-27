@@ -6,9 +6,11 @@
 #ifndef _KPI_SIGNAL_H
 #define _KPI_SIGNAL_H 1
 
+#include <stdint.h>
 #include <kpi/_sig_atomic.h>
 
-typedef unsigned int sigset_t;
+// A set of signals. Always 32 bits, no matter what the word size of the machine is
+typedef uint32_t sigset_t;
 
 // Number of signals that a signal set can hold
 #define SIGSET_SIZE 32
@@ -75,7 +77,7 @@ typedef unsigned int sigset_t;
 #define SIG_USER_MAX    SIG_USER_16
 
 
-#define sig_bit(__signo) (1u << ((__signo) - 1))
+#define sig_bit(__signo) (((sigset_t)1) << ((__signo) - 1))
 
 
 #define SIG_TARGET_VCPU             0   /* specific vcpu inside this process */

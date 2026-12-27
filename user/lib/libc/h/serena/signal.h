@@ -23,17 +23,21 @@ __CPP_BEGIN
 // for a signal is deleted.
 extern int sig_route(int op, int signo, int target, id_t id);
 
-// Blocks the caller until one of the signals in 'set' is delivered to the vcpu.
-// or the specified timeout has occurred.
-// Returns the highest priority pending signal in 'signo' and clears it from the
-// list of pending signals. Returns 0 on success and -1 with errno set on failure;
-// errno is ETIMEDOUT on a timeout.
+// Blocks the caller until at least one of the signals in 'set' is delivered to
+// the vcpu or the specified timeout has occurred.
+// Returns *all* pending signals that are in 'set' in 'out_sigs' and clears them
+// from the list of pending signals. The caller owns every signal in 'out_sigs' and
+// has to handle all of them. A signal that it ignores is lost.
+// Returns 0 on success and -1 with errno set on failure; errno is ETIMEDOUT on a
+// timeout and EINVAL if 'set' contains a signal that is reserved for the kernel
+// (SIG_FORCE_QUIT and SIG_URGENT). 'out_sigs' is only valid on success.
 // The timeout is a duration by default. Pass TIMER_ABSTIME in 'flags' to make
 // it an absolute time value. A NULL 'wtp' waits without a timeout.
-extern int sig_wait(const sigset_t* _Nonnull set, int flags, const nanotime_t* _Nullable wtp, int* _Nonnull signo);
+extern int sig_wait(sigset_t set, int flags, const nanotime_t* _Nullable wtp, sigset_t* _Nonnull out_sigs);
 
 // Returns the set of signals that are pending. This function does not consume
-// pending signals and it does not trigger signal handlers.
+// pending signals and it does not trigger signal handlers. Signals that are reserved
+// for the kernel are left out.
 extern int sig_pending(sigset_t* _Nonnull set);
 
 // Sends a signal to a process, process group, virtual processor or virtual

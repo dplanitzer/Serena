@@ -48,5 +48,6 @@
 #define FD_TYPE_INODE       1
 #define FD_TYPE_DEVICE      2
 #define FD_TYPE_PIPE        3
+#define FD_TYPE_EVENT_MONITOR   4
 
 #endif /* _KPI_FD_H */

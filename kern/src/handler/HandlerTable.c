@@ -31,6 +31,16 @@ void HandlerTable_Deinit(HandlerTable* _Nonnull self)
     mtx_deinit(&self->mtx);
 }
 
+// Releases a handler that was removed from the table. Must be called without holding
+// the table lock because closing a handler can take a while.
+static void _close_handler(HandlerRef _Nonnull hnd)
+{
+    if (hnd->isPrivate) {
+        Handler_Shutdown(hnd);
+    }
+    Object_Release(hnd);
+}
+
 static errno_t _ensure_fd_slot_exists(HandlerTable* _Nonnull _Locked self, int fd_slot)
 {
     decl_try_err();
@@ -110,9 +120,13 @@ errno_t HandlerTable_AdoptHandler(HandlerTable* _Nonnull self, HandlerRef _Consu
     decl_try_err();
     int new_fd = -1;
 
+    // A private handler can't be passed to another process. Don't let it become the
+    // stdin, stdout or stderr of a program that has closed its standard descriptors
+    const int min_fd = (hnd->isPrivate) ? FD_STDERR + 1 : 0;
+
     mtx_lock(&self->mtx);
 
-    err = _alloc_fd_slot(self, 0, &new_fd);
+    err = _alloc_fd_slot(self, min_fd, &new_fd);
     if (err == EOK) {
         self->table[new_fd].hnd = hnd;
         self->table[new_fd].flags = (uint8_t)(slotFlags & O_SLOTMASK);
@@ -157,10 +171,16 @@ errno_t HandlerTable_SetFlags(HandlerTable* _Nonnull self, int fd, int op, fd_fl
     }
 
 
-    // Update the handler flags first because this validates 'op'
     fd_slot_t* slot = &self->table[fd];
     const int new_slot_flags = flags & O_SLOTMASK;
 
+    // A private handler never survives an exec
+    if (slot->hnd->isPrivate && (new_slot_flags & O_PERSISTEXEC) != 0
+        && (op == FD_FOP_ADD || op == FD_FOP_REPLACE)) {
+        throw(EPERM);
+    }
+
+    // Update the handler flags first because this validates 'op'
     try(Handler_SetFlags(slot->hnd, op, flags & ~O_SLOTMASK, &old_hnd_flags));
     old_slot_flags = slot->flags;
 
@@ -202,6 +222,9 @@ errno_t HandlerTable_DupHandler(HandlerTable* _Nonnull self, int fd, int min_fd,
     else if (min_fd < 0 || min_fd > _FDNO_MAX) {
         err = EINVAL;
     }
+    else if (self->table[fd].hnd->isPrivate) {
+        err = EPERM;
+    }
     else {
         err = _alloc_fd_slot(self, min_fd, &new_fd);
         if (err == EOK) {
@@ -232,6 +255,9 @@ errno_t HandlerTable_DupHandlerTo(HandlerTable* _Nonnull self, int fd, HandlerTa
     }
     if (target_fd < 0 || target_fd > _FDNO_MAX) {
         throw(EBADF);
+    }
+    if (self->table[fd].hnd->isPrivate) {
+        throw(EPERM);
     }
     if (self == other && fd == target_fd) {
         // Duplicating a descriptor onto itself changes nothing. Keep its flags
@@ -265,7 +291,7 @@ catch:
     // Also note that we always treat a close as successful because the handler
     // is in fact always closed even if it encounters a problem while doing so.
     if (hnd_to_close) {
-        Object_Release(hnd_to_close);
+        _close_handler(hnd_to_close);
     }
 
     return err;
@@ -289,7 +315,7 @@ errno_t HandlerTable_CloseHandler(HandlerTable* _Nonnull self, int fd)
     mtx_unlock(&self->mtx);
 
     if (hnd) {
-        Object_Release(hnd);
+        _close_handler(hnd);
     }
     else {
         err = EBADF;
@@ -315,7 +341,7 @@ void HandlerTable_CloseAll(HandlerTable* _Nonnull self)
 
     for (int i = 0; i <= max_fd_num; i++) {
         if (table[i].hnd) {
-            Object_Release(table[i].hnd);
+            _close_handler(table[i].hnd);
             table[i].hnd = NULL;
         }
     }
@@ -351,7 +377,7 @@ void HandlerTable_CloseHandlersOnExec(HandlerTable* _Nonnull self)
         // a while (see HandlerTable_CloseHandler()). The table may have changed
         // while we didn't hold the lock: continue below the current highest fd.
         mtx_unlock(&self->mtx);
-        Object_Release(hnd);
+        _close_handler(hnd);
         mtx_lock(&self->mtx);
 
         fd = __min(fd, self->max_fd_num);

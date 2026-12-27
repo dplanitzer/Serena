@@ -18,6 +18,7 @@ errno_t Handler_Create(Class* _Nonnull pClass, int type, fd_flags_t oflags, Hand
         // The descriptor flags (O_SLOTMASK) are stored in the handler table
         atomic_int_store(&self->flags, oflags & ~O_SLOTMASK);
         self->type = type;
+        self->isPrivate = false;
     }
     *pOutHandler = self;
     
@@ -135,6 +136,10 @@ errno_t Handler_truncate(HandlerRef _Nonnull self, off_t length)
     return EINVAL;
 }
 
+void Handler_shutdown(HandlerRef _Nonnull self)
+{
+}
+
 
 class_func_defs(Handler, Object,
 func_def(read, Handler)
@@ -143,4 +148,5 @@ func_def(seek, Handler)
 func_def(control, Handler)
 func_def(getAttributes, Handler)
 func_def(truncate, Handler)
+func_def(shutdown, Handler)
 );

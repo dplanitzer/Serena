@@ -4,7 +4,6 @@
 //
 
 #include <errno.h>
-#include <limits.h>
 #include <stdbool.h>
 #include <serena/sigset.h>
 
@@ -22,8 +21,8 @@ void sigset_clear(sigset_t* _Nonnull set)
 
 void sigset_fill(sigset_t* _Nonnull set)
 {
-#if SIGSET_SIZE == UINT_WIDTH
-    *set = UINT_MAX;
+#if SIGSET_SIZE == 32
+    *set = UINT32_MAX;
 #else
 #error "unknown sigset size"
 #endif

@@ -7,6 +7,7 @@
 #include <assert.h>
 #include <ext/nanotime.h>
 #include <hal/sched.h>
+#include <kern/sigset.h>
 #include <kpi/signal.h>
 #include <process/ProcessManager.h>
 #include <sched/waitqueue.h>
@@ -22,12 +23,9 @@ SYSCALL_4(sig_route, int op, int signo, int target, id_t id)
     return Process_Sigroute(vp->proc, pa->op, pa->signo, pa->target, pa->id);
 }
 
-SYSCALL_4(sig_wait, const sigset_t* _Nonnull set, int flags, const nanotime_t* _Nullable wtp, int* _Nonnull signo)
+errno_t syscall_calc_deadline(int flags, const nanotime_t* _Nullable wtp, ticks_t* _Nonnull pOutDeadline)
 {
-    ProcessRef pp = vp->proc;
-    const int flags = pa->flags;
-    const nanotime_t* wtp = pa->wtp;
-    ticks_t deadline = TICKS_MAX;
+    *pOutDeadline = TICKS_MAX;
 
     if ((flags & ~TIMER_ABSTIME) != 0) {
         return EINVAL;
@@ -41,15 +39,39 @@ SYSCALL_4(sig_wait, const sigset_t* _Nonnull set, int flags, const nanotime_t* _
         if (!nanotime_isvalid(&wt)) {
             return EINVAL;
         }
-        deadline = wq_calc_deadline(g_mono_clock, flags, &wt);
+        *pOutDeadline = wq_calc_deadline(g_mono_clock, flags, &wt);
     }
 
-    return vcpu_sigwait(&pp->siwa_queue, pa->set, 0, deadline, pa->signo);
+    return EOK;
+}
+
+SYSCALL_4(sig_wait, sigset_t set, int flags, const nanotime_t* _Nullable wtp, sigset_t* _Nonnull out_sigs)
+{
+    decl_try_err();
+    const sigset_t set = pa->set;
+    ticks_t deadline;
+    sigset_t sigs;
+
+    if ((set & SIGSET_STICKY) != 0) {
+        return EINVAL;
+    }
+    if ((err = syscall_calc_deadline(pa->flags, pa->wtp, &deadline)) != EOK) {
+        return err;
+    }
+
+    err = vcpu_sigwait(&vp->proc->siwa_queue, set, 0, deadline, &sigs);
+    if (err == EOK) {
+        *(pa->out_sigs) = sigs;
+    }
+    return err;
 }
 
 SYSCALL_1(sig_pending, sigset_t* _Nonnull set)
 {
-    vcpu_pending_signals(pa->set);
+    sigset_t sigs;
+
+    vcpu_pending_signals(&sigs);
+    *(pa->set) = sigs & ~SIGSET_STICKY;
     return EOK;
 }
 

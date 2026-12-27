@@ -85,20 +85,20 @@ void _kdispatch_worker_wakeup(kdispatch_worker_t _Nonnull _Locked self)
 static void _wait_for_resume(kdispatch_worker_t _Nonnull _Locked self)
 {
     kdispatch_t q = self->owner;
-    int signo = 0;
+    sigset_t sigs = 0;
 
     self->is_suspended = true;
     cnd_broadcast(&q->cond);
 
     while (q->state == _DISPATCHER_STATE_SUSPENDING || q->state == _DISPATCHER_STATE_SUSPENDED) {
         mtx_unlock(&q->mutex);
-        const errno_t err = vcpu_sigwait(&self->wq, &self->hotsigs, 0, TICKS_MAX, &signo);
+        const errno_t err = vcpu_sigwait(&self->wq, self->hotsigs, 0, TICKS_MAX, &sigs);
         mtx_lock(&q->mutex);
 
-        // vcpu_sigwait() consumed the signal. Queue the signal monitors now so
-        // that the signal isn't lost. They execute after the resume
-        if (err == EOK && signo != _SIG_DISPATCH && q->sigtraps) {
-            _kdispatch_submit_items_for_signal(q, signo);
+        // vcpu_sigwait() consumed the signals. Queue the signal monitors now so
+        // that the signals aren't lost. They execute after the resume
+        if (err == EOK) {
+            _kdispatch_submit_items_for_signals(q, sigs & ~sig_bit(_SIG_DISPATCH));
         }
     }
 
@@ -135,7 +135,8 @@ static int _get_next_work(kdispatch_worker_t _Nonnull _Locked self)
     kdispatch_t q = self->owner;
     bool mayRelinquish = false;
     nanotime_t now, timeout;
-    int flags, signo = _SIG_DISPATCH;
+    sigset_t sigs = 0;
+    int flags;
 
     for (;;) {
         // Don't pick up any work while the dispatcher is suspending or suspended
@@ -211,7 +212,7 @@ static int _get_next_work(kdispatch_worker_t _Nonnull _Locked self)
         mtx_unlock(&q->mutex);
         const ticks_t deadline = wq_calc_deadline(g_mono_clock, flags, &timeout);
         // 'flags' are timer flags. They are not meaningful to vcpu_sigwait()
-        const errno_t err = vcpu_sigwait(&self->wq, &self->hotsigs, 0, deadline, &signo);
+        const errno_t err = vcpu_sigwait(&self->wq, self->hotsigs, 0, deadline, &sigs);
         mtx_lock(&q->mutex);
         self->is_idle = false;
 
@@ -221,8 +222,8 @@ static int _get_next_work(kdispatch_worker_t _Nonnull _Locked self)
             mayRelinquish = true;
         }
 
-        if (err == EOK && signo != _SIG_DISPATCH && q->sigtraps) {
-            _kdispatch_submit_items_for_signal(q, signo);
+        if (err == EOK) {
+            _kdispatch_submit_items_for_signals(q, sigs & ~sig_bit(_SIG_DISPATCH));
         }
     }
 }

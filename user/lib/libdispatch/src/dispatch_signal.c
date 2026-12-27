@@ -179,19 +179,28 @@ sigset_t _dispatch_armed_sigs(dispatch_t _Nonnull _Locked self)
     return sigs;
 }
 
-// Moves all signal monitors for 'signo' from the signal trap to the work queue.
-// This function is called from the worker that received the signal. No need to
-// wake up any worker since the calling worker is awake and will pick up the
-// items.
-void _dispatch_submit_items_for_signal(dispatch_t _Nonnull _Locked self, int signo)
+// Moves the signal monitors of all signals in 'sigs' from their signal traps to
+// the work queue. The most important signal goes first. This function is called
+// from the worker that received the signals. No need to wake up any worker since
+// the calling worker is awake and will pick up the items.
+void _dispatch_submit_items_for_signals(dispatch_t _Nonnull _Locked self, sigset_t sigs)
 {
-    if (self->sigtraps) {
-        dispatch_sigtrap_t stp = &self->sigtraps[signo - 1];
+    if (self->sigtraps == NULL) {
+        return;
+    }
 
-        while (stp->monitors.first) {
-            dispatch_item_t item = (dispatch_item_t)queue_remove_first(&stp->monitors);
+    for (int signo = SIG_MIN; sigs != 0; signo++) {
+        const sigset_t sigbit = sig_bit(signo);
 
-            _dispatch_enqueue_item(self, item);
+        if ((sigs & sigbit) != 0) {
+            dispatch_sigtrap_t stp = &self->sigtraps[signo - 1];
+
+            while (stp->monitors.first) {
+                dispatch_item_t item = (dispatch_item_t)queue_remove_first(&stp->monitors);
+
+                _dispatch_enqueue_item(self, item);
+            }
+            sigs &= ~sigbit;
         }
     }
 }

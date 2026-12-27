@@ -7,6 +7,7 @@
 #define Handler_h
 
 #include <stdarg.h>
+#include <stdbool.h>
 #include <ext/atomic.h>
 #include <kern/errno.h>
 #include <kobj/Object.h>
@@ -47,9 +48,13 @@
 //
 // - a handler is "closed" when the last strong reference to it is dropped.
 //
+// - a private handler belongs to a single descriptor in a single process. It can
+//   not be duplicated or shared. shutdown() is called when its descriptor is closed.
+//
 open_class(Handler, Object,
     atomic_int  flags;
     int         type;           // Constant
+    bool        isPrivate;      // Constant. Set by the constructor of the subclass
 );
 open_class_funcs(Handler, Object,
 
@@ -88,6 +93,13 @@ open_class_funcs(Handler, Object,
 
     // Execute a resource specific command.
     errno_t (*control)(void* _Nonnull self, int cmd, va_list ap);
+
+    // Called when the descriptor of a private handler is closed. Operations that
+    // are still in progress hold a reference to the handler. This method has to
+    // abort them if they could go on forever otherwise.
+    // Override: Optional
+    // Default: Does nothing
+    void (*shutdown)(void* _Nonnull self);
 );
 
 
@@ -138,6 +150,9 @@ invoke_n(truncate, Handler, __self, __length)
 
 #define Handler_Control(__self, __cmd, __ap) \
 invoke_n(control, Handler, __self, __cmd, __ap)
+
+#define Handler_Shutdown(__self) \
+invoke_0(shutdown, Handler, __self)
 
 #define Handler_Super_Control(__selfClass, __cmd, __ap) \
 super_n(control, Handler, __selfClass, self, __cmd, __ap)

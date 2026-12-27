@@ -38,12 +38,14 @@ extern void HandlerTable_Deinit(HandlerTable* _Nonnull self);
 // -1 otherwise. Note that this function takes ownership of the provided handler
 // on success only. The caller keeps ownership and has to release the handler if
 // this function fails.
+// A private handler never gets the descriptor of a standard stream.
 extern errno_t HandlerTable_AdoptHandler(HandlerTable* _Nonnull self, HandlerRef _Consuming _Nonnull hnd, fd_flags_t slotFlags, int * _Nonnull pOutIoc);
 
 // Returns and updates the flags of the descriptor 'fd'. The flags in O_SLOTMASK
 // are applied to the descriptor and all other modifiable flags to the handler
 // (see Handler_SetFlags()). 'op' is one of the FD_FOP_ modes. Returns the
 // combined old flags (handler flags + descriptor flags) in 'pOldFlags'.
+// Returns EPERM if O_PERSISTEXEC should be set on a private handler.
 extern errno_t HandlerTable_SetFlags(HandlerTable* _Nonnull self, int fd, int op, fd_flags_t flags, fd_flags_t* _Nonnull pOldFlags);
 
 // Returns the handler that is named by the descriptor 'fd'. The handler is
@@ -56,13 +58,14 @@ extern errno_t HandlerTable_CopyHandler(HandlerTable* _Nonnull self, int fd, Han
 
 // Creates a new named reference of the handler 'fd'. The new descriptor/name
 // value will be at least 'min_fd'. The new descriptor starts out with no
-// descriptor flags (O_NONBLOCK and O_PERSISTEXEC are clear).
+// descriptor flags (O_NONBLOCK and O_PERSISTEXEC are clear). Returns EPERM if the
+// handler is private.
 extern errno_t HandlerTable_DupHandler(HandlerTable* _Nonnull self, int fd, int min_fd, int * _Nonnull pOutNewIoc);
 
 // Assigns a new reference of the existing handler 'fd' to 'target_fd'. If
 // 'target_fd" names an existing handler then this handler is implicitly
 // closed. 'target_fd' starts out with no descriptor flags (O_NONBLOCK and
-// O_PERSISTEXEC are clear).
+// O_PERSISTEXEC are clear). Returns EPERM if the handler is private.
 extern errno_t HandlerTable_DupHandlerTo(HandlerTable* _Nonnull self, int fd, HandlerTable* _Nonnull other, int target_fd);
 
 // Closes the handler at the index 'fd'. Releasing a handler means that
