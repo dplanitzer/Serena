@@ -31,7 +31,7 @@
 
 // The reason for a state change
 typedef struct state_change_reason {
-    int      reason;    // reason for state change; 0 if no reason has been recorded yet or proc_wait() has already consumed it
+    int      reason;    // reason for state change; 0 if no reason has been recorded yet or proc_waitchild() has already consumed it
     union {
         int exit_code;  // child process exit code
         int excptno;    // exception that caused the process to terminate
@@ -39,7 +39,7 @@ typedef struct state_change_reason {
     }           u;
 } state_change_reason_t;
 
-#define _WAIT_REASON_NONE  0
+#define _PROC_REASON_NONE  0
 
 
 // Process relationship information (owned & protected by ProcessManager)

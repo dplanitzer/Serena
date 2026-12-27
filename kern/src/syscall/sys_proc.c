@@ -68,7 +68,7 @@ SYSCALL_7(proc_spawn, int wd, const char* _Nonnull path, const char* _Nullable *
                         // start out suspended and then resume is more of an
                         // implementation detail than something that the parent
                         // cares about when they didn't ask for a suspended spawn.
-                        Process_Continue(cp, _WAIT_REASON_NONE, 0, false);
+                        Process_Continue(cp, _PROC_REASON_NONE, 0, false);
                     }
                 }
                 else {
@@ -113,14 +113,14 @@ SYSCALL_4(proc_exec, int wd, const char* _Nonnull path, const char* _Nullable * 
 
 SYSCALL_1(proc_exit, int code)
 {
-    Process_Terminate(vp->proc, WAIT_REASON_EXITED, pa->code);
+    Process_Terminate(vp->proc, PROC_REASON_EXITED, pa->code);
     /* NOT REACHED */
     return 0;
 }
 
-SYSCALL_5(proc_wait, int wstate, int match, pid_t id, int flags, proc_waitres_t* _Nonnull res)
+SYSCALL_5(proc_waitchild, int wstate, int match, pid_t id, int flags, proc_childstate_t* _Nonnull res)
 {
-    const int user_flags = WAIT_NONBLOCKING;
+    const int user_flags = PROC_WAIT_NONBLOCKING;
 
     if ((pa->flags & ~user_flags) != 0) {
         return EINVAL;

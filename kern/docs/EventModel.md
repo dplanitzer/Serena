@@ -33,7 +33,7 @@ All points have been decided. Section 12 lists what has been deferred.
 
 * `SIG_XXX` mixes three different things: scheduler internals (`SIG_URGENT`), process control (`SIG_FORCE_QUIT`) and terminal events (`SIG_INTERRUPT`).
 * There is no way to wait for descriptors at all. A program can only block in a read or poll.
-* A blocking `proc_wait()` only wakes up if the caller has first routed `SIG_CHILD` to its own vcpu.
+* A blocking `proc_waitchild()` only wakes up if the caller has first routed `SIG_CHILD` to its own vcpu.
 * `O_NONBLOCK` is stored in the handler, so two processes that share a descriptor change each other's blocking mode.
 
 ## 2. Overview
@@ -46,7 +46,7 @@ Every kind of notification has exactly one mechanism.
 | Process control call | Terminate, suspend, resume a process | Between processes | None |
 | Process event | Ask a process to do something | Between processes, kernel to process | Event code |
 | Descriptor event | An I/O operation can make progress | Whoever holds the descriptor | Event flags, byte count |
-| Child state | A child was suspended, resumed or terminated | Child to parent | Via `proc_wait()` |
+| Child state | A child was suspended, resumed or terminated | Child to parent | Via `proc_waitchild()` |
 | Custom event | Application defined | Inside a process | Id and two `intptr_t` |
 
 The **event monitor** collects all of these, except for process control, which can't be observed or intercepted. One call, `evm_wait()`, waits for events and signals at the same time.
@@ -262,14 +262,16 @@ extern void proc_spawnattr_setobserved(proc_spawnattr_t* _Nonnull attr, bool fla
 
 | | Default | Observed |
 |---|---|---|
-| Reported by `proc_wait()` | No | Yes |
+| Reported by `proc_waitchild()` | No | Yes |
 | Can be registered with a monitor | No | Yes |
-| After termination | Gone right away | Kept until `proc_wait()` has returned the state |
+| After termination | Gone right away | Kept until `proc_waitchild()` has returned the state |
 
 * The flag is stored in the child process and can't be changed later.
 * The pid of a child that isn't observed may be reused at any time after it has terminated. Don't store it.
 
-### `proc_wait()`
+### `proc_waitchild()`
+
+This function was called `proc_wait()` when this document was written. Its constants started with `WAIT_`.
 
 * It only looks at observed children. It returns `ECHILD` if there is none that matches.
 * It blocks on a condition variable that the child signals. `SIG_CHILD` goes away and no setup is needed.
@@ -279,20 +281,20 @@ extern void proc_spawnattr_setobserved(proc_spawnattr_t* _Nonnull attr, bool fla
 
 | Reason | Meaning | Extra information |
 |---|---|---|
-| `WAIT_REASON_FORCED` | `proc_terminate()`, `proc_suspend()` or `proc_resume()` | None |
-| `WAIT_REASON_EVENT` | Default action of a process event | Event code |
+| `PROC_REASON_FORCED` | `proc_terminate()`, `proc_suspend()` or `proc_resume()` | None |
+| `PROC_REASON_EVENT` | Default action of a process event | Event code |
 
-`WAIT_REASON_EXITED` and `WAIT_REASON_EXCEPTION` stay the same.
+`PROC_REASON_EXITED` and `PROC_REASON_EXCEPTION` stay the same.
 
-### Monitor and `proc_wait()`
+### Monitor and `proc_waitchild()`
 
-A monitor only reports that child X has a state change. The program then calls `proc_wait()` with `WAIT_NONBLOCKING` to get the state. This is the same pattern as "readable" followed by a read.
+A monitor only reports that child X has a state change. The program then calls `proc_waitchild()` with `PROC_WAIT_NONBLOCKING` to get the state. This is the same pattern as "readable" followed by a read.
 
 The event source is the single source of truth for its data. The monitor just says that it is worth looking at. There is only one place that consumes the state and reaps the child.
 
 ### Process Groups
 
-A parent has to mark every group member that it wants to observe when it spawns it. The group id in `proc_wait()` is just a filter: "tell me about the most recent state change of any observed child in group X".
+A parent has to mark every group member that it wants to observe when it spawns it. The group id in `proc_waitchild()` is just a filter: "tell me about the most recent state change of any observed child in group X".
 
 A process group exists as long as it has a member. A shell must observe every process in a pipeline. Otherwise the first process could exit and disappear before the second one is spawned. The spawn would then fail with `ESRCH` because the group no longer exists.
 
@@ -537,7 +539,7 @@ extern bool IOTimer_Cancel(IOTimerRef _Nonnull self);
 | `SIG_INTERRUPT`, `SIG_QUIT`, `SIG_STOP` | `PROC_EVT_XXX` |
 | `SIG_WIN_CHANGE`, `SIG_CPU_LIMIT`, `SIG_BKG_READ`, `SIG_BKG_WRITE` | `PROC_EVT_XXX` |
 | `SIG_LOGOUT` | Removed |
-| `SIG_CHILD` | `proc_wait()` and `EVM_SRC_CHILD` |
+| `SIG_CHILD` | `proc_waitchild()` and `EVM_SRC_CHILD` |
 | `SIG_URGENT` | Privileged signal 30 |
 | `SIG_TARGET_VCPU_GROUP_ASAM` | Removed |
 | `SIG_USER_1` - `SIG_USER_16` | Signals 0 - 23 |

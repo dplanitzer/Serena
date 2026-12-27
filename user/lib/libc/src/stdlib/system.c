@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <stddef.h>
 #include <serena/file.h>
-#include <serena/proc_wait.h>
+#include <serena/proc_waitchild.h>
 #include <serena/proc_spawn.h>
 
 
@@ -33,7 +33,7 @@ static int __system(const char *string)
     proc_spawnattr_t sa;
     proc_spawnres_t sres;
     const char* argv[4];
-    proc_waitres_t ps;
+    proc_childstate_t ps;
 
     proc_spawnattr_init(&sa);
     proc_spawnattr_setobserved(&sa, true);
@@ -45,11 +45,11 @@ static int __system(const char *string)
 
     r = proc_spawn(NULL, __shellPath, argv, NULL, &sa, NULL, &sres);
     if (r == 0) {
-        r = proc_wait(WAIT_FOR_TERMINATED, WAIT_PID, sres.pid, 0, &ps);
+        r = proc_waitchild(PROC_STATE_TERMINATED, PROC_CHILD_PID, sres.pid, 0, &ps);
     }
     proc_spawnattr_destroy(&sa);
 
-    return (r == 0) ? (ps.reason == WAIT_REASON_EXITED) ? ps.u.status : EXIT_FAILURE : -1;
+    return (r == 0) ? (ps.reason == PROC_REASON_EXITED) ? ps.u.status : EXIT_FAILURE : -1;
 }
 
 int system(const char * _Nullable string)

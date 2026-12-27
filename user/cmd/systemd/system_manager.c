@@ -18,7 +18,7 @@
 #include <serena/host.h>
 #include <serena/process.h>
 #include <serena/proc_spawn.h>
-#include <serena/proc_wait.h>
+#include <serena/proc_waitchild.h>
 #include <serena/tty.h>
 #include <serena/uid.h>
 
@@ -218,15 +218,15 @@ static void reclaim_terminal(void)
 // itself into the systemd of the user. All its child processes are gone too at this
 // point. Returns true if a new login should be started and false if the user wants to shut
 // down the machine.
-static bool on_login_terminated(const proc_waitres_t* _Nonnull res)
+static bool on_login_terminated(const proc_childstate_t* _Nonnull res)
 {
     gLoginPid = 0;
     reclaim_terminal();
 
-    if (res->reason == WAIT_REASON_EXITED && res->u.status == SESSION_EXIT_SHUTDOWN) {
+    if (res->reason == PROC_REASON_EXITED && res->u.status == SESSION_EXIT_SHUTDOWN) {
         return false;
     }
-    if (res->reason == WAIT_REASON_EXITED && res->u.status == SESSION_EXIT_LOGOUT) {
+    if (res->reason == PROC_REASON_EXITED && res->u.status == SESSION_EXIT_LOGOUT) {
         // The user has ended the session
         gLoginFailCount = 0;
         return true;
@@ -323,7 +323,7 @@ _Noreturn void run_system_manager(void)
     // our only child processes. The login session survives a restart of consoled
     // because we keep the controller end of the terminal open.
     for (;;) {
-        proc_waitres_t res;
+        proc_childstate_t res;
 
         if (gConsoledPid == 0 && start_consoled() != 0) {
             halt_machine(EXIT_CONSOLED_START, "unable to start " CONSOLED_PATH, strerror(errno));
@@ -335,9 +335,9 @@ _Noreturn void run_system_manager(void)
         }
 
         // Wait for a child to terminate. This also reaps it. A blocking
-        // proc_wait() only fails with ECHILD, which means that our children are
+        // proc_waitchild() only fails with ECHILD, which means that our children are
         // gone without us being able to reap them
-        if (proc_wait(WAIT_FOR_TERMINATED, WAIT_ANY, 0, 0, &res) != 0) {
+        if (proc_waitchild(PROC_STATE_TERMINATED, PROC_CHILD_ANY, 0, 0, &res) != 0) {
             halt_machine(EXIT_WAIT, "waiting for login failed", strerror(errno));
             /* NOT REACHED */
         }

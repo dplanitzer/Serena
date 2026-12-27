@@ -74,8 +74,8 @@ __CPP_BEGIN
 //
 // Child processes (EVM_SRC_CHILD):
 // 'id' is the pid of a child that was spawned with proc_spawnattr_setobserved(). The
-// event says that the state of the child has changed. Call proc_wait() with
-// WAIT_NONBLOCKING to get the new state. The registration goes away once proc_wait() has
+// event says that the state of the child has changed. Call proc_waitchild() with
+// PROC_WAIT_NONBLOCKING to get the new state. The registration goes away once proc_waitchild() has
 // returned the terminated state.
 
 

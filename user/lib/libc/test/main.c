@@ -135,7 +135,7 @@ extern void proc_family_test(int argc, char *argv[]);
 extern void proc_observed_test(int argc, char *argv[]);
 extern void proc_stop_test(int argc, char *argv[]);
 extern void proc_stress_test(int argc, char *argv[]);
-extern void proc_wait_vcpu_test(int argc, char *argv[]);
+extern void proc_waitchild_vcpu_test(int argc, char *argv[]);
 extern void proc_wd_test(int argc, char *argv[]);
 extern void proc_wd_child_test(int argc, char *argv[]);
 extern void proc_wd_script_test(int argc, char *argv[]);
@@ -336,7 +336,7 @@ static const test_t gTests[] = {
     {"proc_observed", proc_observed_test, false},
     {"proc_stop", proc_stop_test, false},
     {"proc_stress", proc_stress_test, false},
-    {"proc_wait_vcpu", proc_wait_vcpu_test, false},
+    {"proc_waitchild_vcpu", proc_waitchild_vcpu_test, false},
     {"proc_wd", proc_wd_test, false},
     {"proc_wd_child", proc_wd_child_test, false},     // executed by proc_wd
     {"proc_wd_script", proc_wd_script_test, false},   // executed by proc_wd

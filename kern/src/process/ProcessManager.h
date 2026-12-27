@@ -42,10 +42,10 @@ extern errno_t ProcessManager_GetProcessIds(ProcessManagerRef _Nonnull self, pid
 // Waits until a child process of 'pp' enters the state 'wstate' and returns the
 // new state in 'res'. 'match' and 'id' select the child processes. Only takes
 // observed children into account. Reaps the child if it has terminated. Returns
-// ECHILD if there is no matching child, EAGAIN if 'flags' has WAIT_NONBLOCKING
+// ECHILD if there is no matching child, EAGAIN if 'flags' has PROC_WAIT_NONBLOCKING
 // set and no child is in the requested state and EABORTED if the calling vcpu is
 // aborted while it waits.
-extern errno_t ProcessManager_WaitForChildState(ProcessManagerRef _Nonnull self, ProcessRef _Nonnull pp, int wstate, int match, pid_t id, int flags, proc_waitres_t* _Nonnull res);
+extern errno_t ProcessManager_WaitForChildState(ProcessManagerRef _Nonnull self, ProcessRef _Nonnull pp, int wstate, int match, pid_t id, int flags, proc_childstate_t* _Nonnull res);
 
 // Wakes up the vcpus of the parent of 'pp' that are waiting for a state change if
 // the parent observes 'pp'. The caller must not hold the lock of 'pp'.

@@ -18,7 +18,7 @@
 #include <serena/file.h>
 #include <serena/host.h>
 #include <serena/proc_spawn.h>
-#include <serena/proc_wait.h>
+#include <serena/proc_waitchild.h>
 #include <serena/process.h>
 #include <serena/signal.h>
 #include <serena/vcpu.h>
@@ -180,10 +180,10 @@ static void create_script(void)
 
 static void wait_for_child(pid_t pid)
 {
-    proc_waitres_t ps;
+    proc_childstate_t ps;
 
-    assert_ok(proc_wait(WAIT_FOR_TERMINATED, WAIT_PID, pid, 0, &ps));
-    assert_int_eq(WAIT_REASON_EXITED, ps.reason);
+    assert_ok(proc_waitchild(PROC_STATE_TERMINATED, PROC_CHILD_PID, pid, 0, &ps));
+    assert_int_eq(PROC_REASON_EXITED, ps.reason);
     assert_int_eq(0, ps.u.status);
 }
 
@@ -379,21 +379,21 @@ static size_t get_proc_count(void)
 
 static void expect_exit(pid_t pid, int status)
 {
-    proc_waitres_t ps;
+    proc_childstate_t ps;
 
-    assert_ok(proc_wait(WAIT_FOR_TERMINATED, WAIT_PID, pid, 0, &ps));
+    assert_ok(proc_waitchild(PROC_STATE_TERMINATED, PROC_CHILD_PID, pid, 0, &ps));
     assert_int_eq(pid, ps.pid);
     assert_int_eq(PROC_STATE_TERMINATED, ps.state);
-    assert_int_eq(WAIT_REASON_EXITED, ps.reason);
+    assert_int_eq(PROC_REASON_EXITED, ps.reason);
     assert_int_eq(status, ps.u.status);
 }
 
 static void expect_wait_error(int match, pid_t id, int flags, int err)
 {
-    proc_waitres_t ps;
+    proc_childstate_t ps;
 
     errno = 0;
-    assert_int_eq(-1, proc_wait(WAIT_FOR_ANY, match, id, flags, &ps));
+    assert_int_eq(-1, proc_waitchild(PROC_STATE_ANY, match, id, flags, &ps));
     assert_int_eq(err, errno);
 }
 
@@ -434,10 +434,10 @@ void proc_child_test(int argc, char *argv[])
         (void)spawn_child("hang", 0, true);
         (void)spawn_child("hang", 0, false);
         const pid_t stopped = spawn_child("hang", 0, true);
-        proc_waitres_t ps;
+        proc_childstate_t ps;
 
         assert_ok(proc_suspend(stopped));
-        assert_ok(proc_wait(WAIT_FOR_SUSPENDED, WAIT_PID, stopped, 0, &ps));
+        assert_ok(proc_waitchild(PROC_STATE_STOPPED, PROC_CHILD_PID, stopped, 0, &ps));
         delay_ms(500);
         assert_true(proc_exists(zombie));
         proc_exit(0);
@@ -452,14 +452,14 @@ void proc_child_test(int argc, char *argv[])
 void proc_observed_test(int argc, char *argv[])
 {
     // No children at all
-    expect_wait_error(WAIT_ANY, 0, 0, ECHILD);
+    expect_wait_error(PROC_CHILD_ANY, 0, 0, ECHILD);
 
 
     // A child that isn't observed is invisible and goes away on its own
     pid_t pid = spawn_child("delay", 500, false);
     assert_true(proc_exists(pid));
-    expect_wait_error(WAIT_PID, pid, 0, ECHILD);
-    expect_wait_error(WAIT_ANY, 0, 0, ECHILD);
+    expect_wait_error(PROC_CHILD_PID, pid, 0, ECHILD);
+    expect_wait_error(PROC_CHILD_ANY, 0, 0, ECHILD);
     wait_until_gone(pid);
 
 
@@ -469,32 +469,32 @@ void proc_observed_test(int argc, char *argv[])
     assert_true(proc_exists(pid));
     expect_exit(pid, 7);
     assert_false(proc_exists(pid));
-    expect_wait_error(WAIT_PID, pid, 0, ECHILD);
+    expect_wait_error(PROC_CHILD_PID, pid, 0, ECHILD);
 
 
     // An observed child that terminates while we wait
     pid = spawn_child("delay", 500, true);
-    expect_wait_error(WAIT_PID, pid, WAIT_NONBLOCKING, EAGAIN);
-    expect_wait_error(WAIT_GROUP, pid, 0, ECHILD);
+    expect_wait_error(PROC_CHILD_PID, pid, PROC_WAIT_NONBLOCKING, EAGAIN);
+    expect_wait_error(PROC_CHILD_GROUP, pid, 0, ECHILD);
     expect_exit(pid, 3);
     assert_false(proc_exists(pid));
 
 
     // Both kinds of children at the same time
     const pid_t pid2 = spawn_child("hang", 0, false);
-    proc_waitres_t ps;
+    proc_childstate_t ps;
 
     pid = spawn_child("delay", 300, true);
-    assert_ok(proc_wait(WAIT_FOR_TERMINATED, WAIT_ANY, 0, 0, &ps));
+    assert_ok(proc_waitchild(PROC_STATE_TERMINATED, PROC_CHILD_ANY, 0, 0, &ps));
     assert_int_eq(pid, ps.pid);
-    expect_wait_error(WAIT_ANY, 0, 0, ECHILD);
+    expect_wait_error(PROC_CHILD_ANY, 0, 0, ECHILD);
     assert_ok(proc_terminate(pid2));
     wait_until_gone(pid2);
 }
 
 
 ////////////////////////////////////////////////////////////////////////////////
-// proc_wait_vcpu_test
+// proc_waitchild_vcpu_test
 
 static volatile int gWaiterCount;
 
@@ -505,7 +505,7 @@ static void child_waiter(void* _Nullable arg)
 }
 
 // Two vcpus wait for different children. Neither of them is the main vcpu
-void proc_wait_vcpu_test(int argc, char *argv[])
+void proc_waitchild_vcpu_test(int argc, char *argv[])
 {
     const pid_t pid1 = spawn_child("delay", 1500, true);
     const pid_t pid2 = spawn_child("delay", 500, true);
@@ -519,7 +519,7 @@ void proc_wait_vcpu_test(int argc, char *argv[])
         delay_ms(50);
     }
     assert_int_eq(2, gWaiterCount);
-    expect_wait_error(WAIT_ANY, 0, 0, ECHILD);
+    expect_wait_error(PROC_CHILD_ANY, 0, 0, ECHILD);
 }
 
 
@@ -528,28 +528,28 @@ void proc_wait_vcpu_test(int argc, char *argv[])
 
 void proc_stop_test(int argc, char *argv[])
 {
-    proc_waitres_t ps;
+    proc_childstate_t ps;
 
     // We stop and resume the child
     pid_t pid = spawn_child("hang", 0, true);
     for (int i = 0; i < STOP_COUNT; i++) {
         assert_ok(proc_suspend(pid));
-        assert_ok(proc_wait(WAIT_FOR_SUSPENDED, WAIT_PID, pid, 0, &ps));
+        assert_ok(proc_waitchild(PROC_STATE_STOPPED, PROC_CHILD_PID, pid, 0, &ps));
         assert_int_eq(PROC_STATE_STOPPED, ps.state);
         assert_ok(proc_resume(pid));
-        assert_ok(proc_wait(WAIT_FOR_RESUMED, WAIT_PID, pid, 0, &ps));
+        assert_ok(proc_waitchild(PROC_STATE_RUNNING, PROC_CHILD_PID, pid, 0, &ps));
         assert_int_eq(PROC_STATE_RUNNING, ps.state);
     }
     assert_ok(proc_terminate(pid));
-    assert_ok(proc_wait(WAIT_FOR_TERMINATED, WAIT_PID, pid, 0, &ps));
-    assert_int_eq(WAIT_REASON_FORCED, ps.reason);
+    assert_ok(proc_waitchild(PROC_STATE_TERMINATED, PROC_CHILD_PID, pid, 0, &ps));
+    assert_int_eq(PROC_REASON_FORCED, ps.reason);
 
 
     // The child stops itself and we resume it as fast as we can. It must never get
     // stuck
     pid = spawn_child("stop", STOP_COUNT, true);
     for (int i = 0; i < STOP_COUNT; i++) {
-        assert_ok(proc_wait(WAIT_FOR_SUSPENDED, WAIT_PID, pid, 0, &ps));
+        assert_ok(proc_waitchild(PROC_STATE_STOPPED, PROC_CHILD_PID, pid, 0, &ps));
         assert_ok(proc_resume(pid));
     }
     expect_exit(pid, 0);

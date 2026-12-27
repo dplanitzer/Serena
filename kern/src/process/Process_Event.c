@@ -18,16 +18,16 @@ void Process_Control(ProcessRef _Nonnull self, int op)
 {
     switch (op) {
         case kProcessControl_Terminate:
-            Process_TriggerTermination(self, WAIT_REASON_FORCED, 0);
+            Process_TriggerTermination(self, PROC_REASON_FORCED, 0);
             break;
 
         case kProcessControl_Suspend:
-            Process_Stop(self, WAIT_REASON_FORCED, 0, true);
+            Process_Stop(self, PROC_REASON_FORCED, 0, true);
             break;
 
         case kProcessControl_Resume:
             (void)EventSource_Signal(&self->evt_source, PROC_EVT_CONTINUE);
-            Process_Continue(self, WAIT_REASON_FORCED, 0, true);
+            Process_Continue(self, PROC_REASON_FORCED, 0, true);
             break;
 
         default:
@@ -47,7 +47,7 @@ void Process_ReceiveEvent(ProcessRef _Nonnull self, int event)
 
     if (event == PROC_EVT_CONTINUE) {
         // A stopped process wouldn't be able to pick up the event
-        Process_Continue(self, WAIT_REASON_EVENT, event, true);
+        Process_Continue(self, PROC_REASON_EVENT, event, true);
         return;
     }
     if (isRegistered) {
@@ -60,13 +60,13 @@ void Process_ReceiveEvent(ProcessRef _Nonnull self, int event)
         case PROC_EVT_INTERRUPT:
         case PROC_EVT_QUIT:
         case PROC_EVT_CPU_LIMIT:
-            Process_TriggerTermination(self, WAIT_REASON_EVENT, event);
+            Process_TriggerTermination(self, PROC_REASON_EVENT, event);
             break;
 
         case PROC_EVT_STOP:
         case PROC_EVT_BKG_READ:
         case PROC_EVT_BKG_WRITE:
-            Process_Stop(self, WAIT_REASON_EVENT, event, true);
+            Process_Stop(self, PROC_REASON_EVENT, event, true);
             break;
 
         default:
@@ -127,7 +127,7 @@ static bool _state_query(void* _Nonnull object, EventRegistration* _Nonnull reg,
     ProcessRef cp = object;
 
     mtx_lock(&cp->mtx);
-    const bool hasChange = (cp->run_state_reason.reason != _WAIT_REASON_NONE);
+    const bool hasChange = (cp->run_state_reason.reason != _PROC_REASON_NONE);
     mtx_unlock(&cp->mtx);
 
     return hasChange;

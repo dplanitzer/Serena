@@ -285,7 +285,7 @@ size_t ProcessManager_GetProcessCount(ProcessManagerRef _Nonnull self)
 // Checks whether an observed child process of 'pp' matches the state 'wstate' and
 // returns its state and the child if so. Returns ECHILD if there is no matching
 // child process and EAGAIN if there is one but it isn't in the requested state.
-static errno_t _get_matching_child_state(ProcessManagerRef _Nonnull _Locked self, ProcessRef _Nonnull pp, int wstate, int match, pid_t id, proc_waitres_t* _Nonnull res, ProcessRef _Nullable * _Nonnull pOutChild)
+static errno_t _get_matching_child_state(ProcessManagerRef _Nonnull _Locked self, ProcessRef _Nonnull pp, int wstate, int match, pid_t id, proc_childstate_t* _Nonnull res, ProcessRef _Nullable * _Nonnull pOutChild)
 {
     bool hasChild = false;
 
@@ -293,7 +293,7 @@ static errno_t _get_matching_child_state(ProcessManagerRef _Nonnull _Locked self
         ProcessRef cp = proc_from_child_qe(it);
 
         if (cp->rel.is_observed
-            && (match == WAIT_ANY || (match == WAIT_PID && cp->pid == id) || (match == WAIT_GROUP && cp->pgrp == id))) {
+            && (match == PROC_CHILD_ANY || (match == PROC_CHILD_PID && cp->pid == id) || (match == PROC_CHILD_GROUP && cp->pgrp == id))) {
             const errno_t err = Process_GetMatchingState(cp, wstate, res);
 
             if (err == EOK) {
@@ -309,17 +309,17 @@ static errno_t _get_matching_child_state(ProcessManagerRef _Nonnull _Locked self
     return (hasChild) ? EAGAIN : ECHILD;
 }
 
-errno_t ProcessManager_WaitForChildState(ProcessManagerRef _Nonnull self, ProcessRef _Nonnull pp, int wstate, int match, pid_t id, int flags, proc_waitres_t* _Nonnull res)
+errno_t ProcessManager_WaitForChildState(ProcessManagerRef _Nonnull self, ProcessRef _Nonnull pp, int wstate, int match, pid_t id, int flags, proc_childstate_t* _Nonnull res)
 {
     decl_try_err();
     ProcessRef cp = NULL;
     bool doRelease = false;
 
     switch (wstate) {
-        case WAIT_FOR_ANY:
-        case WAIT_FOR_RESUMED:
-        case WAIT_FOR_SUSPENDED:
-        case WAIT_FOR_TERMINATED:
+        case PROC_STATE_ANY:
+        case PROC_STATE_RUNNING:
+        case PROC_STATE_STOPPED:
+        case PROC_STATE_TERMINATED:
             break;
 
         default:
@@ -327,9 +327,9 @@ errno_t ProcessManager_WaitForChildState(ProcessManagerRef _Nonnull self, Proces
     }
 
     switch (match) {
-        case WAIT_PID:
-        case WAIT_GROUP:
-        case WAIT_ANY:
+        case PROC_CHILD_PID:
+        case PROC_CHILD_GROUP:
+        case PROC_CHILD_ANY:
             break;
 
         default:
@@ -343,7 +343,7 @@ errno_t ProcessManager_WaitForChildState(ProcessManagerRef _Nonnull self, Proces
     mtx_lock(&self->mtx);
     for (;;) {
         err = _get_matching_child_state(self, pp, wstate, match, id, res, &cp);
-        if (err != EAGAIN || (flags & WAIT_NONBLOCKING) == WAIT_NONBLOCKING) {
+        if (err != EAGAIN || (flags & PROC_WAIT_NONBLOCKING) == PROC_WAIT_NONBLOCKING) {
             break;
         }
 

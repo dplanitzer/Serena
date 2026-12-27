@@ -13,7 +13,7 @@
 #include <kobj/Any.h>
 #include <kpi/exception.h>
 #include <kpi/process.h>
-#include <kpi/proc_wait.h>
+#include <kpi/proc_waitchild.h>
 #include <kpi/proc_spawn.h>
 #include <kpi/types.h>
 #include <kpi/vcpu.h>
@@ -138,7 +138,7 @@ extern errno_t Process_MonitorEvent(ProcessRef _Nonnull self, struct EventMonito
 // If so then the state and the reason for transitioning to this state is returned
 // and we note the fact that the status has been consumed. Otherwise EAGAIN is
 // returned.
-extern errno_t Process_GetMatchingState(ProcessRef _Nonnull self, int mstate, proc_waitres_t* _Nonnull res);
+extern errno_t Process_GetMatchingState(ProcessRef _Nonnull self, int mstate, proc_childstate_t* _Nonnull res);
 
 // Loads the executable at 'execPath' and prepares it for execution. The existing
 // vcpus are relinquished and all open descriptors without O_PERSISTEXEC are

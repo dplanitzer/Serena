@@ -17,7 +17,7 @@ This is the plan for implementing the design in [EventModel.md](EventModel.md). 
 | Step | Content | Visible result | Risk |
 |---|---|---|---|
 | 1 | Descriptor flags, pipe capacity | `O_NONBLOCK` is no longer shared | Low |
-| 2 | Child state and auto-reap | `proc_wait()` works without a signal route | Medium |
+| 2 | Child state and auto-reap | `proc_waitchild()` works without a signal route | Medium |
 | 3 | Signal sets and event monitor core | `evm_wait()` with custom events and signals | **High** |
 | 4 | Descriptor sources, kernel timers | Wait for pipes, terminals and HID | **High** |
 | 5 | Child sources, process control, process events | All sources exist | Medium |
@@ -74,7 +74,7 @@ Process events can't use the process lock, because rule 4 would then be violated
 * `kpi/proc_spawn.h`: flag `_SPAWN_OBSERVED`. libc: `proc_spawnattr_setobserved()` and `proc_spawnattr_observed()`.
 * `ProcessPriv.h`: `is_observed` and the condition variable `child_cnd` in `proc_rel_t`, which belongs to the process manager and is protected by its lock. The flag can't be one of the process flags, because those are protected by the lock of the process.
 * `ProcessManager.c`: the search for a matching child ignores children that aren't observed. A new function does the search and the wait under the process manager lock.
-* `sys_proc.c`: `proc_wait()` calls this function. `Process_WaitForState()` is removed.
+* `sys_proc.c`: `proc_waitchild()` calls this function. `Process_WaitForState()` is removed.
 * All programs that wait for a child set the attribute: `Interpreter.c`, `system_manager.c`, `user_manager.c`, `system.c`, and the tests in `proc_tests.c` and `term_tests.c`.
 * `sig_route()` calls for `SIG_CHILD` are removed, except in `user_manager.c`. It waits for its shell and for logout requests at the same time. The kernel keeps sending `SIG_CHILD` for observed children until step 7.
 
@@ -85,7 +85,7 @@ The child sets its state under its own lock, drops the lock, takes the process m
 A vcpu that stops its own process is no longer suspended right in the middle of the stop. This had two bugs:
 
 * A parent that resumed the child very quickly did so before the vcpu was suspended. The vcpu then went to sleep forever.
-* `_proc_continue()` waited for the suspension while holding the lock of the child. The child was able to wait for the process manager lock at this time, while a parent in `proc_wait()` held this lock and waited for the lock of the child.
+* `_proc_continue()` waited for the suspension while holding the lock of the child. The child was able to wait for the process manager lock at this time, while a parent in `proc_waitchild()` held this lock and waited for the lock of the child.
 
 All vcpus, including the calling one, are now suspended at the end of their system call (`vcpu_suspend_deferred()`). A resume that happens earlier simply cancels the suspension.
 
@@ -114,9 +114,9 @@ New children can't appear, because all other vcpus of the process are already go
 
 ### Tests
 
-* A child that isn't observed: `proc_wait()` returns `ECHILD`, and the pid disappears from `host_processes()`.
+* A child that isn't observed: `proc_waitchild()` returns `ECHILD`, and the pid disappears from `host_processes()`.
 * An observed child that exits before, during and after the start of the wait.
-* `proc_wait()` from a vcpu that isn't the main vcpu. This is broken today.
+* `proc_waitchild()` from a vcpu that isn't the main vcpu. This is broken today.
 * Two vcpus that wait for different children at the same time.
 * Suspend, resume, and a quick sequence of both.
 * A parent that exits with running, suspended and already terminated children, observed and not observed.
@@ -262,7 +262,7 @@ Idea for later: a flag for `evm_wait()` that enables the sources again that the 
 * **Child sources:** the event source is in the child. Registrations are added while holding the process manager lock. The post happens at the same place as the wakeup of `child_cnd`. Reaping the child removes its registrations from all monitors of the parent.
 * **Process control:** system calls `proc_terminate()`, `proc_suspend()` and `proc_resume()`. The libc functions keep their interface.
 * **Process events:** `kpi/proc_event.h` with `PROC_EVT_XXX` and the targets, and the system call `proc_sendevent()`. A sent event sets a flag in every registration for it. Disabled preemption protects this, so no extra lock is needed.
-* **Reasons:** `WAIT_REASON_FORCED` and `WAIT_REASON_EVENT`. `signo_causing_termination` is replaced by a reason and an argument.
+* **Reasons:** `PROC_REASON_FORCED` and `PROC_REASON_EVENT`. `signo_causing_termination` is replaced by a reason and an argument.
 * Process control and process events use the existing `perm_check_proc_control()`. The kernel sends its events as root.
 * `proc_resume()` and `PROC_EVT_CONTINUE` are reported even if the process wasn't stopped.
 * `Terminal_SetScreenSize()` sends `PROC_EVT_WIN_CHANGE` if the size has changed. It has to drop the terminal lock first, like `_signal_foreground_group()` does.
@@ -272,7 +272,7 @@ The terminal still sends the old signals for Ctrl-C and friends. Nothing changes
 ### Tests
 
 * Register a child that is running, is suspended, has already terminated and doesn't exist.
-* The event followed by a non-blocking `proc_wait()`. Two monitors for the same child: only one of them gets the state, the other one gets `ECHILD` or `EAGAIN`.
+* The event followed by a non-blocking `proc_waitchild()`. Two monitors for the same child: only one of them gets the state, the other one gets `ECHILD` or `EAGAIN`.
 * Every process event with and without a registration. The default action must be right in both cases.
 * An event that is sent while its source is disabled arrives after the enable.
 * Two monitors both receive an event. The default action returns after both registrations are gone.
@@ -318,13 +318,13 @@ All senders and receivers have to change together, because a signal that nobody 
 |---|---|
 | `Terminal.c` | Sends `PROC_EVT_XXX` instead of signals |
 | `Foreground.c` | A monitor with interrupt and quit. `Foreground_Sleep()` waits on it |
-| `Interpreter.c` | Checks `WAIT_REASON_EVENT` |
+| `Interpreter.c` | Checks `PROC_REASON_EVENT` |
 | `Utilities.c`, `logout.c`, `shutdown.c` | `proc_sendevent()` to the session leader |
 | `user_manager.c` | A monitor with the shell, logout and shutdown requests. `SIG_CHILD` is no longer needed |
 | `status.c` | A monitor with interrupt and the terminal input |
 | `snake/main.c` | `dispatch_item_on_proc_event()` |
 | `signal.c`, `raise.c` | A monitor for the signal vcpu, `proc_sendevent()` |
-| `term_tests.c`, `signal_tests.c` | Expect `WAIT_REASON_EVENT` and the event code |
+| `term_tests.c`, `signal_tests.c` | Expect `PROC_REASON_EVENT` and the event code |
 | `tty.h`, `LineEditor.md` | Descriptions |
 
 Two details need attention:
@@ -375,7 +375,7 @@ The recommendation is to drop the feature and the test. Killing a vcpu that may 
 ### Changes to the Plan
 
 * The lost feature and `vcpu_sigkill_test` are dropped as recommended.
-* The reasons in `kpi/proc_wait.h` are renumbered, because `WAIT_REASON_SIGNALED` is gone: exited 1, exception 2, forced 3, event 4.
+* The reasons in `kpi/proc_waitchild.h` are renumbered, because `WAIT_REASON_SIGNALED` is gone: exited 1, exception 2, forced 3, event 4.
 * `SC_sig_route` is removed from the list of system calls. `cpu_vectors.s` uses the number of `sig_urgent()` directly. A static assert in `syscalls.c` now checks it.
 * The id table is a hash table with 8 chains in the process. It is changed while holding the process lock **and** with preemption disabled. One of them is enough to look something up. `sig_send()` disables preemption from the lookup until the signal is delivered, so the vcpu can't go away in between.
 * `sig_send()` to a group still takes the process lock and walks the list of vcpus. This is what sending to a vcpu did before. `sig_pingpong` in ctest measures both. The two numbers show what the table saves.
@@ -484,7 +484,7 @@ The flag belongs in `evm_change_t.flags`, next to `EVM_FLAG_ONESHOT`, and not in
 * `EVM_OP_ENABLE` requests a new check: the source is reported again if it is still ready. This is useful for a program that stops early to give other sources a turn.
 * `EVM_FLAG_EDGE_TRIGGERED` together with `EVM_FLAG_ONESHOT` is `EINVAL`. The enable of a one-shot source checks the current state anyway, so the combination would add nothing.
 * It does **not** replace one-shot mode for monitors that are shared between vcpus. If more data arrives while vcpu A is still reading, then vcpu B receives an event for the same pipe.
-* Process events already work like this, because they are reported once per send. The flag makes no difference for them. A child is reported once per state change, even if the program doesn't call `proc_wait()`. Custom events aren't registered.
+* Process events already work like this, because they are reported once per send. The flag makes no difference for them. A child is reported once per state change, even if the program doesn't call `proc_waitchild()`. Custom events aren't registered.
 
 Example for a pipe with `O_NONBLOCK`:
 

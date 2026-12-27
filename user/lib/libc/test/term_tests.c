@@ -12,7 +12,7 @@
 #include <serena/file.h>
 #include <serena/proc_event.h>
 #include <serena/proc_spawn.h>
-#include <serena/proc_wait.h>
+#include <serena/proc_waitchild.h>
 #include <serena/process.h>
 #include <serena/signal.h>
 #include <serena/tty.h>
@@ -428,7 +428,7 @@ void term_perms_test(int argc, char *argv[])
 void term_int_test(int argc, char *argv[])
 {
     char path[16], buf[64];
-    proc_waitres_t ps;
+    proc_childstate_t ps;
     pid_t pgrp;
 
     const int ctl = tty_create(path, sizeof(path), TTY_DFLT_PERMS);
@@ -445,8 +445,8 @@ void term_int_test(int argc, char *argv[])
     assert_ssize_eq(4, fd_write(app, "junk", 4));
     assert_ssize_eq(3, fd_write(ctl, "abc", 3));
     assert_ssize_eq(3, fd_write(ctl, "d" CTRL_C "e", 3));
-    assert_ok(proc_wait(WAIT_FOR_TERMINATED, WAIT_PID, pid, 0, &ps));
-    assert_int_eq(WAIT_REASON_EVENT, ps.reason);
+    assert_ok(proc_waitchild(PROC_STATE_TERMINATED, PROC_CHILD_PID, pid, 0, &ps));
+    assert_int_eq(PROC_REASON_EVENT, ps.reason);
     assert_int_eq(PROC_EVT_INTERRUPT, ps.u.event);
     expect_input(app, "e");
     assert_ssize_eq(1, fd_read(ctl, buf, sizeof(buf)));
@@ -539,7 +539,7 @@ void term_hotkeys_test(int argc, char *argv[])
     char path[16], buf[16];
     tty_hotkey_t keys[TTY_HOTKEY_COUNT];
     proc_basic_info_t info;
-    proc_waitres_t ps;
+    proc_childstate_t ps;
 
     const int ctl = tty_create(path, sizeof(path), TTY_DFLT_PERMS);
     assert_int_ge(0, ctl);
@@ -669,8 +669,8 @@ void term_hotkeys_test(int argc, char *argv[])
 
     assert_ssize_eq(2, fd_write(app, "ab", 2));
     write_input(ctl, "x\032y");
-    assert_ok(proc_wait(WAIT_FOR_SUSPENDED, WAIT_PID, pid, 0, &ps));
-    assert_int_eq(WAIT_REASON_EVENT, ps.reason);
+    assert_ok(proc_waitchild(PROC_STATE_STOPPED, PROC_CHILD_PID, pid, 0, &ps));
+    assert_int_eq(PROC_REASON_EVENT, ps.reason);
     assert_int_eq(PROC_EVT_STOP, ps.u.event);
     expect_input(app, "xy");
     expect_output(ctl, "ab");
@@ -680,8 +680,8 @@ void term_hotkeys_test(int argc, char *argv[])
     write_input(ctl, "\023");
     assert_ssize_eq(2, fd_write(app, "ab", 2));
     write_input(ctl, "x\034y");
-    assert_ok(proc_wait(WAIT_FOR_TERMINATED, WAIT_PID, pid, 0, &ps));
-    assert_int_eq(WAIT_REASON_EVENT, ps.reason);
+    assert_ok(proc_waitchild(PROC_STATE_TERMINATED, PROC_CHILD_PID, pid, 0, &ps));
+    assert_int_eq(PROC_REASON_EVENT, ps.reason);
     assert_int_eq(PROC_EVT_QUIT, ps.u.event);
     expect_input(app, "y");
     expect_output(ctl, "\030");

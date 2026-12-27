@@ -16,7 +16,7 @@
 #include <serena/file.h>
 #include <serena/proc_event.h>
 #include <serena/proc_spawn.h>
-#include <serena/proc_wait.h>
+#include <serena/proc_waitchild.h>
 #include <serena/process.h>
 #include <serena/tty.h>
 #include <serena/vcpu.h>
@@ -200,34 +200,33 @@ static pid_t spawn_child(const char* _Nonnull mode, int arg)
 
 static void expect_state(pid_t pid, int flags, int state, int reason, int arg)
 {
-    const int wstate = (state == PROC_STATE_TERMINATED) ? WAIT_FOR_TERMINATED : (state == PROC_STATE_STOPPED) ? WAIT_FOR_SUSPENDED : WAIT_FOR_RESUMED;
-    proc_waitres_t ps;
+    proc_childstate_t ps;
 
-    assert_ok(proc_wait(wstate, WAIT_PID, pid, flags, &ps));
+    assert_ok(proc_waitchild(state, PROC_CHILD_PID, pid, flags, &ps));
     assert_int_eq(pid, ps.pid);
     assert_int_eq(state, ps.state);
     assert_int_eq(reason, ps.reason);
-    if (reason == WAIT_REASON_EVENT) {
+    if (reason == PROC_REASON_EVENT) {
         assert_int_eq(arg, ps.u.event);
     }
-    else if (reason == WAIT_REASON_EXITED) {
+    else if (reason == PROC_REASON_EXITED) {
         assert_int_eq(arg, ps.u.status);
     }
 }
 
 static void expect_no_state(pid_t pid, int err)
 {
-    proc_waitres_t ps;
+    proc_childstate_t ps;
 
     errno = 0;
-    assert_int_eq(-1, proc_wait(WAIT_FOR_ANY, WAIT_PID, pid, WAIT_NONBLOCKING, &ps));
+    assert_int_eq(-1, proc_waitchild(PROC_STATE_ANY, PROC_CHILD_PID, pid, PROC_WAIT_NONBLOCKING, &ps));
     assert_int_eq(err, errno);
 }
 
 static void terminate_child(pid_t pid)
 {
     assert_ok(proc_terminate(pid));
-    expect_state(pid, 0, PROC_STATE_TERMINATED, WAIT_REASON_FORCED, 0);
+    expect_state(pid, 0, PROC_STATE_TERMINATED, PROC_REASON_FORCED, 0);
 }
 
 
@@ -356,13 +355,13 @@ void evm_proc_dflt_test(int argc, char *argv[])
         assert_ok(proc_sendevent(PROC_TARGET_PROCESS, pid, i));
 
         if (is_terminating_event(i)) {
-            expect_state(pid, 0, PROC_STATE_TERMINATED, WAIT_REASON_EVENT, i);
+            expect_state(pid, 0, PROC_STATE_TERMINATED, PROC_REASON_EVENT, i);
         }
         else {
             if (is_suspending_event(i)) {
-                expect_state(pid, 0, PROC_STATE_STOPPED, WAIT_REASON_EVENT, i);
+                expect_state(pid, 0, PROC_STATE_STOPPED, PROC_REASON_EVENT, i);
                 assert_ok(proc_sendevent(PROC_TARGET_PROCESS, pid, PROC_EVT_CONTINUE));
-                expect_state(pid, 0, PROC_STATE_RUNNING, WAIT_REASON_EVENT, PROC_EVT_CONTINUE);
+                expect_state(pid, 0, PROC_STATE_RUNNING, PROC_REASON_EVENT, PROC_EVT_CONTINUE);
             }
             else {
                 delay_ms(100);
@@ -374,31 +373,31 @@ void evm_proc_dflt_test(int argc, char *argv[])
 
         // Registered
         pid = spawn_child("receive", i);
-        expect_state(pid, 0, PROC_STATE_STOPPED, WAIT_REASON_FORCED, 0);
+        expect_state(pid, 0, PROC_STATE_STOPPED, PROC_REASON_FORCED, 0);
         if (i != PROC_EVT_CONTINUE) {
             // The child remembers it until it runs again
             assert_ok(proc_sendevent(PROC_TARGET_PROCESS, pid, i));
         }
         assert_ok(proc_resume(pid));
-        expect_state(pid, 0, PROC_STATE_TERMINATED, WAIT_REASON_EXITED, 100 + i);
+        expect_state(pid, 0, PROC_STATE_TERMINATED, PROC_REASON_EXITED, 100 + i);
     }
 
 
     // Not registered anymore
     pid = spawn_child("unregister", PROC_EVT_QUIT);
-    expect_state(pid, 0, PROC_STATE_STOPPED, WAIT_REASON_FORCED, 0);
+    expect_state(pid, 0, PROC_STATE_STOPPED, PROC_REASON_FORCED, 0);
     assert_ok(proc_resume(pid));
-    expect_state(pid, 0, PROC_STATE_RUNNING, WAIT_REASON_FORCED, 0);
+    expect_state(pid, 0, PROC_STATE_RUNNING, PROC_REASON_FORCED, 0);
     assert_ok(proc_sendevent(PROC_TARGET_PROCESS, pid, PROC_EVT_QUIT));
-    expect_state(pid, 0, PROC_STATE_TERMINATED, WAIT_REASON_EVENT, PROC_EVT_QUIT);
+    expect_state(pid, 0, PROC_STATE_TERMINATED, PROC_REASON_EVENT, PROC_EVT_QUIT);
 
 
     // A stopped process can be terminated by an event
     pid = spawn_child("hang", 0);
     assert_ok(proc_suspend(pid));
-    expect_state(pid, 0, PROC_STATE_STOPPED, WAIT_REASON_FORCED, 0);
+    expect_state(pid, 0, PROC_STATE_STOPPED, PROC_REASON_FORCED, 0);
     assert_ok(proc_sendevent(PROC_TARGET_PROCESS, pid, PROC_EVT_INTERRUPT));
-    expect_state(pid, 0, PROC_STATE_TERMINATED, WAIT_REASON_EVENT, PROC_EVT_INTERRUPT);
+    expect_state(pid, 0, PROC_STATE_TERMINATED, PROC_REASON_EVENT, PROC_EVT_INTERRUPT);
 }
 
 
@@ -420,8 +419,8 @@ void evm_proc_target_test(int argc, char *argv[])
     pid_t pid1 = spawn_child("hang", 0);
     pid_t pid2 = spawn_child("hang", 0);
     assert_ok(proc_sendevent(PROC_TARGET_CHILDREN, PROC_SELF, PROC_EVT_QUIT));
-    expect_state(pid1, 0, PROC_STATE_TERMINATED, WAIT_REASON_EVENT, PROC_EVT_QUIT);
-    expect_state(pid2, 0, PROC_STATE_TERMINATED, WAIT_REASON_EVENT, PROC_EVT_QUIT);
+    expect_state(pid1, 0, PROC_STATE_TERMINATED, PROC_REASON_EVENT, PROC_EVT_QUIT);
+    expect_state(pid2, 0, PROC_STATE_TERMINATED, PROC_REASON_EVENT, PROC_EVT_QUIT);
 
 
     // Process group
@@ -429,8 +428,8 @@ void evm_proc_target_test(int argc, char *argv[])
     pid2 = spawn_child_in_group("hang", 0, true, pid1);
     const pid_t pid3 = spawn_child("hang", 0);
     assert_ok(proc_sendevent(PROC_TARGET_GROUP, pid1, PROC_EVT_INTERRUPT));
-    expect_state(pid1, 0, PROC_STATE_TERMINATED, WAIT_REASON_EVENT, PROC_EVT_INTERRUPT);
-    expect_state(pid2, 0, PROC_STATE_TERMINATED, WAIT_REASON_EVENT, PROC_EVT_INTERRUPT);
+    expect_state(pid1, 0, PROC_STATE_TERMINATED, PROC_REASON_EVENT, PROC_EVT_INTERRUPT);
+    expect_state(pid2, 0, PROC_STATE_TERMINATED, PROC_REASON_EVENT, PROC_EVT_INTERRUPT);
     delay_ms(100);
     expect_no_state(pid3, EAGAIN);
     terminate_child(pid3);
@@ -443,7 +442,7 @@ void evm_proc_target_test(int argc, char *argv[])
     assert_int_eq(1, update(d, EVM_OP_ADD, EVM_SRC_PROC, PROC_EVT_STOP));
     pid1 = spawn_child("parent", PROC_EVT_STOP);
     expect_event(d, EVM_SRC_PROC, PROC_EVT_STOP);
-    expect_state(pid1, 0, PROC_STATE_TERMINATED, WAIT_REASON_EXITED, 0);
+    expect_state(pid1, 0, PROC_STATE_TERMINATED, PROC_REASON_EXITED, 0);
 
 
     // Own group and session. Nobody else cares about this event
@@ -559,7 +558,7 @@ void evm_state_test(int argc, char *argv[])
     expect_update_error(d1, EVM_OP_ADD, EVM_SRC_CHILD, pid, EEXIST);
     expect_nothing(d1);
     expect_event(d1, EVM_SRC_CHILD, pid);
-    expect_state(pid, WAIT_NONBLOCKING, PROC_STATE_TERMINATED, WAIT_REASON_EXITED, 3);
+    expect_state(pid, PROC_WAIT_NONBLOCKING, PROC_STATE_TERMINATED, PROC_REASON_EXITED, 3);
 
     // The registration goes away with the child
     expect_update_error(d1, EVM_OP_ENABLE, EVM_SRC_CHILD, pid, ENOENT);
@@ -573,7 +572,7 @@ void evm_state_test(int argc, char *argv[])
     delay_ms(1000);
     assert_int_eq(1, update(d1, EVM_OP_ADD, EVM_SRC_CHILD, pid));
     expect_event(d1, EVM_SRC_CHILD, pid);
-    expect_state(pid, WAIT_NONBLOCKING, PROC_STATE_TERMINATED, WAIT_REASON_EXITED, 7);
+    expect_state(pid, PROC_WAIT_NONBLOCKING, PROC_STATE_TERMINATED, PROC_REASON_EXITED, 7);
 
 
     // The child is suspended
@@ -581,26 +580,26 @@ void evm_state_test(int argc, char *argv[])
     assert_ok(proc_suspend(pid));
     assert_int_eq(1, update(d1, EVM_OP_ADD, EVM_SRC_CHILD, pid));
     expect_event(d1, EVM_SRC_CHILD, pid);
-    expect_state(pid, WAIT_NONBLOCKING, PROC_STATE_STOPPED, WAIT_REASON_FORCED, 0);
+    expect_state(pid, PROC_WAIT_NONBLOCKING, PROC_STATE_STOPPED, PROC_REASON_FORCED, 0);
     assert_int_eq(1, update(d1, EVM_OP_ENABLE, EVM_SRC_CHILD, pid));
     expect_nothing(d1);
 
     // Resumed
     assert_ok(proc_resume(pid));
     expect_event(d1, EVM_SRC_CHILD, pid);
-    expect_state(pid, WAIT_NONBLOCKING, PROC_STATE_RUNNING, WAIT_REASON_FORCED, 0);
+    expect_state(pid, PROC_WAIT_NONBLOCKING, PROC_STATE_RUNNING, PROC_REASON_FORCED, 0);
 
     // The source is disabled
     assert_ok(proc_suspend(pid));
     expect_nothing(d1);
     assert_int_eq(1, update(d1, EVM_OP_ENABLE, EVM_SRC_CHILD, pid));
     expect_event(d1, EVM_SRC_CHILD, pid);
-    expect_state(pid, WAIT_NONBLOCKING, PROC_STATE_STOPPED, WAIT_REASON_FORCED, 0);
+    expect_state(pid, PROC_WAIT_NONBLOCKING, PROC_STATE_STOPPED, PROC_REASON_FORCED, 0);
     assert_int_eq(1, update(d1, EVM_OP_ENABLE, EVM_SRC_CHILD, pid));
 
     // Someone else was faster
     assert_ok(proc_resume(pid));
-    expect_state(pid, WAIT_NONBLOCKING, PROC_STATE_RUNNING, WAIT_REASON_FORCED, 0);
+    expect_state(pid, PROC_WAIT_NONBLOCKING, PROC_STATE_RUNNING, PROC_REASON_FORCED, 0);
     expect_nothing(d1);
 
 
@@ -609,7 +608,7 @@ void evm_state_test(int argc, char *argv[])
     assert_ok(proc_suspend(pid));
     expect_event(d1, EVM_SRC_CHILD, pid);
     expect_event(d2, EVM_SRC_CHILD, pid);
-    expect_state(pid, WAIT_NONBLOCKING, PROC_STATE_STOPPED, WAIT_REASON_FORCED, 0);
+    expect_state(pid, PROC_WAIT_NONBLOCKING, PROC_STATE_STOPPED, PROC_REASON_FORCED, 0);
     expect_no_state(pid, EAGAIN);
     assert_int_eq(1, update(d1, EVM_OP_ENABLE, EVM_SRC_CHILD, pid));
     assert_int_eq(1, update(d2, EVM_OP_ENABLE, EVM_SRC_CHILD, pid));
@@ -617,7 +616,7 @@ void evm_state_test(int argc, char *argv[])
     assert_ok(proc_terminate(pid));
     expect_event(d1, EVM_SRC_CHILD, pid);
     expect_event(d2, EVM_SRC_CHILD, pid);
-    expect_state(pid, WAIT_NONBLOCKING, PROC_STATE_TERMINATED, WAIT_REASON_FORCED, 0);
+    expect_state(pid, PROC_WAIT_NONBLOCKING, PROC_STATE_TERMINATED, PROC_REASON_FORCED, 0);
     expect_no_state(pid, ECHILD);
     expect_update_error(d1, EVM_OP_ENABLE, EVM_SRC_CHILD, pid, ENOENT);
     expect_update_error(d2, EVM_OP_ENABLE, EVM_SRC_CHILD, pid, ENOENT);
@@ -683,7 +682,7 @@ void evm_proc_level_test(int argc, char *argv[])
     assert_int_eq(pid, evt.id);
     expect_one(d, EVM_SRC_CHILD, pid);
     expect_one(d, EVM_SRC_CHILD, pid);
-    expect_state(pid, WAIT_NONBLOCKING, PROC_STATE_TERMINATED, WAIT_REASON_EXITED, 9);
+    expect_state(pid, PROC_WAIT_NONBLOCKING, PROC_STATE_TERMINATED, PROC_REASON_EXITED, 9);
     expect_nothing(d);
 
     assert_ok(fd_close(d));
@@ -714,7 +713,7 @@ static void reaper(void* _Nullable arg)
 
     while (evm_wait(gMonitor, &evt, 1, 0, NULL, 0, NULL) == 1) {
         assert_int_eq(EVM_SRC_CHILD, evt.type);
-        expect_state(evt.id, WAIT_NONBLOCKING, PROC_STATE_TERMINATED, WAIT_REASON_EXITED, 9);
+        expect_state(evt.id, PROC_WAIT_NONBLOCKING, PROC_STATE_TERMINATED, PROC_REASON_EXITED, 9);
         gReapedCount[idx]++;
     }
     assert_int_eq(EBADF, errno);

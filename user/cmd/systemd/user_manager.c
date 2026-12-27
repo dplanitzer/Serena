@@ -12,7 +12,7 @@
 #include <serena/evm.h>
 #include <serena/proc_event.h>
 #include <serena/proc_spawn.h>
-#include <serena/proc_wait.h>
+#include <serena/proc_waitchild.h>
 #include <serena/process.h>
 
 
@@ -60,11 +60,11 @@ static pid_t start_shell(const char* _Nonnull shellPath)
 // alive. Stores the reason for the end of the session in 'exitCode' if it has terminated.
 static bool has_shell_terminated(pid_t shellPid, int* _Nonnull exitCode)
 {
-    proc_waitres_t res;
+    proc_childstate_t res;
 
     // The monitor reports every state change until we have picked it up. So we have to
     // take those that we aren't interested in too
-    if (proc_wait(WAIT_FOR_ANY, WAIT_PID, shellPid, WAIT_NONBLOCKING, &res) != 0) {
+    if (proc_waitchild(PROC_STATE_ANY, PROC_CHILD_PID, shellPid, PROC_WAIT_NONBLOCKING, &res) != 0) {
         if (errno == EAGAIN) {
             return false;
         }
@@ -79,7 +79,7 @@ static bool has_shell_terminated(pid_t shellPid, int* _Nonnull exitCode)
     // The user has ended the session if the shell has exited on its own. The exit
     // code is just the one of the last command or whatever the user has passed to the
     // 'exit' command
-    if (res.reason == WAIT_REASON_EXITED) {
+    if (res.reason == PROC_REASON_EXITED) {
         *exitCode = SESSION_EXIT_LOGOUT;
     }
     else {

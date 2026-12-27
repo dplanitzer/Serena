@@ -14,7 +14,7 @@
 #include <serena/fd.h>
 #include <serena/file.h>
 #include <serena/proc_spawn.h>
-#include <serena/proc_wait.h>
+#include <serena/proc_waitchild.h>
 #include <serena/process.h>
 #include <serena/signal.h>
 #include <serena/vcpu.h>
@@ -531,19 +531,19 @@ static int spawn_child(const char* _Nonnull mode, const proc_spawn_actions_t* _N
 // A process can go away while its vcpus are waiting on a monitor
 void evm_exit_test(int argc, char *argv[])
 {
-    proc_waitres_t ps;
+    proc_childstate_t ps;
     pid_t pid;
 
     assert_ok(spawn_child("exit", NULL, &pid));
-    assert_ok(proc_wait(WAIT_FOR_TERMINATED, WAIT_PID, pid, 0, &ps));
-    assert_int_eq(WAIT_REASON_EXITED, ps.reason);
+    assert_ok(proc_waitchild(PROC_STATE_TERMINATED, PROC_CHILD_PID, pid, 0, &ps));
+    assert_int_eq(PROC_REASON_EXITED, ps.reason);
     assert_int_eq(5, ps.u.status);
 
     assert_ok(spawn_child("hang", NULL, &pid));
     delay_ms(1500);
     assert_ok(proc_terminate(pid));
-    assert_ok(proc_wait(WAIT_FOR_TERMINATED, WAIT_PID, pid, 0, &ps));
-    assert_int_eq(WAIT_REASON_FORCED, ps.reason);
+    assert_ok(proc_waitchild(PROC_STATE_TERMINATED, PROC_CHILD_PID, pid, 0, &ps));
+    assert_int_eq(PROC_REASON_FORCED, ps.reason);
 }
 
 

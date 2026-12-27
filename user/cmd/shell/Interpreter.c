@@ -16,7 +16,7 @@
 #include <ext/stdio.h>
 #include <serena/exception.h>
 #include <serena/proc_event.h>
-#include <serena/proc_wait.h>
+#include <serena/proc_waitchild.h>
 #include <serena/proc_spawn.h>
 
 //
@@ -266,24 +266,24 @@ static int Interpreter_ExecuteExternalCommand(InterpreterRef _Nonnull self, int 
 
 
     // Wait for the command to complete its task
-    proc_waitres_t ps;
+    proc_childstate_t ps;
     Foreground_SetCommand(sres.pid);
-    err = (proc_wait(WAIT_FOR_TERMINATED, WAIT_PID, sres.pid, 0, &ps) == 0) ? 0 : errno;
+    err = (proc_waitchild(PROC_STATE_TERMINATED, PROC_CHILD_PID, sres.pid, 0, &ps) == 0) ? 0 : errno;
     Foreground_SetCommand(0);
     if (err != 0) {
         goto catch;
     }
 
-    if (ps.reason != WAIT_REASON_EXITED) {
+    if (ps.reason != PROC_REASON_EXITED) {
         // The command had no chance to clean up the terminal (colors, cursor,
         // non-blocking input, etc)
         ft_reset();
     }
-    if (ps.reason == WAIT_REASON_EVENT && (ps.u.event == PROC_EVT_INTERRUPT || ps.u.event == PROC_EVT_QUIT)) {
+    if (ps.reason == PROC_REASON_EVENT && (ps.u.event == PROC_EVT_INTERRUPT || ps.u.event == PROC_EVT_QUIT)) {
         err = EINTERRUPTED;
         goto catch;
     }
-    if (ps.reason == WAIT_REASON_EXCEPTION) {
+    if (ps.reason == PROC_REASON_EXCEPTION) {
         if (ps.u.excptno == EXCPT_FORCED_ABORT) {
             fiprintf(stderr, "%s aborted.\n", argv[0]);
         }

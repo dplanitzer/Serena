@@ -397,7 +397,7 @@ int cpu_exception(struct vcpu* _Nonnull vp, excpt_0_frame_t* _Nonnull utp)
         || (is_f4_access_err && fslw_is_misaligned_rmw(efp->u.f4_access_error.fslw))
         || eh.func == NULL) {
         // double fault or no exception handler -> exit
-        Process_Terminate(vp->proc, WAIT_REASON_EXCEPTION, vp->excpt_state.code);
+        Process_Terminate(vp->proc, PROC_REASON_EXCEPTION, vp->excpt_state.code);
         /* NOT REACHED */
     }
 
@@ -577,7 +577,7 @@ void cpu_exception_return(struct vcpu* _Nonnull vp, int excpt_hand_ret)
 
 
     if (excpt_hand_ret != EXCPT_CONTINUE_EXECUTION) {
-        Process_Terminate(vp->proc, WAIT_REASON_EXCEPTION, ecode);
+        Process_Terminate(vp->proc, PROC_REASON_EXCEPTION, ecode);
         /* NOT REACHED */
     }
 
@@ -601,7 +601,7 @@ void cpu_exception_return(struct vcpu* _Nonnull vp, int excpt_hand_ret)
     // the process if that's not possible because it would just fault again.
     if ((ef_format == 0xA || ef_format == 0xB) && !is_pc_changed) {
         if (!complete_bus_fault_020(efp, vp->excpt_state.cpu_code)) {
-            Process_Terminate(vp->proc, WAIT_REASON_EXCEPTION, ecode);
+            Process_Terminate(vp->proc, PROC_REASON_EXCEPTION, ecode);
             /* NOT REACHED */
         }
     }
@@ -618,7 +618,7 @@ void cpu_exception_return(struct vcpu* _Nonnull vp, int excpt_hand_ret)
 
         if ((ef_format == 2 && vecnum == CPU_VEC_ADR_ERR)
             || (ef_format == 4 && vecnum == CPU_VEC_BUS_ERR)) {
-            Process_Terminate(vp->proc, WAIT_REASON_EXCEPTION, ecode);
+            Process_Terminate(vp->proc, PROC_REASON_EXCEPTION, ecode);
             /* NOT REACHED */
         }
     }

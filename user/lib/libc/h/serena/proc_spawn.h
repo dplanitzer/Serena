@@ -61,10 +61,10 @@ extern bool proc_spawnattr_suspended(const proc_spawnattr_t* _Nonnull attr);
 extern void proc_spawnattr_setsuspended(proc_spawnattr_t* _Nonnull attr, bool flag);
 
 // The parent process wants to observe the state changes of the new process with
-// proc_wait(). An observed process that has terminated stays around as a zombie
+// proc_waitchild(). An observed process that has terminated stays around as a zombie
 // until its parent has picked up its state. So you should only turn this on if you
-// are going to call proc_wait(). A process that isn't observed is invisible to
-// proc_wait() and it goes away by itself when it terminates.
+// are going to call proc_waitchild(). A process that isn't observed is invisible to
+// proc_waitchild() and it goes away by itself when it terminates.
 extern bool proc_spawnattr_observed(const proc_spawnattr_t* _Nonnull attr);
 extern void proc_spawnattr_setobserved(proc_spawnattr_t* _Nonnull attr, bool flag);
 

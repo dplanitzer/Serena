@@ -13,7 +13,7 @@
 #include <serena/file.h>
 #include <serena/pipe.h>
 #include <serena/proc_spawn.h>
-#include <serena/proc_wait.h>
+#include <serena/proc_waitchild.h>
 #include <serena/process.h>
 #include <serena/vcpu.h>
 #include <serena/vcpu_acquire.h>
@@ -163,7 +163,7 @@ void fd_share_test(int argc, char *argv[])
     proc_spawnattr_t attr;
     proc_spawn_actions_t actions;
     proc_spawnres_t res;
-    proc_waitres_t ps;
+    proc_childstate_t ps;
     const char* argv2[3];
 
     argv2[0] = "ctest";
@@ -187,8 +187,8 @@ void fd_share_test(int argc, char *argv[])
     assert_int_eq(O_NONBLOCK, fd_setflags(fds[PIPE_FD_READ], FD_FOP_REMOVE, O_NONBLOCK));
     assert_ssize_eq(1, fd_write(fds[PIPE_FD_WRITE], "x", 1));
 
-    assert_ok(proc_wait(WAIT_FOR_TERMINATED, WAIT_PID, res.pid, 0, &ps));
-    assert_int_eq(WAIT_REASON_EXITED, ps.reason);
+    assert_ok(proc_waitchild(PROC_STATE_TERMINATED, PROC_CHILD_PID, res.pid, 0, &ps));
+    assert_int_eq(PROC_REASON_EXITED, ps.reason);
     assert_int_eq(0, ps.u.status);
 
     // The child has turned O_NONBLOCK on for its own descriptor

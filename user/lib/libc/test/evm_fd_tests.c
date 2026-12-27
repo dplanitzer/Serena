@@ -19,7 +19,7 @@
 #include <serena/hid.h>
 #include <serena/pipe.h>
 #include <serena/proc_spawn.h>
-#include <serena/proc_wait.h>
+#include <serena/proc_waitchild.h>
 #include <serena/process.h>
 #include <serena/tty.h>
 #include <serena/vcpu.h>
@@ -431,10 +431,10 @@ static int spawn_child(const char* _Nonnull mode, const proc_spawn_actions_t* _N
 
 static void expect_exit(pid_t pid)
 {
-    proc_waitres_t ps;
+    proc_childstate_t ps;
 
-    assert_ok(proc_wait(WAIT_FOR_TERMINATED, WAIT_PID, pid, 0, &ps));
-    assert_int_eq(WAIT_REASON_EXITED, ps.reason);
+    assert_ok(proc_waitchild(PROC_STATE_TERMINATED, PROC_CHILD_PID, pid, 0, &ps));
+    assert_int_eq(PROC_REASON_EXITED, ps.reason);
     assert_int_eq(0, ps.u.status);
 }
 

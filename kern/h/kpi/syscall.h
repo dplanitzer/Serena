@@ -23,7 +23,7 @@ enum {
     SC_woa_wait,            // int woa_wait(volatile atomic_int* _Nonnull addr, int expected, int flags, const nanotime_t* _Nullable wtp)
     SC_fs_open,             // int fs_open(int wd, const char * _Nonnull path, fd_flags_t oflags, int* _Nonnull fd)
     SC_fd_close,            // int fd_close(int fd)
-    SC_proc_wait,           // int proc_wait(int wstate, int match, pid_t id, int flags, proc_waitres_t* _Nonnull status)
+    SC_proc_waitchild,      // int proc_waitchild(int wstate, int match, pid_t id, int flags, proc_childstate_t* _Nonnull status)
     SC_fd_seek,             // int fd_seek(int fd, off_t offset, off_t * _Nullable newpos, int whence)
     SC_proc_property,       // int proc_property(pid_t pid, int flavor, void* _Nonnull buf, size_t bufSize)
     SC_proc_setcwd,         // int proc_setcwd(const char* _Nonnull path)

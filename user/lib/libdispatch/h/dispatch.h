@@ -311,8 +311,8 @@ extern int dispatch_item_on_fd(dispatch_t _Nonnull self, int fd, unsigned int ev
 extern int dispatch_item_on_proc_event(dispatch_t _Nonnull self, int event, dispatch_item_t _Nonnull item);
 
 // 'pid' is a child process that was spawned with proc_spawnattr_setobserved(). The item
-// is scheduled when the state of the child has changed. It should call proc_wait() with
-// WAIT_NONBLOCKING to get the new state. The item is scheduled again if it doesn't.
+// is scheduled when the state of the child has changed. It should call proc_waitchild() with
+// PROC_WAIT_NONBLOCKING to get the new state. The item is scheduled again if it doesn't.
 extern int dispatch_item_on_child(dispatch_t _Nonnull self, pid_t pid, dispatch_item_t _Nonnull item);
 
 

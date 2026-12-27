@@ -17,7 +17,7 @@
 #include <serena/pipe.h>
 #include <serena/proc_event.h>
 #include <serena/proc_spawn.h>
-#include <serena/proc_wait.h>
+#include <serena/proc_waitchild.h>
 #include <serena/process.h>
 #include <serena/signal.h>
 #include "asserts.h"
@@ -33,7 +33,7 @@ typedef struct event_item {
     int                     id;         // descriptor, event or pid
     int                     delay;      // time in ms that the item needs
     bool                    doClose;    // cancel the item and close the descriptor after the first run
-    proc_waitres_t          ps;
+    proc_childstate_t       ps;
     volatile bool           isInside;
     volatile int            runCount;
     volatile int            byteCount;
@@ -120,7 +120,7 @@ static void on_child(dispatch_item_t _Nonnull item)
     event_item_t* ip = (event_item_t*)item;
 
     enter_item(ip);
-    assert_ok(proc_wait(WAIT_FOR_ANY, WAIT_PID, ip->id, WAIT_NONBLOCKING, &ip->ps));
+    assert_ok(proc_waitchild(PROC_STATE_ANY, PROC_CHILD_PID, ip->id, PROC_WAIT_NONBLOCKING, &ip->ps));
     leave_item(ip);
 }
 
@@ -344,7 +344,7 @@ static void check_child(size_t minConcurrency, size_t maxConcurrency)
         wait_for(&item[i].retireCount, 1);
         assert_int_eq(1, item[i].runCount);
         assert_int_eq(item[i].id, item[i].ps.pid);
-        assert_int_eq(WAIT_REASON_EXITED, item[i].ps.reason);
+        assert_int_eq(PROC_REASON_EXITED, item[i].ps.reason);
         assert_int_eq(7, item[i].ps.u.status);
     }
 

@@ -226,7 +226,7 @@ _Noreturn void Process_RelinquishCurrentVirtualProcessor(ProcessRef _Nonnull sel
         // time could both see that they are not the last one and leave a process
         // behind that has no vcpus.
         mtx_unlock(&self->mtx);
-        Process_Terminate(self, WAIT_REASON_EXITED, 0);
+        Process_Terminate(self, PROC_REASON_EXITED, 0);
         /* NOT REACHED */
     }
 
