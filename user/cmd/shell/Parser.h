@@ -15,6 +15,7 @@ typedef struct Parser {
     Lexer                                   lexer;
     ConstantsPool* _Nullable /*Weak*/       constantsPool;
     StackAllocatorRef _Nullable /*Weak*/    allocator;
+    const char* _Nullable                   stackLimit;     // See stack_limit()
 } Parser;
 
 

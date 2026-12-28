@@ -1055,6 +1055,13 @@ static int Parser_ArithmeticExpression(Parser* _Nonnull self, Arithmetic* _Nulla
     Arithmetic* lhs = NULL;
     Arithmetic* rhs = NULL;
 
+    // Everything that can be nested goes through here: parentheses, blocks and
+    // expressions inside of strings
+    if (is_stack_low(self->stackLimit)) {
+        err = ETOODEEP;
+        goto catch;
+    }
+
     // The first component may be a mathematical expression or a command
     switch (Lexer_GetToken(&self->lexer)->id) {
         case kToken_BacktickString:
@@ -1411,6 +1418,7 @@ int Parser_Parse(Parser* _Nonnull self, const char* _Nonnull text, Script* _Nonn
     Lexer_SetInput(&self->lexer, text);
     self->allocator = script->allocator;
     self->constantsPool = script->constantsPool;
+    self->stackLimit = stack_limit();
 
     err = Parser_Script(self, script);
     

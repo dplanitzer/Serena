@@ -10,9 +10,22 @@
 #include <stdio.h>
 #include <clap.h>
 #include <flowterm.h>
+#include <serena/vcpu.h>
+#include <serena/vcpu_acquire.h>
 #include "Foreground.h"
 #include "Utilities.h"
 #include "Shell.h"
+
+// The parser and the interpreter are recursive. The size of the stack determines how
+// deep expressions and blocks may be nested.
+#define SHELL_STACK_SIZE    (32 * 1024)
+
+typedef struct main_args {
+    int     argc;
+    char**  argv;
+} main_args_t;
+
+static main_args_t gMainArgs;
 
 static clap_string_array_t arg_strings = {NULL, 0};
 static bool arg_isCommand = false;
@@ -29,9 +42,10 @@ static CLAP_DECL(params,
 );
 
 
-int main(int argc, char *argv[])
+static void shell_main(void* _Nullable arg)
 {
-    _abort_on_nomem();
+    const int argc = ((const main_args_t*)arg)->argc;
+    char** argv = ((const main_args_t*)arg)->argv;
 
     ft_init(0);
 
@@ -72,4 +86,34 @@ int main(int argc, char *argv[])
     ft_cleanup();
 
     exit((hasError) ? EXIT_FAILURE : EXIT_SUCCESS);
+}
+
+// The stack of the main vcpu is too small for us and there is no way to ask for a
+// bigger one. So the shell runs on a vcpu of its own.
+int main(int argc, char *argv[])
+{
+    vcpu_attr_t attr;
+    int qos, priority;
+
+    _abort_on_nomem();
+
+    gMainArgs.argc = argc;
+    gMainArgs.argv = argv;
+
+    vcpu_attr_init(&attr);
+    if (vcpu_qos(vcpu_self(), &qos, &priority) == 0) {
+        vcpu_attr_setqos(&attr, qos, priority);
+    }
+    attr.stack_size = SHELL_STACK_SIZE;
+
+    const vcpu_t vp = vcpu_acquire(shell_main, &gMainArgs, &attr);
+    vcpu_attr_destroy(&attr);
+    if (vp == NULL) {
+        print_error(argv[0], NULL, errno);
+        return EXIT_FAILURE;
+    }
+
+    // This frees our stack. Do not return from here since this would exit the process
+    vcpu_relinquish_self();
+    /* NOT REACHED */
 }

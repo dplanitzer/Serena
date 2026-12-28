@@ -151,6 +151,41 @@ if $joined != "Hello World" {
 }
 
 
+# Nested expressions and blocks. These need more than the 4KB stack of a main vcpu
+if ((((((((((((((((((((1)))))))))))))))))))) != 1 {
+    echo "FAILED: nested parentheses"
+    $failed = $failed + 1
+}
+
+let $nested = if true { if true { if true { if true { if true { if true { if true { if true { "deep" } } } } } } } }
+if $nested != "deep" {
+    echo "FAILED: nested blocks"
+    $failed = $failed + 1
+}
+
+
+# Too many levels are an error and don't crash the shell. We can not look at the
+# error message of another shell yet. The expressions are too long for an argument of
+# an external command (max 1024 characters). So we pass them in a file
+var $chain = "1"
+$i = 0
+while $i < 11 {
+    $chain = "$chain+$chain"
+    $i = $i + 1
+}
+var $paras = "("
+$i = 0
+while $i < 10 {
+    $paras = "$paras$paras"
+    $i = $i + 1
+}
+echo "The next two lines should be 'Error: Nested too deeply.'"
+save $chain to $file
+shell $file
+save $paras to $file
+shell $file
+
+
 delete $file
 
 if $failed > 0 {

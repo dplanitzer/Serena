@@ -1,0 +1,363 @@
+# Shell Virtual Machine and Language: Design and Implementation Plan
+
+**Status:** 2026-12-28. The design of phase 1 is agreed on. Step 1 is implemented and builds, but is not yet tested.
+
+Phase 1 (internal organization) is designed in detail. Phase 2 (language) is a feasibility study with a recommended order. Each of its topics gets its own detailed design before work on it starts.
+
+## Goals
+
+1. Organize the shell as Parser -> Interpreter -> Virtual Machine -> Command Handler.
+2. Pass arguments and results as typed values on the VM stack. Only the handler for external commands converts them to strings.
+3. Replace libclap inside the shell with an argument parser that works on the VM stack.
+4. Build the language features on top of this: capture, exceptions, arrays, functions, pipes, redirection, jobs and objects.
+
+Compatibility with bash, zsh or ksh is not a goal.
+
+## Feasibility
+
+| Goal | Feasible | Depends on / main problem |
+|---|---|---|
+| VM, stack frames, typed arguments | Yes | The user stack of the shell is only 4KB (see Constraints) |
+| Own argument parser | Yes | Has to tell the option `-n` from the string "-n" (see Words) |
+| No `$` in front of variables | Yes, with one restriction | An argument like `bar` in `echo bar` is ambiguous (see Phase 2) |
+| Exceptions | Yes | Errors already propagate and the VM knows how to unwind the stack |
+| Value capture | Yes | Exceptions |
+| Arrays, dictionaries | Yes | Same reference counting and copy-on-write as strings |
+| Functions | Yes | The AST has to outlive the line that declares it |
+| Redirection, pipes | Yes | A pipe with a builtin in it needs concurrent reading and writing |
+| Background external commands, job control | Yes | The kernel and tty already have what we need |
+| Background builtins | Yes | They run in the shell process on a vcpu of a dispatch queue. Requires reentrant commands |
+| Objects between builtins | Yes | Arrays and dictionaries |
+| Objects to and from external commands | Yes | Guessing the type of the output is risky (see Phase 2) |
+
+## Constraints
+
+* **The main vcpu has a 4KB user stack** (`PROC_DEFAULT_USER_STACK_SIZE`) and nothing detects an overflow. Parser and interpreter are recursive: every nesting level of an expression goes through about 10 C functions in each of them. This limits nesting today and rules out recursive functions.
+* **There is no fork.** A child shell has to load the shell again. Without virtual memory this means a second copy of its code in memory.
+* **Process concurrency is scoped.** The kernel terminates the children of a process when the process terminates. A command never outlives the shell that started it.
+* **A pipe buffers 1KB.** A writer blocks if nobody reads.
+* **No virtual memory.** A stack can not grow in place. Memory is tight on a 2MB machine.
+
+---
+
+# Phase 1: Internal Organization
+
+## Components
+
+| Component | Responsibility |
+|---|---|
+| Parser | Text -> AST |
+| Interpreter | Walks the AST. Evaluates operators and control flow. Pushes arguments and asks the VM to call a command. Knows nothing about processes, argv or the environment |
+| VM | Owns the value stack, the frames, the variable scopes, the command table and the current output stream. Calls handlers |
+| Command handler | Native C function: a builtin or `excom` |
+
+`excom` is the handler that the VM calls if the command table has no entry for a name. It is the only code that knows the search path, argv, the environment, `proc_spawn()` and `proc_waitchild()`.
+
+## The Value Stack
+
+* It has a fixed size (proposed: 1024 values, 12KB). A push on a full stack is an error that ends the script.
+* Values therefore never move and handlers may hold pointers to them. Today the stack is reallocated when it grows, which already required workarounds in `Interpreter_Disjunction()` and `Interpreter_Conjunction()`.
+
+## Stack Frame
+
+```
+            |  temporaries of the callee  |
+            |  argument n-1               |
+            |  ...                        |
+   base ->  |  argument 0                 |
+            |  values of the caller       |
+```
+
+The bookkeeping data is not a value and does not belong on the value stack. It lives in a C structure that the VM links into a chain:
+
+```c
+typedef struct Frame {
+    struct Frame* _Nullable     caller;
+    const char* _Nonnull        name;       // name under which the command was invoked
+    size_t                      base;       // stack index of the first argument
+    size_t                      argc;
+    Value                       result;     // Void until the callee sets it
+    int                         status;     // exit status. 0 until the callee sets it
+} Frame;
+```
+
+### Calling Convention
+
+| Step | Who | What |
+|---|---|---|
+| 1 | Interpreter | Evaluates the arguments from left to right. Each one leaves exactly one value on the stack |
+| 2 | Interpreter | Calls `VM_Call(vm, name, argc, &status)` |
+| 3 | VM | Sets up the frame. Looks up the handler, or takes `excom` |
+| 4 | Handler | Parses its arguments. May push any number of temporaries. Sets the result and the exit status |
+| 5 | VM | Pops temporaries and arguments, pushes the result and returns the exit status |
+
+Rules:
+
+* **Arguments** belong to the frame. The callee may read and convert them in place. It may not pop them.
+* **Temporaries** belong to the callee. It does not have to pop them.
+* **Result:** `Frame_SetResult()` retains the value. A callee that doesn't set a result returns Void.
+* **Errors:** the return value of a handler is a shell error code (e.g. `ENOCMD`, `EINTERRUPTED`) and means that the script can not go on. A command that ran and failed returns 0 and sets `status`.
+
+### Differences to the Original Idea
+
+The original idea has an epilogue in every handler which pops the frame and pushes the result and the exit status.
+
+* **The VM pops the frame, not the handler.** A handler may then return from anywhere and can't unbalance the stack. Most builtins today have several paths that each have to push exactly one value.
+* **The exit status is not pushed.** Every expression leaves exactly one value on the stack. A second one would be a special case for all operators. The interpreter gets the status from `VM_Call()` and decides whether to throw.
+
+## Words
+
+If all arguments are plain values, a command can't tell the option `-n` from a string that happens to be `"-n"`. Also, `007` must not turn into 7.
+
+A **word** is an argument that starts with unquoted text. The interpreter marks its value with `kValueFlag_Word`. The flag disappears when the value is assigned to a variable or used in an expression.
+
+| Written as | Value | Word |
+|---|---|---|
+| `hello` | String "hello" | yes |
+| `7`, `-5` | Integer | yes |
+| `007`, `2024-01-05`, `99999999999` | String | yes |
+| `true`, `nil` | Bool, Void | yes |
+| `-n`, `--size=5` | String | yes |
+| `"-n"`, `'-n'` | String | no |
+| `$x`, `(1 + 2)` | type of the expression | no |
+| `abc$x`, `--size=$x` | String | yes |
+| `$x"abc"` | String | no |
+
+* A literal turns into an Integer, Bool or Void only if converting it back gives exactly the same text. So nothing is ever lost on the way to an external command.
+* **Only a word can be an option.** `delete $file` is safe even if `$file` is "-r". This removes a classic problem of Unix shells.
+* A parameter of type String accepts every word as its text, but a Void that is not a word is an error. `delete $x` fails if `$x` is `nil` instead of deleting a file named "nil".
+* Everything in the argv of the shell process itself is a word.
+
+`excom` can not pass the distinction on to an external command, since argv has only strings.
+
+## Argument Parser
+
+Modeled after libclap, but it reads the arguments from the frame. The declaration is constant and the parsed values go into a structure of the handler:
+
+```c
+typedef struct echo_args {
+    bool        noline;
+    bool        nospace;
+    arg_list_t  strs;           // { Value* values; size_t count; }
+} echo_args_t;
+
+static const ARG_DECL(params, echo_args_t,
+    ARG_USAGE("echo [-n | --noline] [-s | --nospace] <strings ...>"),
+
+    ARG_BOOL('n', "noline", noline, "Do not output a newline"),
+    ARG_BOOL('s', "nospace", nospace, "Do not output a space between arguments"),
+    ARG_VARARG(strs)
+);
+
+int cmd_echo(VM* _Nonnull vm, Frame* _Nonnull f)
+{
+    echo_args_t args = {0};
+
+    if (!Frame_ParseArgs(f, params, &args)) {
+        return 0;       // error or --help. The status is already set
+    }
+
+    for (size_t i = 0; i < args.strs.count; i++) {
+        Value_Write(&args.strs.values[i], vm->out);
+        ...
+    }
+    return 0;
+}
+```
+
+* **No static variables.** Static parameters have to be reset by hand, which is easy to forget (`echo` does not reset its list of strings today). They also break as soon as a handler can call another handler, e.g. a sort command that calls a comparison function.
+* **Types:** Bool, Integer and Enum are stored as C values. Strings and values of any type are stored as `const Value*`.
+* **Conversions** happen in place in the argument slot or in a temporary of the frame. The frame owns the memory, so the handler never frees anything.
+* **Conversion rules:** a word is converted to the type of the parameter if its text allows it. Other values have to have the right type already, except that an Integer or Bool is accepted for a String.
+* **`--label=value`** arrives as a single word. The parser splits it.
+* **Supported:** required, optional, positional and variable arguments, subcommands (`file size`), clustered options, `--`, and generated help.
+* A declaration can be built at runtime. Functions written in the shell language use the same parser in phase 2.
+
+### The Arguments of the Shell
+
+`main()` creates the VM, pushes argv as words, sets up the base frame and parses it like a builtin would. It then pops the frame. The strings of the arguments are copied to the shell state first, since the script path is still needed.
+
+## Variables
+
+Variables stay in the scopes of `RunStack`. The scope chain moves into the VM, but not onto the value stack. A variable in a stack slot requires that names are resolved to slots before execution. This doesn't work for the global scope of an interactive shell, which grows with every line, and public variables have to be found by name anyway.
+
+Slots for the local variables of functions are a possible optimization later. It would not change the language.
+
+## Reentrancy
+
+A background expression in phase 2 gets a VM and an interpreter of its own and runs on another vcpu of the shell process. Phase 1 has to make this possible:
+
+* A VM and an interpreter are ordinary objects. There may be more than one.
+* Commands have no mutable static variables. The argument structure takes care of the parameters. `list` and `proc` have static work buffers in addition to that.
+* Commands get everything they need from the VM: output stream, variables, foreground state. They don't use `stdout` directly.
+* Two VMs do not share values. Values are copied when a VM is created, so that reference counts don't have to be atomic.
+
+## Rules for Every Step
+
+* Every step leaves a shell that builds without warnings and passes `shell_tests.sh`. It ends with at least one commit.
+* Every step adds tests for what it changes.
+* The size of the shell is checked after every step (94003 bytes before step 1).
+
+## Overview
+
+| Step | Content | Risk |
+|---|---|---|
+| 1 | Stack size and nesting limit | Medium |
+| 2 | VM, frames, `excom` | **High** |
+| 3 | Words and typed arguments | Medium |
+| 4 | Argument parser, first builtins, arguments of the shell | Medium |
+| 5 | Move the other builtins, remove libclap | Low |
+| 6 | Output stream of the VM | Low |
+
+### Step 1: Stack Size and Nesting Limit
+
+* The shell runs on a vcpu with a 32KB stack. The main vcpu relinquishes itself, which frees its own stack.
+* Parser and interpreter check how much stack is left and stop with the error "Nested too deeply". The limit comes from the bounds of the stack (`vcpu_info()`) and not from a level count. So it is correct for a stack of any size and for every mix of functions.
+* 4KB are set aside for code that doesn't check the limit, like the commands and libc.
+
+### Step 2: VM, Frames, excom
+
+* Add `VM` and `Frame`. Move the op-stack, run stack, command table and environment cache into the VM. Make the op-stack a fixed size.
+* Change the signature of the handlers. A temporary bridge builds an argv from the frame, so that the builtins continue to use libclap for now.
+* Move the code for external commands to `excom`.
+* The stack limit moves from the interpreter to the VM.
+* No visible change.
+
+### Step 3: Words and Typed Arguments
+
+* Add the word flag. The interpreter pushes typed arguments instead of strings.
+* `ArgumentVector` is now only used by `excom` and the bridge.
+
+### Step 4: Argument Parser
+
+* Add the parser and its tests.
+* Move `echo`, `exists`, `load`, `save` and `file` over. They cover all kinds of parameters.
+* Move the arguments of the shell itself over.
+
+### Step 5: Remove libclap
+
+* Move the other builtins over. Remove the bridge and libclap.
+* Remove the remaining mutable static variables from the builtins.
+
+### Step 6: Output Stream of the VM
+
+* Builtins write to `vm->out` instead of `stdout`. libflowterm can be redirected with `ft_settermout()`.
+* This prepares capture and redirection: `fopen_memory()` captures the output of a builtin.
+
+---
+
+# Phase 2: Language
+
+## Recommended Order
+
+| Topic | Why here |
+|---|---|
+| A. Variables without `$`, call syntax | Everything that follows adds syntax |
+| B. Exceptions | Capture, functions and pipes need a way to report failure |
+| C. Capture of external commands | First user of exceptions |
+| D. Arrays and dictionaries | Needed for objects and variable arguments |
+| E. Functions | Uses arrays for variable arguments |
+| F. Pipes and redirection | Uses capture. Both are about connecting descriptors |
+| G. Background and job control | A job is a whole expression, including pipes |
+| H. Objects and JSON | Builtins return data instead of text |
+
+## A. Variables Without `$` and Call Syntax
+
+There is a real conflict here. In `copy a b` the words are strings. In `echo bar` inside of `fun foo(bar: Int)` the word is meant to be a variable. Looking up the variable first and falling back to a string is not an option: declaring a variable named `a` would then change what `copy a b` does.
+
+The Swift style call resolves this, so it is more than a matter of taste:
+
+| Form | Arguments are | Example |
+|---|---|---|
+| Command | words | `copy a b`, `echo $bar`, `echo (bar + 1)` |
+| Call | expressions | `copy("a", dst)`, `echo(bar)`, `ext(foo: 1, b: 3, x)` |
+
+Recommended rules:
+
+* `name(` without whitespace is a call. `name (` is a command with an argument in parentheses.
+* In an expression, a name on its own is a variable: `let y = x + 1`. A command without arguments needs parentheses there: `let files = list()`.
+* At the start of a line, `name =` is an assignment. Any other name is a command.
+* `$name` always means the variable. It is required in words and strings and optional everywhere else.
+
+Both forms push the same frame. The handler can't tell the difference.
+
+## B. Exceptions
+
+* A nonzero exit status throws. The error has the command name, the status and a message.
+* `try { } catch { }` is an expression, like `if` and `while`.
+* The interpreter records the stack depth, scope and frame at the `try` and returns to them. This is what `while` already does for `break` and `continue`.
+* This changes behavior: a failing command ends a script today only on paper (see `Semantic.md`).
+* `try? <expression>` drops the error and moves on. Open: its result if there was an error (proposed: `nil`).
+* An uncaught error should show the line number. Tokens have it, the AST doesn't yet.
+
+## C. Capture
+
+* The interpreter knows from the syntax whether a value is needed: `let x = cmd`, `(cmd)` and pipes capture, a command on a line of its own does not.
+* `excom` connects stdout to a pipe and reads until the end. stdin and stderr stay on the terminal.
+* A single trailing newline is removed.
+
+## D. Arrays and Dictionaries
+
+* They have value semantics with reference counting and copy-on-write. There can't be cycles, so no garbage collector is needed.
+* Open: literal syntax, how `excom` passes an array on (proposed: one argument per element) and whether dictionaries keep their order (proposed: yes).
+
+## E. Functions
+
+* A function keeps the script that contains it alive. The AST and the constants pool are reset for every line today.
+* A function sees its own variables and the global ones, not those of its caller.
+* `fun foo(bar bar: Int, hicks: String)` can be mapped directly to a declaration for the argument parser: `foo --bar 1 "hello"` or `foo(bar: 1, "hello")`.
+
+## F. Pipes and Redirection
+
+* A pipe is executed as a whole and not command by command. Neighboring external commands are connected directly, so that the data does not go through the shell and `ext | ext` works with endless output.
+* An external command between two builtins needs to be fed and drained at the same time. Otherwise both sides block once 1KB is buffered. The event monitor handles this in a single vcpu.
+* `>` and `<` are allowed as argument text today, e.g. `echo 5 > 3`. They become redirections in commands and stay comparisons in expressions.
+
+## G. Background and Job Control
+
+### Scoped Concurrency
+
+The model is similar to Kotlin's coroutines and not to the one of Unix shells: a concurrent command never outlives the scope that started it.
+
+* `cmd&` starts `cmd` and moves on to the next expression right away. It is shorthand for a theoretical builtin `launch cmd`.
+* The enclosing scope waits at its end until everything that was started in it is done, and picks up the results. `{ a&; b& }` runs both commands at the same time and is done when both are done.
+* A script and an interactive shell work exactly the same way. Both are a scope. The scope of an interactive shell closes when the shell exits. It then takes care of the commands that are still running.
+* There are no orphaned processes. A process that should live longer will be spawned as a daemon in the future and then becomes a child of the `systemd` that manages the session.
+
+`&` only promises that a command runs concurrently *somehow*. Whether this is a process, a vcpu or neither is up to the shell. No part of the language may depend on it, and the documentation must not promise a sub-shell.
+
+### Blocks
+
+In `{ a; b }&` the `&` applies to the block as a whole. The block is one unit that runs in the background. Inside of it, everything works like in any other block:
+
+* The expressions run one after the other. `;` is just a separator, like in Kotlin or Swift. It says nothing about errors, unlike in bash.
+* If `a` throws then `b` doesn't run. The background processing of the block ends when the exception leaves the block.
+* `try? a` drops the error of `a` and moves on to the next expression.
+* The result of the block is available once the whole block is done, and not earlier.
+
+### Implementation
+
+* The interpreter looks at the AST of the expression in front of the `&` first.
+* **A single external command or a pipe of external commands:** `excom` spawns them and doesn't wait.
+* **Everything else:** the whole expression becomes a work item for a concurrent dispatch queue. E.g. a pipe that mixes builtins and external commands, or a block. A block needs an interpreter even if it has no builtins, since something has to run its commands one after the other. The work item has its own VM and interpreter. External commands are still processes.
+* A pipe is atomic. `(<cmd1> | <cmd2>)&` is valid, `<cmd1>& | <cmd2>` is a syntax error. A pipe without `&` runs synchronously.
+* All external commands of a job belong to one process group. The event monitor tells the shell when they change state. Kernel and tty support process groups, stop and continue.
+
+### Open Questions
+
+* The workers of libdispatch have a 4KB stack. `dispatch_attr_t` needs a stack size.
+* The current directory belongs to the process. A `cd` in the background would change it for the whole shell. Proposed: every VM has its own directory and passes it to `proc_spawn()`.
+* Which variables does a background expression see? Proposed: a copy of the visible ones. Changes to them are lost.
+* What happens to running commands when their scope doesn't end normally? Proposed: a scope that reaches its end waits. A scope that is left by an exception, by Ctrl-C or by `exit` terminates them first. Leaving an interactive shell counts as `exit`.
+* Who receives an exception that leaves a background expression? Proposed: the enclosing scope, like in Kotlin. It terminates the other commands of the scope and throws the exception itself. The scope of an interactive shell only prints the error.
+* Is every block a scope? Proposed: yes. This means that `while ... { a& }` waits at the end of every iteration and `if ... { a& }` at the end of the `if`.
+* How does a scope return the results of several commands? This may need a variant of `&` that returns a handle, like `async` in Kotlin.
+* The AST has to stay alive until the job is done (same problem as with functions).
+* A builtin can't be stopped with Ctrl-Z and has to look for an interrupt itself.
+
+## H. Objects and JSON
+
+* `list` returns an array of dictionaries. `sort` works on it. The shell prints whatever is left in the end, e.g. as a table.
+* Open: a script doesn't print results today, only the interactive shell does. `list` on a line of its own has to print in a script too. Proposed: a command prints its result in this position, an expression does not.
+* **Guessing the type of the output of an external command is risky.** The type of `let x = (type file)` would depend on what is in the file, and "007" would become 7. Proposed: the output is a String. An explicit conversion, e.g. `ext | json`, turns it into an object.
+* Similarly, a program that filters text would receive JSON from `list | ext`. Proposed: strings are passed as they are, an array of strings as lines and everything else as JSON.

@@ -6,6 +6,7 @@
 #include "Utilities.h"
 #include "Foreground.h"
 #include <ctype.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,6 +18,7 @@
 #include <serena/file.h>
 #include <serena/proc_event.h>
 #include <serena/process.h>
+#include <serena/vcpu.h>
 
 
 void print_error(const char* _Nonnull proc_name, const char* _Nullable path, int err)
@@ -171,4 +173,23 @@ _Noreturn void wait_forever(void)
     for (;;) {
         (void)clock_sleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &NANOTIME_INF);
     }
+}
+
+const char* _Nullable stack_limit(void)
+{
+    vcpu_stack_info_t info;
+
+    if (vcpu_info(vcpu_self(), VCPU_INFO_STACK, &info) != 0) {
+        return NULL;
+    }
+
+    return (const char*)info.base_ptr + STACK_RESERVE;
+}
+
+bool is_stack_low(const char* _Nullable limit)
+{
+    // The stack grows down
+    volatile char here = 0;
+
+    return ((uintptr_t)&here < (uintptr_t)limit) ? true : false;
 }

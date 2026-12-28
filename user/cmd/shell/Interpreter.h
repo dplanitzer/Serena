@@ -39,6 +39,7 @@ typedef struct Interpreter {
     ArgumentVector* _Nullable   cachedArgumentVectors;  // Unused argument vectors. Threaded through vector->next
     CDEntry* _Nullable          cdStackTos;
 
+    const char* _Nullable       stackLimit;     // See stack_limit()
     int32_t                     loopNestingCount;
     bool                        isInteractive;
     bool                        isLoginShell;   // Shell was started with --login

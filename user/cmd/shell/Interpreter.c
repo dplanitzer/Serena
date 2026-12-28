@@ -6,6 +6,7 @@
 #include "Interpreter.h"
 #include "Errors.h"
 #include "Foreground.h"
+#include "Utilities.h"
 #include "builtins/Builtins.h"
 #include <assert.h>
 #include <flowterm.h>
@@ -724,6 +725,12 @@ static int Interpreter_While(InterpreterRef _Nonnull self, WhileArithmetic* _Non
 
 static int Interpreter_ArithmeticExpression(InterpreterRef _Nonnull self, Arithmetic* _Nonnull expr)
 {
+    // Every recursion goes through here. Note that a long chain of operators like
+    // 1 + 1 + 1... is nested too: ((1 + 1) + 1)...
+    if (is_stack_low(self->stackLimit)) {
+        return ETOODEEP;
+    }
+
     switch (expr->type) {
         case kArithmetic_Pipeline:
             return ENOTIMPL;
@@ -960,6 +967,7 @@ int Interpreter_Execute(InterpreterRef _Nonnull self, Script* _Nonnull script, E
         RunStack_PushScope(self->runStack);
     }
 
+    self->stackLimit = stack_limit();
     self->isInteractive = bInteractive;
     err = Interpreter_ExpressionList(self, &script->exprs, bInteractive);
 
