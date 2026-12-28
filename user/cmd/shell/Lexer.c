@@ -281,8 +281,9 @@ static bool Lexer_ScanStringEscapeSequence(Lexer* _Nonnull self)
         case '\n':
             self->column = 1;
             self->line++;
-            ch = '\n';
-            break;
+            self->sourceIndex++;
+            // Drop the escaped newline. The string continues in the next line
+            return false;
 
         default:
             self->sourceIndex++;
@@ -291,17 +292,26 @@ static bool Lexer_ScanStringEscapeSequence(Lexer* _Nonnull self)
     }
 
     self->sourceIndex++;
+    self->column++;
     Lexer_AddCharToTextBuffer(self, ch);
     return false;
 }
 
 // Scans a string segment inside a " or `` string. Expects that the current
-// input position is at the first character of the string contents.
+// input position is at the first character of the string contents. A '$' at this
+// position is an ordinary character because the caller has already found out that
+// it isn't the start of a variable name.
 static void Lexer_ScanStringSegment(Lexer* _Nonnull self)
 {
     LexerMode mode = self->mode;
 
     self->textBufferCount = 0;
+
+    if (self->source[self->sourceIndex] == '$') {
+        self->sourceIndex++;
+        self->column++;
+        Lexer_AddCharToTextBuffer(self, '$');
+    }
 
     for (;;) {
         const char ch = self->source[self->sourceIndex];
@@ -354,6 +364,14 @@ static bool Lexer_TryScanVariableName(Lexer* _Nonnull self)
     }
 
     if (self->source[self->sourceIndex] == ':') {
+        const char ch = self->source[self->sourceIndex + 1];
+
+        if (nameLen > 0 && !isalnum((unsigned char)ch) && ch != '_') {
+            // The ':' isn't part of the variable name. E.g. "$name: "
+            Lexer_AddCharToTextBuffer(self, '\0');
+            return true;
+        }
+
         self->sourceIndex++;
         self->column++;
         Lexer_AddCharToTextBuffer(self, ':');
@@ -512,21 +530,21 @@ static TokenId Lexer_GetIdentifierTokenId(Lexer* _Nonnull self)
 }
 
 // Scans a positive integer literal. Expects that the current input position is
-// at the first digit.
+// at the first digit. The digits are stored in the text buffer because a command
+// should see a number the way it was written: with leading zeros and no matter
+// whether it fits in an integer.
 // XXX do the parsing ourselves so that we can handle escaped digits correctly
 static int32_t Lexer_ScanInteger(Lexer* _Nonnull self)
 {
-    const char* sp = &self->source[self->sourceIndex];
-    char* ep;
-    unsigned long long val = strtoull(sp, &ep, 10);
-    const size_t ndigits = ep - sp;
+    unsigned long long val = strtoull(&self->source[self->sourceIndex], NULL, 10);
 
-    self->sourceIndex += ndigits;
-    self->column += ndigits;
-    while(isdigit((unsigned char)self->source[self->sourceIndex])) {
+    self->textBufferCount = 0;
+    while (isdigit((unsigned char)self->source[self->sourceIndex])) {
+        Lexer_AddCharToTextBuffer(self, self->source[self->sourceIndex]);
         self->sourceIndex++;
         self->column++;
     }
+    Lexer_AddCharToTextBuffer(self, '\0');
 
     if (val > INT32_MAX) {
         val = INT32_MAX;
@@ -572,6 +590,7 @@ static void Lexer_ConsumeToken_DefaultMode(Lexer* _Nonnull self)
     self->t.line = self->line;
     self->t.length = 0;
     self->t.u.string = NULL;
+    self->t.text = NULL;
     self->t.hasLeadingWhitespace = (c == '#' || isspace((unsigned char)c) || self->sourceIndex == 0);
     self->t.isIncomplete = false;
     
@@ -733,6 +752,8 @@ static void Lexer_ConsumeToken_DefaultMode(Lexer* _Nonnull self)
             case '9':
                 self->t.id = kToken_Integer;
                 self->t.u.i32 = Lexer_ScanInteger(self);
+                self->t.text = self->textBuffer;
+                self->t.length = self->textBufferCount - 1;
                 return;
 
             default:
@@ -762,6 +783,7 @@ static void Lexer_ConsumeToken_StringMode(Lexer* _Nonnull self)
     self->t.line = self->line;
     self->t.length = 0;
     self->t.u.string = NULL;
+    self->t.text = NULL;
     self->t.hasLeadingWhitespace = false;
     self->t.isIncomplete = false;
 
@@ -840,4 +862,28 @@ void Lexer_ConsumeToken(Lexer* _Nonnull self)
             abort();
             break;
     }
+}
+
+// Records the current lexer position in 'mark'. The current token must be a token
+// without associated text (e.g. a newline) because the text is not preserved.
+void Lexer_GetMark(Lexer* _Nonnull self, LexerMark* _Nonnull mark)
+{
+    assert(self->t.u.string == NULL && self->t.text == NULL);
+
+    mark->t = self->t;
+    mark->sourceIndex = self->sourceIndex;
+    mark->column = self->column;
+    mark->line = self->line;
+    mark->mode = self->mode;
+}
+
+// Returns to the position 'mark'. The token that was current when the mark was
+// recorded is the current token again.
+void Lexer_ReturnToMark(Lexer* _Nonnull self, const LexerMark* _Nonnull mark)
+{
+    self->t = mark->t;
+    self->sourceIndex = mark->sourceIndex;
+    self->column = mark->column;
+    self->line = mark->line;
+    self->mode = mark->mode;
 }

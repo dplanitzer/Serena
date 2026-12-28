@@ -40,7 +40,7 @@ typedef enum TokenId {
     kToken_Semicolon = ';',             // -
     kToken_Slash = '/',                 // -
 
-    kToken_Integer = 263,               // u.i32
+    kToken_Integer = 263,               // u.i32, text
     kToken_BacktickString = 264,        // u.string
     kToken_Identifier = 265,            // u.string
     kToken_SingleQuoteString = 266,     // u.string
@@ -85,6 +85,7 @@ typedef struct Token {
         const char* string;
         int32_t     i32;
     }           u;
+    const char* text;                   // integer: the digits exactly as they appear in the source; NULL otherwise
     int         column;                 // column & line at the start of the token
     int         line;
     int         length;                 // token length in terms of characters
@@ -123,6 +124,16 @@ typedef struct Lexer {
 } Lexer;
 
 
+// A position in the input to which the lexer can return
+typedef struct LexerMark {
+    Token       t;
+    int         sourceIndex;
+    int         column;
+    int         line;
+    LexerMode   mode;
+} LexerMark;
+
+
 extern void Lexer_Init(Lexer* _Nonnull self);
 extern void Lexer_Deinit(Lexer* _Nonnull self);
 
@@ -146,5 +157,13 @@ extern void Lexer_SetInput(Lexer* _Nonnull self, const char* _Nullable source);
 
 // Consumes the current token and advances the current lexer position.
 extern void Lexer_ConsumeToken(Lexer* _Nonnull self);
+
+// Records the current lexer position in 'mark'. The current token must be a token
+// without associated text (e.g. a newline) because the text is not preserved.
+extern void Lexer_GetMark(Lexer* _Nonnull self, LexerMark* _Nonnull mark);
+
+// Returns to the position 'mark'. The token that was current when the mark was
+// recorded is the current token again.
+extern void Lexer_ReturnToMark(Lexer* _Nonnull self, const LexerMark* _Nonnull mark);
 
 #endif  /* Lexer_h */

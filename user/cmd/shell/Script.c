@@ -58,7 +58,7 @@ Segment* _Nonnull Segment_CreateLiteral(StackAllocatorRef _Nonnull pAllocator, S
     LiteralSegment* self = StackAllocator_ClearAlloc(pAllocator, sizeof(LiteralSegment));
 
     self->super.type = type;
-    Value_InitCopy(&self->value, value);
+    self->value = *value;
     return (Segment*)self;
 }
 
@@ -181,14 +181,6 @@ Atom* _Nonnull Atom_CreateWithString(StackAllocatorRef _Nonnull pAllocator, Atom
     return self;
 }
 
-Atom* _Nonnull Atom_CreateWithInteger(StackAllocatorRef _Nonnull pAllocator, int32_t i32, bool hasLeadingWhitespace)
-{
-    Atom* self = Atom_Create(pAllocator, kAtom_Integer, 0, hasLeadingWhitespace);
-
-    self->u.i32 = i32;
-    return self;
-}
-
 Atom* _Nonnull Atom_CreateWithArithmeticExpression(StackAllocatorRef _Nonnull pAllocator, Arithmetic* _Nonnull expr, bool hasLeadingWhitespace)
 {
     Atom* self = Atom_Create(pAllocator, kAtom_ArithmeticExpression, 0, hasLeadingWhitespace);
@@ -241,10 +233,6 @@ void Atom_Print(Atom* _Nonnull self)
             putchar('"');
             break;
 
-        case kAtom_Integer:
-            iprintf("%d", self->u.i32);
-            break;
-
         case kAtom_VariableReference:
             VarRef_Print(self->u.vref);
             break;
@@ -274,7 +262,7 @@ Arithmetic* _Nonnull Arithmetic_CreateLiteral(StackAllocatorRef _Nonnull pAlloca
 
     self->super.type = kArithmetic_Literal;
     self->super.hasLeadingWhitespace = hasLeadingWhitespace;
-    Value_InitCopy(&self->value, value);
+    self->value = *value;
     return (Arithmetic*)self;
 }
 
@@ -638,6 +626,9 @@ void Block_Print(Block* _Nonnull self)
 // MARK: Script
 ////////////////////////////////////////////////////////////////////////////////
 
+#define MAX_CONSTANTS_TO_KEEP   64
+
+
 Script* _Nonnull Script_Create(void)
 {
     Script* self = calloc(1, sizeof(Script));
@@ -654,7 +645,12 @@ void Script_Reset(Script* _Nonnull self)
     StackAllocator_DeallocAll(self->allocator);
     self->exprs.exprs = NULL;
     self->exprs.lastExpr = NULL;
-    // keep the constant pool around to allow for reuse
+
+    // Keep the constants around to allow for reuse. But don't let the pool grow
+    // forever in an interactive shell
+    if (ConstantsPool_GetCount(self->constantsPool) > MAX_CONSTANTS_TO_KEEP) {
+        ConstantsPool_RemoveAll(self->constantsPool);
+    }
 }
 
 void Script_Destroy(Script* _Nullable self)

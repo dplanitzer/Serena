@@ -54,6 +54,8 @@ commandPrimaryFragment
 
 commandSecondaryFragment
     : IDENTIFIER
+    | BREAK
+    | CONTINUE
     | ELSE
     | FALSE
     | IF
@@ -162,7 +164,7 @@ conditionExpression
     ;
 
 ifExpression
-    : IF arithmeticExpression block (ELSE block)?
+    : IF arithmeticExpression block (NL* ELSE block)?
     ;
 
 loopExpression

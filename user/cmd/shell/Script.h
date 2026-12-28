@@ -58,6 +58,8 @@ typedef struct VarRefSegment {
     VarRef* _Nonnull    vref;
 } VarRefSegment;
 
+// The nodes of the AST are never individually destroyed. That's why a literal node
+// does not retain its value. The constants pool of the script owns it.
 extern Segment* _Nonnull Segment_CreateLiteral(StackAllocatorRef _Nonnull pAllocator, SegmentType type, const Value* _Nonnull value);
 extern Segment* _Nonnull Segment_CreateArithmeticExpression(StackAllocatorRef _Nonnull pAllocator, struct Arithmetic* _Nonnull expr);  // Takes ownership of the ArithmeticExpression
 extern Segment* _Nonnull Segment_CreateVarRef(StackAllocatorRef _Nonnull pAllocator, VarRef* _Nonnull vref);  // Takes ownership of the VarRef
@@ -84,7 +86,7 @@ typedef enum AtomType {
     kAtom_BacktickString,           // u.stringLength
     kAtom_SingleQuoteString,        // u.stringLength
     kAtom_Identifier,               // u.stringLength
-    kAtom_Integer,                  // u.i32
+    kAtom_Integer,                  // u.stringLength (the digits as they were written)
 
     kAtom_DoubleBacktickString,     // u.qstring
     kAtom_DoubleQuoteString,        // u.qstring
@@ -102,13 +104,11 @@ typedef struct Atom {
         struct CompoundString* _Nonnull qstring;
         struct Arithmetic* _Nonnull     expr;
         VarRef* _Nonnull                vref;
-        int32_t                         i32;
     }                       u;
 } Atom;
 
 extern Atom* _Nonnull Atom_CreateWithCharacter(StackAllocatorRef _Nonnull pAllocator, AtomType type, char ch, bool hasLeadingWhitespace);
 extern Atom* _Nonnull Atom_CreateWithString(StackAllocatorRef _Nonnull pAllocator, AtomType type, const char* _Nonnull str, size_t len, bool hasLeadingWhitespace);
-extern Atom* _Nonnull Atom_CreateWithInteger(StackAllocatorRef _Nonnull pAllocator, int32_t i32, bool hasLeadingWhitespace);
 extern Atom* _Nonnull Atom_CreateWithArithmeticExpression(StackAllocatorRef _Nonnull pAllocator, struct Arithmetic* _Nonnull expr, bool hasLeadingWhitespace);  // Takes ownership of the ArithmeticExpression
 extern Atom* _Nonnull Atom_CreateWithVarRef(StackAllocatorRef _Nonnull pAllocator, VarRef* _Nonnull vref, bool hasLeadingWhitespace);  // Takes ownership of the VarRef
 extern Atom* _Nonnull Atom_CreateWithCompoundString(StackAllocatorRef _Nonnull pAllocator, AtomType type, struct CompoundString* _Nonnull str, bool hasLeadingWhitespace);  // Takes ownership of the String
@@ -198,6 +198,7 @@ typedef struct WhileArithmetic {
     struct Block* _Nonnull  body;
 } WhileArithmetic;
 
+// Does not retain 'value'. See Segment_CreateLiteral()
 extern Arithmetic* _Nonnull Arithmetic_CreateLiteral(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, const Value* value);
 extern Arithmetic* _Nonnull Arithmetic_CreateCompoundString(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, CompoundString* _Nonnull str);
 extern Arithmetic* _Nonnull Arithmetic_CreateBinary(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, ArithmeticType type, Arithmetic* _Nonnull lhs, Arithmetic* _Nonnull rhs);

@@ -319,6 +319,8 @@ catch:
 //
 // commandSecondaryFragment
 //     : IDENTIFIER
+//     | BREAK
+//     | CONTINUE
 //     | ELSE
 //     | FALSE
 //     | IF
@@ -420,11 +422,13 @@ static int Parser_CommandSecondaryFragment(Parser* _Nonnull self, Atom* _Nullabl
         }
 
         case kToken_Integer:
-            *pOutAtom = Atom_CreateWithInteger(self->allocator, t->u.i32, hasLeadingWhitespace);
+            *pOutAtom = Atom_CreateWithString(self->allocator, kAtom_Integer, t->text, t->length, hasLeadingWhitespace);
             consume();
             break;
 
         case kToken_Identifier:
+        case kToken_Break:
+        case kToken_Continue:
         case kToken_Else:
         case kToken_False:
         case kToken_If:
@@ -592,9 +596,31 @@ catch:
     return err;
 }
 
+// Moves on to the next ELSE token if it is the current token or only separated from
+// it by newlines. Otherwise stays at the current token, since a newline terminates
+// the expression in this case, and returns false.
+static bool Parser_SkipToElse(Parser* _Nonnull self)
+{
+    LexerMark mark;
+
+    if (peek(kToken_Newline)) {
+        Lexer_GetMark(&self->lexer, &mark);
+
+        while (peek(kToken_Newline)) {
+            consume();
+        }
+
+        if (!peek(kToken_Else)) {
+            Lexer_ReturnToMark(&self->lexer, &mark);
+        }
+    }
+
+    return peek(kToken_Else);
+}
+
 //
 // ifExpression
-//    : IF arithmeticExpression block (ELSE block)?
+//    : IF arithmeticExpression block (NL* ELSE block)?
 //    ;
 static int Parser_IfExpression(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
 {
@@ -617,7 +643,7 @@ static int Parser_IfExpression(Parser* _Nonnull self, Arithmetic* _Nullable * _N
     if (err != 0) {
         goto catch;
     }
-    if (peek(kToken_Else)) {
+    if (Parser_SkipToElse(self)) {
         consume();
         err = Parser_Block(self, &elseBlock);
         if (err != 0) {

@@ -38,6 +38,13 @@ extern int OpStack_Pop(OpStack* _Nonnull self);
 // Pops the top-most 'count' entries off the operand stack.
 extern int OpStack_PopSome(OpStack* _Nonnull self, size_t count);
 
+// Pops all entries above the first (bottom-most) 'count' entries.
+#define OpStack_PopToCount(__self, __count) \
+    (void)OpStack_PopSome(__self, (__self)->count - (__count))
+
+// Returns the number of entries on the operand stack.
+#define OpStack_GetCount(__self) (__self)->count
+
 // Returns true if the operand stack is empty
 #define OpStack_IsEmpty(__self) (((__self)->count == 0) ? true : false)
 

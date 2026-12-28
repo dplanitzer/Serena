@@ -1,0 +1,160 @@
+# SPDX-License-Identifier: MIT
+#
+# Copyright (c) 2026 Dietmar Planitzer
+#
+
+# Tests for the shell language. Run it with 'shell shell_tests.sh'
+
+let $file = "/tmp/shell_tests.tmp"
+var $failed = 0
+
+
+# A command that is nested in the arguments of another command
+save "a" to $file
+save (load $file)"b" to $file
+if (load $file) != "ab" {
+    echo "FAILED: command nested in an argument"
+    $failed = $failed + 1
+}
+
+save "<\(load $file)>" to $file
+if (load $file) != "<ab>" {
+    echo "FAILED: command nested in a string argument"
+    $failed = $failed + 1
+}
+
+
+# A '$' that isn't the start of a variable name
+let $x = 5
+if "costs $ 5" != 'costs $ 5' {
+    echo "FAILED: dollar sign inside a string"
+    $failed = $failed + 1
+}
+if "5$" != '5$' {
+    echo "FAILED: dollar sign at the end of a string"
+    $failed = $failed + 1
+}
+if "$x: $x" != "5: 5" {
+    echo "FAILED: variable name followed by a colon"
+    $failed = $failed + 1
+}
+if "$script:x" != "5" {
+    echo "FAILED: variable name with a scope"
+    $failed = $failed + 1
+}
+
+
+# 'continue' and 'break'
+var $i = 0
+let $sum = 100 + while $i < 4 {
+    $i = $i + 1
+    if $i == 2 {
+        continue
+    }
+    $i
+}
+if $sum != 104 {
+    echo "FAILED: continue after a completed iteration: $sum"
+    $failed = $failed + 1
+}
+
+$i = 0
+let $last = while $i < 3 {
+    $i = $i + 1
+    if $i == 3 {
+        continue
+    }
+    $i
+}
+if $last != nil {
+    echo "FAILED: continue in the last iteration: $last"
+    $failed = $failed + 1
+}
+
+$i = 0
+let $partial = 100 + while true {
+    $i = $i + 1
+    let $t = 1 + if $i == 2 { continue } else { if $i == 4 { break 7 } else { 2 } }
+    $t
+}
+if $partial != 107 {
+    echo "FAILED: break and continue inside an operand: $partial"
+    $failed = $failed + 1
+}
+
+
+# Numbers are passed to a command the way they were written
+save 007 to $file
+if (load $file) != "007" {
+    echo "FAILED: number with leading zeros"
+    $failed = $failed + 1
+}
+
+save 2026-01-05 to $file
+if (load $file) != "2026-01-05" {
+    echo "FAILED: date as an argument"
+    $failed = $failed + 1
+}
+
+save 32232323213213 to $file
+if (load $file) != "32232323213213" {
+    echo "FAILED: number that does not fit in an integer"
+    $failed = $failed + 1
+}
+
+if 007 != 7 {
+    echo "FAILED: integer with leading zeros"
+    $failed = $failed + 1
+}
+
+
+# 'else' in a line of its own
+let $branch = if $x == 1 { "then" }
+
+# A comment and empty lines are fine too
+else {
+    "else"
+}
+if $branch != "else" {
+    echo "FAILED: else in a line of its own"
+    $failed = $failed + 1
+}
+
+let $noElse = if $x == 1 { "then" }
+
+if $noElse != nil {
+    echo "FAILED: if without an else"
+    $failed = $failed + 1
+}
+
+
+# Keywords as arguments
+save break to $file
+if (load $file) != "break" {
+    echo "FAILED: break as an argument"
+    $failed = $failed + 1
+}
+
+save continue to $file
+if (load $file) != "continue" {
+    echo "FAILED: continue as an argument"
+    $failed = $failed + 1
+}
+
+
+# An escaped newline joins two lines
+let $joined = "Hello \
+World"
+if $joined != "Hello World" {
+    echo "FAILED: escaped newline inside a string"
+    $failed = $failed + 1
+}
+
+
+delete $file
+
+if $failed > 0 {
+    echo "$failed shell tests failed"
+    exit 1
+}
+echo "All shell tests passed"

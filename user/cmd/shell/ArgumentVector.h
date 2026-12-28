@@ -12,6 +12,8 @@
 // the offset of each argument is recorded because 'text' may move when it grows.
 // The argv table is built from these offsets when the vector is closed.
 typedef struct ArgumentVector {
+    struct ArgumentVector* _Nullable    next;   // For use by the owner of the vector
+
     char**  argv;
     int     argvCapacity;
     int     argc;

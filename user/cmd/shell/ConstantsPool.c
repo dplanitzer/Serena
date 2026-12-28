@@ -56,7 +56,7 @@ void ConstantsPool_Destroy(ConstantsPool* _Nullable self)
     }
 }
 
-static void _ConstantsPool_DestroyHashtable(ConstantsPool* _Nonnull self)
+void ConstantsPool_RemoveAll(ConstantsPool* _Nonnull self)
 {
     for (size_t i = 0; i < self->hashtableCapacity; i++) {
         Constant* cp = self->hashtable[i];
@@ -71,6 +71,13 @@ static void _ConstantsPool_DestroyHashtable(ConstantsPool* _Nonnull self)
         self->hashtable[i] = NULL;
     }
 
+    self->count = 0;
+}
+
+static void _ConstantsPool_DestroyHashtable(ConstantsPool* _Nonnull self)
+{
+    ConstantsPool_RemoveAll(self);
+
     free(self->hashtable);
     self->hashtable = NULL;
     self->hashtableCapacity = 0;
@@ -84,7 +91,7 @@ void ConstantsPool_GetStringValue(ConstantsPool* _Nonnull self, const char* _Non
 
     while (cp) {
         if (cp->value.type == kValue_String && Value_GetLength(&cp->value) == len && !memcmp(Value_GetCharacters(&cp->value), str, len)) {
-            Value_InitCopy(vp, &cp->value);
+            *vp = cp->value;
             return;
         }
 
@@ -94,5 +101,6 @@ void ConstantsPool_GetStringValue(ConstantsPool* _Nonnull self, const char* _Non
     cp = Constant_CreateString(str, len);
     cp->next = self->hashtable[hashIndex];
     self->hashtable[hashIndex] = cp;
-    Value_InitCopy(vp, &cp->value);
+    self->count++;
+    *vp = cp->value;
 }

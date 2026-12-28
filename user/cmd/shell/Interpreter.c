@@ -69,7 +69,6 @@ InterpreterRef _Nonnull Interpreter_Create(rl_t _Nonnull lineReader, bool isLogi
     Interpreter_DeclareEnvironmentVariables(self);
     
     self->environCache = EnvironCache_Create(self->runStack);
-    self->argumentVector = ArgumentVector_Create();
 
     return self;
 }
@@ -77,8 +76,12 @@ InterpreterRef _Nonnull Interpreter_Create(rl_t _Nonnull lineReader, bool isLogi
 void Interpreter_Destroy(InterpreterRef _Nullable self)
 {
     if (self) {
-        ArgumentVector_Destroy(self->argumentVector);
-        self->argumentVector = NULL;
+        while (self->cachedArgumentVectors) {
+            ArgumentVector* av = self->cachedArgumentVectors;
+
+            self->cachedArgumentVectors = av->next;
+            ArgumentVector_Destroy(av);
+        }
 
         EnvironCache_Destroy(self->environCache);
         self->environCache = NULL;
@@ -343,19 +346,10 @@ static int Interpreter_SerializeCompoundString(InterpreterRef _Nonnull self, Com
     if (err == 0) {
         const Value* vp = OpStack_GetTos(self->opStack);
         ArgumentVector_AppendBytes(self->argumentVector, Value_GetCharacters(vp), Value_GetLength(vp));
+        OpStack_Pop(self->opStack);
     }
-    OpStack_Pop(self->opStack);
-    
+
     return err;
-}
-
-static int Interpreter_SerializeInteger(InterpreterRef _Nonnull self, int32_t i32)
-{
-    char buf[__INT_MAX_BASE_10_DIGITS + 2];     // digits, sign and nul
-
-    itoa(i32, buf, 10);
-    ArgumentVector_AppendBytes(self->argumentVector, buf, strlen(buf));
-    return 0;
 }
 
 static int Interpreter_SerializeArithmeticExpression(InterpreterRef _Nonnull self, Arithmetic* _Nonnull expr)
@@ -379,11 +373,9 @@ static int Interpreter_SerializeCommandFragment(InterpreterRef _Nonnull self, At
         case kAtom_BacktickString:
         case kAtom_SingleQuoteString:
         case kAtom_Identifier:
+        case kAtom_Integer:
             ArgumentVector_AppendBytes(self->argumentVector, Atom_GetString(atom), Atom_GetStringLength(atom));
             return 0;
-
-        case kAtom_Integer:
-            return Interpreter_SerializeInteger(self, atom->u.i32);
 
         case kAtom_DoubleBacktickString:
         case kAtom_DoubleQuoteString:
@@ -400,15 +392,8 @@ static int Interpreter_SerializeCommandFragment(InterpreterRef _Nonnull self, At
     }
 }
 
-// XXX Serialization should grab the original text that appears in the input line.
-// XXX To make this work however, we first need source ranges in the intermediate
-// XXX representation. Once this is there we can fix problems like 'echo 32232323213213'
-// XXX which overflows the i32 representation and thus the echo prints INT32_MAX
-// XXX instead of the expected integer. Once we got the source ranges we can associate
-// XXX the original too-big-number with the converted number and the serialization
-// XXX can then serialize the original number the way it was written. This will also
-// XXX then take care of subtle differences like Unicode chars were not normalized
-// XXX in the source but are normalized after lexing, etc.
+// Converts the atoms of a command to argument strings. Note that a literal number is
+// passed on exactly as it was written. E.g. 'echo 007' prints 007.
 static int Interpreter_SerializeCommand(InterpreterRef _Nonnull self, Atom* _Nonnull atoms, bool* _Nonnull pOutIsForcedExternal)
 {
     int err = 0;
@@ -448,10 +433,40 @@ catch:
     return err;
 }
 
+// Every command gets an argument vector of its own because an argument may contain
+// another command. E.g. 'echo a (load b)'. Returns the argument vector of the
+// enclosing command, which has to be passed to EndArguments().
+static ArgumentVector* _Nullable Interpreter_BeginArguments(InterpreterRef _Nonnull self)
+{
+    ArgumentVector* outerArgs = self->argumentVector;
+    ArgumentVector* args = self->cachedArgumentVectors;
+
+    if (args) {
+        self->cachedArgumentVectors = args->next;
+        args->next = NULL;
+    }
+    else {
+        args = ArgumentVector_Create();
+    }
+    self->argumentVector = args;
+
+    return outerArgs;
+}
+
+static void Interpreter_EndArguments(InterpreterRef _Nonnull self, ArgumentVector* _Nullable outerArgs)
+{
+    ArgumentVector* args = self->argumentVector;
+
+    args->next = self->cachedArgumentVectors;
+    self->cachedArgumentVectors = args;
+    self->argumentVector = outerArgs;
+}
+
 static int Interpreter_Command(InterpreterRef _Nonnull self, CommandArithmetic* _Nonnull cmd)
 {
     int err = 0;
     bool isForcedExternal;
+    ArgumentVector* outerArgs = Interpreter_BeginArguments(self);
 
     // Create the command argument vector by converting all atoms in the command
     // expression into argument strings.
@@ -468,7 +483,7 @@ static int Interpreter_Command(InterpreterRef _Nonnull self, CommandArithmetic* 
     // Check whether this is a builtin command and execute it, if so
     if (!isForcedExternal) {
         if (Interpreter_ExecuteInternalCommand(self, argc, argv, envp)) {
-            return 0;
+            goto catch;
         }
     }
 
@@ -477,6 +492,7 @@ static int Interpreter_Command(InterpreterRef _Nonnull self, CommandArithmetic* 
     err = Interpreter_ExecuteExternalCommand(self, argc, argv, envp);
 
 catch:
+    Interpreter_EndArguments(self, outerArgs);
     return err;
 }
 
@@ -639,6 +655,7 @@ static int Interpreter_While(InterpreterRef _Nonnull self, WhileArithmetic* _Non
     int err = 0;
     Value* cond_r;
     bool didLoopProduceValue = false;
+    const size_t baseCount = OpStack_GetCount(self->opStack);
 
     self->loopNestingCount++;
     while (true) {        
@@ -663,15 +680,28 @@ static int Interpreter_While(InterpreterRef _Nonnull self, WhileArithmetic* _Non
         if (didLoopProduceValue) {
             // Remove the result of the loop body from the previous iteration
             OpStack_Pop(self->opStack);
+            didLoopProduceValue = false;
         }
 
+        // Note that 'break' and 'continue' may leave operands of expressions that
+        // were only partially evaluated on the op-stack. E.g.
+        // 1 + if $x { continue } else { 2 }
         err = Interpreter_Block(self, expr->body);
         if (err != 0) {
             if (err == ECONTINUE) {
+                // The result of a continue expression is Void. It has not pushed
+                // a value on the op-stack
+                OpStack_PopToCount(self->opStack, baseCount);
                 continue;
             }
             else if (err == EBREAK) {
                 // The break expression already pushed a value on the op-stack
+                Value result;
+
+                Value_InitCopy(&result, OpStack_GetTos(self->opStack));
+                OpStack_PopToCount(self->opStack, baseCount);
+                OpStack_Push(self->opStack, &result);
+                Value_Deinit(&result);
                 didLoopProduceValue = true;
                 err = 0;
                 break;

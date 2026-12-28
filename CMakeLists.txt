@@ -137,6 +137,12 @@ foreach(_serena_script fibonacci.sh helloworld.sh prime.sh while.sh)
     )
 endforeach()
 
+serena_boot_disk_push("${SERENA_USER_DIR}/cmd/shell/test/shell_tests.sh"
+    DEST "${SERENA_BOOT_DISK_USER_DIR}"
+    MODE rwxr-x---
+    OWNER ${SERENA_BOOT_DISK_USER_ID}
+)
+
 
 # --------------------------------------------------------------------------
 # Boot Disk Image

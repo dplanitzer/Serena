@@ -35,7 +35,8 @@ typedef struct Interpreter {
     OpStack* _Nonnull           opStack;
     RunStack* _Nonnull          runStack;
     EnvironCache* _Nonnull      environCache;
-    ArgumentVector* _Nonnull    argumentVector;
+    ArgumentVector* _Nullable   argumentVector;         // Arguments of the command that is currently being executed
+    ArgumentVector* _Nullable   cachedArgumentVectors;  // Unused argument vectors. Threaded through vector->next
     CDEntry* _Nullable          cdStackTos;
 
     int32_t                     loopNestingCount;

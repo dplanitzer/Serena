@@ -7,6 +7,8 @@ NL
     : \x0a | \x0d \0xa
     ;
 
+BREAK:      'break';
+CONTINUE:   'continue';
 ELSE:       'else';
 FALSE:      'false';
 IF:         'if';
