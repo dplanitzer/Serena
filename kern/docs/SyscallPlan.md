@@ -1,6 +1,6 @@
 # System Call Convention and errno: Design and Implementation Plan
 
-**Status:** 2026-12-27. The design is decided. Step 1 is written, but not built and tested yet.
+**Status:** 2026-12-27. The design is decided. Step 1 is done and tested.
 
 ## Why
 
@@ -201,6 +201,18 @@ Results come before registers, because `evm_wait()` has 8 arguments. It only fit
 * `syscalls.c`: update the comment at the static assert for `SC_sig_urgent`.
 
 **Tests:** new ctest `sig_urgent_regs`: one vcpu runs a loop of compares and branches with known register values and checks them, another one suspends and resumes it all the time.
+
+### Baseline
+
+`ctest speed`, release build, 2026-12-27, before the convention changes. Fastest run in microseconds:
+
+| | A1200 | A3000 | A4000 | A4000T |
+|---|---|---|---|---|
+| System call, 0 args | 44.92 | 17.08 | 6.75 | 3.25 |
+| System call, 3 args | 46.21 | 17.57 | 6.91 | 3.37 |
+| System call, error | 74.84 | 32.22 | 12.69 | 6.10 |
+| Reading errno | 46.87 | 18.38 | 7.24 | 3.45 |
+| `fd_write()`, 1 byte to `/dev/null` | 111.95 | 53.35 | 21.48 | 9.92 |
 
 ## Step 2: Signed Results and errno in User Space
 
