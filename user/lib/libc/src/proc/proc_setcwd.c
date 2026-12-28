@@ -9,5 +9,5 @@
 
 int proc_setcwd(const char* _Nonnull path)
 {
-    return (int)_syscall(SC_proc_setcwd, path);
+    return (int)_syscall1(SC_proc_setcwd, path);
 }

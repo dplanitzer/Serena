@@ -9,5 +9,5 @@
 
 int proc_info(pid_t pid, int flavor, proc_info_ref _Nonnull info)
 {
-    return (int)_syscall(SC_proc_info, pid, flavor, info);
+    return (int)_syscall3(SC_proc_info, pid, flavor, info);
 }

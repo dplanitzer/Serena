@@ -3,14 +3,409 @@
 // Copyright (c) 2026 Dietmar Planitzer
 //
 
+#include <errno.h>
 #include <limits.h>
+#include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ext/nanotime.h>
+#include <kpi/gd_core.h>
+#include <machine/vcpu_state.h>
 #include <serena/_syscall.h>
+#include <serena/clock.h>
+#include <serena/exception.h>
+#include <serena/fd.h>
+#include <serena/file.h>
+#include <serena/process.h>
+#include <serena/signal.h>
+#include <serena/tty.h>
+#include <serena/vcpu.h>
+#include <serena/vcpu_acquire.h>
 #include "asserts.h"
+
+
+static void sleep_ms(int ms)
+{
+    nanotime_t dly;
+
+    nanotime_from_ms(&dly, ms);
+    clock_sleep(CLOCK_MONOTONIC, 0, &dly);
+}
+
+static vcpu_t start_vcpu(vcpu_func_t _Nonnull func, void* _Nullable arg)
+{
+    vcpu_attr_t attr;
+
+    vcpu_attr_init(&attr);
+    vcpu_t vp = vcpu_acquire(func, arg, &attr);
+    assert_not_null(vp);
+    vcpu_attr_destroy(&attr);
+
+    return vp;
+}
 
 
 void kern_test(int argc, char *argv[])
 {
     assert_int_eq(0, _syscall(SC_nullsys));
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// errno_test
+
+void errno_test(int argc, char *argv[])
+{
+    nanotime_t now;
+
+    // A failing call returns -1 and sets errno
+    errno = 0;
+    assert_int_eq(-1, fd_close(-1));
+    assert_int_eq(EBADF, errno);
+
+    errno = 0;
+    assert_int_eq(-1, sig_send(SIG_TARGET_VCPU, VCPUID_SELF, -1));
+    assert_int_eq(EINVAL, errno);
+
+    errno = 0;
+    assert_int_eq(-1, _syscall(_SC_COUNT));
+    assert_int_eq(ENOSYS, errno);
+
+    // excpt_raise() doesn't go through _syscall()
+    errno = 0;
+    assert_int_eq(-1, excpt_raise(9999, NULL));
+    assert_int_eq(EINVAL, errno);
+
+
+    // A successful call leaves errno alone. This includes calls that return a value
+    // and calls that return nothing
+    errno = 1234;
+    assert_int_eq(0, _syscall(SC_nullsys));
+    assert_ok(clock_time(CLOCK_MONOTONIC, &now));
+    assert_int_ge(1, proc_self());
+    assert_not_null(vcpu_self());
+    vcpu_yield();
+    assert_int_eq(0, _syscall(SC_vcpu_yield));
+    assert_int_eq(1234, errno);
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// errno_exec_test
+
+// The new process image has its own errno
+void errno_exec_test(int argc, char *argv[])
+{
+    const char* argv2[3];
+
+    argv2[0] = "ctest";
+    argv2[1] = "errno";
+    argv2[2] = NULL;
+
+    assert_int_eq(-1, fd_close(-1));
+    assert_ok(proc_exec(NULL, argv2[0], argv2, NULL));
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// errno_vcpu_test
+
+#define ERRNO_ROUNDS    2000
+
+static volatile int gErrnoIsDone;
+
+static void errno_worker(void* _Nullable arg)
+{
+    int* const mainErrno = (int*)arg;
+
+    // A new vcpu starts out without an error
+    assert_int_eq(0, errno);
+    assert_true(&errno != mainErrno);
+
+    for (int i = 0; i < ERRNO_ROUNDS; i++) {
+        assert_int_eq(-1, fd_close(-1));
+        vcpu_yield();
+        assert_int_eq(EBADF, errno);
+    }
+    gErrnoIsDone = 1;
+}
+
+// Every vcpu has its own errno
+void errno_vcpu_test(int argc, char *argv[])
+{
+    gErrnoIsDone = 0;
+    start_vcpu(errno_worker, &errno);
+
+    do {
+        assert_int_eq(-1, sig_send(SIG_TARGET_VCPU, VCPUID_SELF, -1));
+        vcpu_yield();
+        assert_int_eq(EINVAL, errno);
+    } while (!gErrnoIsDone);
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// syscall_state_test
+
+static volatile int gStateResult;
+static volatile int gStateErrno;
+static volatile int gStateIsDone;
+
+static void state_worker(void* _Nullable arg)
+{
+    sigset_t sigs;
+
+    errno = 0;
+    gStateResult = sig_wait(sig_bit(3), 0, NULL, &sigs);
+    gStateErrno = errno;
+    gStateIsDone = 1;
+
+    // Our 'vcpu_t' has to stay valid until the main vcpu is done with it
+    assert_ok(sig_wait(sig_bit(4), 0, NULL, &sigs));
+}
+
+static void run_state_round(bool changeResult)
+{
+    vcpu_state_m68k_t regs;
+
+    gStateIsDone = 0;
+    vcpu_t vp = start_vcpu(state_worker, NULL);
+    sleep_ms(100);
+
+    // The worker is waiting for the signal. It suspends itself at the end of
+    // sig_wait() once it has received the signal
+    assert_ok(vcpu_suspend(vp));
+    assert_ok(sig_send(SIG_TARGET_VCPU, vcpu_id(vp), 3));
+    sleep_ms(100);
+    assert_int_eq(0, gStateIsDone);
+
+    // The result is already there and we can change it
+    assert_ok(vcpu_state(vp, VCPU_STATE_M68K, &regs));
+    assert_ulong_eq(0, regs.d[0]);
+    if (changeResult) {
+        regs.d[0] = (unsigned long)-EPERM;
+        regs.d[1] = (unsigned long)vp;
+        assert_ok(vcpu_setstate(vp, VCPU_STATE_M68K, &regs));
+    }
+
+    vcpu_resume(vp);
+    while (!gStateIsDone) {
+        sleep_ms(10);
+    }
+    assert_int_eq((changeResult) ? -1 : 0, gStateResult);
+    assert_int_eq((changeResult) ? EPERM : 0, gStateErrno);
+
+    assert_ok(sig_send(SIG_TARGET_VCPU, vcpu_id(vp), 4));
+}
+
+// Looks at the result of a system call and changes it while the vcpu is suspended at
+// the end of the system call, like a debugger would do it
+void syscall_state_test(int argc, char *argv[])
+{
+    run_state_round(false);
+    run_state_round(true);
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// syscall_stubs_test
+
+#define STUBS_FILE  "/tmp/syscall_stubs"
+
+typedef intptr_t (*syscall_stub_t)(int scno, ...);
+
+extern int syscall_regs(syscall_stub_t _Nonnull stub, int scno, intptr_t arg);
+
+static volatile int gReturnCount;
+
+static void returning_worker(void* _Nullable arg)
+{
+    gReturnCount++;
+}
+
+// Every system call stub passes its arguments on, returns the result, sets errno and
+// preserves the registers
+void syscall_stubs_test(int argc, char *argv[])
+{
+    const syscall_stub_t stubs[4] = {__syscall1, __syscall2, __syscall3, _syscall};
+    const off_t farpos = 0x123456789all;
+    nanotime_t now;
+    char buf[8];
+    int fds[2];
+
+    // Registers: a successful and a failing call
+    for (int i = 0; i < 4; i++) {
+        assert_int_eq(0, syscall_regs(stubs[i], SC_nullsys, 1));
+        errno = 0;
+        assert_int_eq(0, syscall_regs(stubs[i], SC_fd_close, -1));
+        assert_int_eq(EBADF, errno);
+    }
+
+
+    // 0 arguments
+    assert_int_eq(0, _syscall0(SC_nullsys));
+    errno = 0;
+    assert_int_eq(-1, _syscall0(_SC_COUNT));
+    assert_int_eq(ENOSYS, errno);
+
+    // 1 argument
+    assert_int_eq(0, _syscall1(SC_pipe_create, fds));
+    errno = 0;
+    assert_int_eq(-1, _syscall1(SC_fd_close, -1));
+    assert_int_eq(EBADF, errno);
+
+    // 2 arguments
+    assert_int_eq(0, _syscall2(SC_clock_time, CLOCK_MONOTONIC, &now));
+    errno = 0;
+    assert_int_eq(-1, _syscall2(SC_fd_dup, -1, 0));
+    assert_int_eq(EBADF, errno);
+
+    // 3 arguments
+    assert_int_eq(5, _syscall3(SC_fd_write, fds[1], "Hello", 5));
+    assert_int_eq(5, _syscall3(SC_fd_read, fds[0], buf, sizeof(buf)));
+    assert_int_eq(0, memcmp(buf, "Hello", 5));
+    errno = 0;
+    assert_int_eq(-1, _syscall3(SC_fd_read, -1, buf, sizeof(buf)));
+    assert_int_eq(EBADF, errno);
+
+    // The generic stub works for all of them
+    assert_int_eq(5, _syscall(SC_fd_write, fds[1], "World", 5));
+    assert_int_eq(5, _syscall(SC_fd_read, fds[0], buf, sizeof(buf)));
+    assert_int_eq(0, memcmp(buf, "World", 5));
+    assert_ok(fd_close(fds[0]));
+    assert_ok(fd_close(fds[1]));
+
+
+    // 64bit arguments
+    (void)fs_remove(NULL, STUBS_FILE);
+    const int fd = fs_create_file(NULL, STUBS_FILE, O_RDWR, fs_perms_from_octal(0644));
+    assert_int_ge(0, fd);
+    assert_long_long_eq(farpos, fd_seek(fd, farpos, SEEK_SET));
+    assert_long_long_eq(farpos + farpos, fd_seek(fd, farpos, SEEK_CUR));
+    assert_long_long_eq(farpos, fd_seek(fd, -farpos, SEEK_CUR));
+    errno = 0;
+    assert_long_long_eq(-1ll, fd_seek(fd, -1ll, SEEK_SET));
+    assert_int_eq(EINVAL, errno);
+
+    assert_ok(fd_truncate(fd, 10ll));
+    assert_long_long_eq(10ll, fd_seek(fd, 0ll, SEEK_END));
+    assert_ok(fs_truncate(NULL, STUBS_FILE, 3ll));
+    assert_long_long_eq(3ll, fd_seek(fd, 0ll, SEEK_END));
+    errno = 0;
+    assert_int_eq(-1, fd_truncate(fd, -1ll));
+    assert_int_eq(EINVAL, errno);
+    assert_ok(fd_close(fd));
+    assert_ok(fs_remove(NULL, STUBS_FILE));
+
+
+    // The function of a vcpu may return right away
+    gReturnCount = 0;
+    for (int i = 1; i <= 20; i++) {
+        start_vcpu(returning_worker, NULL);
+        while (gReturnCount < i) {
+            sleep_ms(1);
+        }
+    }
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// syscall_args_test
+
+#define ARGS_UNTOUCHED  0x5a5a5a5aul
+
+static sigset_t gArgsSigs;
+static sigset_t gArgsTrap;
+static volatile int gArgsResult;
+static volatile int gArgsIsDone;
+
+static void args_worker(void* _Nullable arg)
+{
+    sigset_t sigs;
+
+    gArgsResult = sig_wait(sig_bit(3), 0, NULL, &gArgsSigs);
+    gArgsIsDone = 1;
+
+    // Our 'vcpu_t' has to stay valid until the main vcpu is done with it
+    assert_ok(sig_wait(sig_bit(4), 0, NULL, &sigs));
+}
+
+// A system call has its own copy of the arguments. Changing the registers of a vcpu
+// that is waiting inside of a system call has no effect on the system call
+void syscall_args_test(int argc, char *argv[])
+{
+    vcpu_state_m68k_t regs;
+
+    gArgsSigs = 0;
+    gArgsTrap = ARGS_UNTOUCHED;
+    gArgsResult = -1;
+    gArgsIsDone = 0;
+
+    vcpu_t vp = start_vcpu(args_worker, NULL);
+    sleep_ms(100);
+
+    // The registers are still the ones from the entry to sig_wait()
+    assert_ok(vcpu_suspend(vp));
+    assert_ok(vcpu_state(vp, VCPU_STATE_M68K, &regs));
+    assert_ulong_eq(SC_sig_wait, regs.d[0]);
+    assert_ulong_eq(sig_bit(3), regs.d[1]);
+    assert_ulong_eq((unsigned long)&gArgsSigs, regs.d[4]);
+
+    // sig_wait() writes the signals through the pointer in d4 after the wait
+    regs.d[1] = sig_bit(5);
+    regs.d[2] = 0xffff;
+    regs.d[3] = 1;
+    regs.d[4] = (unsigned long)&gArgsTrap;
+    assert_ok(vcpu_setstate(vp, VCPU_STATE_M68K, &regs));
+
+    assert_ok(sig_send(SIG_TARGET_VCPU, vcpu_id(vp), 3));
+    vcpu_resume(vp);
+    while (!gArgsIsDone) {
+        sleep_ms(10);
+    }
+
+    assert_int_eq(0, gArgsResult);
+    assert_ulong_eq(sig_bit(3), gArgsSigs);
+    assert_ulong_eq(ARGS_UNTOUCHED, gArgsTrap);
+
+    assert_ok(sig_send(SIG_TARGET_VCPU, vcpu_id(vp), 4));
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// fd_cntl_test
+
+// A command returns its result or 0 if it doesn't have one
+void fd_cntl_test(int argc, char *argv[])
+{
+    gd_clut_info_t info;
+    const int fd = fs_open(NULL, "/dev/gd0", O_RDWR);
+
+    assert_int_ge(0, fd);
+
+    // Commands with a result
+    const int driverId = fd_cntl(fd, IOCMD_DRV_ID);
+    assert_int_ge(1, driverId);
+    assert_int_eq(driverId, fd_cntl(fd, IOCMD_DRV_ID));
+
+    const int imageId = fd_cntl(fd, GDC_CREATE_IMAGE, 16, 16, GD_COLOR_INDEX1);
+    assert_int_ge(1, imageId);
+
+    // Commands without a result
+    assert_int_eq(0, fd_cntl(fd, GDC_GET_CLUT_INFO, &info));
+    assert_int_eq(0, fd_cntl(fd, GDC_DESTROY_IMAGE, imageId));
+
+    // A failing command and a command that doesn't exist
+    errno = 0;
+    assert_int_eq(-1, fd_cntl(fd, GDC_CREATE_IMAGE, 0, 0, GD_COLOR_INDEX1));
+    assert_int_eq(EINVAL, errno);
+    errno = 0;
+    assert_int_eq(-1, fd_cntl(fd, IOCMD_TTY_NUMBER));
+    assert_int_eq(ENOTIOCTLCMD, errno);
+    errno = 0;
+    assert_int_eq(-1, fd_cntl(-1, IOCMD_DRV_ID));
+    assert_int_eq(EBADF, errno);
+
+    assert_ok(fd_close(fd));
 }

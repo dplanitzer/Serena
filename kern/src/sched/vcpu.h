@@ -113,7 +113,6 @@ struct vcpu {
     deque_node_t                    owner_qe;               // VP Pool if relinquished; process if acquired
 
     // System call support
-    errno_t                         uerrno;                 // most recent recorded error for user space
     intptr_t                        udata;                  // user space data associated with this VP
     
     // Exceptions support

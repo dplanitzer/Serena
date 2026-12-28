@@ -83,7 +83,7 @@ errno_t IODiskHandler_seek(struct IODiskHandler* _Nonnull self, off_t offset, of
     return err;
 }
 
-errno_t IODiskHandler_control(struct IODiskHandler* _Nonnull self, int cmd, va_list ap)
+errno_t IODiskHandler_control(struct IODiskHandler* _Nonnull self, int cmd, va_list ap, int* _Nonnull pOutResult)
 {
     DiskDriverRef drv = IODriverHandler_GetDriver(self);
 
@@ -141,7 +141,7 @@ errno_t IODiskHandler_control(struct IODiskHandler* _Nonnull self, int cmd, va_l
             return DiskDriver_SenseDisk(drv);
 
         default:
-            return Handler_Super_Control(IODiskHandler, cmd, ap);
+            return Handler_Super_Control(IODiskHandler, cmd, ap, pOutResult);
     }
 }
 

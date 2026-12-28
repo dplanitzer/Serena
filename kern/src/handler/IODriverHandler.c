@@ -53,7 +53,7 @@ void IODriverHandler_deinit(struct IODriverHandler* _Nonnull self)
     self->ino = NULL;
 }
 
-errno_t IODriverHandler_control(struct IODriverHandler* _Nonnull self, int cmd, va_list ap)
+errno_t IODriverHandler_control(struct IODriverHandler* _Nonnull self, int cmd, va_list ap, int* _Nonnull pOutResult)
 {
     switch (cmd) {
         case IOCMD_DRV_ID: {
@@ -61,9 +61,7 @@ errno_t IODriverHandler_control(struct IODriverHandler* _Nonnull self, int cmd, 
                 return EBADF;
             }
 
-            did_t* pdid = va_arg(ap, did_t*);
-
-            *pdid = IODriver_GetId(self->driver);
+            *pOutResult = (int)IODriver_GetId(self->driver);
             return EOK;
         }
 

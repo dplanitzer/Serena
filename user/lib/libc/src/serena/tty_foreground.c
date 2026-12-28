@@ -7,7 +7,7 @@
 #include <serena/tty.h>
 
 
-int tty_foreground(int fd, pid_t* _Nonnull pgrp)
+pid_t tty_foreground(int fd)
 {
-    return fd_cntl(fd, IOCMD_TTY_FOREGROUND, pgrp);
+    return (pid_t)fd_cntl(fd, IOCMD_TTY_FOREGROUND);
 }

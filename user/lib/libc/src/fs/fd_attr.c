@@ -8,5 +8,5 @@
 
 int fd_attr(int fd, fs_attr_t* _Nonnull attr)
 {
-    return (int)_syscall(SC_fd_attr, fd, attr);
+    return (int)_syscall2(SC_fd_attr, fd, attr);
 }

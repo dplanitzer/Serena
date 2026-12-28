@@ -8,5 +8,5 @@
 
 int fd_close(int fd)
 {
-    return (int)_syscall(SC_fd_close, fd);
+    return (int)_syscall1(SC_fd_close, fd);
 }

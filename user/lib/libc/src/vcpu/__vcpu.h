@@ -35,6 +35,7 @@ typedef struct vcpu_specific* vcpu_specific_t;
 
 struct vcpu {
     deque_node_t            qe;
+    int                     uerrno;     // errno. Set by _syscall(). Keep in sync with syscall.s
     vcpuid_t                id;
     vcpuid_t                group_id;
     vcpu_func_t _Nullable  func;

@@ -121,7 +121,7 @@ errno_t Handler_seek(HandlerRef _Nonnull self, off_t offset, off_t* _Nullable pO
     return ESPIPE;
 }
 
-errno_t Handler_control(HandlerRef _Nonnull self, int cmd, va_list ap)
+errno_t Handler_control(HandlerRef _Nonnull self, int cmd, va_list ap, int* _Nonnull pOutResult)
 {
     return ENOTIOCTLCMD;
 }

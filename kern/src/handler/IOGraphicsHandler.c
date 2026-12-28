@@ -13,7 +13,7 @@ errno_t IOGraphicsHandler_Create(InodeRef _Nonnull ip, fd_flags_t flags, Handler
     return IODriverHandler_Create(class(IOGraphicsHandler), FD_TYPE_DEVICE, ip, flags, pOutHandler);
 }
 
-errno_t IOGraphicsHandler_control(struct IOGraphicsHandler* _Nonnull self, int cmd, va_list ap)
+errno_t IOGraphicsHandler_control(struct IOGraphicsHandler* _Nonnull self, int cmd, va_list ap, int* _Nonnull pOutResult)
 {
     AGADriverRef drv = IODriverHandler_GetDriver(self);
 
@@ -30,9 +30,8 @@ errno_t IOGraphicsHandler_control(struct IOGraphicsHandler* _Nonnull self, int c
             const int width = va_arg(ap, int);
             const int height = va_arg(ap, int);
             const gd_pixfmt_t fmt = va_arg(ap, gd_pixfmt_t);
-            int* img_id = va_arg(ap, int*);
 
-            return IOGraphicsDriver_CreateImage(drv, width, height, fmt, img_id);
+            return IOGraphicsDriver_CreateImage(drv, width, height, fmt, pOutResult);
         }
 
         case GDC_DESTROY_IMAGE: {
@@ -249,7 +248,7 @@ errno_t IOGraphicsHandler_control(struct IOGraphicsHandler* _Nonnull self, int c
         // Inherited Functions
         //
         default:
-            return Handler_Super_Control(IOGraphicsHandler, cmd, ap);
+            return Handler_Super_Control(IOGraphicsHandler, cmd, ap, pOutResult);
     }
 }
 

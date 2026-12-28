@@ -8,5 +8,5 @@
 
 int sig_pending(sigset_t* _Nonnull set)
 {
-    return (int)_syscall(SC_sig_pending, set);
+    return (int)_syscall1(SC_sig_pending, set);
 }

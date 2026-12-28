@@ -9,12 +9,5 @@
 
 int proc_vcpus(vcpuid_t* _Nonnull buf, size_t bufSize)
 {
-    int hasMore = 0;
-    
-    if (_syscall(SC_proc_vcpus, buf, bufSize, &hasMore) == 0) {
-        return hasMore;
-    }
-    else {
-        return -1;
-    }
+    return (int)_syscall2(SC_proc_vcpus, buf, bufSize);
 }

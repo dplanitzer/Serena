@@ -49,9 +49,9 @@ extern int tty_setbounds(int fd, const tty_bounds_t* _Nonnull bounds);
 
 
 // Application end: returns the foreground process group of the terminal and 0 if
-// there is none.
+// there is none. Returns -1 and sets errno appropriately on an error.
 // @Concurrency: Safe
-extern int tty_foreground(int fd, pid_t* _Nonnull pgrp);
+extern pid_t tty_foreground(int fd);
 
 // Application end: sets the foreground process group of the terminal. The group
 // must belong to the session of the caller. 0 means that there is no foreground

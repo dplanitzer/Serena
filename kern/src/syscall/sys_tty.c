@@ -8,7 +8,7 @@
 #include <kpi/dir.h>
 
 
-SYSCALL_4(tty_create, char* _Nonnull buf, size_t bufsiz, fs_perms_t perms, int* _Nonnull pOutFd)
+SYSCALL_3(tty_create, char* _Nonnull buf, size_t bufsiz, fs_perms_t perms)
 {
     decl_try_err();
     ProcessRef pp = vp->proc;
@@ -19,7 +19,7 @@ SYSCALL_4(tty_create, char* _Nonnull buf, size_t bufsiz, fs_perms_t perms, int* 
     int fd = -1;
 
     if (bufsiz < 1) {
-        return ERANGE;
+        return -ERANGE;
     }
 
     if ((err = Process_CaptureFSOperationState(pp, FD_CWD, &fsop)) == EOK) {
@@ -40,6 +40,5 @@ SYSCALL_4(tty_create, char* _Nonnull buf, size_t bufsiz, fs_perms_t perms, int* 
         *buf = '\0';
     }
 
-    *(pa->pOutFd) = fd;
-    return err;
+    return syscall_result(err, fd);
 }

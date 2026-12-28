@@ -9,5 +9,5 @@
 
 int woa_wakeup(volatile atomic_int* _Nonnull addr, int flags)
 {
-    return (int)_syscall(SC_woa_wakeup, addr, flags);
+    return (int)_syscall2(SC_woa_wakeup, addr, flags);
 }

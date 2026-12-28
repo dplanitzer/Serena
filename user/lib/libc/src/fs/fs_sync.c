@@ -9,5 +9,5 @@
 
 void fs_sync(void)
 {
-    (void)_syscall(SC_fs_sync);
+    (void)_syscall0(SC_fs_sync);
 }

@@ -8,5 +8,5 @@
 
 void vcpu_yield(void)
 {
-    (void)_syscall(SC_vcpu_yield);
+    (void)_syscall0(SC_vcpu_yield);
 }

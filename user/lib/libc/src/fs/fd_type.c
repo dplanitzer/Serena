@@ -8,12 +8,6 @@
 
 int fd_type(int fd)
 {
-    int type;
-
-    if (_syscall(SC_fd_type, fd, &type) == 0) {
-        return type;
-    }
-    else {
-        return FD_TYPE_INVALID;
-    }
+    // This is FD_TYPE_INVALID (-1) on an error
+    return (int)_syscall1(SC_fd_type, fd);
 }

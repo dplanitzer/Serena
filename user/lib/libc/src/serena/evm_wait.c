@@ -8,7 +8,5 @@
 
 int evm_wait(int fd, evm_event_t* _Nonnull events, size_t max_events, sigset_t sigs, sigset_t* _Nullable out_sigs, int flags, const nanotime_t* _Nullable wtp)
 {
-    size_t count;
-
-    return (_syscall(SC_evm_wait, fd, events, max_events, sigs, out_sigs, flags, wtp, &count) == 0) ? (int)count : -1;
+    return (int)_syscall(SC_evm_wait, fd, events, max_events, sigs, out_sigs, flags, wtp);
 }

@@ -128,7 +128,7 @@ IOCMD_MAKE(IOPROTO_HID, 9, _IOCMD_ACC_WR, 0)
 #define HID_PORT_JOYSTICK   4
 
 // Returns the number of ports supported by the game port bus.
-// get_port_count(size_t* _Nonnull count)
+// get_port_count(void) -> count
 #define HID_CMD_PORT_COUNT \
 IOCMD_MAKE(IOPROTO_HID, 10, _IOCMD_ACC_RD, 0)
 

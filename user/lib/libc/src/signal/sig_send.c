@@ -8,5 +8,5 @@
 
 int sig_send(int target, id_t id, int signo)
 {
-    return (int)_syscall(SC_sig_send, target, id, signo);
+    return (int)_syscall3(SC_sig_send, target, id, signo);
 }

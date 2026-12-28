@@ -8,5 +8,5 @@
 
 int proc_terminate(pid_t pid)
 {
-    return (int)_syscall(SC_proc_terminate, pid);
+    return (int)_syscall1(SC_proc_terminate, pid);
 }

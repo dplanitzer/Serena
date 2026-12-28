@@ -9,12 +9,5 @@
 
 int fd_dup_to(int fd, int target_fd)
 {
-    int new_fd;
-
-    if (_syscall(SC_fd_dup_to, fd, target_fd, &new_fd) == 0) {
-        return new_fd;
-    }
-    else {
-        return -1;
-    }
+    return (int)_syscall2(SC_fd_dup_to, fd, target_fd);
 }

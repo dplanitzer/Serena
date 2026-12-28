@@ -8,5 +8,5 @@
 
 int fs_unmount(const char* _Nonnull atDirPath, int flags)
 {
-    return (int)_syscall(SC_fs_unmount, atDirPath, flags);
+    return (int)_syscall2(SC_fs_unmount, atDirPath, flags);
 }

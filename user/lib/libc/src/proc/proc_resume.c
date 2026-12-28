@@ -8,5 +8,5 @@
 
 int proc_resume(pid_t pid)
 {
-    return (int)_syscall(SC_proc_resume, pid);
+    return (int)_syscall1(SC_proc_resume, pid);
 }

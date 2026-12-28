@@ -29,7 +29,7 @@ static errno_t _copy_monitor(ProcessRef _Nonnull pp, int d, HandlerRef _Nullable
 }
 
 
-SYSCALL_2(evm_create, size_t post_capacity, int* _Nonnull pOutFd)
+SYSCALL_1(evm_create, size_t post_capacity)
 {
     decl_try_err();
     ProcessRef pp = vp->proc;
@@ -44,8 +44,7 @@ SYSCALL_2(evm_create, size_t post_capacity, int* _Nonnull pOutFd)
         }
     }
 
-    *(pa->pOutFd) = fd;
-    return err;
+    return syscall_result(err, fd);
 }
 
 static errno_t _apply_change(ProcessRef _Nonnull pp, EventMonitorRef _Nonnull em, const evm_change_t* _Nonnull chg)
@@ -85,7 +84,7 @@ static errno_t _apply_change(ProcessRef _Nonnull pp, EventMonitorRef _Nonnull em
     }
 }
 
-SYSCALL_4(evm_cntl, int d, const evm_change_t* _Nonnull changes, size_t count, size_t* _Nonnull pOutCount)
+SYSCALL_3(evm_cntl, int d, const evm_change_t* _Nonnull changes, size_t count)
 {
     decl_try_err();
     const evm_change_t* changes = pa->changes;
@@ -95,7 +94,7 @@ SYSCALL_4(evm_cntl, int d, const evm_change_t* _Nonnull changes, size_t count, s
 
     err = _copy_monitor(vp->proc, pa->d, &hnd);
     if (err != EOK) {
-        return err;
+        return -err;
     }
 
     while (i < count) {
@@ -114,11 +113,10 @@ SYSCALL_4(evm_cntl, int d, const evm_change_t* _Nonnull changes, size_t count, s
         // The caller sees from the count that a change has failed
         err = EOK;
     }
-    *(pa->pOutCount) = i;
-    return err;
+    return syscall_result(err, i);
 }
 
-SYSCALL_8(evm_wait, int d, evm_event_t* _Nonnull events, size_t max_events, sigset_t sigs, sigset_t* _Nullable out_sigs, int flags, const nanotime_t* _Nullable wtp, size_t* _Nonnull pOutCount)
+SYSCALL_7(evm_wait, int d, evm_event_t* _Nonnull events, size_t max_events, sigset_t sigs, sigset_t* _Nullable out_sigs, int flags, const nanotime_t* _Nullable wtp)
 {
     decl_try_err();
     const size_t max_events = pa->max_events;
@@ -126,32 +124,29 @@ SYSCALL_8(evm_wait, int d, evm_event_t* _Nonnull events, size_t max_events, sigs
     sigset_t* out_sigs = pa->out_sigs;
     HandlerRef hnd;
     ticks_t deadline;
-    size_t count;
+    size_t count = 0;
     sigset_t rsigs;
 
     // A signal would get lost if the caller doesn't want to know about it
     if (max_events == 0 || (sigs & SIGSET_PRIVILEGED) != 0 || (sigs != 0 && out_sigs == NULL)) {
-        return EINVAL;
+        return -EINVAL;
     }
     if ((err = syscall_calc_deadline(pa->flags, pa->wtp, &deadline)) != EOK) {
-        return err;
+        return -err;
     }
 
     err = _copy_monitor(vp->proc, pa->d, &hnd);
     if (err != EOK) {
-        return err;
+        return -err;
     }
 
     err = EventMonitor_Wait(EventMonitorHandler_GetMonitor(hnd), pa->events, max_events, sigs, deadline, &count, &rsigs);
     Object_Release(hnd);
 
-    if (err == EOK) {
-        *(pa->pOutCount) = count;
-        if (out_sigs) {
-            *out_sigs = rsigs;
-        }
+    if (err == EOK && out_sigs) {
+        *out_sigs = rsigs;
     }
-    return err;
+    return syscall_result(err, count);
 }
 
 SYSCALL_4(evm_post, int d, int id, intptr_t arg0, intptr_t arg1)

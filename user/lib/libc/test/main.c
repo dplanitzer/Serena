@@ -93,6 +93,13 @@ extern void int64_test(int argc, char *argv[]);
 
 // kern
 extern void kern_test(int argc, char *argv[]);
+extern void errno_test(int argc, char *argv[]);
+extern void errno_exec_test(int argc, char *argv[]);
+extern void errno_vcpu_test(int argc, char *argv[]);
+extern void syscall_state_test(int argc, char *argv[]);
+extern void syscall_stubs_test(int argc, char *argv[]);
+extern void syscall_args_test(int argc, char *argv[]);
+extern void fd_cntl_test(int argc, char *argv[]);
 
 // malloc
 extern void malloc_test(int argc, char *argv[]);
@@ -159,6 +166,7 @@ extern void setjmp_test(int argc, char *argv[]);
 // sig
 extern void sig_pingpong_test(int argc, char *argv[]);
 extern void sig_send_test(int argc, char *argv[]);
+extern void sig_urgent_regs_test(int argc, char *argv[]);
 extern void sig_vcpus_test(int argc, char *argv[]);
 extern void sig_wait_test(int argc, char *argv[]);
 
@@ -246,6 +254,10 @@ static const test_t gTests[] = {
     {"dirwd", dir_wd_test, false},
 
     {"env", env_test, false},
+
+    {"errno", errno_test, false},
+    {"errno_exec", errno_exec_test, false},
+    {"errno_vcpu", errno_vcpu_test, false},
 
     {"evm_child", evm_child_test, false},       // executed by the other evm tests
     {"evm_exit", evm_exit_test, false},
@@ -356,6 +368,7 @@ static const test_t gTests[] = {
 
     {"sig_pingpong", sig_pingpong_test, false},
     {"sig_send", sig_send_test, false},
+    {"sig_urgent_regs", sig_urgent_regs_test, false},
     {"sig_vcpus", sig_vcpus_test, false},
     {"sig_wait", sig_wait_test, false},
 
@@ -364,6 +377,11 @@ static const test_t gTests[] = {
     {"signal_excpt", signal_excpt_test, false},
 
     {"speed", speed_test, false},
+
+    {"fd_cntl", fd_cntl_test, false},
+    {"syscall_args", syscall_args_test, false},
+    {"syscall_state", syscall_state_test, false},
+    {"syscall_stubs", syscall_stubs_test, false},
 
     {"stdarg", stdarg_test, false},
 

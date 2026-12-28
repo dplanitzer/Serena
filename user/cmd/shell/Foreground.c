@@ -79,9 +79,8 @@ static void restore_hotkeys(void)
 void Foreground_Init(void)
 {
     proc_basic_info_t info;
-    pid_t pgrp;
 
-    if (tty_foreground(FD_STDIN, &pgrp) != 0
+    if (tty_foreground(FD_STDIN) < 0
         || proc_info(proc_self(), PROC_INFO_BASIC, &info) != 0
         || tty_hotkeys(FD_STDIN, gHotKeys, TTY_HOTKEY_COUNT) != 0) {
         return;

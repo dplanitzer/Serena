@@ -8,7 +8,5 @@
 
 int evm_create(size_t post_capacity)
 {
-    int d;
-
-    return (_syscall(SC_evm_create, post_capacity, &d) == 0) ? d : -1;
+    return (int)_syscall1(SC_evm_create, post_capacity);
 }

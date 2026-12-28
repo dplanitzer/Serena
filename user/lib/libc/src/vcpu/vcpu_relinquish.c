@@ -64,7 +64,7 @@ _Noreturn void __vcpu_relinquish(vcpu_t _Nonnull self)
         free(self);
     }
 
-    (void)_syscall(SC_vcpu_relinquish_self);
+    (void)_syscall0(SC_vcpu_relinquish_self);
     /* NOT REACHED */
 }
 

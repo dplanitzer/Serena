@@ -3,13 +3,17 @@
 // Copyright (c) 2026 Dietmar Planitzer
 //
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <ext/atomic.h>
 #include <ext/nanotime.h>
 #include <ext/stdio.h>
+#include <serena/_syscall.h>
 #include <serena/clock.h>
+#include <serena/fd.h>
+#include <serena/file.h>
 #include <serena/mtx.h>
 #include "asserts.h"
 
@@ -35,6 +39,8 @@ static char         gLine[81];
 static char*        gSrc;
 static char*        gDst;
 static size_t       gLength;
+static int          gNullFd;
+static int          gError;
 
 
 // The other end of the stream. It costs next to no time
@@ -80,6 +86,39 @@ static void do_mtx(void)
 {
     mtx_lock(&gLock);
     mtx_unlock(&gLock);
+}
+
+// System call without arguments
+static void do_syscall_0(void)
+{
+    (void)_syscall0(SC_nullsys);
+}
+
+// The kernel ignores the arguments. So this shows what it costs to pass them
+static void do_syscall_3(void)
+{
+    (void)_syscall3(SC_nullsys, 1, 2, 3);
+}
+
+// The generic stub always passes 7 arguments
+static void do_syscall_7(void)
+{
+    (void)_syscall(SC_nullsys, 1, 2, 3, 4, 5, 6, 7);
+}
+
+static void do_syscall_error(void)
+{
+    (void)_syscall1(SC_fd_close, -1);
+}
+
+static void do_errno(void)
+{
+    gError = errno;
+}
+
+static void do_fd_write(void)
+{
+    (void)fd_write(gNullFd, gLine, 1);
 }
 
 static void do_putc(void)
@@ -210,8 +249,9 @@ static void measure(const char* name, void (*func)(void))
     fflush(stdout);
 }
 
-// Measures what locks and stdio functions cost if nobody else uses the lock. All times
-// include the time for a function call and the loop, which is what the first line shows.
+// Measures what system calls, locks and stdio functions cost if nobody else uses the
+// lock. All times include the time for a function call and the loop, which is what the
+// first line shows.
 void speed_test(int argc, char *argv[])
 {
     assert_int_eq(0, mtx_init(&gLock, mtx_plain));
@@ -222,6 +262,16 @@ void speed_test(int argc, char *argv[])
     measure("Empty function", do_nothing);
     measure("Atomic add", do_atomic);
     measure("Lock and unlock", do_mtx);
+
+    gNullFd = fs_open(NULL, "/dev/null", O_RDWR);
+    assert_int_ge(0, gNullFd);
+    measure("System call, 0 args", do_syscall_0);
+    measure("System call, 3 args", do_syscall_3);
+    measure("System call, 7 args", do_syscall_7);
+    measure("System call, error", do_syscall_error);
+    measure("Reading errno", do_errno);
+    measure("fd_write(), /dev/null", do_fd_write);
+    fd_close(gNullFd);
 
     gStream = open_null_stream("w");
     measure("putc()", do_putc);

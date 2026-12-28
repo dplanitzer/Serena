@@ -16,7 +16,8 @@ dir_t _Nullable fs_open_directory(dir_t _Nullable wd, const char* _Nonnull path)
     dir_t dir = malloc(sizeof(struct _fs_dir));
 
     if (dir) {
-        if (_syscall(SC_fs_open_directory, (wd) ? _dir_fd(wd) : FD_CWD, path, &dir->fd) != 0) {
+        dir->fd = (int)_syscall2(SC_fs_open_directory, (wd) ? _dir_fd(wd) : FD_CWD, path);
+        if (dir->fd < 0) {
             free(dir);
             return NULL;
         }
@@ -32,7 +33,7 @@ int dir_close(dir_t _Nullable dir)
     int r = 0;
 
     if (dir) {
-        r = _syscall(SC_fd_close, dir->fd);
+        r = _syscall1(SC_fd_close, dir->fd);
         free(dir);
     }
     return r;
@@ -50,9 +51,9 @@ int dir_next(dir_t _Nonnull dir, const dir_entry_t* _Nullable * _Nonnull pOutEnt
     *pOutEntry = NULL;
 
     if (dir->nextEntryToRead >= dir->endOfBuffer) {
-        ssize_t nBytesRead;
+        const ssize_t nBytesRead = (ssize_t)_syscall3(SC_fd_read, dir->fd, dir->entbuf, sizeof(dir_entry_t) * __DIRENT_COUNT);
 
-        if (_syscall(SC_fd_read, dir->fd, dir->entbuf, sizeof(dir_entry_t) * __DIRENT_COUNT, &nBytesRead) != 0) {
+        if (nBytesRead < 0) {
             return -1;
         }
         if (nBytesRead == 0) {

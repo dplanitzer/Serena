@@ -9,10 +9,10 @@
 
 int proc_schedparam(pid_t pid, int type, int* _Nonnull param)
 {
-    return (int)_syscall(SC_proc_schedparam, pid, type, param);
+    return (int)_syscall3(SC_proc_schedparam, pid, type, param);
 }
 
 int proc_setschedparam(pid_t pid, int type, const int* _Nonnull param)
 {
-    return (int)_syscall(SC_proc_setschedparam, pid, type, param);
+    return (int)_syscall3(SC_proc_setschedparam, pid, type, param);
 }

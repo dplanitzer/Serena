@@ -96,7 +96,6 @@ SYSCALL_REF(sig_urgent);
 SYSCALL_REF(woa_wait);
 SYSCALL_REF(woa_wakeup);
 
-SYSCALL_REF(vcpu_errno);
 SYSCALL_REF(vcpu_getdata);
 SYSCALL_REF(vcpu_setdata);
 SYSCALL_REF(vcpu_acquire);
@@ -117,34 +116,34 @@ SYSCALL_REF(vcpu_info);
 
 // Indexed by the SC_xxx system call numbers in kpi/syscall.h
 static const syscall_entry_t g_syscall_table[] = {
-    SYSCALL_ENTRY(fd_read, SC_ERRNO),
-    SYSCALL_ENTRY(fd_write, SC_ERRNO),
+    SYSCALL_ENTRY(fd_read, SC_INT),
+    SYSCALL_ENTRY(fd_write, SC_INT),
     SYSCALL_ENTRY(clock_sleep, SC_ERRNO),
     SYSCALL_ENTRY(vm_allocate, SC_ERRNO),
     SYSCALL_ENTRY(proc_exit, SC_NORETURN),
     SYSCALL_ENTRY(proc_spawn, SC_ERRNO),
-    SYSCALL_ENTRY(host_cpus, SC_ERRNO),
-    SYSCALL_ENTRY(proc_vcpus, SC_ERRNO),
+    SYSCALL_ENTRY(host_cpus, SC_INT),
+    SYSCALL_ENTRY(proc_vcpus, SC_INT),
     SYSCALL_ENTRY(woa_wait, SC_ERRNO),
-    SYSCALL_ENTRY(fs_open, SC_ERRNO),
+    SYSCALL_ENTRY(fs_open, SC_INT),
     SYSCALL_ENTRY(fd_close, SC_ERRNO),
     SYSCALL_ENTRY(proc_waitchild, SC_ERRNO),
     SYSCALL_ENTRY(fd_seek, SC_ERRNO),
     SYSCALL_ENTRY(proc_property, SC_ERRNO),
     SYSCALL_ENTRY(proc_setcwd, SC_ERRNO),
-    SYSCALL_ENTRY(host_processes, SC_ERRNO),
-    SYSCALL_ENTRY(proc_setumask, SC_VOID),
+    SYSCALL_ENTRY(host_processes, SC_INT),
+    SYSCALL_ENTRY(proc_setumask, SC_ERRNO),
     SYSCALL_ENTRY(fs_create_directory, SC_ERRNO),
     SYSCALL_ENTRY(fs_attr, SC_ERRNO),
-    SYSCALL_ENTRY(fs_open_directory, SC_ERRNO),
+    SYSCALL_ENTRY(fs_open_directory, SC_INT),
     SYSCALL_ENTRY(fs_access, SC_ERRNO),
     SYSCALL_ENTRY(fd_attr, SC_ERRNO),
     SYSCALL_ENTRY(fs_unlink, SC_ERRNO),
     SYSCALL_ENTRY(fs_rename, SC_ERRNO),
-    SYSCALL_ENTRY(fd_cntl, SC_ERRNO),
+    SYSCALL_ENTRY(fd_cntl, SC_INT),
     SYSCALL_ENTRY(fs_truncate, SC_ERRNO),
     SYSCALL_ENTRY(fd_truncate, SC_ERRNO),
-    SYSCALL_ENTRY(fs_create_file, SC_ERRNO),
+    SYSCALL_ENTRY(fs_create_file, SC_INT),
     SYSCALL_ENTRY(pipe_create, SC_ERRNO),
     SYSCALL_ENTRY(cpu_info, SC_ERRNO),
     SYSCALL_ENTRY(clock_time, SC_ERRNO),
@@ -154,26 +153,25 @@ static const syscall_entry_t g_syscall_table[] = {
     SYSCALL_ENTRY(fs_sync, SC_ERRNO),
     SYSCALL_ENTRY(host_shutdown, SC_ERRNO),
     SYSCALL_ENTRY(fs_property, SC_ERRNO),
-    SYSCALL_ENTRY(vcpu_errno, SC_PTR),
     SYSCALL_ENTRY(fs_setowner, SC_ERRNO),
-    SYSCALL_ENTRY(fd_setflags, SC_ERRNO),
+    SYSCALL_ENTRY(fd_setflags, SC_INT),
     SYSCALL_ENTRY(fs_setperms, SC_ERRNO),
     SYSCALL_ENTRY(fs_settimes, SC_ERRNO),
-    SYSCALL_ENTRY(vcpu_yield, SC_VOID),
-    SYSCALL_ENTRY(fd_type, SC_ERRNO),
-    SYSCALL_ENTRY(tty_create, SC_ERRNO),
-    SYSCALL_ENTRY(evm_create, SC_ERRNO),
+    SYSCALL_ENTRY(vcpu_yield, SC_ERRNO),
+    SYSCALL_ENTRY(fd_type, SC_INT),
+    SYSCALL_ENTRY(tty_create, SC_INT),
+    SYSCALL_ENTRY(evm_create, SC_INT),
     SYSCALL_ENTRY(proc_setowner, SC_ERRNO),
     SYSCALL_ENTRY(proc_info, SC_ERRNO),
     SYSCALL_ENTRY(vcpu_getdata, SC_PTR),
     SYSCALL_ENTRY(vcpu_setdata, SC_INT),
-    SYSCALL_ENTRY(evm_cntl, SC_ERRNO),
+    SYSCALL_ENTRY(evm_cntl, SC_INT),
     SYSCALL_ENTRY(sig_wait, SC_ERRNO),
-    SYSCALL_ENTRY(evm_wait, SC_ERRNO),
+    SYSCALL_ENTRY(evm_wait, SC_INT),
     SYSCALL_ENTRY(sig_pending, SC_ERRNO),
-    SYSCALL_ENTRY(host_filesystems, SC_ERRNO),
+    SYSCALL_ENTRY(host_filesystems, SC_INT),
     SYSCALL_ENTRY(fs_info, SC_ERRNO),
-    SYSCALL_ENTRY(fd_dup_to, SC_ERRNO),
+    SYSCALL_ENTRY(fd_dup_to, SC_INT),
     SYSCALL_ENTRY(vcpu_acquire, SC_ERRNO),
     SYSCALL_ENTRY(vcpu_relinquish_self, SC_NORETURN),
     SYSCALL_ENTRY(vcpu_suspend, SC_ERRNO),
@@ -194,7 +192,7 @@ static const syscall_entry_t g_syscall_table[] = {
     SYSCALL_ENTRY(fs_setlabel, SC_ERRNO),
     SYSCALL_ENTRY(woa_wakeup, SC_ERRNO),
     SYSCALL_ENTRY(evm_post, SC_ERRNO),
-    SYSCALL_ENTRY(fd_dup, SC_ERRNO),
+    SYSCALL_ENTRY(fd_dup, SC_INT),
     SYSCALL_ENTRY(proc_self, SC_INT),
     SYSCALL_ENTRY(proc_terminate, SC_ERRNO),
     SYSCALL_ENTRY(proc_suspend, SC_ERRNO),
@@ -206,8 +204,8 @@ static const syscall_entry_t g_syscall_table[] = {
 // NULL function pointer at the end of the table
 __STATIC_ASSERT(sizeof(g_syscall_table) / sizeof(g_syscall_table[0]) == SYSCALL_COUNT, syscall_table_complete);
 
-// _sig_urgent() in cpu_vectors.s uses the number directly
-__STATIC_ASSERT(SC_sig_urgent == 62, sig_urgent_number);
+// __sig_urgent_entry() in cpu_vectors.s uses the number directly
+__STATIC_ASSERT(SC_sig_urgent == 61, sig_urgent_number);
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -229,21 +227,25 @@ void _syscall_handler(vcpu_t _Nonnull vp, const syscall_args_t* _Nonnull args)
     }
 
 
-    vcpu_syscall_epilog(vp);
-
-
+    // Store the result before we call the epilog because the epilog is where the
+    // vcpu gets suspended. A debugger can then look at the result and change it. We
+    // never read it back.
     switch (rty) {
         case SC_INT:
-            syscall_setresult_int(vp, r);
+            if (r >= 0) {
+                syscall_setresult_int(vp, r);
+            }
+            else {
+                syscall_setresult_err(vp, -r);
+            }
             break;
 
         case SC_ERRNO:
-            if (r == 0) {
+            if (r == EOK) {
                 syscall_setresult_int(vp, 0);
             }
             else {
-                vp->uerrno = (errno_t)r;
-                syscall_setresult_int(vp, -1);
+                syscall_setresult_err(vp, r);
             }
             break;
 
@@ -255,4 +257,7 @@ void _syscall_handler(vcpu_t _Nonnull vp, const syscall_args_t* _Nonnull args)
             // no return value
             break;
     }
+
+
+    vcpu_syscall_epilog(vp);
 }

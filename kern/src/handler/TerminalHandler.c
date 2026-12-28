@@ -56,7 +56,7 @@ errno_t TerminalHandler_write(TerminalHandlerRef _Nonnull self, fd_flags_t slotF
     return Terminal_Write(self->term, buf, nBytesToWrite, (slotFlags & O_NONBLOCK) == 0, nOutBytesWritten);
 }
 
-errno_t TerminalHandler_control(TerminalHandlerRef _Nonnull self, int cmd, va_list ap)
+errno_t TerminalHandler_control(TerminalHandlerRef _Nonnull self, int cmd, va_list ap, int* _Nonnull pOutResult)
 {
     switch (cmd) {
         case IOCMD_TTY_BOUNDS: {
@@ -78,12 +78,7 @@ errno_t TerminalHandler_control(TerminalHandlerRef _Nonnull self, int cmd, va_li
                 return EBADF;
             }
 
-            pid_t* pgrp = va_arg(ap, pid_t*);
-
-            if (pgrp == NULL) {
-                return EINVAL;
-            }
-            *pgrp = Terminal_GetForegroundGroup(self->term);
+            *pOutResult = Terminal_GetForegroundGroup(self->term);
             return EOK;
         }
 
@@ -161,17 +156,12 @@ errno_t TerminalHandler_control(TerminalHandlerRef _Nonnull self, int cmd, va_li
                 return EBADF;
             }
 
-            int* flag = va_arg(ap, int*);
-
-            if (flag == NULL) {
-                return EINVAL;
-            }
-            *flag = (Terminal_IsHotKeysEnabled(self->term)) ? 1 : 0;
+            *pOutResult = (Terminal_IsHotKeysEnabled(self->term)) ? 1 : 0;
             return EOK;
         }
 
         default:
-            return Handler_Super_Control(TerminalHandler, cmd, ap);
+            return Handler_Super_Control(TerminalHandler, cmd, ap, pOutResult);
     }
 }
 

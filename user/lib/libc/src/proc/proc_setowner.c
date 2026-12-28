@@ -9,5 +9,5 @@
 
 int proc_setowner(uid_t uid, gid_t gid)
 {
-    return (int)_syscall(SC_proc_setowner, uid, gid);
+    return (int)_syscall2(SC_proc_setowner, uid, gid);
 }

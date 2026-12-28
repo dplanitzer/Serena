@@ -8,7 +8,5 @@
 
 int evm_cntl(int fd, const evm_change_t* _Nonnull changes, size_t count)
 {
-    size_t applied;
-
-    return (_syscall(SC_evm_cntl, fd, changes, count, &applied) == 0) ? (int)applied : -1;
+    return (int)_syscall3(SC_evm_cntl, fd, changes, count);
 }
