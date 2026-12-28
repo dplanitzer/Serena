@@ -3,7 +3,7 @@
 // Copyright (c) 2025 Dietmar Planitzer
 //
 
-#include "Interpreter.h"
+#include "VM.h"
 #include "Utilities.h"
 #include <clap.h>
 #include <errno.h>
@@ -20,18 +20,18 @@ static CLAP_DECL(params,
 );
 
 
-static int do_popcd(InterpreterRef _Nonnull ip, const char* _Nonnull proc_name)
+static int do_popcd(VM* _Nonnull vm, const char* _Nonnull proc_name)
 {
-    if (ip->cdStackTos) {
-        if (proc_setcwd(ip->cdStackTos->path) != 0) {
+    if (vm->cdStackTos) {
+        if (proc_setcwd(vm->cdStackTos->path) != 0) {
             // Leave the entry on the stack so that the user can try again
-            print_error(proc_name, ip->cdStackTos->path, errno);
+            print_error(proc_name, vm->cdStackTos->path, errno);
             return EXIT_FAILURE;
         }
 
-        CDEntry* ep = ip->cdStackTos;
+        CDEntry* ep = vm->cdStackTos;
 
-        ip->cdStackTos = ep->prev;
+        vm->cdStackTos = ep->prev;
         free(ep->path);
         free(ep);
 
@@ -43,18 +43,20 @@ static int do_popcd(InterpreterRef _Nonnull ip, const char* _Nonnull proc_name)
     }
 }
 
-int cmd_popcd(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
+int cmd_popcd(VM* _Nonnull vm, Frame* _Nonnull f)
 {
+    char** argv;
+    const int argc = Frame_GetArgv(f, &argv);
     const int status = clap_parse(clap_option_no_exit, params, argc, argv);
     int exitCode;
 
     if (!clap_should_exit(status)) {
-        exitCode = do_popcd(ip, argv[0]);
+        exitCode = do_popcd(vm, argv[0]);
     }
     else {
         exitCode = clap_exit_code(status);
     }
 
-    OpStack_PushVoid(ip->opStack);
-    return exitCode;
+    f->status = exitCode;
+    return 0;
 }

@@ -3,7 +3,7 @@
 // Copyright (c) 2024 Dietmar Planitzer
 //
 
-#include "Interpreter.h"
+#include "VM.h"
 #include "Utilities.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -45,8 +45,12 @@ static int do_echo(clap_string_array_t* _Nonnull strs, bool isNoSpace, bool isNo
     return 0;
 }
 
-int cmd_echo(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
+int cmd_echo(VM* _Nonnull vm, Frame* _Nonnull f)
 {
+    char** argv;
+    const int argc = Frame_GetArgv(f, &argv);
+
+    strs = (clap_string_array_t){NULL, 0};
     is_noline = false;
     is_nospace = false;
 
@@ -60,6 +64,6 @@ int cmd_echo(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
         exitCode = clap_exit_code(status);
     }
 
-    OpStack_PushVoid(ip->opStack);
-    return exitCode;
+    f->status = exitCode;
+    return 0;
 }

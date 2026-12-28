@@ -4,7 +4,7 @@
 //
 
 #include "Foreground.h"
-#include "Interpreter.h"
+#include "VM.h"
 #include "Utilities.h"
 #include <readline.h>
 #include <stdlib.h>
@@ -22,7 +22,7 @@ static CLAP_DECL(params,
 );
 
 
-static void do_input(InterpreterRef _Nonnull ip)
+static void do_input(VM* _Nonnull vm, Frame* _Nonnull f)
 {
     // XXX figure out what to do about the max length. I.e. should probably be controllable with an argument
     rl_create_info_t info;
@@ -42,41 +42,45 @@ static void do_input(InterpreterRef _Nonnull ip)
 
     switch (rl_status(lineReader)) {
         case RL_STATUS_OK:
-            OpStack_PushCString(ip->opStack, line);
+            Frame_SetCStringResult(f, line);
             break;
 
         case RL_STATUS_CANCELLED:
-            OpStack_PushCString(ip->opStack, line);
+            Frame_SetCStringResult(f, line);
             Foreground_Interrupt();
             break;
 
         default:
             // Ctrl-D or there is no more input. Note that a non-interactive shell always
-            // sees Ctrl-D as the end of the input
-            OpStack_PushVoid(ip->opStack);
+            // sees Ctrl-D as the end of the input. The result is Void
             break;
     }
     Foreground_Resume();
         
-    if (ip->isInteractive) {
+    if (vm->isInteractive) {
         putchar('\n');
     }
 
     rl_destroy(lineReader);
 }
 
-int cmd_input(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
+int cmd_input(VM* _Nonnull vm, Frame* _Nonnull f)
 {
+    char** argv;
+    const int argc = Frame_GetArgv(f, &argv);
+
+    prompt = "";
+
     const int status = clap_parse(clap_option_no_exit, params, argc, argv);
     int exitCode = EXIT_SUCCESS;
 
     if (!clap_should_exit(status)) {
-        do_input(ip);
+        do_input(vm, f);
     }
     else {
         exitCode = clap_exit_code(status);
-        OpStack_PushVoid(ip->opStack);
     }
     
-    return exitCode;
+    f->status = exitCode;
+    return 0;
 }

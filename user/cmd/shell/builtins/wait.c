@@ -4,7 +4,7 @@
 //
 
 #include "Foreground.h"
-#include "Interpreter.h"
+#include "VM.h"
 #include <clap.h>
 #include <ctype.h>
 #include <errno.h>
@@ -93,8 +93,11 @@ static long parse_time(const char* _Nonnull str, const char* _Nonnull * _Nonnull
     return t * mult;
 }
 
-int cmd_wait(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
+int cmd_wait(VM* _Nonnull vm, Frame* _Nonnull f)
 {
+    char** argv;
+    const int argc = Frame_GetArgv(f, &argv);
+
     ms_str = "";
 
     const int status = clap_parse(clap_option_no_exit, params, argc, argv);
@@ -123,6 +126,6 @@ int cmd_wait(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
         r = clap_exit_code(status);
     }
 
-    OpStack_PushVoid(ip->opStack);
-    return r;
+    f->status = r;
+    return 0;
 }

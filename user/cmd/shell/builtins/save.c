@@ -3,7 +3,7 @@
 // Copyright (c) 2024 Dietmar Planitzer
 //
 
-#include "Interpreter.h"
+#include "VM.h"
 #include "Utilities.h"
 #include <errno.h>
 #include <stdio.h>
@@ -57,8 +57,11 @@ static int do_save(const char* _Nonnull text, const char* _Nonnull path, const c
     return EXIT_SUCCESS;
 }
 
-int cmd_save(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
+int cmd_save(VM* _Nonnull vm, Frame* _Nonnull f)
 {
+    char** argv;
+    const int argc = Frame_GetArgv(f, &argv);
+
     is_append = false;
     is_raw = false;
 
@@ -79,6 +82,6 @@ int cmd_save(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
         exitCode = clap_exit_code(status);
     }    
     
-    OpStack_PushVoid(ip->opStack);
-    return exitCode;
+    f->status = exitCode;
+    return 0;
 }

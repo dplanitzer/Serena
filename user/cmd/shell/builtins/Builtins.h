@@ -8,38 +8,39 @@
 
 #include <_cmndef.h>
 
-struct Interpreter;
+struct Frame;
+struct VM;
 
 //
 // Input:
-// - serialized arguments
-// - serialized environment variables
+// - arguments in the frame
 //
 // Output:
-// - one value on the op-stack (corresponding to a captured stdout)
-// - status
+// - result and exit status in the frame
+// - returns an error if the script can not go on and 0 otherwise
 //
 
-extern int cmd_cd(struct Interpreter* _Nonnull ip, int argc, char** argv, char** envp);
-extern int cmd_cls(struct Interpreter* _Nonnull ip, int argc, char** argv, char** envp);
-extern int cmd_echo(struct Interpreter* _Nonnull ip, int argc, char** argv, char** envp);
-extern int cmd_exists(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp);
-extern int cmd_exit(struct Interpreter* _Nonnull ip, int argc, char** argv, char** envp);
-extern int cmd_file(struct Interpreter* _Nonnull ip, int argc, char** argv, char** envp);
-extern int cmd_history(struct Interpreter* _Nonnull ip, int argc, char** argv, char** envp);
-extern int cmd_id(struct Interpreter* _Nonnull ip, int argc, char** argv, char** envp);
-extern int cmd_input(struct Interpreter* _Nonnull ip, int argc, char** argv, char** envp);
-extern int cmd_list(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp);
-extern int cmd_load(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp);
-extern int cmd_logout(struct Interpreter* _Nonnull ip, int argc, char** argv, char** envp);
-extern int cmd_popcd(struct Interpreter* _Nonnull ip, int argc, char** argv, char** envp);
-extern int cmd_proc(struct Interpreter* _Nonnull ip, int argc, char** argv, char** envp);
-extern int cmd_pushcd(struct Interpreter* _Nonnull ip, int argc, char** argv, char** envp);
-extern int cmd_pwd(struct Interpreter* _Nonnull ip, int argc, char** argv, char** envp);
-extern int cmd_save(struct Interpreter* _Nonnull ip, int argc, char** argv, char** envp);
-extern int cmd_shutdown(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp);
-extern int cmd_uptime(struct Interpreter* _Nonnull ip, int argc, char** argv, char** envp);
-extern int cmd_vars(struct Interpreter* _Nonnull ip, int argc, char** argv, char** envp);
-extern int cmd_wait(struct Interpreter* _Nonnull ip, int argc, char** argv, char** envp);
+extern int cmd_cd(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
+extern int cmd_cls(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
+extern int cmd_echo(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
+extern int cmd_excom(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
+extern int cmd_exists(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
+extern int cmd_exit(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
+extern int cmd_file(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
+extern int cmd_history(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
+extern int cmd_id(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
+extern int cmd_input(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
+extern int cmd_list(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
+extern int cmd_load(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
+extern int cmd_logout(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
+extern int cmd_popcd(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
+extern int cmd_proc(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
+extern int cmd_pushcd(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
+extern int cmd_pwd(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
+extern int cmd_save(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
+extern int cmd_shutdown(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
+extern int cmd_uptime(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
+extern int cmd_vars(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
+extern int cmd_wait(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
 
 #endif  /* Builtins_h */

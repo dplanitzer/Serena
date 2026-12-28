@@ -3,7 +3,7 @@
 // Copyright (c) 2024 Dietmar Planitzer
 //
 
-#include "Interpreter.h"
+#include "VM.h"
 #include "Utilities.h"
 #include <errno.h>
 #include <stdio.h>
@@ -34,8 +34,10 @@ static int do_cd(const char* path, const char* proc_name)
     }
 }
 
-int cmd_cd(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
+int cmd_cd(VM* _Nonnull vm, Frame* _Nonnull f)
 {
+    char** argv;
+    const int argc = Frame_GetArgv(f, &argv);
     const int status = clap_parse(clap_option_no_exit, params, argc, argv);
     int exitCode;
 
@@ -46,6 +48,6 @@ int cmd_cd(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
         exitCode = clap_exit_code(status);
     }
 
-    OpStack_PushVoid(ip->opStack);
-    return exitCode;
+    f->status = exitCode;
+    return 0;
 }

@@ -3,7 +3,7 @@
 // Copyright (c) 2026 Dietmar Planitzer
 //
 
-#include "Interpreter.h"
+#include "VM.h"
 #include "Utilities.h"
 #include <errno.h>
 #include <string.h>
@@ -39,9 +39,9 @@ static CLAP_DECL(params,
 );
 
 
-// Pushes the requested file attribute on the op-stack. Returns false and pushes
-// nothing if the attribute can not be retrieved.
-static bool file_op(InterpreterRef _Nonnull ip, const char* _Nonnull cmd, const char* _Nonnull path)
+// Returns the requested file attribute as the result of the command. Returns false if
+// the attribute can not be retrieved.
+static bool file_op(Frame* _Nonnull f, const char* _Nonnull cmd, const char* _Nonnull path)
 {
     fs_attr_t attr;
 
@@ -51,22 +51,22 @@ static bool file_op(InterpreterRef _Nonnull ip, const char* _Nonnull cmd, const 
 
 
     if (!strcmp(cmd, "size")) {
-        OpStack_PushInteger(ip->opStack, (int32_t)attr.size);
+        Frame_SetIntegerResult(f, (int32_t)attr.size);
     }
     else if (!strcmp(cmd, "uid")) {
-        OpStack_PushInteger(ip->opStack, attr.uid);
+        Frame_SetIntegerResult(f, attr.uid);
     }
     else if (!strcmp(cmd, "gid")) {
-        OpStack_PushInteger(ip->opStack, attr.gid);
+        Frame_SetIntegerResult(f, attr.gid);
     }
     else if (!strcmp(cmd, "permissions")) {
-        OpStack_PushInteger(ip->opStack, attr.permissions);
+        Frame_SetIntegerResult(f, attr.permissions);
     }
     else if (!strcmp(cmd, "type")) {
-        OpStack_PushInteger(ip->opStack, attr.file_type);
+        Frame_SetIntegerResult(f, attr.file_type);
     }
     else if (!strcmp(cmd, "fsid")) {
-        OpStack_PushInteger(ip->opStack, attr.fsid);
+        Frame_SetIntegerResult(f, attr.fsid);
     }
     else {
         errno = EINVAL;
@@ -76,8 +76,11 @@ static bool file_op(InterpreterRef _Nonnull ip, const char* _Nonnull cmd, const 
     return true;
 }
 
-int cmd_file(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
+int cmd_file(VM* _Nonnull vm, Frame* _Nonnull f)
 {
+    char** argv;
+    const int argc = Frame_GetArgv(f, &argv);
+
     cmd_id = "";
     path = "";
     
@@ -85,17 +88,15 @@ int cmd_file(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
     int r = EXIT_SUCCESS;
 
     if (!clap_should_exit(status)) {
-        if (!file_op(ip, cmd_id, path)) {
-            // Every command has to leave exactly one value on the op-stack
+        if (!file_op(f, cmd_id, path)) {
             print_error(argv[0], path, errno);
-            OpStack_PushVoid(ip->opStack);
             r = EXIT_FAILURE;
         }
     }
     else {
         r = clap_exit_code(status);
-        OpStack_PushVoid(ip->opStack);
     }
     
-    return r;
+    f->status = r;
+    return 0;
 }

@@ -3,7 +3,7 @@
 // Copyright (c) 2025 Dietmar Planitzer
 //
 
-#include "Interpreter.h"
+#include "VM.h"
 #include "Utilities.h"
 #include <errno.h>
 #include <stdio.h>
@@ -38,21 +38,23 @@ static int do_shutdown(const char* _Nonnull proc_name)
     return EXIT_FAILURE;
 }
 
-int cmd_shutdown(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
+int cmd_shutdown(VM* _Nonnull vm, Frame* _Nonnull f)
 {
+    char** argv;
+    const int argc = Frame_GetArgv(f, &argv);
     const int status = clap_parse(clap_option_no_exit, params, argc, argv);
     int exitCode = EXIT_SUCCESS;
 
     if (!clap_should_exit(status)) {
         // A script can not answer the question
-        if (!ip->isInteractive || confirm_prompt("Are you sure you want to shut down the computer?")) {
+        if (!vm->isInteractive || confirm_prompt("Are you sure you want to shut down the computer?")) {
             exitCode = do_shutdown(argv[0]);
         }
     }
     else {
         exitCode = clap_exit_code(status);
     }
-    OpStack_PushVoid(ip->opStack);
 
-    return exitCode;
+    f->status = exitCode;
+    return 0;
 }

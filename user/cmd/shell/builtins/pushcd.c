@@ -3,7 +3,7 @@
 // Copyright (c) 2025 Dietmar Planitzer
 //
 
-#include "Interpreter.h"
+#include "VM.h"
 #include "Utilities.h"
 #include <errno.h>
 #include <limits.h>
@@ -25,7 +25,7 @@ static CLAP_DECL(params,
 );
 
 
-static int do_pushcd(InterpreterRef _Nonnull ip, const char* path, const char* proc_name)
+static int do_pushcd(VM* _Nonnull vm, const char* path, const char* proc_name)
 {
     char* buf = malloc(PATH_MAX);
     
@@ -45,28 +45,31 @@ static int do_pushcd(InterpreterRef _Nonnull ip, const char* path, const char* p
 
     CDEntry* entry = calloc(1, sizeof(CDEntry));
     entry->path = strdup(buf);
-    entry->prev = ip->cdStackTos;
-    ip->cdStackTos = entry;
+    entry->prev = vm->cdStackTos;
+    vm->cdStackTos = entry;
 
     free(buf);
 
     return EXIT_SUCCESS;
 }
 
-int cmd_pushcd(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
+int cmd_pushcd(VM* _Nonnull vm, Frame* _Nonnull f)
 {
+    char** argv;
+    const int argc = Frame_GetArgv(f, &argv);
+
     path = "";
 
     const int status = clap_parse(clap_option_no_exit, params, argc, argv);
     int exitCode;
 
     if (!clap_should_exit(status)) {
-        exitCode = do_pushcd(ip, path, argv[0]);
+        exitCode = do_pushcd(vm, path, argv[0]);
     }
     else {
         exitCode = clap_exit_code(status);
     }
 
-    OpStack_PushVoid(ip->opStack);
-    return exitCode;
+    f->status = exitCode;
+    return 0;
 }

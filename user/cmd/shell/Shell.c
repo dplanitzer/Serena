@@ -32,7 +32,8 @@ ShellRef _Nonnull Shell_Create(bool isInteractive, bool isLogin)
         self->lineReader = rl_create(&info);
     }
     self->parser = Parser_Create();
-    self->interpreter = Interpreter_Create(self->lineReader, isLogin);
+    self->vm = VM_Create(self->lineReader, isLogin);
+    self->interpreter = Interpreter_Create(self->vm);
 
     return self;
 }
@@ -42,6 +43,8 @@ void Shell_Destroy(ShellRef _Nullable self)
     if (self) {
         Interpreter_Destroy(self->interpreter);
         self->interpreter = NULL;
+        VM_Destroy(self->vm);
+        self->vm = NULL;
         Parser_Destroy(self->parser);
         self->parser = NULL;
         rl_destroy(self->lineReader);
@@ -55,6 +58,7 @@ void Shell_Destroy(ShellRef _Nullable self)
 static int _Shell_ExecuteString(ShellRef _Nonnull self, const char* _Nonnull str, Script* _Nonnull script, bool isInteractive)
 {
     int err = 0;
+    const char* failedCommand = NULL;
     const ExecuteOptions options = (isInteractive) ? kExecute_Interactive : kExecute_PushScope;
 
     Script_Reset(script);
@@ -62,6 +66,7 @@ static int _Shell_ExecuteString(ShellRef _Nonnull self, const char* _Nonnull str
     err = Parser_Parse(self->parser, str, script);
     if (err == 0) {
         err = Interpreter_Execute(self->interpreter, script, options);
+        failedCommand = self->vm->failedCommand;
     }
 
     if (err == EINTERRUPTED) {
@@ -74,6 +79,9 @@ static int _Shell_ExecuteString(ShellRef _Nonnull self, const char* _Nonnull str
         if (!isInteractive || !ft_hascap(FT_CAP_AUTOWRAP)) {
             putchar('\n');
         }
+    }
+    else if (err != 0 && failedCommand) {
+        iprintf("Error: %s: %s.\n", failedCommand, shell_strerror(err));
     }
     else if (err != 0) {
         iprintf("Error: %s.\n", shell_strerror(err));

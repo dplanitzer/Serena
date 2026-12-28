@@ -489,6 +489,7 @@ size_t Value_GetMaxStringLength(const Value* _Nonnull self)
 // (excluding the nul-terminator).
 size_t Value_GetString(const Value* _Nonnull self, size_t bufSize, char* _Nonnull buf)
 {
+    char d[I32_STRING_BUFFER_SIZE];
     const char* src;
     size_t nchars = 0;
 
@@ -511,8 +512,6 @@ size_t Value_GetString(const Value* _Nonnull self, size_t bufSize, char* _Nonnul
         }
 
         case kValue_Integer: {
-            char d[I32_STRING_BUFFER_SIZE];
-
             itoa(self->u.i32, d, 10);
             const size_t len = strlen(d);
             src = d;

@@ -3,7 +3,7 @@
 // Copyright (c) 2024 Dietmar Planitzer
 //
 
-#include "Interpreter.h"
+#include "VM.h"
 #include <stdlib.h>
 #include <clap.h>
 #include <flowterm.h>
@@ -17,8 +17,10 @@ static CLAP_DECL(params,
 );
 
 
-int cmd_cls(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
+int cmd_cls(VM* _Nonnull vm, Frame* _Nonnull f)
 {
+    char** argv;
+    const int argc = Frame_GetArgv(f, &argv);
     const int status = clap_parse(clap_option_no_exit, params, argc, argv);
     int exitCode = EXIT_SUCCESS;
     
@@ -30,6 +32,6 @@ int cmd_cls(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
         exitCode = clap_exit_code(status);
     }    
 
-    OpStack_PushVoid(ip->opStack);
-    return exitCode;
+    f->status = exitCode;
+    return 0;
 }

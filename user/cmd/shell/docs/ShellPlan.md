@@ -1,6 +1,6 @@
 # Shell Virtual Machine and Language: Design and Implementation Plan
 
-**Status:** 2026-12-28. The design of phase 1 is agreed on. Step 1 is implemented and builds, but is not yet tested.
+**Status:** 2026-12-28. The design of phase 1 is agreed on. Step 1 is done and tested. Step 2 is implemented but not yet built and tested.
 
 Phase 1 (internal organization) is designed in detail. Phase 2 (language) is a feasibility study with a recommended order. Each of its topics gets its own detailed design before work on it starts.
 
@@ -55,8 +55,8 @@ Compatibility with bash, zsh or ksh is not a goal.
 
 ## The Value Stack
 
-* It has a fixed size (proposed: 1024 values, 12KB). A push on a full stack is an error that ends the script.
-* Values therefore never move and handlers may hold pointers to them. Today the stack is reallocated when it grows, which already required workarounds in `Interpreter_Disjunction()` and `Interpreter_Conjunction()`.
+* It has a fixed size (1024 values, 12KB). A push on a full stack is an error that ends the script.
+* Values therefore never move and handlers may hold pointers to them. This also means that the argv of a command can point to the strings on the stack.
 
 ## Stack Frame
 
@@ -64,7 +64,8 @@ Compatibility with bash, zsh or ksh is not a goal.
             |  temporaries of the callee  |
             |  argument n-1               |
             |  ...                        |
-   base ->  |  argument 0                 |
+   args ->  |  argument 0                 |
+            |  name of the command        |
             |  values of the caller       |
 ```
 
@@ -74,10 +75,11 @@ The bookkeeping data is not a value and does not belong on the value stack. It l
 typedef struct Frame {
     struct Frame* _Nullable     caller;
     const char* _Nonnull        name;       // name under which the command was invoked
-    size_t                      base;       // stack index of the first argument
+    Value* _Nonnull             args;       // argument 0
     size_t                      argc;
     Value                       result;     // Void until the callee sets it
     int                         status;     // exit status. 0 until the callee sets it
+    char** _Nullable            argv;       // only created on demand
 } Frame;
 ```
 
@@ -85,11 +87,11 @@ typedef struct Frame {
 
 | Step | Who | What |
 |---|---|---|
-| 1 | Interpreter | Evaluates the arguments from left to right. Each one leaves exactly one value on the stack |
-| 2 | Interpreter | Calls `VM_Call(vm, name, argc, &status)` |
+| 1 | Interpreter | Evaluates the name and then the arguments from left to right. Each one leaves exactly one value on the stack |
+| 2 | Interpreter | Calls `VM_Call(vm, argc, isForcedExternal, &status)` |
 | 3 | VM | Sets up the frame. Looks up the handler, or takes `excom` |
 | 4 | Handler | Parses its arguments. May push any number of temporaries. Sets the result and the exit status |
-| 5 | VM | Pops temporaries and arguments, pushes the result and returns the exit status |
+| 5 | VM | Pops temporaries, arguments and the name, pushes the result and returns the exit status |
 
 Rules:
 
@@ -97,6 +99,8 @@ Rules:
 * **Temporaries** belong to the callee. It does not have to pop them.
 * **Result:** `Frame_SetResult()` retains the value. A callee that doesn't set a result returns Void.
 * **Errors:** the return value of a handler is a shell error code (e.g. `ENOCMD`, `EINTERRUPTED`) and means that the script can not go on. A command that ran and failed returns 0 and sets `status`.
+
+The name is on the stack because it may be computed, e.g. ``` ``$cmd`` ```. Its slot is also what guarantees that there is space for the result.
 
 ### Differences to the Original Idea
 
@@ -221,12 +225,13 @@ A background expression in phase 2 gets a VM and an interpreter of its own and r
 * Change the signature of the handlers. A temporary bridge builds an argv from the frame, so that the builtins continue to use libclap for now.
 * Move the code for external commands to `excom`.
 * The stack limit moves from the interpreter to the VM.
-* No visible change.
+* An error message now names the external command that could not be run: "Error: foo: Unknown command.". No other visible change.
+* `ArgumentVector` is not needed anymore. argv points to the strings on the stack.
 
 ### Step 3: Words and Typed Arguments
 
 * Add the word flag. The interpreter pushes typed arguments instead of strings.
-* `ArgumentVector` is now only used by `excom` and the bridge.
+* Only `excom` and the bridge convert arguments to strings (`Frame_GetArgv()`).
 
 ### Step 4: Argument Parser
 

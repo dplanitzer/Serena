@@ -3,7 +3,7 @@
 // Copyright (c) 2024 Dietmar Planitzer
 //
 
-#include "Interpreter.h"
+#include "VM.h"
 #include <clap.h>
 #include <serena/file.h>
 
@@ -19,20 +19,23 @@ static CLAP_DECL(params,
 );
 
 
-int cmd_exists(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
+int cmd_exists(VM* _Nonnull vm, Frame* _Nonnull f)
 {
+    char** argv;
+    const int argc = Frame_GetArgv(f, &argv);
+
     path = "";
     
     const int status = clap_parse(clap_option_no_exit, params, argc, argv);
     int exitCode = EXIT_SUCCESS;
 
     if (!clap_should_exit(status)) {
-        OpStack_PushBool(ip->opStack, (fs_access(NULL, path, F_OK) == 0) ? true : false);
+        Frame_SetBoolResult(f, (fs_access(NULL, path, F_OK) == 0) ? true : false);
     }
     else {
         exitCode = clap_exit_code(status);
-        OpStack_PushVoid(ip->opStack);
     }
     
-    return exitCode;
+    f->status = exitCode;
+    return 0;
 }

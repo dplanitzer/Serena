@@ -164,6 +164,45 @@ if $nested != "deep" {
 }
 
 
+# Arguments and results
+let $dir = "/tmp"
+save a"b"'c'$x(1 + 2)"-\($x)"$dir to $file
+if (load $file) != "abc53-5/tmp" {
+    echo "FAILED: argument that is made up of several parts"
+    $failed = $failed + 1
+}
+
+save "" to $file
+if (load $file) != "" {
+    echo "FAILED: empty argument"
+    $failed = $failed + 1
+}
+
+save "12345" to $file
+if (file size $file) + 1 != 6 {
+    echo "FAILED: integer result"
+    $failed = $failed + 1
+}
+if (exists $file) != true || (exists "/tmp/does_not_exist") != false {
+    echo "FAILED: boolean result"
+    $failed = $failed + 1
+}
+
+# Every command should clean up the value stack
+$i = 0
+while $i < 600 {
+    exists $file
+    exists (load $file)
+    $i = $i + 1
+}
+
+save `type` to $file
+if (load $file) != "type" {
+    echo "FAILED: backticks in an argument"
+    $failed = $failed + 1
+}
+
+
 # Too many levels are an error and don't crash the shell. We can not look at the
 # error message of another shell yet. The expressions are too long for an argument of
 # an external command (max 1024 characters). So we pass them in a file
@@ -179,11 +218,20 @@ while $i < 10 {
     $paras = "$paras$paras"
     $i = $i + 1
 }
-echo "The next two lines should be 'Error: Nested too deeply.'"
+var $words = " a"
+$i = 0
+while $i < 11 {
+    $words = "$words$words"
+    $i = $i + 1
+}
+echo "The next lines should be: Nested too deeply (2x), Stack overflow, foo: Unknown command"
 save $chain to $file
 shell $file
 save $paras to $file
 shell $file
+save "echo$words" to $file
+shell $file
+shell -c foo
 
 
 delete $file

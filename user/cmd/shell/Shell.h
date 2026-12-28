@@ -12,6 +12,7 @@
 typedef struct Shell {
     rl_t _Nullable          lineReader;
     Parser* _Nonnull        parser;
+    VM* _Nonnull            vm;
     InterpreterRef _Nonnull interpreter;
 } Shell;
 typedef Shell* ShellRef;

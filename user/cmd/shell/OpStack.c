@@ -7,14 +7,13 @@
 #include <string.h>
 #include <ext/stdio.h>
 
-#define INITIAL_STACK_SIZE  16
 
 OpStack* _Nonnull OpStack_Create()
 {
     OpStack* self = calloc(1, sizeof(OpStack));
 
-    self->values = malloc(sizeof(Value) * INITIAL_STACK_SIZE);
-    self->capacity = INITIAL_STACK_SIZE;
+    self->values = malloc(sizeof(Value) * OPSTACK_CAPACITY);
+    self->capacity = OPSTACK_CAPACITY;
     self->count = 0;
     
     return self;
@@ -32,46 +31,62 @@ void OpStack_Destroy(OpStack* _Nullable self)
     }
 }
 
-static Value* _Nonnull _OpStack_Push(OpStack* _Nonnull self)
+static Value* _Nullable _OpStack_Push(OpStack* _Nonnull self)
 {
-    if (self->count == self->capacity) {
-        const size_t newCapacity = self->capacity * 2;
-        Value* newValues = realloc(self->values, sizeof(Value) * newCapacity);
+    return (self->count < self->capacity) ? &self->values[self->count++] : NULL;
+}
 
-        self->values = newValues;
-        self->capacity = newCapacity;
+int OpStack_Push(OpStack* _Nonnull self, const Value* _Nonnull value)
+{
+    Value* vp = _OpStack_Push(self);
+
+    if (vp == NULL) {
+        return ESTACKOVERFLOW;
     }
-
-    return &self->values[self->count++];
-}
-
-void OpStack_Push(OpStack* _Nonnull self, const Value* _Nonnull value)
-{
-    Value* vp = _OpStack_Push(self);
     Value_InitCopy(vp, value);
+    return 0;
 }
 
-void OpStack_PushVoid(OpStack* _Nonnull self)
+int OpStack_PushVoid(OpStack* _Nonnull self)
 {
     Value* vp = _OpStack_Push(self);
+
+    if (vp == NULL) {
+        return ESTACKOVERFLOW;
+    }
     Value_InitVoid(vp);
+    return 0;
 }
 
-void OpStack_PushBool(OpStack* _Nonnull self, bool flag)
+int OpStack_PushBool(OpStack* _Nonnull self, bool flag)
 {
     Value* vp = _OpStack_Push(self);
+
+    if (vp == NULL) {
+        return ESTACKOVERFLOW;
+    }
     Value_InitBool(vp, flag);
+    return 0;
 }
 
-void OpStack_PushInteger(OpStack* _Nonnull self, int32_t i32)
+int OpStack_PushInteger(OpStack* _Nonnull self, int32_t i32)
 {
     Value* vp = _OpStack_Push(self);
+
+    if (vp == NULL) {
+        return ESTACKOVERFLOW;
+    }
     Value_InitInteger(vp, i32);
+    return 0;
 }
 
-void OpStack_PushCString(OpStack* _Nonnull self, const char* str)
+int OpStack_PushCString(OpStack* _Nonnull self, const char* str)
 {
     Value* vp = _OpStack_Push(self);
+
+    if (vp == NULL) {
+        return ESTACKOVERFLOW;
+    }
 
     if (*str != '\0') {
         Value_InitCString(vp, str, 0);
@@ -79,11 +94,16 @@ void OpStack_PushCString(OpStack* _Nonnull self, const char* str)
     else {
         Value_InitEmptyString(vp);
     }
+    return 0;
 }
 
-void OpStack_PushString(OpStack* _Nonnull self, const char* str, size_t len)
+int OpStack_PushString(OpStack* _Nonnull self, const char* str, size_t len)
 {
     Value* vp = _OpStack_Push(self);
+
+    if (vp == NULL) {
+        return ESTACKOVERFLOW;
+    }
 
     if (len > 0) {
         Value_InitString(vp, str, len, 0);
@@ -91,6 +111,7 @@ void OpStack_PushString(OpStack* _Nonnull self, const char* str, size_t len)
     else {
         Value_InitEmptyString(vp);
     }
+    return 0;
 }
 
 void OpStack_PopAll(OpStack* _Nonnull self)

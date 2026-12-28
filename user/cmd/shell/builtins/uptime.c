@@ -3,7 +3,7 @@
 // Copyright (c) 2025 Dietmar Planitzer
 //
 
-#include "Interpreter.h"
+#include "VM.h"
 #include "Utilities.h"
 #include <clap.h>
 #include <errno.h>
@@ -20,8 +20,11 @@ static CLAP_DECL(params,
 );
 
 
-int cmd_uptime(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
+int cmd_uptime(VM* _Nonnull vm, Frame* _Nonnull f)
 {
+    char** argv;
+    const int argc = Frame_GetArgv(f, &argv);
+
     nanotime_t ti;
     const int status = clap_parse(clap_option_no_exit, params, argc, argv);
     int r;
@@ -43,6 +46,6 @@ int cmd_uptime(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
         r = EXIT_FAILURE;
     }
 
-    OpStack_PushVoid(ip->opStack);
-    return r;
+    f->status = r;
+    return 0;
 }

@@ -3,7 +3,7 @@
 // Copyright (c) 2024 Dietmar Planitzer
 //
 
-#include "Interpreter.h"
+#include "VM.h"
 #include "Utilities.h"
 #include <errno.h>
 #include <clap.h>
@@ -25,35 +25,36 @@ static CLAP_DECL(params,
 );
 
 
-static int do_load(InterpreterRef _Nonnull ip, const char* _Nonnull path, const char* _Nonnull proc_name)
+static int do_load(Frame* _Nonnull f, const char* _Nonnull path, const char* _Nonnull proc_name)
 {
     char* text = NULL;
     size_t len = 0;
     
     if (read_contents_of_file(path, &text, &len) == 0) {
-        OpStack_PushString(ip->opStack, text, len);
+        Frame_SetStringResult(f, text, len);
         free(text);
         return EXIT_SUCCESS;
     }
     else {
         print_error(proc_name, path, errno);
-        OpStack_PushVoid(ip->opStack);
         return EXIT_FAILURE;
     }
 }
 
-int cmd_load(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
+int cmd_load(VM* _Nonnull vm, Frame* _Nonnull f)
 {
+    char** argv;
+    const int argc = Frame_GetArgv(f, &argv);
     const int status = clap_parse(clap_option_no_exit, params, argc, argv);
     int exitCode;
 
     if (!clap_should_exit(status)) {
-        exitCode = do_load(ip, path, argv[0]);
+        exitCode = do_load(f, path, argv[0]);
     }
     else {
         exitCode = clap_exit_code(status);
-        OpStack_PushVoid(ip->opStack);
     }
 
-    return exitCode;
+    f->status = exitCode;
+    return 0;
 }

@@ -11,9 +11,11 @@
 #include <stdint.h>
 #include <stdlib.h>
 
-struct Interpreter;
+struct Frame;
+struct VM;
 
-typedef int (*CommandCallback)(struct Interpreter* _Nonnull interpreter, int argc, char** argv, char** envp);
+// See VM.h for what a command may expect and what it has to do.
+typedef int (*CommandCallback)(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
 
 
 typedef struct Name {

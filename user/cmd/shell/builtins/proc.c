@@ -3,7 +3,7 @@
 // Copyright (c) 2026 Dietmar Planitzer
 //
 
-#include "Interpreter.h"
+#include "VM.h"
 #include "Utilities.h"
 #include <errno.h>
 #include <stdbool.h>
@@ -89,9 +89,9 @@ static int print_com_strings(pid_t pid, const proc_basic_info_t* _Nonnull info, 
     return 0;
 }
 
-// Pushes the requested process property on the op-stack. Returns false and
-// pushes nothing if the property can not be retrieved.
-static bool proc_op(InterpreterRef _Nonnull ip, const char* _Nonnull cmd, pid_t pid)
+// Returns the requested process property as the result of the command. Returns false if
+// the property can not be retrieved.
+static bool proc_op(Frame* _Nonnull f, const char* _Nonnull cmd, pid_t pid)
 {
     proc_basic_info_t basic;
 
@@ -105,37 +105,35 @@ static bool proc_op(InterpreterRef _Nonnull ip, const char* _Nonnull cmd, pid_t 
             return false;
         }
 
-        OpStack_PushCString(ip->opStack, str_buf);
+        Frame_SetCStringResult(f, str_buf);
     }
     else if (!strcmp(cmd, "cwd")) {
         if (proc_property(pid, PROC_PROP_CWD, str_buf, STR_BUF_SIZE) != 0) {
             return false;
         }
 
-        OpStack_PushCString(ip->opStack, str_buf);
+        Frame_SetCStringResult(f, str_buf);
     }
     else if (!strcmp(cmd, "uid")) {
-        OpStack_PushInteger(ip->opStack, basic.uid);
+        Frame_SetIntegerResult(f, basic.uid);
     }
     else if (!strcmp(cmd, "gid")) {
-        OpStack_PushInteger(ip->opStack, basic.gid);
+        Frame_SetIntegerResult(f, basic.gid);
     }
     else if (!strcmp(cmd, "umask")) {
-        OpStack_PushInteger(ip->opStack, basic.umask);
+        Frame_SetIntegerResult(f, basic.umask);
     }
     else if (!strcmp(cmd, "cmdline")) {
         //XXX this should return an array once this is supported by the shell
         if (print_com_strings(pid, &basic, PROC_PROP_CMDLINE) != 0) {
             return false;
         }
-        OpStack_PushVoid(ip->opStack);
     }
     else if (!strcmp(cmd, "environ")) {
         //XXX this should return an array once this is supported by the shell
         if (print_com_strings(pid, &basic, PROC_PROP_ENVIRON) != 0) {
             return false;
         }
-        OpStack_PushVoid(ip->opStack);
     }
     else {
         errno = EINVAL;
@@ -145,8 +143,11 @@ static bool proc_op(InterpreterRef _Nonnull ip, const char* _Nonnull cmd, pid_t 
     return true;
 }
 
-int cmd_proc(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
+int cmd_proc(VM* _Nonnull vm, Frame* _Nonnull f)
 {
+    char** argv;
+    const int argc = Frame_GetArgv(f, &argv);
+
     cmd_id = "";
     pid_str = "";
     
@@ -154,17 +155,15 @@ int cmd_proc(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
     int r = EXIT_SUCCESS;
 
     if (!clap_should_exit(status)) {
-        if (!proc_op(ip, cmd_id, atoi(pid_str))) {
-            // Every command has to leave exactly one value on the op-stack
+        if (!proc_op(f, cmd_id, atoi(pid_str))) {
             print_error(argv[0], pid_str, errno);
-            OpStack_PushVoid(ip->opStack);
             r = EXIT_FAILURE;
         }
     }
     else {
         r = clap_exit_code(status);
-        OpStack_PushVoid(ip->opStack);
     }
     
-    return r;
+    f->status = r;
+    return 0;
 }

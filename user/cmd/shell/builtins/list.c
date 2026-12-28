@@ -3,7 +3,7 @@
 // Copyright (c) 2025 Dietmar Planitzer
 //
 
-#include "Interpreter.h"
+#include "VM.h"
 #include "Utilities.h"
 #include <clap.h>
 #include <errno.h>
@@ -270,16 +270,19 @@ static CLAP_DECL(params,
 );
 
 
-int cmd_list(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
+int cmd_list(VM* _Nonnull vm, Frame* _Nonnull f)
 {
+    char** argv;
+    const int argc = Frame_GetArgv(f, &argv);
+
     default_path[0] = ".";
     paths = (clap_string_array_t){default_path, 1};
     print_all = false;
 
     const int status = clap_parse(clap_option_no_exit, params, argc, argv);
     if (clap_should_exit(status)) {
-        OpStack_PushVoid(ip->opStack);
-        return clap_exit_code(status);
+        f->status = clap_exit_code(status);
+        return 0;
     }
 
     
@@ -314,7 +317,6 @@ int cmd_list(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
         }
     }
 
-    OpStack_PushVoid(ip->opStack);
-    
-    return (hasError) ? EXIT_FAILURE : EXIT_SUCCESS;
+    f->status = (hasError) ? EXIT_FAILURE : EXIT_SUCCESS;
+    return 0;
 }

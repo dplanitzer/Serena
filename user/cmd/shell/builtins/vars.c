@@ -3,7 +3,7 @@
 // Copyright (c) 2024 Dietmar Planitzer
 //
 
-#include "Interpreter.h"
+#include "VM.h"
 #include "Utilities.h"
 #include <stdlib.h>
 #include <clap.h>
@@ -41,14 +41,14 @@ static int iter_vars(void* _Nullable context, const Variable* _Nonnull v, int le
     return 0;
 }
 
-static int do_vars(InterpreterRef _Nonnull ip)
+static int do_vars(VM* _Nonnull vm)
 {
     struct Context ctx;
 
     // Internal vars
     ctx.matchPublic = false;
     ctx.outVarCount = 0;
-    Interpreter_IterateVariables(ip, iter_vars, &ctx);
+    RunStack_Iterate(vm->runStack, iter_vars, &ctx);
 
     if (ctx.outVarCount > 0) {
         puts("");
@@ -57,23 +57,25 @@ static int do_vars(InterpreterRef _Nonnull ip)
     // Public vars
     ctx.matchPublic = true;
     ctx.outVarCount = 0;
-    Interpreter_IterateVariables(ip, iter_vars, &ctx);
+    RunStack_Iterate(vm->runStack, iter_vars, &ctx);
 
     return 0;
 }
 
-int cmd_vars(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
+int cmd_vars(VM* _Nonnull vm, Frame* _Nonnull f)
 {
+    char** argv;
+    const int argc = Frame_GetArgv(f, &argv);
     const int status = clap_parse(clap_option_no_exit, params, argc, argv);
     int exitCode;
 
     if (!clap_should_exit(status)) {
-        exitCode = exit_code(do_vars(ip));
+        exitCode = exit_code(do_vars(vm));
     }
     else {
         exitCode = clap_exit_code(status);
     }
-    OpStack_PushVoid(ip->opStack);
     
-    return exitCode;
+    f->status = exitCode;
+    return 0;
 }

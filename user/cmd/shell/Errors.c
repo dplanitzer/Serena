@@ -10,6 +10,7 @@
 const char *shell_strerror(int err_no)
 {
     static const char* gErrorDescs[] = {
+        /*ESTACKOVERFLOW*/  "Stack overflow",
         /*ETOODEEP*/        "Nested too deeply",
         /*EINTERRUPTED*/    "Interrupted",
         /*ENOTLOOP*/        "Not inside a loop body",

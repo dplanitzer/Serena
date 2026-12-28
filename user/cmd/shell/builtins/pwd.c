@@ -3,7 +3,7 @@
 // Copyright (c) 2024 Dietmar Planitzer
 //
 
-#include "Interpreter.h"
+#include "VM.h"
 #include "Utilities.h"
 #include <errno.h>
 #include <limits.h>
@@ -23,15 +23,15 @@ static CLAP_DECL(params,
 );
 
 
-// Pushes the current working directory on the op-stack. Pushes nothing and
-// returns false if the directory can not be retrieved.
-static bool do_pwd(InterpreterRef _Nonnull ip, const char* _Nonnull proc_name)
+// Returns the current working directory as the result of the command. Returns false if
+// the directory can not be retrieved.
+static bool do_pwd(Frame* _Nonnull f, const char* _Nonnull proc_name)
 {
     char* buf = malloc(PATH_MAX);
     const bool ok = (proc_cwd(buf, PATH_MAX) == 0) ? true : false;
 
     if (ok) {
-        OpStack_PushCString(ip->opStack, buf);
+        Frame_SetCStringResult(f, buf);
     }
     else {
         print_error(proc_name, NULL, errno);
@@ -41,21 +41,22 @@ static bool do_pwd(InterpreterRef _Nonnull ip, const char* _Nonnull proc_name)
     return ok;
 }
 
-int cmd_pwd(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
+int cmd_pwd(VM* _Nonnull vm, Frame* _Nonnull f)
 {
+    char** argv;
+    const int argc = Frame_GetArgv(f, &argv);
     const int status = clap_parse(clap_option_no_exit, params, argc, argv);
     int exitCode = EXIT_SUCCESS;
 
     if (!clap_should_exit(status)) {
-        if (!do_pwd(ip, argv[0])) {
+        if (!do_pwd(f, argv[0])) {
             exitCode = EXIT_FAILURE;
-            OpStack_PushVoid(ip->opStack);
         }
     }
     else {
         exitCode = clap_exit_code(status);
-        OpStack_PushVoid(ip->opStack);
     }
 
-    return exitCode;
+    f->status = exitCode;
+    return 0;
 }
