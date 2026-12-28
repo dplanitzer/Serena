@@ -206,7 +206,7 @@ static const syscall_entry_t g_syscall_table[] = {
 // NULL function pointer at the end of the table
 __STATIC_ASSERT(sizeof(g_syscall_table) / sizeof(g_syscall_table[0]) == SYSCALL_COUNT, syscall_table_complete);
 
-// _sig_urgent() in cpu_vectors.s uses the number directly
+// __sig_urgent_entry() in cpu_vectors.s uses the number directly
 __STATIC_ASSERT(SC_sig_urgent == 62, sig_urgent_number);
 
 ////////////////////////////////////////////////////////////////////////////////

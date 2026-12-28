@@ -86,7 +86,7 @@ _cpu_vector_table:
     dc.l __cpu_exception_return         ; 33, Trap #1 <- _excpt_return()
     dc.l __cpu_exception_raise          ; 34, Trap #2 <- _excpt_raise()
     dc.l __cpu_exception                ; 35, Trap #3 -> breakpoint trigger
-    dc.l __cpu_exception                ; 36, Trap #4
+    dc.l __sig_urgent_entry             ; 36, Trap #4 <- sig_urgent()
     dc.l __cpu_exception                ; 37, Trap #5
     dc.l __cpu_exception                ; 38, Trap #6
     dc.l __cpu_exception                ; 39, Trap #7
@@ -337,13 +337,40 @@ __sys_entry:
 
 
 ;-------------------------------------------------------------------------------
+; Entry point for the sig_urgent() trap. Invokes the sig_urgent() system call. The
+; system call arguments are on the kernel stack because sig_urgent() must not
+; change any user registers to pass them to us.
+__sig_urgent_entry:
+    inline
+        SAVE_CPU_STATE
+
+        GET_CURRENT_VP a1
+        move.l  sp, vp_syscall_sa(a1)
+
+        ; Push a syscall_args_t
+        move.l  #62, -(sp)          ; SC_sig_urgent. Checked in syscalls.c
+        subq.l  #4, sp
+
+        ; sig_urgent() has no result. So this leaves the saved registers alone
+        move.l  sp, -(sp)
+        move.l  a1, -(sp)
+        jsr     __syscall_handler
+        add.l   #(8 + 8), sp
+
+        RESTORE_CPU_STATE
+
+        rte
+    einline
+
+
+;-------------------------------------------------------------------------------
 ; void sig_urgent(void)
 ; void sig_urgent_end(void)
+; The kernel injects a call to this function between two arbitrary user space
+; instructions. It must not change any register and it must not change the
+; condition codes either.
 _sig_urgent:
-    move.l  #62, -(sp)   ; SC_sig_urgent. Checked in syscalls.c
-    subq.l  #4, sp
-    trap    #0
-    addq.l  #8, sp
+    trap    #4
     rts
 _sig_urgent_end:
     nop

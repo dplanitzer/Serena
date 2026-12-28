@@ -159,6 +159,7 @@ extern void setjmp_test(int argc, char *argv[]);
 // sig
 extern void sig_pingpong_test(int argc, char *argv[]);
 extern void sig_send_test(int argc, char *argv[]);
+extern void sig_urgent_regs_test(int argc, char *argv[]);
 extern void sig_vcpus_test(int argc, char *argv[]);
 extern void sig_wait_test(int argc, char *argv[]);
 
@@ -356,6 +357,7 @@ static const test_t gTests[] = {
 
     {"sig_pingpong", sig_pingpong_test, false},
     {"sig_send", sig_send_test, false},
+    {"sig_urgent_regs", sig_urgent_regs_test, false},
     {"sig_vcpus", sig_vcpus_test, false},
     {"sig_wait", sig_wait_test, false},
 

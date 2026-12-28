@@ -282,3 +282,69 @@ void sig_pingpong_test(int argc, char *argv[])
     printf(" 1 vcpu:  %d signals to a group in %ldms\n", PINGPONG_COUNT, t);
     assert_ok(sig_wait(sig_bit(5), 0, NULL, &sigs));
 }
+
+
+////////////////////////////////////////////////////////////////////////////////
+// sig_urgent_regs_test
+
+#define URGENT_ROUNDS   500
+
+extern int sig_urgent_loop(volatile int* _Nonnull pStop);
+
+static volatile int gUrgentStop;
+static volatile int gUrgentIsDone;
+static volatile int gUrgentResult;
+
+static void urgent_worker(void* _Nullable arg)
+{
+    nanotime_t dly;
+
+    gUrgentResult = sig_urgent_loop(&gUrgentStop);
+    gUrgentIsDone = 1;
+
+    // The loop returns early if it finds a problem. Stay around until the main vcpu
+    // doesn't suspend us anymore
+    nanotime_from_ms(&dly, 5);
+    while (!gUrgentStop) {
+        clock_sleep(CLOCK_MONOTONIC, 0, &dly);
+    }
+}
+
+// The kernel injects a call to sig_urgent() into a vcpu that is executing user space
+// code if someone else wants to suspend it. The interrupted code must not notice this:
+// all registers and the condition codes have to stay the same
+void sig_urgent_regs_test(int argc, char *argv[])
+{
+    vcpu_attr_t attr;
+    nanotime_t dly;
+    vcpu_t vp;
+    int rounds = 0;
+
+    gUrgentStop = 0;
+    gUrgentIsDone = 0;
+    gUrgentResult = 0;
+
+    vcpu_attr_init(&attr);
+    vp = vcpu_acquire(urgent_worker, NULL, &attr);
+    assert_not_null(vp);
+    vcpu_attr_destroy(&attr);
+
+    nanotime_from_ms(&dly, 5);
+    while (rounds < URGENT_ROUNDS && !gUrgentIsDone) {
+        clock_sleep(CLOCK_MONOTONIC, 0, &dly);
+        assert_ok(vcpu_suspend(vp));
+        clock_sleep(CLOCK_MONOTONIC, 0, &dly);
+        vcpu_resume(vp);
+        rounds++;
+    }
+
+    gUrgentStop = 1;
+    while (!gUrgentIsDone) {
+        clock_sleep(CLOCK_MONOTONIC, 0, &dly);
+    }
+
+    // 1 -> condition codes have changed; 2 -> a register has changed
+    printf("%d rounds, result: %d\n", rounds, gUrgentResult);
+    assert_int_eq(0, gUrgentResult);
+    assert_int_eq(URGENT_ROUNDS, rounds);
+}
