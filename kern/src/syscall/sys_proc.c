@@ -332,7 +332,10 @@ SYSCALL_3(proc_setschedparam, pid_t pid, int type, int* _Nonnull param)
     return err;
 }
 
-SYSCALL_3(proc_vcpus, vcpuid_t* _Nonnull buf, size_t bufSize, int* _Nonnull out_hasMore)
+SYSCALL_2(proc_vcpus, vcpuid_t* _Nonnull buf, size_t bufSize)
 {
-    return Process_GetVirtualProcessorIds(vp->proc, pa->buf, pa->bufSize, pa->out_hasMore);
+    int hasMore;
+    const errno_t err = Process_GetVirtualProcessorIds(vp->proc, pa->buf, pa->bufSize, &hasMore);
+
+    return syscall_result(err, hasMore);
 }

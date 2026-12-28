@@ -9,8 +9,5 @@
 
 int fs_open(dir_t _Nullable wd, const char* _Nonnull path, fd_flags_t oflags)
 {
-    int fd;
-    const int r = (int)_syscall(SC_fs_open, (wd) ? _dir_fd(wd) : FD_CWD, path, oflags, &fd);
-
-    return (r == 0) ? fd : -1;
+    return (int)_syscall(SC_fs_open, (wd) ? _dir_fd(wd) : FD_CWD, path, oflags);
 }

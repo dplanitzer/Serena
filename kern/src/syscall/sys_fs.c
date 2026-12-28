@@ -20,70 +20,70 @@
 // disk I/O. So they run independently of each other and of anyone who wants to
 // look at the process or send it a signal.
 
-SYSCALL_4(fs_open, int wd, const char* _Nonnull path, fd_flags_t oflags, int* _Nonnull pOutIoc)
+SYSCALL_3(fs_open, int wd, const char* _Nonnull path, fd_flags_t oflags)
 {
     decl_try_err();
     ProcessRef pp = vp->proc;
     FSOperation fsop;
     HandlerRef hnd = NULL;
+    int fd = -1;
 
     if ((err = Process_CaptureFSOperationState(pp, pa->wd, &fsop)) == EOK) {
         err = FSOperation_OpenFile(&fsop, pa->path, (pa->oflags & O_USERMASK) | O_USERSPACE, &hnd);
         FSOperation_Deinit(&fsop);
     }
     if (err == EOK) {
-        err = HandlerTable_AdoptHandler(&pp->HandlerTable, hnd, pa->oflags, pa->pOutIoc);
+        err = HandlerTable_AdoptHandler(&pp->HandlerTable, hnd, pa->oflags, &fd);
     }
 
     if (err != EOK) {
         Object_Release(hnd);
-        *(pa->pOutIoc) = -1;
     }
-    return err;
+    return syscall_result(err, fd);
 }
 
-SYSCALL_5(fs_create_file, int wd, const char* _Nonnull path, fd_flags_t oflags, fs_perms_t fsperms, int* _Nonnull pOutIoc)
+SYSCALL_4(fs_create_file, int wd, const char* _Nonnull path, fd_flags_t oflags, fs_perms_t fsperms)
 {
     decl_try_err();
     ProcessRef pp = vp->proc;
     FSOperation fsop;
     HandlerRef hnd = NULL;
+    int fd = -1;
 
     if ((err = Process_CaptureFSOperationState(pp, pa->wd, &fsop)) == EOK) {
         err = FSOperation_CreateFile(&fsop, pa->path, (pa->oflags & O_USERMASK) | O_USERSPACE, pa->fsperms, &hnd);
         FSOperation_Deinit(&fsop);
     }
     if (err == EOK) {
-        err = HandlerTable_AdoptHandler(&pp->HandlerTable, hnd, pa->oflags, pa->pOutIoc);
+        err = HandlerTable_AdoptHandler(&pp->HandlerTable, hnd, pa->oflags, &fd);
     }
 
     if (err != EOK) {
         Object_Release(hnd);
-        *(pa->pOutIoc) = -1;
     }
-    return err;
+    return syscall_result(err, fd);
 }
 
-SYSCALL_3(fs_open_directory, int wd, const char* _Nonnull path, int* _Nonnull pOutIoc)
+SYSCALL_2(fs_open_directory, int wd, const char* _Nonnull path)
 {
     decl_try_err();
     ProcessRef pp = vp->proc;
     FSOperation fsop;
     HandlerRef hnd = NULL;
+    int fd = -1;
 
     if ((err = Process_CaptureFSOperationState(pp, pa->wd, &fsop)) == EOK) {
         err = FSOperation_OpenDirectory(&fsop, pa->path, &hnd);
         FSOperation_Deinit(&fsop);
     }
     if (err == EOK) {
-        err = HandlerTable_AdoptHandler(&pp->HandlerTable, hnd, 0, pa->pOutIoc);
+        err = HandlerTable_AdoptHandler(&pp->HandlerTable, hnd, 0, &fd);
     }
 
     if (err != EOK) {
         Object_Release(hnd);
-        *(pa->pOutIoc) = -1;
     }
-    return err;
+    return syscall_result(err, fd);
 }
 
 SYSCALL_3(fs_create_directory, int wd, const char* _Nonnull path, fs_perms_t fsperms)

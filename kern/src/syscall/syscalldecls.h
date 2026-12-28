@@ -28,6 +28,12 @@ typedef struct syscall_entry {
 #define SC_NORETURN SC_VOID /* System call does not return */
 
 
+// Result of a system call of type SC_INT: the value '__val' if '__err' is EOK and the
+// negated error code otherwise. '__val' must be >= 0.
+#define syscall_result(__err, __val) \
+(((__err) == EOK) ? (intptr_t)(__val) : -(intptr_t)(__err))
+
+
 #define SYSCALL_REF(__name) \
 extern intptr_t _SYSCALL_##__name(vcpu_t _Nonnull vp, void* _Nonnull args)
 

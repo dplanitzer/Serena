@@ -53,30 +53,36 @@ SYSCALL_2(host_info, int flavor, host_info_ref _Nonnull info)
     return err;
 }
 
-SYSCALL_3(host_processes, pid_t* _Nonnull buf, size_t bufSize, int* _Nonnull out_hasMore)
+SYSCALL_2(host_processes, pid_t* _Nonnull buf, size_t bufSize)
 {
-    return ProcessManager_GetProcessIds(gProcessManager, pa->buf, pa->bufSize, pa->out_hasMore);
+    int hasMore;
+    const errno_t err = ProcessManager_GetProcessIds(gProcessManager, pa->buf, pa->bufSize, &hasMore);
+
+    return syscall_result(err, hasMore);
 }
 
-SYSCALL_3(host_filesystems, fsid_t* _Nonnull buf, size_t bufSize, int* _Nonnull out_hasMore)
+SYSCALL_2(host_filesystems, fsid_t* _Nonnull buf, size_t bufSize)
 {
-    return FilesystemManager_GetFilesystemIds(gFilesystemManager, pa->buf, pa->bufSize, pa->out_hasMore);
+    int hasMore;
+    const errno_t err = FilesystemManager_GetFilesystemIds(gFilesystemManager, pa->buf, pa->bufSize, &hasMore);
+
+    return syscall_result(err, hasMore);
 }
 
 //XXX hardcoded to a single CPU for now
-SYSCALL_3(host_cpus, cpuid_t* _Nonnull buf, size_t bufSize, int* _Nonnull out_hasMore)
+SYSCALL_2(host_cpus, cpuid_t* _Nonnull buf, size_t bufSize)
 {
     // Min is 2 because there is at least one CPU (the one executing this code)
     // + the trailing 0
     if (pa->bufSize < 2) {
-        return ERANGE;
+        return -ERANGE;
     }
 
     pa->buf[0] = 1;
     pa->buf[1] = 0;
 
-    *(pa->out_hasMore) = 0;
-    return EOK;
+    // There are no more CPUs
+    return 0;
 }
 
 //XXX hardcoded to a single CPU for now

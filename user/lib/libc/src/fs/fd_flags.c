@@ -8,12 +8,5 @@
 
 fd_flags_t fd_flags(int fd)
 {
-    fd_flags_t flags;
-
-    if (_syscall(SC_fd_setflags, fd, _FD_FOP_NOP, 0, &flags) == 0) {
-        return flags;
-    }
-    else {
-        return -1;
-    }
+    return (fd_flags_t)_syscall(SC_fd_setflags, fd, _FD_FOP_NOP, 0);
 }
