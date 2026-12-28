@@ -1,6 +1,6 @@
 # System Call Convention and errno: Design and Implementation Plan
 
-**Status:** 2026-12-27. The design is decided. Steps 1 to 3 are done and tested. Step 4 is written, but not built and tested yet.
+**Status:** 2026-12-27. The design is decided. Steps 1 to 4 are done and tested. Step 5 is written, but not built and tested yet.
 
 ## Why
 
@@ -269,8 +269,22 @@ Same test as the baseline:
 
 **Tests:** new ctests `syscall_stubs` and `syscall_args`: every stub with a successful and a failing call, `fd_seek()` with offsets above 4GB, `evm_wait()` and `proc_spawn()` with all arguments, d2 - d7 and a2 - a6 are unchanged after a call, a vcpu with a function that returns right away, `vcpu_setstate()` on a vcpu that is waiting in `sig_wait()`, `ctest speed`.
 
+### Speed after Step 4
+
+Same test as the baseline. The calls now use the short stubs, except the one with 7 arguments:
+
+| | A1200 | A3000 | A4000 | A4000T |
+|---|---|---|---|---|
+| System call, 0 args | 48.82 | 17.90 | 7.08 | 3.45 |
+| System call, 3 args | 51.40 | 19.04 | 7.48 | 3.62 |
+| System call, 7 args | 57.26 | 19.36 | 7.64 | 3.70 |
+| System call, error | 82.03 | 35.15 | 13.82 | 6.66 |
+| Reading errno | 51.40 | 19.53 | 7.64 | 3.70 |
+| `fd_write()`, 1 byte to `/dev/null` | 117.18 | 54.02 | 21.48 | 9.92 |
+
 ## Step 5: Results for fd_cntl() Commands
 
 * `Handler.h`: `control()` still returns an `errno_t` and gets an additional out parameter for the result. `sys_fd.c` sets it to 0 before the call.
-* Commands that return a small integer by reference return it as the result instead, e.g. `HID_CMD_PORT_COUNT`, `GDC_CREATE_IMAGE` and the terminal number.
-* Which commands we change is decided at the start of this step.
+* These commands return an integer as their result instead of by reference: `GDC_CREATE_IMAGE`, `HID_CMD_PORT_COUNT`, `IOCMD_DRV_ID`, `IOCMD_TTY_FOREGROUND`, `IOCMD_TTY_HOTKEYS_ENABLED`, `IOCMD_TTY_NUMBER` and `IOCMD_TTY_READ_OUTPUT`.
+* `HID_CMD_PORT_FOR_DEVICE` does not change because -1 is a valid value there. `GDC_CREATE_CMDBUF` does not change because it returns the id as part of a structure.
+* libc: `tty_foreground()` returns the process group instead of storing it through a pointer.

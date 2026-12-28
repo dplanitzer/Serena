@@ -140,7 +140,7 @@ static const syscall_entry_t g_syscall_table[] = {
     SYSCALL_ENTRY(fd_attr, SC_ERRNO),
     SYSCALL_ENTRY(fs_unlink, SC_ERRNO),
     SYSCALL_ENTRY(fs_rename, SC_ERRNO),
-    SYSCALL_ENTRY(fd_cntl, SC_ERRNO),
+    SYSCALL_ENTRY(fd_cntl, SC_INT),
     SYSCALL_ENTRY(fs_truncate, SC_ERRNO),
     SYSCALL_ENTRY(fd_truncate, SC_ERRNO),
     SYSCALL_ENTRY(fs_create_file, SC_INT),

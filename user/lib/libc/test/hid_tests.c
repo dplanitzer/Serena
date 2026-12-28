@@ -95,7 +95,6 @@ void hid_test(int argc, char *argv[])
     hid_event_t evt;
     bool mc_vis = true;
     bool done = false;
-    size_t gp_count = 0;
 
     // Read access for the events, write access for the cursor commands
     const int fd = fs_open(NULL, "/dev/hid", O_RDWR);
@@ -103,10 +102,11 @@ void hid_test(int argc, char *argv[])
 
 
     // Game port
-    assert_int_ge(0, fd_cntl(fd, HID_CMD_PORT_COUNT, &gp_count));
+    const int gp_count = fd_cntl(fd, HID_CMD_PORT_COUNT);
+    assert_int_ge(0, gp_count);
     printf("\nGame Ports: %d\n", gp_count);
 
-    for (size_t i = 0; i < gp_count; i++) {
+    for (int i = 0; i < gp_count; i++) {
         int type;
         did_t device_id;
 

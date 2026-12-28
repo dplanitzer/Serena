@@ -93,12 +93,13 @@ SYSCALL_3(fd_cntl, int fd, int cmd, intptr_t args[SYSCALL_MAX_ARG_WORDS - 2])
     decl_try_err();
     ProcessRef pp = vp->proc;
     HandlerRef hnd;
+    int result = 0;
 
     if ((err = HandlerTable_CopyHandler(&pp->HandlerTable, pa->fd, &hnd, NULL)) == EOK) {
-        err = Handler_Control(hnd, pa->cmd, (va_list)pa->args);
+        err = Handler_Control(hnd, pa->cmd, (va_list)pa->args, &result);
         Object_Release(hnd);
     }
-    return err;
+    return syscall_result(err, result);
 }
 
 SYSCALL_2(fd_truncate, int fd, off_t length)

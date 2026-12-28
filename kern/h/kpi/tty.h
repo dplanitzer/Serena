@@ -37,7 +37,7 @@ typedef struct tty_bounds {
 IOCMD_MAKE(IOPROTO_TTY, 1, _IOCMD_ACC_RDWR, 0)
 
 // Returns the foreground process group of the terminal and 0 if there is none.
-// tty_foreground(pid_t* _Nonnull pgrp)
+// tty_foreground(void) -> pgrp
 #define IOCMD_TTY_FOREGROUND \
 IOCMD_MAKE(IOPROTO_TTY, 2, _IOCMD_ACC_RDWR, 0)
 
@@ -121,13 +121,13 @@ IOCMD_MAKE(IOPROTO_TTY, 10, _IOCMD_ACC_RDWR, 0)
 IOCMD_MAKE(IOPROTO_TTY, 11, _IOCMD_ACC_RDWR, 0)
 
 // Returns 1 if the hot keys are enabled and 0 otherwise.
-// tty_hotkeysenabled(int* _Nonnull flag)
+// tty_hotkeysenabled(void) -> flag
 #define IOCMD_TTY_HOTKEYS_ENABLED \
 IOCMD_MAKE(IOPROTO_TTY, 12, _IOCMD_ACC_RDWR, 0)
 
 
 // Controller end: returns the number of the terminal.
-// __tty_number(int* _Nonnull num)
+// __tty_number(void) -> number
 #define IOCMD_TTY_NUMBER \
 IOCMD_MAKE(IOPROTO_TTY, 4, _IOCMD_ACC_RD, 0)
 
@@ -135,7 +135,7 @@ IOCMD_MAKE(IOPROTO_TTY, 4, _IOCMD_ACC_RD, 0)
 // waits until the absolute time 'deadline' (CLOCK_MONOTONIC) at most. Fails with
 // ETIMEDOUT if no output has arrived by then and with EAGAIN if no output is
 // available and 'deadline' is 0.
-// __tty_read_output(const nanotime_t* _Nonnull deadline, void* _Nonnull buf, size_t nbytes, ssize_t* _Nonnull nBytesRead)
+// __tty_read_output(const nanotime_t* _Nonnull deadline, void* _Nonnull buf, size_t nbytes) -> number of bytes read
 #define IOCMD_TTY_READ_OUTPUT \
 IOCMD_MAKE(IOPROTO_TTY, 5, _IOCMD_ACC_RD, 0)
 

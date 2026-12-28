@@ -96,8 +96,11 @@ open_class_funcs(Handler, Object,
     // Default: Returns EINVAL
     errno_t (*truncate)(void* _Nonnull self, off_t length);
 
-    // Execute a resource specific command.
-    errno_t (*control)(void* _Nonnull self, int cmd, va_list ap);
+    // Execute a resource specific command. A command may return an integer >= 0 in
+    // 'pOutResult'. It is what fd_cntl() returns to user space if the command was
+    // successful. The caller has set it to 0. So a command that has no result doesn't
+    // have to touch it. The result is ignored if the command fails.
+    errno_t (*control)(void* _Nonnull self, int cmd, va_list ap, int* _Nonnull pOutResult);
 
     // Called when the descriptor of a private handler is closed. Operations that
     // are still in progress hold a reference to the handler. This method has to
@@ -171,8 +174,8 @@ invoke_n(getAttributes, Handler, __self, __attr)
 #define Handler_Truncate(__self, __length) \
 invoke_n(truncate, Handler, __self, __length)
 
-#define Handler_Control(__self, __cmd, __ap) \
-invoke_n(control, Handler, __self, __cmd, __ap)
+#define Handler_Control(__self, __cmd, __ap, __pOutResult) \
+invoke_n(control, Handler, __self, __cmd, __ap, __pOutResult)
 
 #define Handler_Shutdown(__self) \
 invoke_0(shutdown, Handler, __self)
@@ -183,8 +186,8 @@ invoke_n(getEventSource, Handler, __self, __chg, __pOutSource)
 #define Handler_QueryEvents(__self, __reg, __evt) \
 invoke_n(queryEvents, Handler, __self, __reg, __evt)
 
-#define Handler_Super_Control(__selfClass, __cmd, __ap) \
-super_n(control, Handler, __selfClass, self, __cmd, __ap)
+#define Handler_Super_Control(__selfClass, __cmd, __ap, __pOutResult) \
+super_n(control, Handler, __selfClass, self, __cmd, __ap, __pOutResult)
 
 
 //

@@ -9,7 +9,5 @@
 
 int tty_hotkeysenabled(int fd)
 {
-    int flag;
-
-    return (fd_cntl(fd, IOCMD_TTY_HOTKEYS_ENABLED, &flag) == 0) ? flag : -1;
+    return fd_cntl(fd, IOCMD_TTY_HOTKEYS_ENABLED);
 }

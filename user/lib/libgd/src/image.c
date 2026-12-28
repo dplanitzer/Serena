@@ -18,7 +18,8 @@ gd_image_t _Nullable gdCreateImage(gd_device_t _Nonnull device, int width, int h
     }
 
     ip->dev_d = dp->fd;
-    if (fd_cntl(dp->fd, GDC_CREATE_IMAGE, width, height, format, &ip->img_d) < 0) {
+    ip->img_d = fd_cntl(dp->fd, GDC_CREATE_IMAGE, width, height, format);
+    if (ip->img_d < 0) {
         free(ip);
         return NULL;
     }

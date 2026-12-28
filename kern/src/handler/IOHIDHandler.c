@@ -72,7 +72,7 @@ errno_t IOHIDHandler_read(struct IOHIDHandler* _Nonnull self, fd_flags_t slotFla
     return err;
 }
 
-errno_t IOHIDHandler_control(struct IOHIDHandler* _Nonnull self, int cmd, va_list ap)
+errno_t IOHIDHandler_control(struct IOHIDHandler* _Nonnull self, int cmd, va_list ap, int* _Nonnull pOutResult)
 {
     switch (cmd) {
         case HID_CMD_GET_EVENT: {
@@ -178,9 +178,7 @@ errno_t IOHIDHandler_control(struct IOHIDHandler* _Nonnull self, int cmd, va_lis
                 return EBADF;
             }
 
-            size_t* pcount = va_arg(ap, size_t*);
-
-            *pcount = IOHIDManager_GetPortCount(gIOHIDManager);
+            *pOutResult = (int)IOHIDManager_GetPortCount(gIOHIDManager);
             return EOK;
         }
 
@@ -220,7 +218,7 @@ errno_t IOHIDHandler_control(struct IOHIDHandler* _Nonnull self, int cmd, va_lis
 #endif
 
         default:
-            return Handler_Super_Control(IOHIDHandler, cmd, ap);
+            return Handler_Super_Control(IOHIDHandler, cmd, ap, pOutResult);
     }
 }
 

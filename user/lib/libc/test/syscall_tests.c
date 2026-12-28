@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ext/nanotime.h>
+#include <kpi/gd_core.h>
 #include <machine/vcpu_state.h>
 #include <serena/_syscall.h>
 #include <serena/clock.h>
@@ -18,6 +19,7 @@
 #include <serena/file.h>
 #include <serena/process.h>
 #include <serena/signal.h>
+#include <serena/tty.h>
 #include <serena/vcpu.h>
 #include <serena/vcpu_acquire.h>
 #include "asserts.h"
@@ -368,4 +370,42 @@ void syscall_args_test(int argc, char *argv[])
     assert_ulong_eq(ARGS_UNTOUCHED, gArgsTrap);
 
     assert_ok(sig_send(SIG_TARGET_VCPU, vcpu_id(vp), 4));
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// fd_cntl_test
+
+// A command returns its result or 0 if it doesn't have one
+void fd_cntl_test(int argc, char *argv[])
+{
+    gd_clut_info_t info;
+    const int fd = fs_open(NULL, "/dev/gd0", O_RDWR);
+
+    assert_int_ge(0, fd);
+
+    // Commands with a result
+    const int driverId = fd_cntl(fd, IOCMD_DRV_ID);
+    assert_int_ge(1, driverId);
+    assert_int_eq(driverId, fd_cntl(fd, IOCMD_DRV_ID));
+
+    const int imageId = fd_cntl(fd, GDC_CREATE_IMAGE, 16, 16, GD_COLOR_INDEX1);
+    assert_int_ge(1, imageId);
+
+    // Commands without a result
+    assert_int_eq(0, fd_cntl(fd, GDC_GET_CLUT_INFO, &info));
+    assert_int_eq(0, fd_cntl(fd, GDC_DESTROY_IMAGE, imageId));
+
+    // A failing command and a command that doesn't exist
+    errno = 0;
+    assert_int_eq(-1, fd_cntl(fd, GDC_CREATE_IMAGE, 0, 0, GD_COLOR_INDEX1));
+    assert_int_eq(EINVAL, errno);
+    errno = 0;
+    assert_int_eq(-1, fd_cntl(fd, IOCMD_TTY_NUMBER));
+    assert_int_eq(ENOTIOCTLCMD, errno);
+    errno = 0;
+    assert_int_eq(-1, fd_cntl(-1, IOCMD_DRV_ID));
+    assert_int_eq(EBADF, errno);
+
+    assert_ok(fd_close(fd));
 }

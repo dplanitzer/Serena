@@ -65,7 +65,7 @@ errno_t TerminalControllerHandler_write(TerminalControllerHandlerRef _Nonnull se
     return EOK;
 }
 
-errno_t TerminalControllerHandler_control(TerminalControllerHandlerRef _Nonnull self, int cmd, va_list ap)
+errno_t TerminalControllerHandler_control(TerminalControllerHandlerRef _Nonnull self, int cmd, va_list ap, int* _Nonnull pOutResult)
 {
     switch (cmd) {
         case IOCMD_TTY_NUMBER: {
@@ -73,12 +73,7 @@ errno_t TerminalControllerHandler_control(TerminalControllerHandlerRef _Nonnull 
                 return EBADF;
             }
 
-            int* pnum = va_arg(ap, int*);
-
-            if (pnum == NULL) {
-                return EINVAL;
-            }
-            *pnum = Terminal_GetNumber(self->term);
+            *pOutResult = Terminal_GetNumber(self->term);
             return EOK;
         }
 
@@ -90,12 +85,15 @@ errno_t TerminalControllerHandler_control(TerminalControllerHandlerRef _Nonnull 
             const nanotime_t* deadline = va_arg(ap, const nanotime_t*);
             void* buf = va_arg(ap, void*);
             const size_t nbytes = va_arg(ap, size_t);
-            ssize_t* pnread = va_arg(ap, ssize_t*);
+            ssize_t nBytesRead = 0;
 
-            if (deadline == NULL || buf == NULL || pnread == NULL) {
+            if (deadline == NULL || buf == NULL) {
                 return EINVAL;
             }
-            return Terminal_ReadOutput(self->term, buf, __min(nbytes, (size_t)SSIZE_MAX), deadline, pnread);
+
+            const errno_t err = Terminal_ReadOutput(self->term, buf, __min(nbytes, (size_t)SSIZE_MAX), deadline, &nBytesRead);
+            *pOutResult = (int)nBytesRead;
+            return err;
         }
 
         case IOCMD_TTY_BOUNDS: {
@@ -126,7 +124,7 @@ errno_t TerminalControllerHandler_control(TerminalControllerHandlerRef _Nonnull 
         }
 
         default:
-            return Handler_Super_Control(TerminalControllerHandler, cmd, ap);
+            return Handler_Super_Control(TerminalControllerHandler, cmd, ap, pOutResult);
     }
 }
 

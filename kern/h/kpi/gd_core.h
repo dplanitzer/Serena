@@ -15,12 +15,12 @@
 //
 
 // Creates a 2d image with size 'width' x 'height' pixels and pixel format
-// 'format'. Returns the unique image ID in 'pOutId' on success. Note
+// 'format'. Returns the unique image ID (> 0) on success. Note
 // that the image width and height have to be in the range 1...8192 and that
 // 'format' must be a valid pixel format (EINVAL otherwise). The image may be directly
 // mapped into the address space of the owning process or manipulated with the
 // Blitter.
-// gdcCreateImage(int width, int height, gd_pixfmt_t format, int* _Nonnull pOutId)
+// gdcCreateImage(int width, int height, gd_pixfmt_t format) -> id
 #define GDC_CREATE_IMAGE \
 IOCMD_MAKE(IOPROTO_FB, 1, _IOCMD_ACC_WR, 0)
 

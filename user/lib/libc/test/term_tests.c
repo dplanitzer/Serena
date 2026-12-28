@@ -78,7 +78,6 @@ void term_test(int argc, char *argv[])
     nanotime_t now, delay, deadline;
     ssize_t nread;
     vcpu_attr_t attr;
-    pid_t pgrp;
 
 
     // tty_create() is the only way to create a terminal
@@ -163,9 +162,7 @@ void term_test(int argc, char *argv[])
 
 
     // Ctrl-C is ordinary input if there is no foreground process group
-    pgrp = -1;
-    assert_ok(tty_foreground(app, &pgrp));
-    assert_int_eq(0, pgrp);
+    assert_int_eq(0, tty_foreground(app));
     assert_ssize_eq(3, fd_write(ctl, "a" CTRL_C "b", 3));
     expect_input(app, "a" CTRL_C "b");
 
@@ -332,7 +329,6 @@ static pid_t start_child(int ctl, int app)
     proc_spawnattr_t attr;
     proc_spawn_actions_t actions;
     proc_spawnres_t res;
-    pid_t pgrp;
     const char* argv2[3];
 
     argv2[0] = "ctest";
@@ -353,8 +349,7 @@ static pid_t start_child(int ctl, int app)
     assert_ok(proc_spawnattr_destroy(&attr));
 
     assert_ok(tty_setforeground(app, res.pid));
-    assert_ok(tty_foreground(app, &pgrp));
-    assert_int_eq(res.pid, pgrp);
+    assert_int_eq(res.pid, tty_foreground(app));
     assert_ok(proc_resume(res.pid));
 
     buf[0] = '\0';
@@ -429,7 +424,6 @@ void term_int_test(int argc, char *argv[])
 {
     char path[16], buf[64];
     proc_childstate_t ps;
-    pid_t pgrp;
 
     const int ctl = tty_create(path, sizeof(path), TTY_DFLT_PERMS);
     assert_int_ge(0, ctl);
@@ -456,8 +450,7 @@ void term_int_test(int argc, char *argv[])
     // Ctrl-C is ordinary input again since the group is gone
     assert_ssize_eq(1, fd_write(ctl, CTRL_C, 1));
     expect_input(app, CTRL_C);
-    assert_ok(tty_foreground(app, &pgrp));
-    assert_int_eq(0, pgrp);
+    assert_int_eq(0, tty_foreground(app));
 
     errno = 0;
     assert_int_eq(-1, tty_setforeground(app, pid));

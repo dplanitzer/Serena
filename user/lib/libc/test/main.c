@@ -99,6 +99,7 @@ extern void errno_vcpu_test(int argc, char *argv[]);
 extern void syscall_state_test(int argc, char *argv[]);
 extern void syscall_stubs_test(int argc, char *argv[]);
 extern void syscall_args_test(int argc, char *argv[]);
+extern void fd_cntl_test(int argc, char *argv[]);
 
 // malloc
 extern void malloc_test(int argc, char *argv[]);
@@ -377,6 +378,7 @@ static const test_t gTests[] = {
 
     {"speed", speed_test, false},
 
+    {"fd_cntl", fd_cntl_test, false},
     {"syscall_args", syscall_args_test, false},
     {"syscall_state", syscall_state_test, false},
     {"syscall_stubs", syscall_stubs_test, false},

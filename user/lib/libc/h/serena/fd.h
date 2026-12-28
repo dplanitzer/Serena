@@ -112,6 +112,9 @@ extern int fd_dup_to(int fd, int target_fd);
 // The number of arguments is limited and the limit depends on the CPU type: 'fd', 'cmd'
 // and the arguments of the command must not take up more than 7 words on 68k. A 64bit
 // argument counts as two words. The limit is not checked.
+// Returns the result of the command, which is >= 0, if the command was successful. This
+// is 0 if the command doesn't return a result this way. Returns -1 and sets errno
+// appropriately on an error.
 // @Concurrency: Safe
 extern int fd_cntl(int fd, int cmd, ...);
 

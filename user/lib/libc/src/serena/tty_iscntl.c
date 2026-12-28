@@ -9,8 +9,6 @@
 
 int tty_iscntl(int fd)
 {
-    int num;
-
-    // Only the controller end knows this command
-    return (fd_cntl(fd, IOCMD_TTY_NUMBER, &num) == 0) ? 1 : 0;
+    // Only the controller end knows this command. It returns the terminal number
+    return (fd_cntl(fd, IOCMD_TTY_NUMBER) >= 0) ? 1 : 0;
 }

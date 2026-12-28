@@ -165,7 +165,7 @@ static const iocat_t __name[] = { IOCAT_END }
 // the name of a particular driver instance. The driver id is used to easily and
 // efficiently refer to a particular driver instance with respect to the current
 // boot cycle.
-// get_id(did_t* _Nonnull id)
+// get_id(void) -> id
 #define IOCMD_DRV_ID \
 IOCMD_MAKE(IOPROTO_DRV, 1, _IOCMD_ACC_RD, 0)
 
