@@ -9,5 +9,5 @@
 
 int pipe_create(int fds[2])
 {
-    return (int)_syscall(SC_pipe_create, fds);
+    return (int)_syscall1(SC_pipe_create, fds);
 }

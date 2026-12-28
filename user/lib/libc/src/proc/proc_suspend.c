@@ -8,5 +8,5 @@
 
 int proc_suspend(pid_t pid)
 {
-    return (int)_syscall(SC_proc_suspend, pid);
+    return (int)_syscall1(SC_proc_suspend, pid);
 }

@@ -25,17 +25,13 @@ SYSCALL_7(proc_spawn, int wd, const char* _Nonnull path, const char* _Nullable *
     int err_phase = SPAWN_PHASE_CREATE;
     pid_t cpid = 0;
 
-    // Read the pointers once. They live in user space memory and another vcpu of
-    // the calling process could change them while we're working
-    const char* path = pa->path;
-    const proc_spawnattr_t* pAttr = pa->attr;
-
-    if (path == NULL || *path == '\0' || pAttr == NULL) {
+    if (pa->path == NULL || *(pa->path) == '\0' || pa->attr == NULL) {
         throw(EINVAL);
     }
 
-    // Copy the spawn attributes once for the same reason
-    attr = *pAttr;
+    // Copy the spawn attributes once. They live in user space memory and another
+    // vcpu of the calling process could change them while we're working
+    attr = *(pa->attr);
 
     // 'wd' is a descriptor of the calling process. The new process doesn't have
     // it and thus we have to look it up on its behalf
@@ -51,7 +47,7 @@ SYSCALL_7(proc_spawn, int wd, const char* _Nonnull path, const char* _Nullable *
 
         if (err == EOK) {
             err_phase = SPAWN_PHASE_EXEC;
-            err = Process_Exec(cp, wdir, path, pa->argv, pa->envp);
+            err = Process_Exec(cp, wdir, pa->path, pa->argv, pa->envp);
 
             if (err == EOK) {
                 // Register the new process with the process manager. This assigns a
@@ -102,8 +98,8 @@ SYSCALL_4(proc_exec, int wd, const char* _Nonnull path, const char* _Nullable * 
     decl_try_err();
     InodeRef wdir = NULL;
 
-    // Note that the system call arguments are gone once the exec has succeeded
-    // because they are stored in the old address space
+    // Note that everything that the system call arguments point to is gone once the
+    // exec has succeeded because it is stored in the old address space
     if ((err = Process_AcquireWorkingDirectory(vp->proc, pa->wd, &wdir)) == EOK) {
         err = Process_Exec(vp->proc, wdir, pa->path, pa->argv, pa->envp);
         Inode_Relinquish(wdir);

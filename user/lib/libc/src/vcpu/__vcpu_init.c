@@ -32,9 +32,9 @@ void __vcpu_init(void)
     __g_vcpu_keys = DEQUE_INIT;
 
 
-    const int r = _syscall(SC_vcpu_info, VCPUID_SELF, VCPU_INFO_IDS, &ids_info);
+    const int r = _syscall3(SC_vcpu_info, VCPUID_SELF, VCPU_INFO_IDS, &ids_info);
     if (r != 0) {
-        _syscall(SC_proc_exit, 1);
+        _syscall1(SC_proc_exit, 1);
         /* NOT REACHED */
     }
 
@@ -47,7 +47,7 @@ void __vcpu_init(void)
     __g_main_vcpu.arg = 0;
     __g_main_vcpu.specific_tab = NULL;
     __g_main_vcpu.specific_capacity = 0;
-    (void)_syscall(SC_vcpu_setdata, (intptr_t)&__g_main_vcpu);
+    (void)_syscall1(SC_vcpu_setdata, (intptr_t)&__g_main_vcpu);
     deque_add_last(&__g_all_vcpus, &__g_main_vcpu.qe);
 
 

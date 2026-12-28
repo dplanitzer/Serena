@@ -1,6 +1,6 @@
 # System Call Convention and errno: Design and Implementation Plan
 
-**Status:** 2026-12-27. The design is decided. Steps 1 and 2 are done and tested. Step 3 is written, but not built and tested yet.
+**Status:** 2026-12-27. The design is decided. Steps 1 to 3 are done and tested. Step 4 is written, but not built and tested yet.
 
 ## Why
 
@@ -244,6 +244,18 @@ The public libc functions do not change, because they already return these value
 
 **Tests:** all existing tests, since nearly all of them use these calls.
 
+### Speed after Step 3
+
+Same test as the baseline:
+
+| | A1200 | A3000 | A4000 | A4000T |
+|---|---|---|---|---|
+| System call, 0 args | 45.54 | 17.41 | 6.83 | 3.33 |
+| System call, 3 args | 46.21 | 17.90 | 7.08 | 3.41 |
+| System call, error | 78.12 | 34.49 | 13.50 | 6.59 |
+| Reading errno | 48.16 | 19.04 | 7.48 | 3.62 |
+| `fd_write()`, 1 byte to `/dev/null` | 111.95 | 52.73 | 20.82 | 9.76 |
+
 ## Step 4: Arguments in Registers
 
 * `cpu_vectors.s`: the new entry code. `syscalldecls.h`: remove `dummy`.
@@ -255,7 +267,7 @@ The public libc functions do not change, because they already return these value
 * Update the comments about the stack layout in `cpu_vectors.s`, `syscall.s` and `Process_Exec.c`.
 * Compare `ctest speed` with the numbers from step 1.
 
-**Tests:** every stub with a successful and a failing call, `fd_seek()` with offsets above 4GB, `evm_wait()` and `proc_spawn()` with all arguments, d2 - d7 and a2 - a6 are unchanged after a call, a vcpu with a function that returns right away, `vcpu_setstate()` on a vcpu that is waiting in `sig_wait()`, `ctest speed`.
+**Tests:** new ctests `syscall_stubs` and `syscall_args`: every stub with a successful and a failing call, `fd_seek()` with offsets above 4GB, `evm_wait()` and `proc_spawn()` with all arguments, d2 - d7 and a2 - a6 are unchanged after a call, a vcpu with a function that returns right away, `vcpu_setstate()` on a vcpu that is waiting in `sig_wait()`, `ctest speed`.
 
 ## Step 5: Results for fd_cntl() Commands
 

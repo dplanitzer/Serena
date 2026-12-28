@@ -9,5 +9,5 @@
 
 int host_cpus(cpuid_t* _Nonnull buf, size_t bufSize)
 {
-    return (int)_syscall(SC_host_cpus, buf, bufSize);
+    return (int)_syscall2(SC_host_cpus, buf, bufSize);
 }

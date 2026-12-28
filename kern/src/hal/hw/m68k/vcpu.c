@@ -35,13 +35,19 @@ size_t min_vcpu_kernel_stack_size(void)
 {
     // Minimum kernel stack size is 4 * sizeof(cpu_save_area_max_size) + 256
     // 4x -> syscall + cpu exception + cpu exception (double fault) + csw
-    return 4*(sizeof(excpt_frame_t) + sizeof(cpu_full_state_t)) + 256;
+    // 8 words -> private copy of the system call number and arguments
+    return 4*(sizeof(excpt_frame_t) + sizeof(cpu_full_state_t)) + 8*sizeof(uint32_t) + 256;
 }
 
 struct func_frame {
     void* ret_addr;
     void* arg;
 };
+
+// Number of bytes that we leave unused at the top of a user stack. _syscall() always
+// reads the system call number and the maximum number of arguments from the stack,
+// even if the caller has passed fewer. This must not run past the end of the stack.
+#define USER_STACK_GAP  32
 
 void vcpu_hard_reset_stacks(vcpu_t _Nonnull self, vcpu_func_t _Nonnull func, void* _Nullable _Weak arg, VoidFunc_0 _Nonnull ret_func, bool isUser, bool bEnableInterrupts)
 {
@@ -57,7 +63,8 @@ void vcpu_hard_reset_stacks(vcpu_t _Nonnull self, vcpu_func_t _Nonnull func, voi
     // User stack:
     //
     // We push the argument and a rts return address that will invoke 'ret_func'
-    // when the top-level user space function attempts to return.
+    // when the top-level user space function attempts to return. The gap above it
+    // stays unused.
     //
     //
     // Kernel stack:
@@ -71,7 +78,7 @@ void vcpu_hard_reset_stacks(vcpu_t _Nonnull self, vcpu_func_t _Nonnull func, voi
     // format #0 exception stack frame here.
     if (isUser) {
         usp = stk_getinitialsp(&self->user_stack);
-        usp = sp_grow(usp, sizeof(struct func_frame));
+        usp = sp_grow(usp, USER_STACK_GAP + sizeof(struct func_frame));
         fp = (struct func_frame*)usp;
     }
     else {
@@ -141,7 +148,7 @@ void vcpu_reset_user_stack(vcpu_t _Nonnull self, vcpu_func_t _Nonnull func, void
     uintptr_t usp = stk_getinitialsp(&self->user_stack);
     struct func_frame* fp;
     
-    usp = sp_grow(usp, sizeof(struct func_frame));
+    usp = sp_grow(usp, USER_STACK_GAP + sizeof(struct func_frame));
     fp = (struct func_frame*)usp;
     fp->arg = arg;
     fp->ret_addr = (void*)ret_func;

@@ -9,5 +9,5 @@
 
 int fs_info(fsid_t fsid, int flavor, fs_info_ref _Nonnull info)
 {
-    return (int)_syscall(SC_fs_info, fsid, flavor, info);
+    return (int)_syscall3(SC_fs_info, fsid, flavor, info);
 }

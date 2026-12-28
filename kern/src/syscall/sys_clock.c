@@ -15,8 +15,8 @@ SYSCALL_3(clock_sleep, int clockid, int flags, const nanotime_t* _Nonnull wtp)
     decl_try_err();
     ProcessRef pp = vp->proc;
 
-    // Validate and use copies of the arguments. Another vcpu could change them
-    // in user space memory between our check and our use of them
+    // Validate and use a copy of the time. Another vcpu could change it in user
+    // space memory between our check and our use of it
     const int flags = pa->flags;
     const nanotime_t wt = *(pa->wtp);
 

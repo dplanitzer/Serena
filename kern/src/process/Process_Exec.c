@@ -127,8 +127,8 @@ errno_t Process_Exec(ProcessRef _Nonnull self, InodeRef _Nullable wdir, const ch
         // Switch to the user stack of the new process image and reset it so that
         // we'll start executing the new process image once we return to user
         // space. Our old user stack is freed together with the old address space.
-        // Note that the arguments of the exec system call are stored on the old
-        // user stack.
+        // Note that the strings and vectors which were passed to the exec system
+        // call may be stored there.
         me_vp->user_stack = pimg->main_stack;
         vcpu_reset_user_stack(me_vp, (vcpu_func_t)pimg->entry_point, pimg->ctx_base, (VoidFunc_0)uproc_relinquish_vcpu_self);
         

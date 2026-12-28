@@ -9,5 +9,5 @@
 
 pid_t proc_self(void)
 {
-    return (pid_t)_syscall(SC_proc_self);
+    return (pid_t)_syscall0(SC_proc_self);
 }

@@ -8,5 +8,5 @@
 
 int clock_sleep(clockid_t clockid, int flags, const nanotime_t* _Nonnull wtp)
 {
-    return (int)_syscall(SC_clock_sleep, clockid, flags, wtp);
+    return (int)_syscall3(SC_clock_sleep, clockid, flags, wtp);
 }

@@ -91,18 +91,24 @@ static void do_mtx(void)
 // System call without arguments
 static void do_syscall_0(void)
 {
-    (void)_syscall(SC_nullsys);
+    (void)_syscall0(SC_nullsys);
 }
 
 // The kernel ignores the arguments. So this shows what it costs to pass them
 static void do_syscall_3(void)
 {
-    (void)_syscall(SC_nullsys, 1, 2, 3);
+    (void)_syscall3(SC_nullsys, 1, 2, 3);
+}
+
+// The generic stub always passes 7 arguments
+static void do_syscall_7(void)
+{
+    (void)_syscall(SC_nullsys, 1, 2, 3, 4, 5, 6, 7);
 }
 
 static void do_syscall_error(void)
 {
-    (void)_syscall(SC_fd_close, -1);
+    (void)_syscall1(SC_fd_close, -1);
 }
 
 static void do_errno(void)
@@ -261,6 +267,7 @@ void speed_test(int argc, char *argv[])
     assert_int_ge(0, gNullFd);
     measure("System call, 0 args", do_syscall_0);
     measure("System call, 3 args", do_syscall_3);
+    measure("System call, 7 args", do_syscall_7);
     measure("System call, error", do_syscall_error);
     measure("Reading errno", do_errno);
     measure("fd_write(), /dev/null", do_fd_write);

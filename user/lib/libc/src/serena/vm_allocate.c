@@ -9,5 +9,5 @@
 
 int vm_allocate(size_t nbytes, void* _Nullable * _Nonnull ptr)
 {
-    return (int)_syscall(SC_vm_allocate, nbytes, ptr);
+    return (int)_syscall2(SC_vm_allocate, nbytes, ptr);
 }

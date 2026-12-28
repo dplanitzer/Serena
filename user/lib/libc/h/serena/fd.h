@@ -109,6 +109,9 @@ extern int fd_dup_to(int fd, int target_fd);
 // Invokes a descriptor resource specific function. A descriptor is a handle to
 // an in-kernel resource and this function allows you to call a function on that
 // resource.
+// The number of arguments is limited and the limit depends on the CPU type: 'fd', 'cmd'
+// and the arguments of the command must not take up more than 7 words on 68k. A 64bit
+// argument counts as two words. The limit is not checked.
 // @Concurrency: Safe
 extern int fd_cntl(int fd, int cmd, ...);
 

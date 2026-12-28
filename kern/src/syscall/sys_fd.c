@@ -86,14 +86,16 @@ SYSCALL_3(fd_setflags, int fd, int op, fd_flags_t flags)
     return syscall_result(err, old_flags & O_USERMASK);
 }
 
-SYSCALL_3(fd_cntl, int fd, int cmd, va_list _Nullable ap)
+// The number of arguments depends on the command. We always get the maximum number
+// of words and the handler picks up what it needs
+SYSCALL_3(fd_cntl, int fd, int cmd, intptr_t args[SYSCALL_MAX_ARG_WORDS - 2])
 {
     decl_try_err();
     ProcessRef pp = vp->proc;
     HandlerRef hnd;
 
     if ((err = HandlerTable_CopyHandler(&pp->HandlerTable, pa->fd, &hnd, NULL)) == EOK) {
-        err = Handler_Control(hnd, pa->cmd, pa->ap);
+        err = Handler_Control(hnd, pa->cmd, (va_list)pa->args);
         Object_Release(hnd);
     }
     return err;

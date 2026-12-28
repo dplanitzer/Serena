@@ -9,5 +9,5 @@
 
 int proc_vcpus(vcpuid_t* _Nonnull buf, size_t bufSize)
 {
-    return (int)_syscall(SC_proc_vcpus, buf, bufSize);
+    return (int)_syscall2(SC_proc_vcpus, buf, bufSize);
 }

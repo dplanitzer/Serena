@@ -9,5 +9,5 @@
 
 int host_info(int flavor, host_info_ref _Nonnull info)
 {
-    return (int)_syscall(SC_host_info, flavor, info);
+    return (int)_syscall2(SC_host_info, flavor, info);
 }

@@ -234,15 +234,14 @@ __excpt_return:
 ; type $0 frame on the stack. It converts the $0 frame to a $2 frame so that we
 ; can store the fault address in the frame. Additionally it changes the vector
 ; number from trap#2 to 256 + cpu_code.
+; Expects the CPU code in d0 and the fault address in d1.
 ; Returns the same way as a system call: d0 is 0 if the exception was raised and the
 ; exception handler has decided to continue. It is -EINVAL and d1 is the user space
 ; data pointer of the vcpu if the CPU code isn't valid.
 ;
 __cpu_exception_raise:
-    cargs   cer_cpu_code.l, cer_faddr.l
+    move.l  d1, a1
 
-    movec.l usp, a1
-    move.l  cer_cpu_code(a1), d0
     cmp.l   #2, d0
     blt.s   .1
     cmp.l   #66, d0
@@ -261,8 +260,7 @@ __cpu_exception_raise:
 
     subq.l  #4, sp          ; make room for a $2 frame based on the already existing $0 frame
 
-    move.l  cer_faddr(a1), a0
-    move.l  a0, 8(sp)       ; copy the fault addr into the $2 addr slot
+    move.l  a1, 8(sp)       ; copy the fault addr into the $2 addr slot
     move.l  d1, 4(sp)       ; copy the two $0 frame words back into the $2 frame
     move.l  d0, 0(sp)
 
@@ -296,78 +294,57 @@ __cpu_exception_raise:
 ;-------------------------------------------------------------------------------
 ; System call entry point.
 ;
-; NOTE: you are expected to use the _syscall() function to invoke a system call.
+; NOTE: you are expected to use the _syscall() functions to invoke a system call.
 ; You should not use a trap instruction.
 ;
-; Layout of the user stack when using _syscall():
+; Registers on entry:
 ;
-; Arguments are pushed from right to left on the stack. The left-most argument
-; is the system call number. The system call result is returned in d0: a value < 0
-; is a negated error code and a value >= 0 means success. d1 is the user space data
-; pointer of the vcpu if the system call has failed.
+; d0:       system call number
+; d1 - d7:  up to 7 argument words. A 64bit argument takes two registers. The high
+;           word comes first
 ;
+; Registers on return:
 ;
-; INTERNAL
+; d0:       system call result: a value < 0 is a negated error code and a value >= 0
+;           means success
+; d1:       user space data pointer of the vcpu if the system call has failed.
+;           Unchanged otherwise
+; others:   unchanged
 ;
-; Layout of the user stack when using trap #0:
-;
-; Arguments are pushed from right to left on the stack. The left-most argument
-; is a 32bit dummy word. The dummy word is the return address of the _syscall()
-; function.
-;
-; argN
-; ...
-; arg0
-; system call number
-; dummy long word / _syscall() return address
-; ##### <--- usp
+; The system call receives a private copy of d0 - d7 (syscall_args_t and the
+; arguments). It must not read its arguments from the system call save area because
+; vcpu_setstate() may change the save area while the system call is still running.
 ;
 __sys_entry:
-    inline
-        SAVE_CPU_STATE
+    SAVE_CPU_STATE
+    move.l  sp, a0
+    movem.l d0 - d7, -(sp)
 
-        GET_CURRENT_VP a1
-        move.l  sp, vp_syscall_sa(a1)
+__sys_entry_common:                 ; expects a pointer to the save area in a0
+    GET_CURRENT_VP a1
+    move.l  a0, vp_syscall_sa(a1)
 
-        ; Invoke the system call handler. This function writes its function
-        ; result to the system call save area
-        movec.l usp, a0
-        move.l  a0, -(sp)
-        move.l  a1, -(sp)
-        jsr     __syscall_handler
-        addq.l  #8, sp
+    ; Invoke the system call handler. This function writes its function
+    ; result to the system call save area
+    move.l  sp, -(sp)
+    move.l  a1, -(sp)
+    jsr     __syscall_handler
+    lea     (8 + 32)(sp), sp
 
-        RESTORE_CPU_STATE
+    RESTORE_CPU_STATE
 
-        rte
-    einline
+    rte
 
 
 ;-------------------------------------------------------------------------------
-; Entry point for the sig_urgent() trap. Invokes the sig_urgent() system call. The
-; system call arguments are on the kernel stack because sig_urgent() must not
-; change any user registers to pass them to us.
+; Entry point for the sig_urgent() trap. Invokes the sig_urgent() system call. This
+; leaves the saved user registers alone because sig_urgent() has no result.
 __sig_urgent_entry:
-    inline
-        SAVE_CPU_STATE
-
-        GET_CURRENT_VP a1
-        move.l  sp, vp_syscall_sa(a1)
-
-        ; Push a syscall_args_t
-        move.l  #61, -(sp)          ; SC_sig_urgent. Checked in syscalls.c
-        subq.l  #4, sp
-
-        ; sig_urgent() has no result. So this leaves the saved registers alone
-        move.l  sp, -(sp)
-        move.l  a1, -(sp)
-        jsr     __syscall_handler
-        add.l   #(8 + 8), sp
-
-        RESTORE_CPU_STATE
-
-        rte
-    einline
+    SAVE_CPU_STATE
+    move.l  sp, a0
+    moveq.l #61, d0                 ; SC_sig_urgent. Checked in syscalls.c
+    movem.l d0 - d7, -(sp)
+    bra.s   __sys_entry_common
 
 
 ;-------------------------------------------------------------------------------

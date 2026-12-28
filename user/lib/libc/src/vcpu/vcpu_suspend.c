@@ -9,10 +9,10 @@
 
 int vcpu_suspend(vcpu_t _Nullable vcpu)
 {
-    return (int)_syscall(SC_vcpu_suspend, (vcpu) ? vcpu->id : VCPUID_SELF);
+    return (int)_syscall1(SC_vcpu_suspend, (vcpu) ? vcpu->id : VCPUID_SELF);
 }
 
 void vcpu_resume(vcpu_t _Nonnull vcpu)
 {
-    (void)_syscall(SC_vcpu_resume, vcpu->id);
+    (void)_syscall1(SC_vcpu_resume, vcpu->id);
 }

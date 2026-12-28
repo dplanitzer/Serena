@@ -9,5 +9,5 @@
 
 int fd_dup(int fd, int min_fd)
 {
-    return (int)_syscall(SC_fd_dup, fd, min_fd);
+    return (int)_syscall2(SC_fd_dup, fd, min_fd);
 }

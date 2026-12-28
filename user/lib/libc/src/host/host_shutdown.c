@@ -9,5 +9,5 @@
 
 int host_shutdown(int flags)
 {
-    return (int)_syscall(SC_host_shutdown, flags);
+    return (int)_syscall1(SC_host_shutdown, flags);
 }

@@ -9,5 +9,5 @@
 
 ssize_t fd_read(int fd, void* _Nonnull buf, size_t nbytes)
 {
-    return (ssize_t)_syscall(SC_fd_read, fd, buf, nbytes);
+    return (ssize_t)_syscall3(SC_fd_read, fd, buf, nbytes);
 }

@@ -8,5 +8,5 @@
 
 int proc_sendevent(int target, pid_t id, int event)
 {
-    return (int)_syscall(SC_proc_sendevent, target, id, event);
+    return (int)_syscall3(SC_proc_sendevent, target, id, event);
 }
