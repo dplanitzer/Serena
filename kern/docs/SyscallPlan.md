@@ -1,6 +1,6 @@
 # System Call Convention and errno: Design and Implementation Plan
 
-**Status:** 2026-12-27. The design is decided. Steps 1 to 4 are done and tested. Step 5 is written, but not built and tested yet.
+**Status:** 2026-12-27. All 5 steps are done and tested.
 
 ## Why
 
