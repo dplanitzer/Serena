@@ -4,6 +4,7 @@
 //
 
 #include "__vcpu.h"
+#include <assert.h>
 #include <serena/spinlock.h>
 #include <serena/_syscall.h>
 
@@ -16,6 +17,10 @@ deque_t        __g_vcpu_keys;
 // For libdispatch
 static struct vcpu_key  __g_dispatch_key;
 vcpu_key_t              __os_dispatch_key;
+
+
+// _syscall() in syscall.s uses the offset directly
+__STATIC_ASSERT(offsetof(struct vcpu, uerrno) == 8, vcpu_uerrno_offset);
 
 
 void __vcpu_init(void)
@@ -35,6 +40,7 @@ void __vcpu_init(void)
 
     // Init the user space data for the main vcpu
     __g_main_vcpu.qe = DEQUE_NODE_INIT;
+    __g_main_vcpu.uerrno = 0;
     __g_main_vcpu.id = ids_info.id;
     __g_main_vcpu.group_id = ids_info.group_id;
     __g_main_vcpu.func = NULL;

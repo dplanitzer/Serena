@@ -77,7 +77,6 @@ void vcpu_reset_np(vcpu_t _Nonnull self, const vcpu_policy_t* _Nonnull policy, i
     self->dispatch_worker = NULL;
     self->proc = NULL;
     self->udata = 0;
-    self->uerrno = 0;
     self->pending_sigs = 0;
     self->wait_sigs = 0;
     self->excpt_handler = (excpt_handler_t){0};
@@ -544,8 +543,10 @@ errno_t vcpu_set_state(vcpu_t _Nonnull self, int flavor, const vcpu_state_ref _N
 
 
     // Must be suspended if we are not the running vcpu. Note that if 'self' is
-    // suspended or waiting inside a system call, then the system call will
-    // overwrite d0 with its result when it returns.
+    // still inside a system call (it is waiting or it has suspended itself),
+    // then the system call will overwrite d0 with its result when it returns. It
+    // also overwrites d1 if it fails. This does not happen if 'self' was suspended
+    // at the end of a system call since the result is already in place there.
     if (!is_running) {
         sps = preempt_disable();
         err = vcpu_await_suspension_np(self);

@@ -9,7 +9,7 @@
 
 vcpu_t _Nonnull vcpu_self(void)
 {
-    return (vcpu_t)_syscall(SC_vcpu_getdata);
+    return (vcpu_t)_syscall_raw(SC_vcpu_getdata);
 }
 
 vcpu_t _Nonnull vcpu_main(void)

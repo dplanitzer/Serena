@@ -96,7 +96,6 @@ SYSCALL_REF(sig_urgent);
 SYSCALL_REF(woa_wait);
 SYSCALL_REF(woa_wakeup);
 
-SYSCALL_REF(vcpu_errno);
 SYSCALL_REF(vcpu_getdata);
 SYSCALL_REF(vcpu_setdata);
 SYSCALL_REF(vcpu_acquire);
@@ -133,7 +132,7 @@ static const syscall_entry_t g_syscall_table[] = {
     SYSCALL_ENTRY(proc_property, SC_ERRNO),
     SYSCALL_ENTRY(proc_setcwd, SC_ERRNO),
     SYSCALL_ENTRY(host_processes, SC_ERRNO),
-    SYSCALL_ENTRY(proc_setumask, SC_VOID),
+    SYSCALL_ENTRY(proc_setumask, SC_ERRNO),
     SYSCALL_ENTRY(fs_create_directory, SC_ERRNO),
     SYSCALL_ENTRY(fs_attr, SC_ERRNO),
     SYSCALL_ENTRY(fs_open_directory, SC_ERRNO),
@@ -154,12 +153,11 @@ static const syscall_entry_t g_syscall_table[] = {
     SYSCALL_ENTRY(fs_sync, SC_ERRNO),
     SYSCALL_ENTRY(host_shutdown, SC_ERRNO),
     SYSCALL_ENTRY(fs_property, SC_ERRNO),
-    SYSCALL_ENTRY(vcpu_errno, SC_PTR),
     SYSCALL_ENTRY(fs_setowner, SC_ERRNO),
     SYSCALL_ENTRY(fd_setflags, SC_ERRNO),
     SYSCALL_ENTRY(fs_setperms, SC_ERRNO),
     SYSCALL_ENTRY(fs_settimes, SC_ERRNO),
-    SYSCALL_ENTRY(vcpu_yield, SC_VOID),
+    SYSCALL_ENTRY(vcpu_yield, SC_ERRNO),
     SYSCALL_ENTRY(fd_type, SC_ERRNO),
     SYSCALL_ENTRY(tty_create, SC_ERRNO),
     SYSCALL_ENTRY(evm_create, SC_ERRNO),
@@ -207,7 +205,7 @@ static const syscall_entry_t g_syscall_table[] = {
 __STATIC_ASSERT(sizeof(g_syscall_table) / sizeof(g_syscall_table[0]) == SYSCALL_COUNT, syscall_table_complete);
 
 // __sig_urgent_entry() in cpu_vectors.s uses the number directly
-__STATIC_ASSERT(SC_sig_urgent == 62, sig_urgent_number);
+__STATIC_ASSERT(SC_sig_urgent == 61, sig_urgent_number);
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -229,21 +227,25 @@ void _syscall_handler(vcpu_t _Nonnull vp, const syscall_args_t* _Nonnull args)
     }
 
 
-    vcpu_syscall_epilog(vp);
-
-
+    // Store the result before we call the epilog because the epilog is where the
+    // vcpu gets suspended. A debugger can then look at the result and change it. We
+    // never read it back.
     switch (rty) {
         case SC_INT:
-            syscall_setresult_int(vp, r);
+            if (r >= 0) {
+                syscall_setresult_int(vp, r);
+            }
+            else {
+                syscall_setresult_err(vp, -r);
+            }
             break;
 
         case SC_ERRNO:
-            if (r == 0) {
+            if (r == EOK) {
                 syscall_setresult_int(vp, 0);
             }
             else {
-                vp->uerrno = (errno_t)r;
-                syscall_setresult_int(vp, -1);
+                syscall_setresult_err(vp, r);
             }
             break;
 
@@ -255,4 +257,7 @@ void _syscall_handler(vcpu_t _Nonnull vp, const syscall_args_t* _Nonnull args)
             // no return value
             break;
     }
+
+
+    vcpu_syscall_epilog(vp);
 }

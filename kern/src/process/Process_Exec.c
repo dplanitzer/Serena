@@ -139,6 +139,11 @@ errno_t Process_Exec(ProcessRef _Nonnull self, InodeRef _Nullable wdir, const ch
         me_vp->group_id = VCPUID_MAIN_GROUP;
 
 
+        // The user space data belongs to the old image. The new image must not
+        // store an errno there before it has set up its own data
+        me_vp->udata = 0;
+
+
         // The exception handlers point into the old image. Remove them so that
         // the new image starts out with the default exception handling
         const excpt_handler_t no_handler = {0};

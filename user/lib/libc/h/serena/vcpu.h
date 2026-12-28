@@ -49,8 +49,14 @@ extern int vcpu_setqos(vcpu_t _Nullable vcpu, int qos, int priority);
 
 
 // Gets/sets the requested state of the vcpu 'vcpu'. Supported state values are
-// defined by the VCPU_STATE_XXX family of defines. Not that some states are
+// defined by the VCPU_STATE_XXX family of defines. Note that some states are
 // read-only.
+// Another vcpu has to be suspended first. Be careful when you change the state of
+// a vcpu that is still inside a system call, because it is waiting there or because
+// it has suspended itself: the system call will overwrite the result register once
+// it returns (m68k: d0 and also d1 if the system call fails). This does not happen
+// if the vcpu was suspended at the end of a system call. The result is already in
+// place there and you may change it.
 extern int vcpu_state(vcpu_t _Nonnull vcpu, int flavor, vcpu_state_ref _Nonnull state);
 extern int vcpu_setstate(vcpu_t _Nonnull vcpu, int flavor, const vcpu_state_ref _Nonnull state);
 

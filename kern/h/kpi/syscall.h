@@ -49,7 +49,6 @@ enum {
     SC_fs_sync,             // int fs_sync(void)
     SC_host_shutdown,       // int host_shutdown(int flags)
     SC_fs_property,         // int fs_property(fsid_t fsid, int flavor, char* _Nonnull buf, size_t bufSize)
-    SC_vcpu_errno,          // int* _Nonnull __vcpu_errno(void)
     SC_fs_setowner,         // int fs_setowner(int wd, const char* _Nonnull path, uid_t uid, gid_t gid)
     SC_fd_setflags,         // int fd_setflags(int fd, int op, fd_flags_t flags, fd_flags_t* _Nonnull pOldFlags)
     SC_fs_setperms,         // int fs_setperms(int wd, const char* _Nonnull path, fs_perms_t fsperms)

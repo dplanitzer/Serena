@@ -19,10 +19,12 @@ typedef struct syscall_entry {
 } syscall_entry_t;
 
 
-#define SC_INT      0       /* Simple int return*/
-#define SC_ERRNO    1       /* System call returns an error that should be stored in vcpu->errno */
-#define SC_PTR      2       /* System call returns a pointer */
-#define SC_VOID     3       /* System call returns nothing. Eg sig_urgent() */
+// Defines what the function that implements a system call returns. User space always
+// gets a signed integer: a negated error code if it is < 0 and success otherwise.
+#define SC_INT      0       /* A value >= 0 or a negated error code */
+#define SC_ERRNO    1       /* An errno_t. User space gets 0 or the negated error code */
+#define SC_PTR      2       /* Any value. The system call can not fail and user space must use _syscall_raw() */
+#define SC_VOID     3       /* Nothing. The user space registers are not touched. Only for sig_urgent() because _syscall() expects a result */
 #define SC_NORETURN SC_VOID /* System call does not return */
 
 

@@ -93,6 +93,10 @@ extern void int64_test(int argc, char *argv[]);
 
 // kern
 extern void kern_test(int argc, char *argv[]);
+extern void errno_test(int argc, char *argv[]);
+extern void errno_exec_test(int argc, char *argv[]);
+extern void errno_vcpu_test(int argc, char *argv[]);
+extern void syscall_state_test(int argc, char *argv[]);
 
 // malloc
 extern void malloc_test(int argc, char *argv[]);
@@ -248,6 +252,10 @@ static const test_t gTests[] = {
 
     {"env", env_test, false},
 
+    {"errno", errno_test, false},
+    {"errno_exec", errno_exec_test, false},
+    {"errno_vcpu", errno_vcpu_test, false},
+
     {"evm_child", evm_child_test, false},       // executed by the other evm tests
     {"evm_exit", evm_exit_test, false},
     {"evm_fd", evm_fd_test, false},
@@ -366,6 +374,8 @@ static const test_t gTests[] = {
     {"signal_excpt", signal_excpt_test, false},
 
     {"speed", speed_test, false},
+
+    {"syscall_state", syscall_state_test, false},
 
     {"stdarg", stdarg_test, false},
 

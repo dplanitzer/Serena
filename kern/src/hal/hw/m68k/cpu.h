@@ -554,14 +554,24 @@ typedef struct cpu_full_state {
 
 
 // Stores '__val' as the result of a system call invocation in the savearea of
-// the virtual processor '__vp'.
+// the virtual processor '__vp'. '__val' must be >= 0 because user space treats a
+// negative result as an error.
 #define syscall_setresult_int(__vp, __val) \
 ((__vp)->syscall_sa)->d[0] = (uint32_t)(__val)
 
 // Stores '__ptr' as the result of a system call invocation in the savearea of
-// the virtual processor '__vp'.
+// the virtual processor '__vp'. '__ptr' may have any value.
 #define syscall_setresult_ptr(__vp, __ptr) \
 ((__vp)->syscall_sa)->d[0] = (uint32_t)(__ptr)
+
+// Stores the error '__err' as the result of a system call invocation in the
+// savearea of the virtual processor '__vp'. User space gets the negated error code
+// in d0 and its own data pointer in d1, so that it knows where to store errno.
+#define syscall_setresult_err(__vp, __err) \
+do { \
+    ((__vp)->syscall_sa)->d[0] = (uint32_t)(-(__err)); \
+    ((__vp)->syscall_sa)->d[1] = (uint32_t)(__vp)->udata; \
+} while (0)
 
 
 extern unsigned int cpu68k_as_read_byte(void* p, int addr_space);

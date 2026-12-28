@@ -7,11 +7,6 @@
 #include <kpi/vcpu.h>
 
 
-SYSCALL_0(vcpu_errno)
-{
-    return (intptr_t)&(vp->uerrno);
-}
-
 SYSCALL_0(vcpu_getdata)
 {
     return vp->udata;

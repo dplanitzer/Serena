@@ -215,9 +215,8 @@ __cpu_exception_resume:         ; expects the current vp pointer in a0
     rte
 
 __cpu_exception_return_inval:   ; expects the current vp pointer in a0
-    ; Not returning from an exception handler. Return -1 / EINVAL to the caller
-    move.l  #EINVAL, vp_uerrno(a0)
-    moveq.l #-1, d0
+    ; Not returning from an exception handler. Return -EINVAL to the caller
+    moveq.l #-EINVAL, d0
     rte
 
 
@@ -235,6 +234,9 @@ __excpt_return:
 ; type $0 frame on the stack. It converts the $0 frame to a $2 frame so that we
 ; can store the fault address in the frame. Additionally it changes the vector
 ; number from trap#2 to 256 + cpu_code.
+; Returns the same way as a system call: d0 is 0 if the exception was raised and the
+; exception handler has decided to continue. It is -EINVAL and d1 is the user space
+; data pointer of the vcpu if the CPU code isn't valid.
 ;
 __cpu_exception_raise:
     cargs   cer_cpu_code.l, cer_faddr.l
@@ -264,12 +266,15 @@ __cpu_exception_raise:
     move.l  d1, 4(sp)       ; copy the two $0 frame words back into the $2 frame
     move.l  d0, 0(sp)
 
+    moveq.l #0, d0          ; the result if the exception handler continues execution
+    moveq.l #0, d1
+
     bra     __cpu_exception
 
 .1:
     GET_CURRENT_VP a1
-    move.l  #EINVAL, vp_uerrno(a1)
-    moveq.l #-1, d0
+    move.l  vp_udata(a1), d1
+    moveq.l #-EINVAL, d0
     rte
 
 ; CPU codes that excpt_raise() accepts: 1 if get_ecode() (cpu_excpt.c) maps the
@@ -297,7 +302,9 @@ __cpu_exception_raise:
 ; Layout of the user stack when using _syscall():
 ;
 ; Arguments are pushed from right to left on the stack. The left-most argument
-; is the system call number. The system call result is returned in d0.
+; is the system call number. The system call result is returned in d0: a value < 0
+; is a negated error code and a value >= 0 means success. d1 is the user space data
+; pointer of the vcpu if the system call has failed.
 ;
 ;
 ; INTERNAL
@@ -348,7 +355,7 @@ __sig_urgent_entry:
         move.l  sp, vp_syscall_sa(a1)
 
         ; Push a syscall_args_t
-        move.l  #62, -(sp)          ; SC_sig_urgent. Checked in syscalls.c
+        move.l  #61, -(sp)          ; SC_sig_urgent. Checked in syscalls.c
         subq.l  #4, sp
 
         ; sig_urgent() has no result. So this leaves the saved registers alone
