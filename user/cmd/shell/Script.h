@@ -148,6 +148,10 @@ typedef enum ArithmeticType {
     kArithmetic_While,              // WhileArithmetic
     kArithmetic_Try,                // TryArithmetic
     kArithmetic_TryOptional,        // TryArithmetic
+    kArithmetic_Do,                 // DoArithmetic
+    kArithmetic_For,                // ForArithmetic
+    kArithmetic_Array,              // ArrayArithmetic
+    kArithmetic_Index,              // BinaryArithmetic     (array, index)
 } ArithmeticType;
 
 typedef struct Arithmetic {
@@ -208,6 +212,29 @@ typedef struct TryArithmetic {
     struct Block* _Nullable catchBlock;
 } TryArithmetic;
 
+typedef struct DoArithmetic {
+    Arithmetic              super;
+    struct Block* _Nonnull  block;
+} DoArithmetic;
+
+typedef struct ForArithmetic {
+    Arithmetic              super;
+    VarRef* _Nonnull        vref;
+    Arithmetic* _Nonnull    array;
+    struct Block* _Nonnull  body;
+} ForArithmetic;
+
+typedef struct ArrayElement {
+    struct ArrayElement* _Nullable  next;
+    Arithmetic* _Nonnull            expr;
+} ArrayElement;
+
+typedef struct ArrayArithmetic {
+    Arithmetic              super;
+    ArrayElement* _Nullable elements;
+    ArrayElement* _Nullable lastElement;
+} ArrayArithmetic;
+
 // Does not retain 'value'. See Segment_CreateLiteral()
 extern Arithmetic* _Nonnull Arithmetic_CreateLiteral(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, const Value* value);
 extern Arithmetic* _Nonnull Arithmetic_CreateCompoundString(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, CompoundString* _Nonnull str);
@@ -218,6 +245,10 @@ extern Arithmetic* _Nonnull Arithmetic_CreateIfThen(StackAllocatorRef _Nonnull p
 extern Arithmetic* _Nonnull Arithmetic_CreateWhile(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, Arithmetic* _Nonnull cond, struct Block* _Nonnull body);
 extern Arithmetic* _Nonnull Arithmetic_CreateTry(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, struct Block* _Nonnull block, struct Block* _Nullable catchBlock);
 extern Arithmetic* _Nonnull Arithmetic_CreateTryOptional(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, Arithmetic* _Nullable expr, struct Block* _Nullable block);
+extern Arithmetic* _Nonnull Arithmetic_CreateDo(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, struct Block* _Nonnull block);
+extern Arithmetic* _Nonnull Arithmetic_CreateFor(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, VarRef* _Nonnull vref, Arithmetic* _Nonnull array, struct Block* _Nonnull body);
+extern Arithmetic* _Nonnull Arithmetic_CreateArray(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace);
+extern void ArrayArithmetic_AddElement(ArrayArithmetic* _Nonnull self, StackAllocatorRef _Nonnull pAllocator, Arithmetic* _Nonnull expr);
 extern Arithmetic* _Nonnull Arithmetic_CreateCommand(StackAllocatorRef _Nonnull pAllocator);
 extern void CommandArithmetic_AddAtom(CommandArithmetic* _Nonnull self, Atom* _Nonnull atom);
 #ifdef SCRIPT_PRINTING

@@ -1,6 +1,6 @@
 # Shell Virtual Machine and Language: Design and Implementation Plan
 
-**Status:** 2026-12-28. Phase 1 and the topics A and B are done and tested. Topic C is implemented but not yet built and tested.
+**Status:** 2026-12-28. Phase 1 and the topics A, B and C are done and tested. Topic D: step 1 is implemented but not yet built and tested, step 2 is open.
 
 Phase 1 (internal organization) is designed in detail. Phase 2 (language) is a feasibility study with a recommended order. Each of its topics gets its own detailed design before work on it starts.
 
@@ -120,7 +120,7 @@ A **word** is an argument that starts with unquoted text. The interpreter marks 
 | `hello` | String "hello" | yes |
 | `7`, `-5` | Integer | yes |
 | `007`, `2024-01-05`, `99999999999` | String | yes |
-| `true`, `nil` | Bool, Void | yes |
+| `true`, `null` | Bool, Void | yes |
 | `-n`, `--size=5` | String | yes |
 | `"-n"`, `'-n'` | String | no |
 | `$x`, `(1 + 2)` | type of the expression | no |
@@ -129,7 +129,7 @@ A **word** is an argument that starts with unquoted text. The interpreter marks 
 
 * A literal turns into an Integer, Bool or Void only if converting it back gives exactly the same text. So nothing is ever lost on the way to an external command.
 * **Only a word can be an option.** `delete $file` is safe even if `$file` is "-r". This removes a classic problem of Unix shells.
-* A parameter of type String accepts every word as its text, but a Void that is not a word is an error. `delete $x` fails if `$x` is `nil` instead of deleting a file named "nil".
+* A parameter of type String accepts every word as its text, but a Void that is not a word is an error. `delete $x` fails if `$x` is `null` instead of deleting a file named "null".
 * Everything in the argv of the shell process itself is a word.
 
 `excom` accepts all types except a Void that is not a word. It can not pass the distinction between a word and other strings on to an external command, since argv has only strings.
@@ -181,7 +181,7 @@ int cmd_echo(VM* _Nonnull vm, Frame* _Nonnull f)
 * **No static variables.** Static parameters have to be reset by hand, which is easy to forget (`echo` does not reset its list of strings today). They also break as soon as a handler can call another handler, e.g. a sort command that calls a comparison function.
 * **Types:** Bool, Integer and Enum are stored as C values. Strings are stored as `const char*`, values of any type as `const Value*` and variable arguments as `arg_list_t`.
 * **Conversions** happen in place in the argument slot or in a temporary of the frame. The frame owns the memory, so the handler never frees anything.
-* **Conversion rules:** a word is converted to the type of the parameter if its text allows it. Other values have to have the right type already, except that an Integer or Bool is accepted for a String. nil is not accepted for a String, unless it is a word.
+* **Conversion rules:** a word is converted to the type of the parameter if its text allows it. Other values have to have the right type already, except that an Integer or Bool is accepted for a String. null is not accepted for a String, unless it is a word.
 * **Labels:** only a word can be a label. `-5` is a number and never a label.
 * **`--label=value`** arrives as a single word. The parser splits it.
 * **Supported:** required, optional, positional and variable arguments, subcommands (`file size`), clustered options, `--`, and generated help.
@@ -309,9 +309,9 @@ There is also no Swift style call syntax. Its purpose was to have a place where 
 ### Rules
 
 * A command that returns an exit status != 0 throws. So does every error in an expression.
-* `try { } catch { }` is an expression. The catch block gets the variables `$command` (`nil` if it wasn't a command), `$status` and `$message`. They may turn into an object later.
+* `try { } catch { }` is an expression. The catch block gets the variables `$command` (`null` if it wasn't a command), `$status` and `$message`. They may turn into an object later.
 * `try { }` without a `catch` does not handle the exception. It goes up to the next `catch`.
-* `try? <expression>` and `try? { }` ignore the exception. The result is `nil`. The rest of the block is skipped.
+* `try? <expression>` and `try? { }` ignore the exception. The result is `null`. The rest of the block is skipped.
 * `try?` applies to everything that follows, e.g. to a whole pipeline. It can't be an operand: it has to be `1 + (try? foo)`.
 * A script and every line at the prompt run in an implicit `try` whose `catch` prints the error.
 * Ctrl-C can't be caught.
@@ -335,7 +335,7 @@ There is also no Swift style call syntax. Its purpose was to have a place where 
 * The syntax decides whether the output is captured: `let $x = cmd`, `$x = cmd`, `(cmd)` and `"\(cmd)"` capture, a command on a line of its own does not. In a block, only the last command is captured, and only if someone needs the value of the block.
 * The output is always a string, even if it looks like a number. A single newline at the end is removed.
 * The output is thrown away if the command fails.
-* A builtin command that has a result (`pwd`, `exists`) returns it. Otherwise its output is the result, so `let $x = echo hello` works. It is `nil` if there is no output.
+* A builtin command that has a result (`pwd`, `exists`) returns it. Otherwise its output is the result, so `let $x = echo hello` works. It is `null` if there is no output.
 * stdin and stderr stay on the terminal.
 * A command that is an operand of `&&` or `||` or the condition of an `if` or `while` isn't captured, unless it is in parentheses. Its output could never be a Bool.
 
@@ -347,8 +347,48 @@ There is also no Swift style call syntax. Its purpose was to have a place where 
 
 ## D. Arrays and Dictionaries
 
-* They have value semantics with reference counting and copy-on-write. There can't be cycles, so no garbage collector is needed.
-* Open: literal syntax, how `excom` passes an array on (proposed: one argument per element) and whether dictionaries keep their order (proposed: yes).
+### Syntax
+
+```
+let $a = [1, "two", (pwd)]
+let $d = {"name": "foo", "size": 5}
+$a[0] = 5
+for $f in $files { ... }
+do { ... }
+```
+
+* The literals look like JSON. The value of an element may be any expression. Keys are in quotes or an expression. Line breaks are allowed everywhere inside of a literal and so is a comma at the end. Numbers like `1.5` are an error until there is a floating-point type.
+* **`{` starts a block** where a keyword expects one: the body of a loop, of `if`, `else`, `try`, `catch` and `do`, and later of a function. It starts a dictionary everywhere else. There are no free-standing blocks. `do { }` is a block that is an expression.
+* In the header of `if`, `while` and `for`, `{` ends a command and starts the block. Everywhere else `foo {"a": 1}` passes a dictionary. Use parentheses in a header: `if (foo {"a": 1}) == "x" {`.
+* A command argument that starts with `[` is an array. `file[1].txt` and "[1]" are text.
+* `[` directly behind a variable, a closing parenthesis or a literal is an index: `echo $a[0]`. It is text inside of a string. Use `"\($a[0])"` there.
+* Unquoted text in a literal is an error, like in JSON. A command needs parentheses: `[(pwd), "bar"]`.
+* `null` is the only word for "no value". The former `nil` is gone.
+
+### Semantics
+
+* Arrays and dictionaries are values. `$b = $a` makes a copy, which only costs something once one of them is changed (reference counting and copy-on-write). There can't be cycles, so no garbage collector is needed.
+* An index that is out of range is an error. A key that doesn't exist returns `null`.
+* A dictionary keeps the order of its keys.
+* `==` and `!=` compare the contents. `+` joins two arrays.
+* The text of an array or dictionary is JSON.
+* The variable of a `for` loop is immutable and new in every iteration. The loop works on the array as it was at the beginning.
+* An array may have up to 16 levels because the code that releases, compares and prints it is recursive.
+
+### Arguments
+
+* A builtin command receives the value as it is. A command that takes a list of strings (e.g. `delete`) replaces an array with its elements.
+* An external command receives every element of an array as an argument of its own, and a dictionary as a single argument with its JSON text. An array inside of an array is JSON text too. `json $a` returns the JSON text of a whole array.
+
+### Steps
+
+1. Arrays, `for`, `do`, `null`, and the commands `count` and `json`.
+2. Dictionaries.
+
+### Later
+
+* Loops over dictionaries: `for $key, $value in $dict { }`, `for $key in keys $dict { }` and `for $value in values $dict { }` with the builtins `keys` and `values`. Not `$dict.keys`, because this would collide with the access to a field.
+* **Splatting:** arrays and dictionaries behave differently as arguments of an external command. A cleaner model might be to always pass both as a single argument and to have an operator that expands an array, e.g. `*$array`. Decide this after all other goals are done and there is some experience with the current rules.
 
 ## E. Functions
 
@@ -390,7 +430,7 @@ extern void ft_ctx_reset(ft_ctx_t _Nonnull ctx);
 The model is similar to Kotlin's coroutines and not to the one of Unix shells: a concurrent command never outlives the scope that started it.
 
 * `cmd&` starts `cmd` and moves on to the next expression right away. It is shorthand for a theoretical builtin `launch cmd`.
-* The enclosing scope waits at its end until everything that was started in it is done, and picks up the results. `{ a&; b& }` runs both commands at the same time and is done when both are done.
+* The enclosing scope waits at its end until everything that was started in it is done, and picks up the results. `do { a&; b& }` runs both commands at the same time and is done when both are done.
 * A script and an interactive shell work exactly the same way. Both are a scope. The scope of an interactive shell closes when the shell exits. It then takes care of the commands that are still running.
 * There are no orphaned processes. A process that should live longer will be spawned as a daemon in the future and then becomes a child of the `systemd` that manages the session.
 
@@ -398,7 +438,7 @@ The model is similar to Kotlin's coroutines and not to the one of Unix shells: a
 
 ### Blocks
 
-In `{ a; b }&` the `&` applies to the block as a whole. The block is one unit that runs in the background. Inside of it, everything works like in any other block:
+In `do { a; b }&` the `&` applies to the block as a whole. The block is one unit that runs in the background. Inside of it, everything works like in any other block:
 
 * The expressions run one after the other. `;` is just a separator, like in Kotlin or Swift. It says nothing about errors, unlike in bash.
 * If `a` throws then `b` doesn't run. The background processing of the block ends when the exception leaves the block.

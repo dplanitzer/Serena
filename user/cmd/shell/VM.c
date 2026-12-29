@@ -82,6 +82,7 @@ static void VM_DeclareCommands(VM* _Nonnull self)
 {
     NameTable_DeclareName(self->nameTable, "cd", cmd_cd);
     NameTable_DeclareName(self->nameTable, "cls", cmd_cls);
+    NameTable_DeclareName(self->nameTable, "count", cmd_count);
     NameTable_DeclareName(self->nameTable, "echo", cmd_echo);
     NameTable_DeclareName(self->nameTable, "exists", cmd_exists);
     NameTable_DeclareName(self->nameTable, "exit", cmd_exit);
@@ -89,6 +90,7 @@ static void VM_DeclareCommands(VM* _Nonnull self)
     NameTable_DeclareName(self->nameTable, "history", cmd_history);
     NameTable_DeclareName(self->nameTable, "id", cmd_id);
     NameTable_DeclareName(self->nameTable, "input", cmd_input);
+    NameTable_DeclareName(self->nameTable, "json", cmd_json);
     NameTable_DeclareName(self->nameTable, "list", cmd_list);
     NameTable_DeclareName(self->nameTable, "load", cmd_load);
     NameTable_DeclareName(self->nameTable, "logout", cmd_logout);

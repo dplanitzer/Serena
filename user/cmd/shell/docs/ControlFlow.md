@@ -75,13 +75,38 @@ let $r = while true {
 
 This example repeatedly requests the user to enter some text and it counts how often the user enters text until he enters 'end'. The loop is terminated once the user enters 'end' and the break keyword returns the value of `$i` as the value of the while loop.
 
-The `input` command returns `nil` if the user cancels the input by pressing Ctrl-d. Compare the result with `nil` to detect this:
+The `input` command returns `null` if the user cancels the input by pressing Ctrl-d. Compare the result with `null` to detect this:
 
 ```
 let $name = input "Name: "
 
-if $name == nil {
+if $name == null {
     echo "Cancelled"
+}
+```
+
+## For Loops
+
+A for loop executes its loop body once for every element of an array:
+
+```
+for $name in ["foo", "bar"] {
+    echo $name
+}
+```
+
+The variable only exists inside of the loop and it can't be changed. The loop goes through the elements that the array had when the loop started. So it is fine to change the array in the loop body.
+
+`break`, `continue` and the result value work the same way as in a while loop.
+
+## Do Blocks
+
+Use `do` to execute a block of expressions where a single expression is expected. The result is the value of the last expression in the block:
+
+```
+let $size = do {
+    let $w = 3
+    $w * 2
 }
 ```
 
@@ -103,7 +128,7 @@ catch {
 
 The rest of the `try` block is skipped if one of its expressions fails and the script continues with the `catch` block. It has access to these variables:
 
-* `$command`: the name of the command that has failed. This is `nil` if the exception wasn't raised by a command
+* `$command`: the name of the command that has failed. This is `null` if the exception wasn't raised by a command
 * `$status`: the exit status of the command. 1 if the exception wasn't raised by a command
 * `$message`: a description of the error. Note that external commands print their error message themselves. The message is just "failed with exit status N" in this case
 
@@ -115,13 +140,13 @@ Like all other control flow constructs, `try` may be used as an expression. Its 
 let $size = try { file size $path } catch { 0 }
 ```
 
-Use `try?` to ignore an exception. The value of the expression is `nil` if there was one:
+Use `try?` to ignore an exception. The value of the expression is `null` if there was one:
 
 ```
 try? delete $tmpFile
 
 let $text = try? load $path
-if $text == nil {
+if $text == null {
     echo "No such file"
 }
 ```

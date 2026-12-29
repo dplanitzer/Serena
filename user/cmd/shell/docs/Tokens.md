@@ -10,12 +10,14 @@ NL
 BREAK:      'break';
 CATCH:      'catch';
 CONTINUE:   'continue';
+DO:         'do';
 ELSE:       'else';
 FALSE:      'false';
+FOR:        'for';
 IF:         'if';
 INTERNAL:   'internal';
 LET:        'let';
-NIL:        'nil';
+NULL:       'null';
 PUBLIC:     'public';
 TRUE:       'true';
 TRY:        'try';
@@ -29,7 +31,9 @@ ASTERISK:           '*';
 BANG:               '!';
 BAR:                '|';
 CLOSE_BRACE:        '}';
+CLOSE_BRACKET(literal_mode): ']';
 CLOSE_PARA:         ')';
+COMMA(literal_mode): ',';
 CONJUNCTION:        '&&';
 DISJUNCTION:        '||';
 EQEQ:               '==';
@@ -40,6 +44,7 @@ LESS:               '<';
 MINUS:              '-';
 NOEQ:               '!=';
 OPEN_BRACE:         '{';
+OPEN_BRACKET:       '[';
 OPEN_PARA:          '(';
 PERCENT:            '%';
 PLUS:               '+';
@@ -87,3 +92,5 @@ IDENTIFIER
     : ([^\0x20\0x09\0x0b\0x0c|&+-*/%\;$"`'(){}<>=!] | ('\'?))+
     ;
 ```
+
+The lexer is in literal mode inside of `[ ]`. This mode is the same as the default mode, except that the characters `[`, `]` and `,` end an identifier and that line breaks are ignored. In default mode, `[` is only a token of its own at the beginning of a word. The word `in` is an ordinary identifier that has a special meaning in a for loop only.

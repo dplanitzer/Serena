@@ -84,6 +84,7 @@ static int Parser_CompoundString(Parser* _Nonnull self, bool isBacktick, Compoun
     CompoundString* str = NULL;
     Segment* seg = NULL;
     TokenId quoteToken = (isBacktick) ? kToken_DoubleBacktick : kToken_DoubleQuote;
+    const LexerMode savedMode = Lexer_GetMode(&self->lexer);
     LexerMode lexerMode = (isBacktick) ? kLexerMode_DoubleBacktick : kLexerMode_DoubleQuote;
     Value v;
     bool done = false;
@@ -148,14 +149,14 @@ static int Parser_CompoundString(Parser* _Nonnull self, bool isBacktick, Compoun
             seg = NULL;
         }
     }
-    Lexer_SetMode(&self->lexer, kLexerMode_Default);
+    Lexer_SetMode(&self->lexer, savedMode);
     consume();
 
     *pOutStr = str;
     return 0;
 
 catch:
-    Lexer_SetMode(&self->lexer, kLexerMode_Default);
+    Lexer_SetMode(&self->lexer, savedMode);
     *pOutStr = NULL;
     return err;
 }
@@ -199,9 +200,10 @@ catch:
 static int Parser_ParenthesizedArithmeticExpression(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
 {
     int err = 0;
+    const LexerMode savedMode = Lexer_GetMode(&self->lexer);
     Arithmetic* expr = NULL;
 
-    err = match(kToken_OpeningParenthesis);
+    err = matchAndSwitchMode(kToken_OpeningParenthesis, kLexerMode_Default);
     if (err != 0) {
         goto catch;
     }
@@ -209,7 +211,7 @@ static int Parser_ParenthesizedArithmeticExpression(Parser* _Nonnull self, Arith
     if (err != 0) {
         goto catch;
     }
-    err = match(kToken_ClosingParenthesis);
+    err = matchAndSwitchMode(kToken_ClosingParenthesis, savedMode);
     if (err != 0) {
         goto catch;
     }
@@ -220,6 +222,79 @@ static int Parser_ParenthesizedArithmeticExpression(Parser* _Nonnull self, Arith
 catch:
     *pOutExpr = NULL;
     return err;
+}
+
+//
+// arrayLiteral
+//     : OPEN_BRACKET (arithmeticExpression (COMMA arithmeticExpression)* COMMA?)? CLOSE_BRACKET
+//     ;
+static int Parser_ArrayLiteral(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
+{
+    int err = 0;
+    const LexerMode savedMode = Lexer_GetMode(&self->lexer);
+    Arithmetic* array = Arithmetic_CreateArray(self->allocator, Lexer_GetToken(&self->lexer)->hasLeadingWhitespace);
+    Arithmetic* expr = NULL;
+
+    err = matchAndSwitchMode(kToken_OpeningBracket, kLexerMode_Literal);
+    if (err != 0) {
+        goto catch;
+    }
+
+    while (!peek(kToken_ClosingBracket)) {
+        err = Parser_ArithmeticExpression(self, &expr);
+        if (err != 0) {
+            goto catch;
+        }
+        ArrayArithmetic_AddElement(AS(array, ArrayArithmetic), self->allocator, expr);
+
+        if (!peek(kToken_Comma)) {
+            break;
+        }
+        consume();
+    }
+
+    err = matchAndSwitchMode(kToken_ClosingBracket, savedMode);
+    if (err != 0) {
+        goto catch;
+    }
+
+    *pOutExpr = array;
+    return 0;
+
+catch:
+    *pOutExpr = NULL;
+    return err;
+}
+
+//
+// indices
+//     : (OPEN_BRACKET arithmeticExpression CLOSE_BRACKET)*
+//     ;
+//
+// There must be no whitespace in front of a bracket. Replaces 'pInOutExpr' with an
+// expression that applies the indices to it.
+static int Parser_Indices(Parser* _Nonnull self, Arithmetic* _Nonnull * _Nonnull pInOutExpr)
+{
+    const LexerMode savedMode = Lexer_GetMode(&self->lexer);
+
+    while (peek(kToken_OpeningBracket) && !Lexer_GetToken(&self->lexer)->hasLeadingWhitespace) {
+        Arithmetic* idx = NULL;
+        int err = matchAndSwitchMode(kToken_OpeningBracket, kLexerMode_Literal);
+
+        if (err == 0) {
+            err = Parser_ArithmeticExpression(self, &idx);
+        }
+        if (err == 0) {
+            err = matchAndSwitchMode(kToken_ClosingBracket, savedMode);
+        }
+        if (err != 0) {
+            return err;
+        }
+
+        *pInOutExpr = Arithmetic_CreateBinary(self->allocator, (*pInOutExpr)->hasLeadingWhitespace, kArithmetic_Index, *pInOutExpr, idx);
+    }
+
+    return 0;
 }
 
 //
@@ -320,12 +395,14 @@ catch:
 //     | BREAK
 //     | CATCH
 //     | CONTINUE
+//     | DO
 //     | ELSE
 //     | FALSE
+//     | FOR
 //     | IF
 //     | INTERNAL
 //     | LET
-//     | NIL
+//     | NULL
 //     | VAR
 //     | WHILE
 //     | PUBLIC
@@ -346,7 +423,7 @@ catch:
 //     | SINGLE_BACKTICK_STRING
 //     | doubleBacktickString
 //     | literal
-//     | parenthesizedArithmeticExpression
+//     | (VAR_NAME | parenthesizedArithmeticExpression | arrayLiteral) indices
 //     ;
 static int Parser_CommandSecondaryFragment(Parser* _Nonnull self, Atom* _Nullable * _Nonnull pOutAtom)
 {
@@ -425,12 +502,14 @@ static int Parser_CommandSecondaryFragment(Parser* _Nonnull self, Atom* _Nullabl
         case kToken_Break:
         case kToken_Catch:
         case kToken_Continue:
+        case kToken_Do:
         case kToken_Else:
         case kToken_False:
+        case kToken_For:
         case kToken_If:
         case kToken_Internal:
         case kToken_Let:
-        case kToken_Nil:
+        case kToken_Null:
         case kToken_Public:
         case kToken_True:
         case kToken_Try:
@@ -451,6 +530,31 @@ static int Parser_CommandSecondaryFragment(Parser* _Nonnull self, Atom* _Nullabl
             if (err != 0) {
                 goto catch;
             }
+            err = Parser_Indices(self, &expr);
+            if (err != 0) {
+                goto catch;
+            }
+            *pOutAtom = Atom_CreateWithArithmeticExpression(self->allocator, expr, hasLeadingWhitespace);
+            break;
+        }
+
+        case kToken_OpeningBracket: {
+            if (!hasLeadingWhitespace) {
+                // Just text. E.g. 5[a] or "foo"[1]
+                *pOutAtom = Atom_CreateWithCharacter(self->allocator, kAtom_Identifier, t->id, hasLeadingWhitespace);
+                consume();
+                break;
+            }
+
+            Arithmetic* expr = NULL;
+            err = Parser_ArrayLiteral(self, &expr);
+            if (err != 0) {
+                goto catch;
+            }
+            err = Parser_Indices(self, &expr);
+            if (err != 0) {
+                goto catch;
+            }
             *pOutAtom = Atom_CreateWithArithmeticExpression(self->allocator, expr, hasLeadingWhitespace);
             break;
         }
@@ -461,7 +565,19 @@ static int Parser_CommandSecondaryFragment(Parser* _Nonnull self, Atom* _Nullabl
             if (err != 0) {
                 goto catch;
             }
-            *pOutAtom = Atom_CreateWithVarRef(self->allocator, vref, hasLeadingWhitespace);
+
+            if (peek(kToken_OpeningBracket) && !Lexer_GetToken(&self->lexer)->hasLeadingWhitespace) {
+                Arithmetic* expr = Arithmetic_CreateVarRef(self->allocator, hasLeadingWhitespace, vref);
+
+                err = Parser_Indices(self, &expr);
+                if (err != 0) {
+                    goto catch;
+                }
+                *pOutAtom = Atom_CreateWithArithmeticExpression(self->allocator, expr, hasLeadingWhitespace);
+            }
+            else {
+                *pOutAtom = Atom_CreateWithVarRef(self->allocator, vref, hasLeadingWhitespace);
+            }
             break;
         }
 
@@ -537,7 +653,7 @@ catch:
 //
 // literal
 //     : FALSE
-//     | NIL
+//     | NULL
 //     | TRUE
 //     | INTEGER
 //     | SINGLE_QUOTED_STRING
@@ -558,7 +674,7 @@ static int Parser_Literal(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnul
             consume();
             break;
 
-        case kToken_Nil:
+        case kToken_Null:
             Value_InitVoid(&v);
             *pOutExpr = Arithmetic_CreateLiteral(self->allocator, hasLeadingWhitespace, &v);
             consume();
@@ -704,6 +820,68 @@ catch:
 }
 
 //
+// forExpression
+//     : FOR VAR_NAME 'in' arithmeticExpression block
+//     ;
+static int Parser_ForExpression(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
+{
+    int err = 0;
+    const bool hasLeadingWhitespace = Lexer_GetToken(&self->lexer)->hasLeadingWhitespace;
+    VarRef* vref = NULL;
+    Arithmetic* array = NULL;
+    Block* bodyBlock = NULL;
+
+    err = match(kToken_For);
+    if (err != 0) {
+        goto catch;
+    }
+    err = Parser_VarReference(self, &vref);
+    if (err != 0) {
+        goto catch;
+    }
+    // The variable is always local to the loop. 'in' is only special in this place
+    if (vref->scope[0] != '\0' || !peek(kToken_Identifier) || strcmp(Lexer_GetToken(&self->lexer)->u.string, "in")) {
+        err = ESYNTAX;
+        goto catch;
+    }
+    consume();
+
+    err = Parser_ArithmeticExpression(self, &array);
+    if (err != 0) {
+        goto catch;
+    }
+    err = Parser_Block(self, &bodyBlock);
+    if (err != 0) {
+        goto catch;
+    }
+
+    *pOutExpr = Arithmetic_CreateFor(self->allocator, hasLeadingWhitespace, vref, array, bodyBlock);
+    return 0;
+
+catch:
+    *pOutExpr = NULL;
+    return err;
+}
+
+//
+// doExpression
+//     : DO block
+//     ;
+static int Parser_DoExpression(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
+{
+    const bool hasLeadingWhitespace = Lexer_GetToken(&self->lexer)->hasLeadingWhitespace;
+    Block* block = NULL;
+    int err = match(kToken_Do);
+
+    if (err == 0) {
+        err = Parser_Block(self, &block);
+    }
+
+    *pOutExpr = (err == 0) ? Arithmetic_CreateDo(self->allocator, hasLeadingWhitespace, block) : NULL;
+    return err;
+}
+
+//
 // tryExpression
 //     : TRY block (NL* CATCH block)?
 //     ;
@@ -775,11 +953,11 @@ catch:
 //
 // primaryExpression
 //     : literal
-//     | VAR_NAME
-//     | parenthesizedArithmeticExpression
+//     | (VAR_NAME | parenthesizedArithmeticExpression | arrayLiteral) indices
 //     | conditionalExpression
 //     | loopExpression
 //     | tryExpression
+//     | doExpression
 //    ;
 static int Parser_PrimaryExpression(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
 {
@@ -795,19 +973,54 @@ static int Parser_PrimaryExpression(Parser* _Nonnull self, Arithmetic* _Nullable
             if (err != 0) {
                 goto catch;
             }
-            *pOutExpr = Arithmetic_CreateVarRef(self->allocator, hasLeadingWhitespace, vref);
+            expr = Arithmetic_CreateVarRef(self->allocator, hasLeadingWhitespace, vref);
+            err = Parser_Indices(self, &expr);
+            if (err != 0) {
+                goto catch;
+            }
+            *pOutExpr = expr;
             break;
         }
 
         case kToken_OpeningParenthesis: {
-            Arithmetic* expr = NULL;
             err = Parser_ParenthesizedArithmeticExpression(self, &expr);
             if (err != 0) {
                 goto catch;
             }
-            *pOutExpr = Arithmetic_CreateUnary(self->allocator, hasLeadingWhitespace, kArithmetic_Parenthesized, expr);
+            expr = Arithmetic_CreateUnary(self->allocator, hasLeadingWhitespace, kArithmetic_Parenthesized, expr);
+            err = Parser_Indices(self, &expr);
+            if (err != 0) {
+                goto catch;
+            }
+            *pOutExpr = expr;
             break;
         }
+
+        case kToken_OpeningBracket:
+            err = Parser_ArrayLiteral(self, &expr);
+            if (err != 0) {
+                goto catch;
+            }
+            err = Parser_Indices(self, &expr);
+            if (err != 0) {
+                goto catch;
+            }
+            *pOutExpr = expr;
+            break;
+
+        case kToken_Do:
+            err = Parser_DoExpression(self, pOutExpr);
+            if (err != 0) {
+                goto catch;
+            }
+            break;
+
+        case kToken_For:
+            err = Parser_ForExpression(self, pOutExpr);
+            if (err != 0) {
+                goto catch;
+            }
+            break;
 
         case kToken_If:
             err = Parser_IfExpression(self, pOutExpr);
@@ -1070,6 +1283,12 @@ static int Parser_LogicalOperand(Parser* _Nonnull self, Arithmetic* _Nullable * 
         case kToken_DoubleBacktick:
         case kToken_Slash:
         case kToken_Identifier:
+            if (Lexer_GetMode(&self->lexer) == kLexerMode_Literal) {
+                // It wouldn't be obvious where the command ends. Unquoted text is
+                // probably supposed to be a string
+                *pOutExpr = NULL;
+                return ENOTQUOTED;
+            }
             return Parser_Command(self, pOutExpr);
 
         default:
@@ -1471,9 +1690,10 @@ static int Parser_ExpressionList(Parser* _Nonnull self, ExpressionList* _Nonnull
 static int Parser_Block(Parser* _Nonnull self, Block* _Nullable * _Nonnull pOutBlock)
 {
     int err = 0;
+    const LexerMode savedMode = Lexer_GetMode(&self->lexer);
     Block* block = Block_Create(self->allocator);
 
-    err = match(kToken_OpeningBrace);
+    err = matchAndSwitchMode(kToken_OpeningBrace, kLexerMode_Default);
     if (err != 0) {
         goto catch;
     }
@@ -1481,7 +1701,7 @@ static int Parser_Block(Parser* _Nonnull self, Block* _Nullable * _Nonnull pOutB
     if (err != 0) {
         goto catch;
     }
-    err = match(kToken_ClosingBrace);
+    err = matchAndSwitchMode(kToken_ClosingBrace, savedMode);
     if (err != 0) {
         goto catch;
     }

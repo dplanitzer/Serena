@@ -39,9 +39,11 @@
 #define ESTACKOVERFLOW  -19     /* Too many values on the value stack */
 #define ENOTCALL        -20     /* 'foo(1)' instead of 'foo (1)' or 'foo 1' */
 #define ECMDFAILED      -21     /* A command has returned an exit status != 0 */
+#define EINDEX          -22     /* There is no array element with this index */
+#define ENOTQUOTED      -23     /* Unquoted text in an array literal or an index */
 
 #define _EFIRST_SHELL   ESYNTAX
-#define _ELAST_SHELL    ECMDFAILED
+#define _ELAST_SHELL    ENOTQUOTED
 
 extern const char *shell_strerror(int err_no);
 

@@ -2,9 +2,9 @@
 
 Every line in a Serena shell script is an expressions. Whether the purpose of a line is to invoke a command, do some mathematical calculations, control the flow of execution or declare a variable. Each and all of those lines are treated as expressions that do some work and produce a value.
 
-The value of an expression is printed to the terminal if the expression is evaluated in interactive mode. Meaning, you entered the expression on the command prompt and hit return. On the other hand, if an expression is executed in the context of a script then the value of the expression is not automatically printed. Instead the value of the expression is either assigned to a variable or discarded. The shell prints a warning if a value other than `nil` is discarded, because this is probably a mistake.
+The value of an expression is printed to the terminal if the expression is evaluated in interactive mode. Meaning, you entered the expression on the command prompt and hit return. On the other hand, if an expression is executed in the context of a script then the value of the expression is not automatically printed. Instead the value of the expression is either assigned to a variable or discarded. The shell prints a warning if a value other than `null` is discarded, because this is probably a mistake.
 
-Note that the value of an expression may be the special value `nil`. This value signals that an expression did not produce an integer, string or boolean value and that the result of the expression should be ignored.
+Note that the value of an expression may be the special value `null`. This value signals that an expression did not produce an integer, string or boolean value and that the result of the expression should be ignored.
 
 Expressions can be broken done into two big subgroups:
 
@@ -47,7 +47,18 @@ You can freely combine commands and expressions by embedding an expression in a 
 3
 ```
 
-The shell first evaluates all parenthesized expressions to calculate their values and it then converts those values to strings before it executes an external command. A variable or an expression that is an argument of its own must not be `nil` if the command is an external command.
+The shell first evaluates all parenthesized expressions to calculate their values and it then converts those values to strings before it executes an external command. A variable or an expression that is an argument of its own must not be `null` if the command is an external command.
+
+An external command receives every element of an array as an argument of its own. An element that is an array itself is passed as JSON text. Use the `json` command to pass a whole array as a single argument:
+
+```
+let $files = ["a.txt", "b.txt"]
+
+foo $files              # same as: foo a.txt b.txt
+foo (json $files)       # same as: foo '["a.txt", "b.txt"]'
+```
+
+An argument that starts with an opening bracket is an array. Brackets in other places, e.g. in `file[1].txt`, are ordinary characters.
 
 Adjacent non-whitespace separated strings are automatically concatenated into a single contiguous string before command execution. This is even the case for variables and embedded expressions:
 

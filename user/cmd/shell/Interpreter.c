@@ -43,6 +43,15 @@
 //   expression in a block, except for the last one if the value of the block is needed.
 //
 
+typedef struct LoopState {
+    size_t  baseCount;          // Size of the op-stack before the loop
+    bool    hasValue;           // The result of the previous iteration is on the op-stack
+    bool    isDone;             // The loop body has executed a break
+    bool    isCaptured;
+    bool    wasLoopCaptured;
+} LoopState;
+
+
 static int Interpreter_CompoundString(InterpreterRef _Nonnull self, CompoundString* _Nonnull str);
 static int Interpreter_ArithmeticExpression(InterpreterRef _Nonnull self, Arithmetic* _Nonnull expr, bool isCaptured);
 static inline int Interpreter_Block(InterpreterRef _Nonnull self, Block* _Nonnull block, bool isCaptured);
@@ -122,7 +131,7 @@ static bool is_unquoted_text(const Atom* _Nonnull atom)
 // an atom and all the atoms that follow it without whitespace in between:
 //
 // - a single variable, expression or quoted string keeps its type
-// - unquoted text turns into an integer, bool or nil if this doesn't change the text. E.g.
+// - unquoted text turns into an integer, bool or null if this doesn't change the text. E.g.
 //   'echo 007' still prints 007
 // - everything else is a string
 static int Interpreter_Command(InterpreterRef _Nonnull self, CommandArithmetic* _Nonnull cmd, bool isCaptured)
@@ -322,18 +331,80 @@ static int Interpreter_IfThen(InterpreterRef _Nonnull self, IfArithmetic* _Nonnu
     return err;
 }
 
-static int Interpreter_While(InterpreterRef _Nonnull self, WhileArithmetic* _Nonnull expr, bool isCaptured)
+static void Interpreter_BeginLoop(InterpreterRef _Nonnull self, LoopState* _Nonnull ls, bool isCaptured)
 {
-    int err = 0;
-    Value* cond_r;
-    bool didLoopProduceValue = false;
-    const size_t baseCount = OpStack_GetCount(self->vm->opStack);
-
-    const bool wasLoopCaptured = self->isLoopCaptured;
+    ls->baseCount = OpStack_GetCount(self->vm->opStack);
+    ls->hasValue = false;
+    ls->isDone = false;
+    ls->isCaptured = isCaptured;
+    ls->wasLoopCaptured = self->isLoopCaptured;
 
     self->loopNestingCount++;
     self->isLoopCaptured = isCaptured;
-    while (true) {        
+}
+
+static int Interpreter_EndLoop(InterpreterRef _Nonnull self, const LoopState* _Nonnull ls, int err)
+{
+    self->loopNestingCount--;
+    self->isLoopCaptured = ls->wasLoopCaptured;
+
+    if (err == 0 && !ls->hasValue) {
+        // The result of a loop that has never executed its loop body is Void
+        err = OpStack_PushVoid(self->vm->opStack);
+    }
+
+    return err;
+}
+
+// Executes the loop body once. The result of the body replaces the one of the previous
+// iteration on the op-stack. Sets 'isDone' if the loop should end.
+static int Interpreter_LoopBody(InterpreterRef _Nonnull self, LoopState* _Nonnull ls, Block* _Nonnull body)
+{
+    if (ls->hasValue) {
+        // Remove the result of the loop body from the previous iteration
+        OpStack_Pop(self->vm->opStack);
+        ls->hasValue = false;
+    }
+
+    // Note that 'break' and 'continue' may leave operands of expressions that
+    // were only partially evaluated on the op-stack. E.g.
+    // 1 + if $x { continue } else { 2 }
+    int err = Interpreter_Block(self, body, ls->isCaptured);
+
+    if (err == 0) {
+        ls->hasValue = true;
+    }
+    else if (err == ECONTINUE) {
+        // The result of a continue expression is Void. It has not pushed
+        // a value on the op-stack
+        OpStack_PopToCount(self->vm->opStack, ls->baseCount);
+        err = 0;
+    }
+    else if (err == EBREAK) {
+        // The break expression already pushed a value on the op-stack
+        Value result;
+
+        Value_InitCopy(&result, OpStack_GetTos(self->vm->opStack));
+        OpStack_PopToCount(self->vm->opStack, ls->baseCount);
+        err = OpStack_Push(self->vm->opStack, &result);
+        Value_Deinit(&result);
+        if (err == 0) {
+            ls->hasValue = true;
+            ls->isDone = true;
+        }
+    }
+
+    return err;
+}
+
+static int Interpreter_While(InterpreterRef _Nonnull self, WhileArithmetic* _Nonnull expr, bool isCaptured)
+{
+    int err = 0;
+    LoopState ls;
+    Value* cond_r;
+
+    Interpreter_BeginLoop(self, &ls, isCaptured);
+    while (err == 0 && !ls.isDone) {
         // The loop body may be empty
         if (Foreground_IsInterrupted()) {
             err = EINTERRUPTED;
@@ -346,52 +417,104 @@ static int Interpreter_While(InterpreterRef _Nonnull self, WhileArithmetic* _Non
         }
 
         const bool isTrue = cond_r->u.b;
-        
+
         OpStack_Pop(self->vm->opStack);
         if (!isTrue) {
             break;
         }
 
-        if (didLoopProduceValue) {
-            // Remove the result of the loop body from the previous iteration
-            OpStack_Pop(self->vm->opStack);
-            didLoopProduceValue = false;
-        }
-
-        // Note that 'break' and 'continue' may leave operands of expressions that
-        // were only partially evaluated on the op-stack. E.g.
-        // 1 + if $x { continue } else { 2 }
-        err = Interpreter_Block(self, expr->body, isCaptured);
-        if (err != 0) {
-            if (err == ECONTINUE) {
-                // The result of a continue expression is Void. It has not pushed
-                // a value on the op-stack
-                OpStack_PopToCount(self->vm->opStack, baseCount);
-                continue;
-            }
-            else if (err == EBREAK) {
-                // The break expression already pushed a value on the op-stack
-                Value result;
-
-                Value_InitCopy(&result, OpStack_GetTos(self->vm->opStack));
-                OpStack_PopToCount(self->vm->opStack, baseCount);
-                err = OpStack_Push(self->vm->opStack, &result);
-                Value_Deinit(&result);
-                didLoopProduceValue = true;
-                break;
-            }
-            else {
-                break;
-            }
-        }
-        didLoopProduceValue = true;
+        err = Interpreter_LoopBody(self, &ls, expr->body);
     }
-    self->loopNestingCount--;
-    self->isLoopCaptured = wasLoopCaptured;
 
-    if (err == 0 && !didLoopProduceValue) {
-        // The result of a loop that has never executed its loop body is Void
-        err = OpStack_PushVoid(self->vm->opStack);
+    return Interpreter_EndLoop(self, &ls, err);
+}
+
+static int Interpreter_For(InterpreterRef _Nonnull self, ForArithmetic* _Nonnull expr, bool isCaptured)
+{
+    LoopState ls;
+    Value array;
+    int err = Interpreter_ArithmeticExpression(self, expr->array, true);
+
+    if (err != 0) {
+        return err;
+    }
+
+    // Our copy doesn't change if the loop body assigns to the variable that holds the array
+    Value_InitCopy(&array, OpStack_GetTos(self->vm->opStack));
+    OpStack_Pop(self->vm->opStack);
+    if (array.type != kValue_Array) {
+        Value_Deinit(&array);
+        return ETYPEMISMATCH;
+    }
+
+    const size_t count = Value_GetCount(&array);
+
+    Interpreter_BeginLoop(self, &ls, isCaptured);
+    for (size_t i = 0; i < count && err == 0 && !ls.isDone; i++) {
+        if (Foreground_IsInterrupted()) {
+            err = EINTERRUPTED;
+            break;
+        }
+
+        // Every iteration gets a new variable
+        RunStack_PushScope(self->vm->runStack);
+        (void)RunStack_DeclareVariable(self->vm->runStack, 0, NULL, expr->vref->name, Value_GetElement(&array, i));
+        err = Interpreter_LoopBody(self, &ls, expr->body);
+        RunStack_PopScope(self->vm->runStack);
+    }
+    Value_Deinit(&array);
+
+    return Interpreter_EndLoop(self, &ls, err);
+}
+
+static int Interpreter_Array(InterpreterRef _Nonnull self, ArrayArithmetic* _Nonnull expr)
+{
+    const size_t baseCount = OpStack_GetCount(self->vm->opStack);
+    const ArrayElement* ep = expr->elements;
+    size_t count = 0;
+    Value array;
+    int err;
+
+    while (ep) {
+        err = Interpreter_ArithmeticExpression(self, ep->expr, true);
+        if (err != 0) {
+            return err;
+        }
+
+        count++;
+        ep = ep->next;
+    }
+
+    err = Value_InitArray(&array, (count > 0) ? OpStack_GetNth(self->vm->opStack, count - 1) : NULL, count);
+    if (err == 0) {
+        OpStack_PopToCount(self->vm->opStack, baseCount);
+        err = OpStack_Push(self->vm->opStack, &array);
+        Value_Deinit(&array);
+    }
+
+    return err;
+}
+
+static int Interpreter_Index(InterpreterRef _Nonnull self, BinaryArithmetic* _Nonnull expr)
+{
+    int err = Interpreter_ArithmeticExpression(self, expr->lhs, true);
+
+    if (err == 0) {
+        err = Interpreter_ArithmeticExpression(self, expr->rhs, true);
+    }
+    if (err == 0) {
+        Value* array = OpStack_GetNth(self->vm->opStack, 1);
+        const Value* ep;
+
+        err = Value_LookupElement(array, OpStack_GetTos(self->vm->opStack), &ep);
+        if (err == 0) {
+            Value element;
+
+            Value_InitCopy(&element, ep);
+            Value_Deinit(array);
+            *array = element;
+            OpStack_Pop(self->vm->opStack);
+        }
     }
 
     return err;
@@ -431,7 +554,7 @@ static void Interpreter_DeclareCatchVariable(InterpreterRef _Nonnull self, const
 
 // Executes a catch block. The block has access to these variables:
 //
-// $command     name of the command that has failed; nil if it wasn't a command
+// $command     name of the command that has failed; null if it wasn't a command
 // $status      exit status of the command; 1 if it wasn't a command
 // $message     description of the error
 static int Interpreter_Catch(InterpreterRef _Nonnull self, int err, Block* _Nonnull block, bool isCaptured)
@@ -542,6 +665,18 @@ static int Interpreter_ArithmeticExpression(InterpreterRef _Nonnull self, Arithm
         case kArithmetic_While:
             return Interpreter_While(self, AS(expr, WhileArithmetic), isCaptured);
 
+        case kArithmetic_For:
+            return Interpreter_For(self, AS(expr, ForArithmetic), isCaptured);
+
+        case kArithmetic_Do:
+            return Interpreter_Block(self, AS(expr, DoArithmetic)->block, isCaptured);
+
+        case kArithmetic_Array:
+            return Interpreter_Array(self, AS(expr, ArrayArithmetic));
+
+        case kArithmetic_Index:
+            return Interpreter_Index(self, AS(expr, BinaryArithmetic));
+
         case kArithmetic_Try:
         case kArithmetic_TryOptional:
             return Interpreter_Try(self, AS(expr, TryArithmetic), isCaptured);
@@ -551,15 +686,49 @@ static int Interpreter_ArithmeticExpression(InterpreterRef _Nonnull self, Arithm
     }
 }
 
-// Supported assignment forms:
-//  $VAR_NAME = expr
-static int Interpreter_Assignment(InterpreterRef _Nonnull self, AssignmentExpression* _Nonnull stmt)
+// Pushes the indices of an lvalue like $a[1][2] on the op-stack and returns the variable
+// and the number of indices.
+static int Interpreter_PushIndices(InterpreterRef _Nonnull self, Arithmetic* _Nonnull lvalue, VarRef* _Nullable * _Nonnull pOutVarRef, size_t* _Nonnull pOutCount)
 {
-    if (stmt->lvalue->type != kArithmetic_VarRef) {
-        return ENOTLVALUE;
+    if (is_stack_low(self->vm->stackLimit)) {
+        return ETOODEEP;
     }
 
-    VarRef* lvref = AS(stmt->lvalue, VarRefArithmetic)->vref;
+    switch (lvalue->type) {
+        case kArithmetic_VarRef:
+            *pOutVarRef = AS(lvalue, VarRefArithmetic)->vref;
+            *pOutCount = 0;
+            return 0;
+
+        case kArithmetic_Index: {
+            int err = Interpreter_PushIndices(self, AS(lvalue, BinaryArithmetic)->lhs, pOutVarRef, pOutCount);
+
+            if (err == 0) {
+                err = Interpreter_ArithmeticExpression(self, AS(lvalue, BinaryArithmetic)->rhs, true);
+                (*pOutCount)++;
+            }
+            return err;
+        }
+
+        default:
+            return ENOTLVALUE;
+    }
+}
+
+// Supported assignment forms:
+//  $VAR_NAME = expr
+//  $VAR_NAME[expr]... = expr
+static int Interpreter_Assignment(InterpreterRef _Nonnull self, AssignmentExpression* _Nonnull stmt)
+{
+    const size_t baseCount = OpStack_GetCount(self->vm->opStack);
+    VarRef* lvref = NULL;
+    size_t nIndices = 0;
+    int err = Interpreter_PushIndices(self, stmt->lvalue, &lvref, &nIndices);
+
+    if (err != 0) {
+        return err;
+    }
+
     Variable* lvar = RunStack_GetVariable(self->vm->runStack, lvref->scope, lvref->name);
     if (lvar == NULL) {
         return EUNDEFVAR;
@@ -568,22 +737,31 @@ static int Interpreter_Assignment(InterpreterRef _Nonnull self, AssignmentExpres
         return EIMMUTABLE;
     }
 
-    int err = Interpreter_ArithmeticExpression(self, stmt->rvalue, true);
-    if (err == 0) {
-        Value_Deinit(&lvar->value);
-        Value_InitCopy(&lvar->value, OpStack_GetTos(self->vm->opStack));
-        OpStack_Pop(self->vm->opStack);
-
-        if ((lvar->modifiers & kVarModifier_Public) == kVarModifier_Public) {
-            // Child processes should see the new value
-            RunStack_DidChangePublicVariable(self->vm->runStack);
-        }
-
-        // Result is Void
-        err = OpStack_PushVoid(self->vm->opStack);
+    err = Interpreter_ArithmeticExpression(self, stmt->rvalue, true);
+    if (err != 0) {
+        return err;
     }
 
-    return err;
+    const Value* rvalue = OpStack_GetTos(self->vm->opStack);
+    if (nIndices > 0) {
+        err = Value_SetElement(&lvar->value, OpStack_GetNth(self->vm->opStack, nIndices), nIndices, rvalue);
+        if (err != 0) {
+            return err;
+        }
+    }
+    else {
+        Value_Deinit(&lvar->value);
+        Value_InitCopy(&lvar->value, rvalue);
+    }
+    OpStack_PopToCount(self->vm->opStack, baseCount);
+
+    if ((lvar->modifiers & kVarModifier_Public) == kVarModifier_Public) {
+        // Child processes should see the new value
+        RunStack_DidChangePublicVariable(self->vm->runStack);
+    }
+
+    // Result is Void
+    return OpStack_PushVoid(self->vm->opStack);
 }
 
 static int Interpreter_VarDeclExpression(InterpreterRef _Nonnull self, VarDeclExpression* _Nonnull decl)

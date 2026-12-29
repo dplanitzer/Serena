@@ -352,6 +352,51 @@ Arithmetic* _Nonnull Arithmetic_CreateTryOptional(StackAllocatorRef _Nonnull pAl
     return (Arithmetic*)self;
 }
 
+Arithmetic* _Nonnull Arithmetic_CreateDo(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, Block* _Nonnull block)
+{
+    DoArithmetic* self = StackAllocator_ClearAlloc(pAllocator, sizeof(DoArithmetic));
+
+    self->super.type = kArithmetic_Do;
+    self->super.hasLeadingWhitespace = hasLeadingWhitespace;
+    self->block = block;
+    return (Arithmetic*)self;
+}
+
+Arithmetic* _Nonnull Arithmetic_CreateFor(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, VarRef* _Nonnull vref, Arithmetic* _Nonnull array, Block* _Nonnull body)
+{
+    ForArithmetic* self = StackAllocator_ClearAlloc(pAllocator, sizeof(ForArithmetic));
+
+    self->super.type = kArithmetic_For;
+    self->super.hasLeadingWhitespace = hasLeadingWhitespace;
+    self->vref = vref;
+    self->array = array;
+    self->body = body;
+    return (Arithmetic*)self;
+}
+
+Arithmetic* _Nonnull Arithmetic_CreateArray(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace)
+{
+    ArrayArithmetic* self = StackAllocator_ClearAlloc(pAllocator, sizeof(ArrayArithmetic));
+
+    self->super.type = kArithmetic_Array;
+    self->super.hasLeadingWhitespace = hasLeadingWhitespace;
+    return (Arithmetic*)self;
+}
+
+void ArrayArithmetic_AddElement(ArrayArithmetic* _Nonnull self, StackAllocatorRef _Nonnull pAllocator, Arithmetic* _Nonnull expr)
+{
+    ArrayElement* ep = StackAllocator_ClearAlloc(pAllocator, sizeof(ArrayElement));
+
+    ep->expr = expr;
+    if (self->lastElement) {
+        self->lastElement->next = ep;
+    }
+    else {
+        self->elements = ep;
+    }
+    self->lastElement = ep;
+}
+
 Arithmetic* _Nonnull Arithmetic_CreateCommand(StackAllocatorRef _Nonnull pAllocator)
 {
     CommandArithmetic* self = StackAllocator_ClearAlloc(pAllocator, sizeof(CommandArithmetic));
@@ -459,6 +504,41 @@ void Arithmetic_Print(Arithmetic* _Nonnull self)
             Block_Print(we->body);
             break;
         }
+
+        case kArithmetic_Do:
+            fputs("do ", stdout);
+            Block_Print(AS(self, DoArithmetic)->block);
+            break;
+
+        case kArithmetic_For: {
+            ForArithmetic* fe = AS(self, ForArithmetic);
+            fputs("for ", stdout);
+            VarRef_Print(fe->vref);
+            fputs(" in ", stdout);
+            Arithmetic_Print(fe->array);
+            putchar(' ');
+            Block_Print(fe->body);
+            break;
+        }
+
+        case kArithmetic_Array: {
+            ArrayElement* ep = AS(self, ArrayArithmetic)->elements;
+            putchar('[');
+            while (ep) {
+                Arithmetic_Print(ep->expr);
+                fputs((ep->next) ? ", " : "", stdout);
+                ep = ep->next;
+            }
+            putchar(']');
+            break;
+        }
+
+        case kArithmetic_Index:
+            Arithmetic_Print(AS(self, BinaryArithmetic)->lhs);
+            putchar('[');
+            Arithmetic_Print(AS(self, BinaryArithmetic)->rhs);
+            putchar(']');
+            break;
 
         case kArithmetic_Try:
         case kArithmetic_TryOptional: {

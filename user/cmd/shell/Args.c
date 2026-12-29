@@ -201,7 +201,11 @@ static ParseResult set_integer(ArgParser* _Nonnull self, const arg_param_t* _Non
 static ParseResult convert_to_string(ArgParser* _Nonnull self, const arg_param_t* _Nonnull p, Value* _Nonnull vp)
 {
     if (vp->type == kValue_Void && (vp->flags & kValueFlag_Word) == 0) {
-        return param_error(self, p, "expected a string instead of nil");
+        return param_error(self, p, "expected a string instead of null");
+    }
+
+    if (vp->type == kValue_Array) {
+        return param_error(self, p, "expected a string instead of an array");
     }
 
     Value_ToString(vp);
@@ -453,6 +457,47 @@ static ParseResult parse_command(ArgParser* _Nonnull self, Value* _Nonnull vp)
     return kParse_Ok;
 }
 
+// Replaces every array with its elements. An element that is an array itself turns into
+// JSON text. The new list is made up of temporaries that belong to the frame. Returns
+// false if there are too many values.
+static bool expand_arrays(ArgParser* _Nonnull self, arg_list_t* _Nonnull list)
+{
+    OpStack* stack = self->vm->opStack;
+    bool hasArray = false;
+    size_t count = 0;
+
+    for (size_t i = 0; i < list->count; i++) {
+        if (list->values[i].type == kValue_Array) {
+            hasArray = true;
+        }
+    }
+    if (!hasArray) {
+        return true;
+    }
+
+    for (size_t i = 0; i < list->count; i++) {
+        const Value* vp = &list->values[i];
+        const bool isArray = (vp->type == kValue_Array) ? true : false;
+        const size_t n = (isArray) ? Value_GetCount(vp) : 1;
+
+        for (size_t j = 0; j < n; j++) {
+            if (OpStack_Push(stack, (isArray) ? Value_GetElement(vp, j) : vp) != 0) {
+                return false;
+            }
+
+            Value* ep = OpStack_GetTos(stack);
+            if (ep->type == kValue_Array) {
+                Value_ToString(ep);
+            }
+            count++;
+        }
+    }
+
+    list->values = (count > 0) ? OpStack_GetNth(stack, count - 1) : NULL;
+    list->count = count;
+    return true;
+}
+
 // Takes all arguments beginning with the one at 'firstIdx'.
 static ParseResult set_vararg(ArgParser* _Nonnull self, const arg_param_t* _Nonnull p, size_t firstIdx)
 {
@@ -479,6 +524,10 @@ static ParseResult set_vararg(ArgParser* _Nonnull self, const arg_param_t* _Nonn
     self->argIdx = self->frame->argc;
 
     if ((p->flags & kArgFlag_Strings) != 0) {
+        if (!expand_arrays(self, list)) {
+            return param_error(self, p, shell_strerror(ESTACKOVERFLOW));
+        }
+
         for (size_t i = 0; i < list->count; i++) {
             const ParseResult r = convert_to_string(self, p, &list->values[i]);
 

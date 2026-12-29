@@ -16,7 +16,7 @@ Here are the semantic rules of the language:
 
 * Flow Control Expressions
   * All flow control constructs may be used in an expression or statement context
-  * The result of a flow control expression that is used in a statement context is ignored. A script prints a warning if the result is not `nil`
+  * The result of a flow control expression that is used in a statement context is ignored. A script prints a warning if the result is not `null`
   * The result of an if-then-else expression is the result of the then block if the condition evaluates to true and the result of the else block if the condition evaluates to false
   * The result of an if-then expression is the result of the then block if the condition evaluates to true and Void if it evaluates to false
   * The result of a while expression is the result of the last expression in the loop body if the loop body is executed at least once
@@ -47,14 +47,15 @@ Here are the semantic rules of the language:
 
 * Values
   * Every value has a type
-  * A value of type Void can be compared with a value of any type by using the operators `==` and `!=`. `nil` is only equal to itself
+  * A value of type Void can be compared with a value of any type by using the operators `==` and `!=`. `null` is only equal to itself
   * A value of type Void does not support any other operations
   * A command and pipeline which does not capture a value (aka the stdout channel of the command/pipeline is not being recorded) produces a value of type Void
 
 * Value Types
   * String: a sequence of characters
   * Int: a 32bit signed integer value
-  * Void: the unit type which has exactly one value: `nil`
+  * Array: an ordered list of values. Assigning an array creates a copy. An array may contain other arrays, up to 16 levels
+  * Void: the unit type which has exactly one value: `null`
   * Never: the uninhabited bottom type (has no value at all)
   * Note that the Void value can be assigned to a variable
   * There is no way to produce a value for Never. The script is terminated if a value would have to be produced for it

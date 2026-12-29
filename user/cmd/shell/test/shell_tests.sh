@@ -72,7 +72,7 @@ if !$isOk {
     echo "FAILED: conjunction of a comparison and a command"
     $failed = $failed + 1
 }
-if exists $noFile && nil {
+if exists $noFile && null {
     echo "FAILED: right side of a conjunction is not needed"
     $failed = $failed + 1
 }
@@ -105,7 +105,7 @@ let $last = while $i < 3 {
     }
     $i
 }
-if $last != nil {
+if $last != null {
     echo "FAILED: continue in the last iteration: $last"
     $failed = $failed + 1
 }
@@ -161,7 +161,7 @@ if $branch != "else" {
 
 let $noElse = if $x == 1 { "then" }
 
-if $noElse != nil {
+if $noElse != null {
     echo "FAILED: if without an else"
     $failed = $failed + 1
 }
@@ -242,7 +242,7 @@ if (load $file) != "type" {
 }
 
 
-# Unquoted text keeps its spelling, no matter whether it turns into a number, bool or nil
+# Unquoted text keeps its spelling, no matter whether it turns into a number, bool or null
 save 0 to $file
 if (load $file) != "0" {
     echo "FAILED: zero as an argument"
@@ -283,9 +283,9 @@ if (load $file) != "true" {
     echo "FAILED: true as an argument"
     $failed = $failed + 1
 }
-save nil to $file
-if (load $file) != "nil" {
-    echo "FAILED: nil as an argument"
+save null to $file
+if (load $file) != "null" {
+    echo "FAILED: null as an argument"
     $failed = $failed + 1
 }
 save (2 > 1) to $file
@@ -341,28 +341,28 @@ if (pwd) != $oldDir {
     echo "FAILED: popcd"
     $failed = $failed + 1
 }
-echo "The next lines should be: exists: expected a path, exists: superfluous argument 'b', save: unknown option '-x', load: expected a string instead of nil, file: unknown command 'foo'"
+echo "The next lines should be: exists: expected a path, exists: superfluous argument 'b', save: unknown option '-x', load: expected a string instead of null, file: unknown command 'foo'"
 try? shell -c "exists"
 try? shell -c "exists a b"
 try? shell -c "save -x a to b"
-try? shell -c "load (nil)"
+try? shell -c "load (null)"
 try? shell -c "file foo a"
-echo "The next lines should be: proc: expected an integer, wait: unknown time unit 'x', wait: invalid duration '-5', popcd: empty stack, list: expected a string instead of nil, id: superfluous argument 'foo', exit: expected an integer"
+echo "The next lines should be: proc: expected an integer, wait: unknown time unit 'x', wait: invalid duration '-5', popcd: empty stack, list: expected a string instead of null, id: superfluous argument 'foo', exit: expected an integer"
 try? shell -c "proc uid abc"
 try? shell -c "wait 5x"
 try? shell -c "wait -5"
 try? shell -c "popcd"
-try? shell -c "list (nil)"
+try? shell -c "list (null)"
 try? shell -c "id foo"
 try? shell -c "exit abc; echo 'FAILED: exit does not exit'"
-echo -s "The next line should be: " "-n a -n 007 -5 true nil"
-echo "-n" a -n 007 -5 true nil
+echo -s "The next line should be: " "-n a -n 007 -5 true null"
+echo "-n" a -n 007 -5 true null
 
 
 
 # A script warns about results that are ignored, but only once per expression
 echo "The next two lines should be: Warning: line 1, Warning: line 5"
-save "1 + 2\nvar \$i = 0\nwhile \$i < 3 {\n    \$i = \$i + 1\n    \$i; nil\n}\n" to $file
+save "1 + 2\nvar \$i = 0\nwhile \$i < 3 {\n    \$i = \$i + 1\n    \$i; null\n}\n" to $file
 shell $file
 
 
@@ -387,7 +387,7 @@ if (try { 1 } catch { 2 }) != 1 || (try { load $noFile } catch { 2 }) != 2 {
     echo "FAILED: result of try-catch"
     $failed = $failed + 1
 }
-if (try { 1 / 0 } catch { $command }) != nil || (try { 1 / 0 } catch { $message }) != "Division by zero" {
+if (try { 1 / 0 } catch { $command }) != null || (try { 1 / 0 } catch { $message }) != "Division by zero" {
     echo "FAILED: exception that is not from a command"
     $failed = $failed + 1
 }
@@ -407,7 +407,7 @@ if (try { let $status = 3; load $noFile } catch { let $status = 4; $status }) !=
     echo "FAILED: catch variables can be shadowed"
     $failed = $failed + 1
 }
-if (try? load $noFile) != nil || (try? 5) != 5 || (try? { load $noFile; 5 }) != nil {
+if (try? load $noFile) != null || (try? 5) != 5 || (try? { load $noFile; 5 }) != null {
     echo "FAILED: try?"
     $failed = $failed + 1
 }
@@ -444,7 +444,7 @@ if $log != "12=2,3" {
     echo "FAILED: break and continue inside of a try: $log"
     $failed = $failed + 1
 }
-if "\(try? load $noFile)" != "nil" {
+if "\(try? load $noFile)" != "null" {
     echo "FAILED: try? inside of a string"
     $failed = $failed + 1
 }
@@ -459,7 +459,7 @@ if (try { shell $file } catch { $status }) != 1 {
 
 
 echo "The next two lines should be: an error message from delete, Error: line 2: delete failed"
-try? shell -c "nil\ndelete $noFile"
+try? shell -c "null\ndelete $noFile"
 
 
 # Captured output
@@ -472,7 +472,7 @@ if $number != "42" {
     echo "FAILED: captured output is a string"
     $failed = $failed + 1
 }
-if (shell -c "echo a; echo ''") != "a\n" || (shell -c "nil") != "" {
+if (shell -c "echo a; echo ''") != "a\n" || (shell -c "null") != "" {
     echo "FAILED: newline at the end of the output"
     $failed = $failed + 1
 }
@@ -481,7 +481,7 @@ if (file size $file) != 5499 {
     echo "FAILED: output that is bigger than a pipe"
     $failed = $failed + 1
 }
-if (try? shell -c "echo wrong; exit 3") != nil || (try { shell -c "echo wrong; exit 3" } catch { $status }) != 3 {
+if (try? shell -c "echo wrong; exit 3") != null || (try { shell -c "echo wrong; exit 3" } catch { $status }) != 3 {
     echo "FAILED: output of a command that has failed"
     $failed = $failed + 1
 }
@@ -489,7 +489,7 @@ if (echo abc def) != "abc def" || (echo x) != "x" || (echo "") != "" || (pwd) !=
     echo "FAILED: output of a builtin command"
     $failed = $failed + 1
 }
-if (cd .) != nil {
+if (cd .) != null {
     echo "FAILED: builtin command without any output"
     $failed = $failed + 1
 }
@@ -510,6 +510,122 @@ if $lastOut != "three" {
 }
 
 
+# Arrays
+let $arr = [1, "two", true, null, [3, 4]]
+var $c = [
+    1,      # a comment
+    1 + 1,
+    (count [1, 2, 3]),
+]
+if (count $arr) != 5 || (count []) != 0 || (count $c) != 3 {
+    echo "FAILED: number of array elements"
+    $failed = $failed + 1
+}
+if $arr[0] != 1 || $arr[1] != "two" || $arr[3] != null || $arr[4][1] != 4 || $c[$c[0]] != 2 || [5, 6][1] != 6 {
+    echo "FAILED: array elements"
+    $failed = $failed + 1
+}
+if $c != [1, 2, 3] || [1, "2"] == [1, 2] || [1] == [1, 2] || [1] + [[2], 3] != [1, [2], 3] || [] == null {
+    echo "FAILED: array operators"
+    $failed = $failed + 1
+}
+var $copy = $c
+$copy[1] = "x"
+if $c != [1, 2, 3] || $copy != [1, "x", 3] {
+    echo "FAILED: a copy of an array is independent"
+    $failed = $failed + 1
+}
+$copy = [[1, 2], $c]
+$copy[1][2] = $copy
+if $copy != [[1, 2], [1, 2, [[1, 2], [1, 2, 3]]]] || $c != [1, 2, 3] {
+    echo "FAILED: change an element of a nested array"
+    $failed = $failed + 1
+}
+if (try { $c[3] } catch { $message }) != "Index out of range" || (try? $c[-1]) != null || (try? $c["a"]) != null || (try? $failed[0]) != null {
+    echo "FAILED: wrong index"
+    $failed = $failed + 1
+}
+try? { $c[3] = 4 }
+try? { $arr[0] = 2 }
+if $c != [1, 2, 3] || $arr[0] != 1 {
+    echo "FAILED: assignments that must not work"
+    $failed = $failed + 1
+}
+var $deepArray = []
+try? {
+    while true {
+        $deepArray = [$deepArray]
+    }
+}
+if (count $deepArray) != 1 {
+    echo "FAILED: array that is nested too deeply"
+    $failed = $failed + 1
+}
+
+# Arrays and commands
+if (echo $c) != "[1, 2, 3]" || (echo $c[0] [1, "a b"] x) != "1 [1, \"a b\"] x" || "\($c[1]) $c[1]" != "2 [1, 2, 3][1]" {
+    echo "FAILED: array as text"
+    $failed = $failed + 1
+}
+if (echo file[1].txt a[ "[1]" 5[a]) != "file[1].txt a[ [1] 5[a]" {
+    echo "FAILED: brackets that are just text"
+    $failed = $failed + 1
+}
+if (json $arr) != "[1, \"two\", true, null, [3, 4]]" || (json "a\n\"") != "\"a\\n\\\"\"" {
+    echo "FAILED: json"
+    $failed = $failed + 1
+}
+let $cmdArgs = ["-c", "echo a b"]
+if (shell $cmdArgs) != "a b" || (try? shell -c "exit 0" [null]) != null {
+    echo "FAILED: array as arguments of an external command"
+    $failed = $failed + 1
+}
+save "a" to $file
+delete [$file]
+if exists $file {
+    echo "FAILED: array as arguments of a builtin command"
+    $failed = $failed + 1
+}
+
+
+# for and do
+var $forSum = 0
+for $x in $c {
+    if $x == 2 {
+        continue
+    }
+    $forSum = $forSum + $x
+    $c[1] = 100
+}
+if $forSum != 4 || $c != [1, 100, 3] {
+    echo "FAILED: for loop"
+    $failed = $failed + 1
+}
+if (for $x in [1, 2, 3] { $x * 2 }) != 6 || (for $x in [] { 1 }) != null || (for $x in [1, 2, 3] { if $x == 2 { break $x * 10 } }) != 20 {
+    echo "FAILED: result of a for loop"
+    $failed = $failed + 1
+}
+$forSum = 0
+for $x in [[1, 2], [3, 4]] {
+    for $y in $x {
+        $forSum = $forSum + $y
+    }
+}
+if $forSum != 10 || (try? for $x in 5 { 1 }) != null {
+    echo "FAILED: nested for loops"
+    $failed = $failed + 1
+}
+let $done = do {
+    let $x = 3
+    $x * 2
+}
+if $done != 6 || (do { shell -c "echo a" }) != "a" || (echo do for in) != "do for in" {
+    echo "FAILED: do"
+    $failed = $failed + 1
+}
+
+
+# Too many levels are an error and don't crash the shell.
 # Too many levels are an error and don't crash the shell. We can not look at the
 # error message of another shell yet. The expressions are too long for an argument of
 # an external command (max 1024 characters). So we pass them in a file
@@ -531,7 +647,7 @@ while $i < 11 {
     $words = "$words$words"
     $i = $i + 1
 }
-echo "The next lines should be: Nested too deeply (2x), Stack overflow, foo: Unknown command, type: Type mismatch, Missing space between command name and '('"
+echo "The next lines should be: Nested too deeply (2x), Stack overflow, foo: Unknown command, type: Type mismatch, Missing space between command name and '(', Text inside of '[ ]' needs quotes and a command needs parentheses, load: expected a string instead of an array"
 save $chain to $file
 try? shell $file
 save $paras to $file
@@ -539,8 +655,10 @@ try? shell $file
 save "echo$words" to $file
 try? shell $file
 try? shell -c foo
-try? shell -c 'let $x = nil; type $x'
+try? shell -c 'let $x = null; type $x'
 try? shell -c 'echo(1)'
+try? shell -c 'echo [foo]'
+try? shell -c 'load [1]'
 
 
 delete $file

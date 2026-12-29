@@ -28,12 +28,14 @@ static const Keyword gKeywords[] = {
     { "break",      kToken_Break },
     { "catch",      kToken_Catch },
     { "continue",   kToken_Continue },
+    { "do",         kToken_Do },
     { "else",       kToken_Else },
     { "false",      kToken_False },
+    { "for",        kToken_For },
     { "if",         kToken_If },
     { "internal",   kToken_Internal },
     { "let",        kToken_Let },
-    { "nil",        kToken_Nil },
+    { "null",       kToken_Null },
     { "public",     kToken_Public },
     { "true",       kToken_True },
     { "try",        kToken_Try },
@@ -448,7 +450,7 @@ static bool Lexer_ScanEscapedCharacter(Lexer* _Nonnull self)
 
 // Returns true if the given character should terminate the construction of an
 // identifier character; false otherwise.
-static bool isIdentifierTerminator(char ch)
+static bool isIdentifierTerminator(char ch, LexerMode mode)
 {
     switch (ch) {
         case '\0':
@@ -473,6 +475,11 @@ static bool isIdentifierTerminator(char ch)
         case '=':
         case '!':
             return true;
+
+        case '[':
+        case ']':
+        case ',':
+            return (mode == kLexerMode_Literal) ? true : false;
 
         default:
             return (isspace((unsigned char)ch)) ? true : false;
@@ -500,7 +507,7 @@ static bool Lexer_ScanIdentifier(Lexer* _Nonnull self)
     while (true) {
         const char ch = self->source[self->sourceIndex];
 
-        if (isIdentifierTerminator(ch)) {
+        if (isIdentifierTerminator(ch, self->mode)) {
             break;
         }
 
@@ -634,6 +641,9 @@ static void Lexer_ConsumeToken_DefaultMode(Lexer* _Nonnull self)
                 self->column = 1;
                 self->line++;
 
+                if (self->mode == kLexerMode_Literal) {
+                    break;
+                }
                 self->t.id = kToken_Newline;
                 self->t.length = (ch == '\n') ? 1 : 2;
                 return;
@@ -649,6 +659,7 @@ static void Lexer_ConsumeToken_DefaultMode(Lexer* _Nonnull self)
             case '%':
             case '"':
             case ';':
+            case '[':
                 self->sourceIndex++;
                 self->column++;
 
@@ -764,6 +775,14 @@ static void Lexer_ConsumeToken_DefaultMode(Lexer* _Nonnull self)
                 return;
 
             default:
+                if (self->mode == kLexerMode_Literal && (ch == ']' || ch == ',')) {
+                    self->sourceIndex++;
+                    self->column++;
+
+                    self->t.id = ch;
+                    return;
+                }
+
                 if (ch == '$') {
                     if (Lexer_TryScanVariableName(self)) {
                         self->t.id = kToken_VariableName;
@@ -857,6 +876,7 @@ void Lexer_ConsumeToken(Lexer* _Nonnull self)
 {
     switch (self->mode) {
         case kLexerMode_Default:
+        case kLexerMode_Literal:
             Lexer_ConsumeToken_DefaultMode(self);
             break;
 

@@ -186,36 +186,88 @@ static int wait_for_command(pid_t pid, int fd, Frame* _Nonnull f)
     return 0;
 }
 
-// An external command receives strings only. nil has no string representation that the
+// An external command receives strings only. null has no string representation that the
 // command would be able to recognize. So we don't want to run e.g. 'delete $x' if $x is
-// nil because this would delete a file named 'nil'. The word nil is just text though.
-static bool has_nil_argument(const Frame* _Nonnull f)
+// null because this would delete a file named 'null'. The word null is just text though.
+static bool is_null(const Value* _Nonnull vp)
+{
+    return (vp->type == kValue_Void && (vp->flags & kValueFlag_Word) == 0) ? true : false;
+}
+
+static bool has_null_argument(const Frame* _Nonnull f)
 {
     for (size_t i = 0; i < f->argc; i++) {
         const Value* vp = &f->args[i];
+        const size_t n = Value_GetCount(vp);
 
-        if (vp->type == kValue_Void && (vp->flags & kValueFlag_Word) == 0) {
+        if (is_null(vp)) {
             return true;
+        }
+        for (size_t j = 0; j < n; j++) {
+            if (is_null(Value_GetElement(vp, j))) {
+                return true;
+            }
         }
     }
 
     return false;
 }
 
-// Converts the arguments to strings and returns them as a NULL terminated table. The
-// caller has to free the table. The strings belong to the frame.
-static char** _Nonnull create_argv(Frame* _Nonnull f)
+// The arguments of an external command
+typedef struct CommandLine {
+    char** _Nonnull argv;       // NULL terminated
+    Value* _Nonnull values;     // Own the strings in 'argv', except for the name of the command
+    size_t          count;
+} CommandLine;
+
+static void CommandLine_Add(CommandLine* _Nonnull self, const Value* _Nonnull vp)
 {
-    char** argv = malloc(sizeof(char*) * (f->argc + 2));
+    Value* dp = &self->values[self->count++];
 
-    argv[0] = (char*)f->name;
+    Value_InitCopy(dp, vp);
+    Value_ToString(dp);
+    self->argv[self->count] = (char*)Value_GetCharacters(dp);
+}
+
+// Converts the arguments to strings. Every element of an array becomes an argument of its
+// own. An element that is an array itself is passed as JSON text.
+static void CommandLine_Init(CommandLine* _Nonnull self, const Frame* _Nonnull f)
+{
+    size_t count = 0;
+
     for (size_t i = 0; i < f->argc; i++) {
-        Value_ToString(&f->args[i]);
-        argv[i + 1] = (char*)Value_GetCharacters(&f->args[i]);
+        count += (f->args[i].type == kValue_Array) ? Value_GetCount(&f->args[i]) : 1;
     }
-    argv[f->argc + 1] = NULL;
 
-    return argv;
+    self->argv = malloc(sizeof(char*) * (count + 2));
+    self->values = malloc(sizeof(Value) * (count + 1));
+    self->count = 0;
+
+    self->argv[0] = (char*)f->name;
+    for (size_t i = 0; i < f->argc; i++) {
+        const Value* vp = &f->args[i];
+
+        if (vp->type == kValue_Array) {
+            const size_t n = Value_GetCount(vp);
+
+            for (size_t j = 0; j < n; j++) {
+                CommandLine_Add(self, Value_GetElement(vp, j));
+            }
+        }
+        else {
+            CommandLine_Add(self, vp);
+        }
+    }
+    self->argv[count + 1] = NULL;
+}
+
+static void CommandLine_Deinit(CommandLine* _Nonnull self)
+{
+    for (size_t i = 0; i < self->count; i++) {
+        Value_Deinit(&self->values[i]);
+    }
+    free(self->values);
+    free(self->argv);
 }
 
 // Runs an external command. The VM calls this if there is no builtin command with the
@@ -226,18 +278,20 @@ int cmd_excom(VM* _Nonnull vm, Frame* _Nonnull f)
     pid_t pid;
     int fd = -1;
 
-    if (has_nil_argument(f)) {
+    if (has_null_argument(f)) {
         return ETYPEMISMATCH;
     }
 
     int err = copy_command_path(f->name, &path);
     if (err == 0) {
-        char** argv = create_argv(f);
+        CommandLine cl;
+
+        CommandLine_Init(&cl, f);
 
         // The command writes to the same file or terminal. Keep the output in order
         fflush(vm->out);
-        err = spawn_command(path, argv, EnvironCache_GetEnvironment(vm->environCache), &pid, (f->isCaptured) ? &fd : NULL);
-        free(argv);
+        err = spawn_command(path, cl.argv, EnvironCache_GetEnvironment(vm->environCache), &pid, (f->isCaptured) ? &fd : NULL);
+        CommandLine_Deinit(&cl);
     }
     free(path);
 

@@ -55,7 +55,8 @@
 // parameter in place:
 //
 // - integer: accepts an integer. A word may have leading zeros
-// - string: accepts everything except nil. The word nil is fine though
+// - string: accepts everything except null and an array. The word null is fine though.
+//           ARG_VARARG_STRINGS replaces an array with its elements
 // - enum: accepts a string. See string
 // - value: accepts everything and doesn't convert it
 //

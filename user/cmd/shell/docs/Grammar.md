@@ -57,12 +57,14 @@ commandSecondaryFragment
     | BREAK
     | CATCH
     | CONTINUE
+    | DO
     | ELSE
     | FALSE
+    | FOR
     | IF
     | INTERNAL
     | LET
-    | NIL
+    | NULL
     | TRY
     | TRY_OPTIONAL
     | VAR
@@ -85,7 +87,7 @@ commandSecondaryFragment
     | SINGLE_BACKTICK_STRING
     | doubleBacktickString
     | literal
-    | parenthesizedArithmeticExpression
+    | (VAR_NAME | parenthesizedArithmeticExpression | arrayLiteral) indices
     ;
 
 pipeline
@@ -159,11 +161,27 @@ prefixUnaryExpression
 
 primaryExpression
     : literal
-    | VAR_NAME
-    | parenthesizedArithmeticExpression
+    | (VAR_NAME | parenthesizedArithmeticExpression | arrayLiteral) indices
     | conditionalExpression
     | loopExpression
     | tryExpression
+    | doExpression
+    ;
+
+indices
+    : (OPEN_BRACKET arithmeticExpression CLOSE_BRACKET)*
+    ;
+
+arrayLiteral
+    : OPEN_BRACKET (arithmeticExpression (COMMA arithmeticExpression)* COMMA?)? CLOSE_BRACKET
+    ;
+
+doExpression
+    : DO block
+    ;
+
+forExpression
+    : FOR VAR_NAME 'in' arithmeticExpression block
     ;
 
 parenthesizedArithmeticExpression
@@ -180,6 +198,7 @@ ifExpression
 
 loopExpression
     : whileExpression
+    | forExpression
     ;
 
 whileExpression
@@ -196,7 +215,7 @@ block
 
 literal
     : FALSE
-    | NIL
+    | NULL
     | TRUE
     | INTEGER
     | SINGLE_QUOTED_STRING

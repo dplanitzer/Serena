@@ -70,6 +70,165 @@ static void RCString_Release(RCString* _Nonnull self)
 
 
 ////////////////////////////////////////////////////////////////////////////////
+// Reference Counted Array
+////////////////////////////////////////////////////////////////////////////////
+
+// An array can not contain itself because it is copied before it is changed if there is
+// more than one reference to it.
+typedef struct RCArray {
+    int32_t retainCount;
+    int     depth;          // Number of nested arrays including this one. May be too big after an element was replaced
+    size_t  count;
+    Value   values[1];
+} RCArray;
+
+
+static RCArray* _Nonnull RCArray_Create(size_t count)
+{
+    RCArray* self = malloc(sizeof(RCArray) + sizeof(Value) * count);
+
+    self->retainCount = 1;
+    self->depth = 1;
+    self->count = count;
+
+    return self;
+}
+
+static int get_depth(const Value* _Nonnull vp)
+{
+    return (vp->type == kValue_Array) ? vp->u.rcArray->depth : 0;
+}
+
+static void RCArray_InitElements(RCArray* _Nonnull self, size_t idx, const Value* _Nullable values, size_t count)
+{
+    for (size_t i = 0; i < count; i++) {
+        Value* vp = &self->values[idx + i];
+
+        Value_InitCopy(vp, &values[i]);
+        vp->flags &= ~kValueFlag_Word;
+        self->depth = __max(self->depth, get_depth(vp) + 1);
+    }
+}
+
+static void RCArray_Release(RCArray* _Nonnull self)
+{
+    self->retainCount--;
+    if (self->retainCount == 0) {
+        for (size_t i = 0; i < self->count; i++) {
+            Value_Deinit(&self->values[i]);
+        }
+        free(self);
+    }
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// JSON
+////////////////////////////////////////////////////////////////////////////////
+
+typedef struct JSONWriter {
+    char* _Nullable buf;    // Only counts the characters if NULL
+    size_t          length;
+} JSONWriter;
+
+
+static void json_put(JSONWriter* _Nonnull self, const char* _Nonnull str, size_t len)
+{
+    if (self->buf) {
+        memcpy(&self->buf[self->length], str, len);
+    }
+    self->length += len;
+}
+
+static void json_put_string(JSONWriter* _Nonnull self, const char* _Nonnull str, size_t len)
+{
+    static const char hexDigits[] = "0123456789abcdef";
+    char esc[6] = {'\\', 'u', '0', '0', '0', '0'};
+
+    json_put(self, "\"", 1);
+    for (size_t i = 0; i < len; i++) {
+        const unsigned char ch = (unsigned char)str[i];
+
+        switch (ch) {
+            case '"':   json_put(self, "\\\"", 2); break;
+            case '\\':  json_put(self, "\\\\", 2); break;
+            case '\b':  json_put(self, "\\b", 2); break;
+            case '\f':  json_put(self, "\\f", 2); break;
+            case '\n':  json_put(self, "\\n", 2); break;
+            case '\r':  json_put(self, "\\r", 2); break;
+            case '\t':  json_put(self, "\\t", 2); break;
+
+            default:
+                if (ch < 0x20) {
+                    esc[4] = hexDigits[ch >> 4];
+                    esc[5] = hexDigits[ch & 0x0f];
+                    json_put(self, esc, sizeof(esc));
+                }
+                else {
+                    json_put(self, &str[i], 1);
+                }
+                break;
+        }
+    }
+    json_put(self, "\"", 1);
+}
+
+// Writes a value that is not an array. This is a separate function so that the buffer
+// doesn't take up stack space on every level of a nested array
+static void json_put_scalar(JSONWriter* _Nonnull self, const Value* _Nonnull vp)
+{
+    if (vp->type == kValue_String) {
+        json_put_string(self, Value_GetCharacters(vp), Value_GetLength(vp));
+    }
+    else {
+        char buf[I32_STRING_BUFFER_SIZE];
+
+        json_put(self, buf, Value_GetString(vp, sizeof(buf), buf));
+    }
+}
+
+static void json_put_value(JSONWriter* _Nonnull self, const Value* _Nonnull vp)
+{
+    if (vp->type != kValue_Array) {
+        json_put_scalar(self, vp);
+        return;
+    }
+
+    json_put(self, "[", 1);
+    for (size_t i = 0; i < vp->u.rcArray->count; i++) {
+        if (i > 0) {
+            json_put(self, ", ", 2);
+        }
+        json_put_value(self, &vp->u.rcArray->values[i]);
+    }
+    json_put(self, "]", 1);
+}
+
+static size_t json_length(const Value* _Nonnull vp)
+{
+    JSONWriter w = {NULL, 0};
+
+    json_put_value(&w, vp);
+    return w.length;
+}
+
+void Value_InitJSON(Value* _Nonnull self, const Value* _Nonnull other)
+{
+    const size_t len = json_length(other);
+    RCString* str = RCString_CreateWithCapacity(len + 1);
+    JSONWriter w = {str->characters, 0};
+
+    json_put_value(&w, other);
+    str->characters[len] = '\0';
+    str->length = len;
+
+    self->type = kValue_String;
+    self->flags = 0;
+    self->u.rcString = str;
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
 // Value
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -105,6 +264,22 @@ void Value_InitString(Value* _Nonnull self, const char* buf, size_t nbytes, Valu
     }
 }
 
+int Value_InitArray(Value* _Nonnull self, const Value* _Nullable values, size_t count)
+{
+    RCArray* array = RCArray_Create(count);
+
+    RCArray_InitElements(array, 0, values, count);
+    if (array->depth > MAX_ARRAY_DEPTH) {
+        RCArray_Release(array);
+        return ETOODEEP;
+    }
+
+    self->type = kValue_Array;
+    self->flags = 0;
+    self->u.rcArray = array;
+    return 0;
+}
+
 void Value_InitCopy(Value* _Nonnull self, const Value* _Nonnull other)
 {
     *self = *other;
@@ -114,6 +289,10 @@ void Value_InitCopy(Value* _Nonnull self, const Value* _Nonnull other)
             if ((self->flags & kValueFlag_NoCopy) == 0) {
                 RCString_Retain(self->u.rcString);
             }
+            break;
+
+        case kValue_Array:
+            self->u.rcArray->retainCount++;
             break;
 
         default:
@@ -130,6 +309,11 @@ void Value_Deinit(Value* _Nonnull self)
                 RCString_Release(self->u.rcString);
                 self->u.rcString = NULL;
             }
+            break;
+
+        case kValue_Array:
+            RCArray_Release(self->u.rcArray);
+            self->u.rcArray = NULL;
             break;
 
         default:
@@ -159,6 +343,130 @@ const char* _Nonnull Value_GetCharacters(const Value* _Nonnull self)
     else {
         return "";
     }
+}
+
+size_t Value_GetCount(const Value* _Nonnull self)
+{
+    return (self->type == kValue_Array) ? self->u.rcArray->count : 0;
+}
+
+const Value* _Nonnull Value_GetElement(const Value* _Nonnull self, size_t idx)
+{
+    assert(idx < Value_GetCount(self));
+
+    return &self->u.rcArray->values[idx];
+}
+
+int Value_LookupElement(const Value* _Nonnull self, const Value* _Nonnull idx, const Value* _Nullable * _Nonnull pOutElement)
+{
+    *pOutElement = NULL;
+
+    if (self->type != kValue_Array || idx->type != kValue_Integer) {
+        return ETYPEMISMATCH;
+    }
+    if (idx->u.i32 < 0 || (size_t)idx->u.i32 >= self->u.rcArray->count) {
+        return EINDEX;
+    }
+
+    *pOutElement = &self->u.rcArray->values[idx->u.i32];
+    return 0;
+}
+
+int Value_SetElement(Value* _Nonnull self, const Value* _Nonnull indices, size_t nIndices, const Value* _Nonnull newElement)
+{
+    Value* vp = self;
+    const Value* ep = self;
+    Value oldElement;
+
+    // Don't change anything if this can't work
+    for (size_t i = 0; i < nIndices; i++) {
+        const int err = Value_LookupElement(ep, &indices[i], &ep);
+
+        if (err != 0) {
+            return err;
+        }
+    }
+    if (nIndices + get_depth(newElement) > MAX_ARRAY_DEPTH) {
+        return ETOODEEP;
+    }
+
+    for (size_t i = 0; i < nIndices; i++) {
+        RCArray* array = vp->u.rcArray;
+
+        if (array->retainCount > 1) {
+            // Someone else uses this array too. Continue with our own copy
+            RCArray* copy = RCArray_Create(array->count);
+
+            RCArray_InitElements(copy, 0, array->values, array->count);
+            RCArray_Release(array);
+            vp->u.rcArray = copy;
+            array = copy;
+        }
+
+        array->depth = __max(array->depth, (int)(nIndices - i) + get_depth(newElement));
+        vp = &array->values[indices[i].u.i32];
+    }
+
+    oldElement = *vp;
+    Value_InitCopy(vp, newElement);
+    vp->flags &= ~kValueFlag_Word;
+    Value_Deinit(&oldElement);
+
+    return 0;
+}
+
+// Elements with different types are not equal. This is not an error
+static bool Value_IsEqual(const Value* _Nonnull self, const Value* _Nonnull other)
+{
+    if (self->type != other->type) {
+        return false;
+    }
+
+    switch (self->type) {
+        case kValue_Bool:
+            return (self->u.b == other->u.b) ? true : false;
+
+        case kValue_Integer:
+            return (self->u.i32 == other->u.i32) ? true : false;
+
+        case kValue_String: {
+            const size_t len = Value_GetLength(self);
+
+            return (len == Value_GetLength(other) && !memcmp(Value_GetCharacters(self), Value_GetCharacters(other), len)) ? true : false;
+        }
+
+        case kValue_Array: {
+            const RCArray* lhs = self->u.rcArray;
+            const RCArray* rhs = other->u.rcArray;
+
+            if (lhs->count != rhs->count) {
+                return false;
+            }
+            for (size_t i = 0; i < lhs->count; i++) {
+                if (!Value_IsEqual(&lhs->values[i], &rhs->values[i])) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        default:
+            return true;
+    }
+}
+
+// Assumes that the receiver and 'other' are arrays and adds the elements of 'other' to the
+// end of 'self'
+static void Value_AppendingArray(Value* _Nonnull self, const Value* _Nonnull other)
+{
+    RCArray* lhs = self->u.rcArray;
+    const RCArray* rhs = other->u.rcArray;
+    RCArray* array = RCArray_Create(lhs->count + rhs->count);
+
+    RCArray_InitElements(array, 0, lhs->values, lhs->count);
+    RCArray_InitElements(array, lhs->count, rhs->values, rhs->count);
+    RCArray_Release(lhs);
+    self->u.rcArray = array;
 }
 
 void Value_Appending(Value* _Nonnull self, const Value* _Nonnull other)
@@ -236,7 +544,7 @@ int Value_UnaryOp(Value* _Nonnull self, UnaryOperation op)
 
 int Value_BinaryOp(Value* _Nonnull lhs_r, const Value* _Nonnull rhs, BinaryOperation op)
 {
-    // Nil can be compared with a value of any type. It is only equal to itself
+    // Null can be compared with a value of any type. It is only equal to itself
     if ((op == kBinaryOp_Equals || op == kBinaryOp_NotEquals)
         && (lhs_r->type == kValue_Void || rhs->type == kValue_Void)
         && lhs_r->type != kValue_Never && rhs->type != kValue_Never) {
@@ -267,6 +575,16 @@ int Value_BinaryOp(Value* _Nonnull lhs_r, const Value* _Nonnull rhs, BinaryOpera
 
             Value_Deinit(lhs_r);
             Value_InitBool(lhs_r, r);
+            return 0;
+        }
+
+
+        case TUPLE_3(kValue_Array, kValue_Array, kBinaryOp_Equals):
+        case TUPLE_3(kValue_Array, kValue_Array, kBinaryOp_NotEquals): {
+            const bool isEqual = Value_IsEqual(lhs_r, rhs);
+
+            Value_Deinit(lhs_r);
+            Value_InitBool(lhs_r, (op == kBinaryOp_Equals) ? isEqual : !isEqual);
             return 0;
         }
 
@@ -377,6 +695,11 @@ int Value_BinaryOp(Value* _Nonnull lhs_r, const Value* _Nonnull rhs, BinaryOpera
 
         case TUPLE_3(kValue_String, kValue_String, kBinaryOp_Addition):
             Value_Appending(lhs_r, rhs);
+            return 0;
+
+
+        case TUPLE_3(kValue_Array, kValue_Array, kBinaryOp_Addition):
+            Value_AppendingArray(lhs_r, rhs);
             return 0;
 
 
@@ -529,7 +852,7 @@ void Value_FromLiteral(Value* _Nonnull self)
         Value_Deinit(self);
         Value_InitBool(self, false);
     }
-    else if (len == 3 && !memcmp(str, "nil", 3)) {
+    else if (len == 4 && !memcmp(str, "null", 4)) {
         Value_Deinit(self);
         Value_InitVoid(self);
     }
@@ -541,10 +864,11 @@ void Value_FromLiteral(Value* _Nonnull self)
 size_t Value_GetMaxStringLength(const Value* _Nonnull self)
 {
     switch (self->type) {
-        case kValue_Void:       return 3;   // 'nil'
+        case kValue_Void:       return 4;   // 'null'
         case kValue_Bool:       return 5;   // 'true' or 'false'
         case kValue_Integer:    return __INT_MAX_BASE_10_DIGITS + 1;    // decimal digits plus sign
         case kValue_String:     return Value_GetLength(self);
+        case kValue_Array:      return json_length(self);
         default:                return 0;
     }
 }
@@ -564,8 +888,8 @@ size_t Value_GetString(const Value* _Nonnull self, size_t bufSize, char* _Nonnul
 
     switch (self->type) {
         case kValue_Void:
-            src = "nil";
-            nchars = __min(3, bufSize - 1);
+            src = "null";
+            nchars = __min(4, bufSize - 1);
             break;
 
         case kValue_Bool: {
@@ -589,6 +913,15 @@ size_t Value_GetString(const Value* _Nonnull self, size_t bufSize, char* _Nonnul
             nchars = __min(Value_GetLength(self), bufSize - 1);
             break;
 
+        case kValue_Array: {
+            Value json;
+
+            Value_InitJSON(&json, self);
+            nchars = Value_GetString(&json, bufSize, buf);
+            Value_Deinit(&json);
+            return nchars;
+        }
+
         default:
             src = "";
             nchars = 0;
@@ -606,7 +939,7 @@ void Value_Write(const Value* _Nonnull self, FILE* _Nonnull stream)
 
     switch (self->type) {
         case kValue_Void:
-            fputs("nil", stream);
+            fputs("null", stream);
             break;
             
         case kValue_Bool: 
@@ -621,6 +954,15 @@ void Value_Write(const Value* _Nonnull self, FILE* _Nonnull stream)
         case kValue_String:
             fputs(Value_GetCharacters(self), stream);
             break;
+
+        case kValue_Array: {
+            Value json;
+
+            Value_InitJSON(&json, self);
+            fputs(Value_GetCharacters(&json), stream);
+            Value_Deinit(&json);
+            break;
+        }
 
         default:
             break;
