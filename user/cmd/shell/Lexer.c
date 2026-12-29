@@ -32,11 +32,13 @@ static const Keyword gKeywords[] = {
     { "else",       kToken_Else },
     { "false",      kToken_False },
     { "for",        kToken_For },
+    { "fun",        kToken_Fun },
     { "if",         kToken_If },
     { "internal",   kToken_Internal },
     { "let",        kToken_Let },
     { "null",       kToken_Null },
     { "public",     kToken_Public },
+    { "return",     kToken_Return },
     { "true",       kToken_True },
     { "try",        kToken_Try },
     { "try?",       kToken_TryOptional },
@@ -342,12 +344,11 @@ static void Lexer_ScanStringSegment(Lexer* _Nonnull self)
 
 static bool is_scope_name(const char* _Nonnull str, size_t len)
 {
-    return ((len == 6 && (!memcmp(str, "global", 6) || !memcmp(str, "script", 6)))
-        || (len == 5 && !memcmp(str, "local", 5))) ? true : false;
+    return (len == 6 && (!memcmp(str, "global", 6) || !memcmp(str, "script", 6))) ? true : false;
 }
 
 // Tries scanning a variable name of the form:
-// '$' (('global' | 'script' | 'local') ':')? ('_' | [a-z] | [A-Z] | [0-9])+
+// '$' (('global' | 'script') ':')? ('_' | [a-z] | [A-Z] | [0-9])+
 // 
 // A ':' that doesn't follow the name of a scope isn't part of the variable name. E.g.
 // "$name: " or "$host:80".

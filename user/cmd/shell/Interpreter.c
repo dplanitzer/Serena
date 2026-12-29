@@ -4,12 +4,14 @@
 //
 
 #include "Interpreter.h"
+#include "Args.h"
 #include "Errors.h"
 #include "Foreground.h"
 #include "Utilities.h"
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <ext/stdio.h>
 
 //
@@ -55,6 +57,8 @@ typedef struct LoopState {
 static int Interpreter_CompoundString(InterpreterRef _Nonnull self, CompoundString* _Nonnull str);
 static int Interpreter_ArithmeticExpression(InterpreterRef _Nonnull self, Arithmetic* _Nonnull expr, bool isCaptured);
 static inline int Interpreter_Block(InterpreterRef _Nonnull self, Block* _Nonnull block, bool isCaptured);
+static int Interpreter_ExpressionList(InterpreterRef _Nonnull self, ExpressionList* _Nonnull exprList, bool bPrintResults, bool isCaptured);
+static int Interpreter_CallFunction(void* _Nonnull context, Frame* _Nonnull f, Function* _Nonnull function);
 
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -64,12 +68,16 @@ InterpreterRef _Nonnull Interpreter_Create(VM* _Nonnull vm)
     InterpreterRef self = calloc(1, sizeof(Interpreter));
 
     self->vm = vm;
+    vm->functionCallback = Interpreter_CallFunction;
+    vm->functionContext = self;
     return self;
 }
 
 void Interpreter_Destroy(InterpreterRef _Nullable self)
 {
     if (self) {
+        self->vm->functionCallback = NULL;
+        self->vm->functionContext = NULL;
         self->vm = NULL;
         free(self);
     }
@@ -535,6 +543,7 @@ static bool is_exception(int err)
         case 0:
         case EBREAK:
         case ECONTINUE:
+        case ERETURN:
         case EINTERRUPTED:
             return false;
 
@@ -737,12 +746,10 @@ static int Interpreter_Assignment(InterpreterRef _Nonnull self, AssignmentExpres
         return err;
     }
 
-    Variable* lvar = RunStack_GetVariable(self->vm->runStack, lvref->scope, lvref->name);
-    if (lvar == NULL) {
-        return EUNDEFVAR;
-    }
-    if ((lvar->modifiers & kVarModifier_Mutable) == 0) {
-        return EIMMUTABLE;
+    Variable* lvar;
+    err = RunStack_GetMutableVariable(self->vm->runStack, lvref->scope, lvref->name, &lvar);
+    if (err != 0) {
+        return err;
     }
 
     err = Interpreter_ArithmeticExpression(self, stmt->rvalue, true);
@@ -810,6 +817,67 @@ static int Interpreter_BreakExpression(InterpreterRef _Nonnull self, BreakExpres
     return (err == 0) ? EBREAK : err;
 }
 
+static int Interpreter_ReturnExpression(InterpreterRef _Nonnull self, BreakExpression* _Nonnull expr)
+{
+    if (!self->isInFunction) {
+        return ENOTFUN;
+    }
+
+    const int err = (expr->expr) ? Interpreter_ArithmeticExpression(self, expr->expr, self->isFunctionCaptured) : OpStack_PushVoid(self->vm->opStack);
+
+    return (err == 0) ? ERETURN : err;
+}
+
+// Runs a function. It has its own scope, which holds the parameters and local variables.
+static int Interpreter_CallFunction(void* _Nonnull context, Frame* _Nonnull f, Function* _Nonnull function)
+{
+    InterpreterRef self = context;
+    RunStack* runStack = self->vm->runStack;
+    const Interpreter savedState = *self;
+    FunctionArg args[MAX_FUNCTION_PARAMS];
+    FunctionMark mark;
+    int err = 0;
+
+    memset(args, 0, sizeof(args));
+    if (!Frame_ParseArgs(self->vm, f, function->params, args)) {
+        return 0;
+    }
+
+    RunStack_BeginFunction(runStack, &mark);
+    for (size_t i = 0; i < function->paramCount && err == 0; i++) {
+        const arg_param_t* p = &function->params[i];
+
+        if (p->type == kArg_Bool) {
+            Value val;
+
+            Value_InitBool(&val, args[i].flag);
+            err = RunStack_DeclareVariable(runStack, 0, NULL, p->text, &val);
+        }
+        else {
+            err = RunStack_DeclareVariable(runStack, 0, NULL, p->text, args[i].value);
+        }
+    }
+
+    // The loops of the caller are none of our business
+    self->loopNestingCount = 0;
+    self->isLoopCaptured = false;
+    self->isFunctionCaptured = f->isCaptured;
+    self->isInFunction = true;
+
+    if (err == 0) {
+        err = Interpreter_ExpressionList(self, &function->body->exprs, false, f->isCaptured);
+    }
+    if (err == 0 || err == ERETURN) {
+        Frame_SetResult(f, OpStack_GetTos(self->vm->opStack));
+        err = 0;
+    }
+
+    *self = savedState;
+    RunStack_EndFunction(runStack, &mark);
+
+    return err;
+}
+
 static int Interpreter_Expression(InterpreterRef _Nonnull self, Expression* _Nonnull expr, bool isCaptured)
 {
     switch (expr->type) {
@@ -832,6 +900,9 @@ static int Interpreter_Expression(InterpreterRef _Nonnull self, Expression* _Non
 
         case kExpression_Break:
             return Interpreter_BreakExpression(self, AS(expr, BreakExpression));
+
+        case kExpression_Return:
+            return Interpreter_ReturnExpression(self, AS(expr, BreakExpression));
 
         default:
             return ENOTIMPL;
@@ -924,6 +995,25 @@ static inline int Interpreter_Block(InterpreterRef _Nonnull self, Block* _Nonnul
 }
 
 // Interprets 'script' and executes all its expressions.
+// Declares all functions of the script. So a function may be called before its declaration.
+static int Interpreter_DeclareFunctions(InterpreterRef _Nonnull self, Script* _Nonnull script)
+{
+    Function* fp = script->functions;
+
+    while (fp) {
+        const int err = NameTable_DeclareFunction(self->vm->nameTable, script, fp);
+
+        if (err != 0) {
+            self->vm->exception.command = strdup(fp->name);
+            self->vm->exception.line = fp->line;
+            return err;
+        }
+        fp = fp->next;
+    }
+
+    return 0;
+}
+
 int Interpreter_Execute(InterpreterRef _Nonnull self, Script* _Nonnull script, ExecuteOptions options)
 {
     int err = 0;
@@ -935,10 +1025,13 @@ int Interpreter_Execute(InterpreterRef _Nonnull self, Script* _Nonnull script, E
 
     VM_Begin(self->vm, bInteractive);
     if (bPushScope) {
-        RunStack_PushScope(self->vm->runStack);
+        RunStack_PushScriptScope(self->vm->runStack);
     }
 
-    err = Interpreter_ExpressionList(self, &script->exprs, bInteractive, false);
+    err = Interpreter_DeclareFunctions(self, script);
+    if (err == 0) {
+        err = Interpreter_ExpressionList(self, &script->exprs, bInteractive, false);
+    }
     if (err == 0 && script->exprs.lastExpr) {
         Interpreter_WillIgnoreResult(self, script->exprs.lastExpr);
     }

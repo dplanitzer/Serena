@@ -44,7 +44,7 @@ The following types are supported:
 | Type  | Description |
 |-------|-------------|
 | Bool | Boolean values |
-| Integer | 32bit integer values |
+| Int     | 32bit integer values |
 | String  | Character strings |
 | Array   | An ordered list of values of any type |
 | Dictionary | A list of values of any type. Every value has a name, the key |
@@ -142,13 +142,11 @@ Variable names support a special notation which allows you to refer to a variabl
 echo $global:x      # Prints the value of the global variable 'x'
 
 echo $script:x      # Prints the value of the script variable 'x'
-
-echo $local:x       # Same as $x
 ```
 
 There are no other scope names. A colon after any other variable name is plain text. E.g. `"$host:80"` is the value of the variable 'host' followed by ':80'.
 
-A global variable is a variable that was declared on the shell level. Typically environment variables are declared on this level. A script variable is a variable that was declared in a shell script.
+A global variable is a variable that was declared on the shell level. Typically environment variables are declared on this level. A script variable is a variable that was declared at the top level of a shell script. It goes away when the script is done. There are no script variables at the prompt. A [function](Functions.md) has to name the scope if it wants to change such a variable.
 
 ## Environment Variables
 

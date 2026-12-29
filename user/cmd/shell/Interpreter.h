@@ -19,6 +19,8 @@ typedef struct Interpreter {
     VM* _Nonnull _Weak  vm;
     int32_t             loopNestingCount;
     bool                isLoopCaptured;     // The value of the innermost loop is needed
+    bool                isFunctionCaptured; // The value of the active function is needed
+    bool                isInFunction;
 } Interpreter;
 typedef Interpreter* InterpreterRef;
 

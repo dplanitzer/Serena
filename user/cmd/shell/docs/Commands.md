@@ -591,6 +591,14 @@ If a string is provided as the last argument to the shell then this string is in
 
 * `string`: either the name of a script file or a string that should be interpreted as a command to execute
 
+## `return`
+
+Leaves a [function](Functions.md). The value of the expression is the result of the function. The result is `null` if there is no expression.
+
+### Signature
+
+`return [expression]`
+
 ## `save`
 
 Writes the provided data to a new file at location 'path'. Any existing data is by default overridden. The provided data is appended to the end of an existing file if the '--append' switch is provided.

@@ -186,9 +186,15 @@ int Shell_Run(ShellRef _Nonnull self)
         Foreground_Begin();
         _Shell_ExecuteString(self, line, script, true);    // No script scope in interactive mode
         Foreground_End();
+
+        if (Script_IsShared(script)) {
+            // The line has declared a function that needs the script
+            Script_Release(script);
+            script = Script_Create();
+        }
     }
 
-    Script_Destroy(script);
+    Script_Release(script);
     errno = EIO;
     return -1;
 }
@@ -198,7 +204,7 @@ int Shell_RunContentsOfString(ShellRef _Nonnull self, const char* _Nonnull str)
     Script* script = Script_Create();
     const int err = _Shell_ExecuteString(self, str, script, false);
 
-    Script_Destroy(script);
+    Script_Release(script);
     return _Shell_GetExitStatus(self, err);
 }
 
@@ -215,6 +221,6 @@ int Shell_RunContentsOfFile(ShellRef _Nonnull self, const char* _Nonnull path)
     const int err = _Shell_ExecuteString(self, text, script, false);
 
     free(text);
-    Script_Destroy(script);
+    Script_Release(script);
     return _Shell_GetExitStatus(self, err);
 }

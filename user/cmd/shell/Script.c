@@ -623,11 +623,11 @@ Expression* _Nonnull Expression_CreateVarDecl(StackAllocatorRef _Nonnull pAlloca
     return (Expression*)self;
 }
 
-Expression* _Nonnull Expression_CreateBreak(StackAllocatorRef _Nonnull pAllocator, Arithmetic* _Nonnull expr)
+Expression* _Nonnull Expression_CreateBreak(StackAllocatorRef _Nonnull pAllocator, ExpressionType type, Arithmetic* _Nullable expr)
 {
     BreakExpression* self = StackAllocator_ClearAlloc(pAllocator, sizeof(BreakExpression));
 
-    self->super.type = kExpression_Break;
+    self->super.type = type;
     self->expr = expr;
     return (Expression*)self;
 }
@@ -668,10 +668,11 @@ void Expression_Print(Expression* _Nonnull self)
             break;
         }
         
-        case kExpression_Break: {
+        case kExpression_Break:
+        case kExpression_Return: {
             BreakExpression* be = AS(self, BreakExpression);
 
-            fputs("break");
+            fputs((self->type == kExpression_Break) ? "break " : "return ", stdout);
             if (be->expr) {
                 Arithmetic_Print(be->expr);
             } else {
@@ -767,6 +768,7 @@ Script* _Nonnull Script_Create(void)
 {
     Script* self = calloc(1, sizeof(Script));
 
+    self->retainCount = 1;
     self->allocator = StackAllocator_Create(512, 4096);
     self->constantsPool = ConstantsPool_Create();
     ExpressionList_Init(&self->exprs);
@@ -777,6 +779,8 @@ Script* _Nonnull Script_Create(void)
 void Script_Reset(Script* _Nonnull self)
 {
     StackAllocator_DeallocAll(self->allocator);
+    self->functions = NULL;
+    self->lastFunction = NULL;
     self->exprs.exprs = NULL;
     self->exprs.lastExpr = NULL;
 
@@ -787,9 +791,25 @@ void Script_Reset(Script* _Nonnull self)
     }
 }
 
-void Script_Destroy(Script* _Nullable self)
+void Script_AddFunction(Script* _Nonnull self, Function* _Nonnull function)
 {
-    if (self) {
+    if (self->lastFunction) {
+        self->lastFunction->next = function;
+    }
+    else {
+        self->functions = function;
+    }
+    self->lastFunction = function;
+}
+
+void Script_Retain(Script* _Nonnull self)
+{
+    self->retainCount++;
+}
+
+void Script_Release(Script* _Nullable self)
+{
+    if (self && --self->retainCount == 0) {
         StackAllocator_Destroy(self->allocator);
         self->allocator = NULL;
 

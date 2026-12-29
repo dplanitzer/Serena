@@ -61,6 +61,10 @@ typedef struct Exception {
 } Exception;
 
 
+// Runs the body of a function. The arguments are in the frame.
+typedef int (*FunctionCallback)(void* _Nonnull context, Frame* _Nonnull f, struct Function* _Nonnull function);
+
+
 typedef struct CDEntry {
     struct CDEntry* _Nullable   prev;
     char* _Nonnull              path;
@@ -79,6 +83,9 @@ typedef struct VM {
     const char* _Nullable   stackLimit;     // See stack_limit()
     FILE* _Nonnull _Weak    out;            // Commands write their output to this stream. It is stdout by default
     FILE* _Nullable         captureOut;     // Memory stream that is reused to capture the output of builtin commands
+
+    FunctionCallback _Nullable  functionCallback;   // The interpreter
+    void* _Nullable _Weak       functionContext;
 
     rl_t _Weak              lineReader;
     CDEntry* _Nullable      cdStackTos;
@@ -99,7 +106,7 @@ extern void VM_End(VM* _Nonnull self);
 
 // Calls the command whose name and 'argc' arguments are on top of the value stack.
 // Replaces them with the result of the command. Runs an external command if there is no
-// builtin command with this name or if 'isForcedExternal' is true.
+// builtin command or function with this name or if 'isForcedExternal' is true.
 //
 // The script needs the value of the command if 'isCaptured' is true. In this case, the
 // output of an external command becomes its result, which is always a string. A builtin

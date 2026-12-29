@@ -1,6 +1,6 @@
 # Shell Virtual Machine and Language: Design and Implementation Plan
 
-**Status:** 2026-12-28. Phase 1 and the topics A, B and C are done and tested. Topic D: step 1 is done and tested, step 2 is implemented but not yet built and tested.
+**Status:** 2026-12-28. Phase 1 and the topics A, B, C and D are done and tested. Topic E (functions): step 1 is implemented but not yet built and tested, step 2 is open.
 
 Phase 1 (internal organization) is designed in detail. Phase 2 (language) is a feasibility study with a recommended order. Each of its topics gets its own detailed design before work on it starts.
 
@@ -293,7 +293,7 @@ There is also no Swift style call syntax. Its purpose was to have a place where 
 
 * **`&&` and `||` end a command.** The right side may be a command too: `if exists $a && exists $b {`. Both sides have to be a Bool. All other operators are still text in a command, so that `echo * 2` works. It has to be `(file size $f) + 1`.
 * **`name(` is an error.** `echo(1)` used to run a command named `echo1`.
-* **Scope prefixes:** only `global`, `script` and `local` are scopes. In `"$host:80"` the `:80` is text.
+* **Scope prefixes:** only `global` and `script` are scopes. In `"$host:80"` the `:80` is text.
 
 ### Decided for Later Topics
 
@@ -394,9 +394,50 @@ do { ... }
 
 ## E. Functions
 
-* A function keeps the script that contains it alive. The AST and the constants pool are reset for every line today.
-* A function sees its own variables and the global ones, not those of its caller.
-* `fun foo(bar $bar: Int, $hicks: String)` can be mapped directly to a declaration for the argument parser: `foo --bar 1 "hello"`.
+```
+fun resize(to $size: Int, verbose $isVerbose: Bool, $files: String...) { ... }
+
+resize --to 5 --verbose a.txt b.txt
+```
+
+### Declaration and Call
+
+* A function is called like a command. The argument parser handles the arguments, including `--help`.
+* A name in front of the `$` makes the parameter an option: `to $size` is `--to`. A name with a single character is a short option (`-n`). Names may contain dashes. All other parameters are positional.
+* **Every parameter needs a type:** `Int`, `Bool`, `String`, `Array` or `Dictionary`. The rules for the conversion of words are the same as for builtin commands. An option of type Bool is a switch, which is false by default.
+* A parameter with a default value (`$n: Int = 10`) is optional. All other ones are required. `$files: String...` takes the remaining arguments and has to be the last parameter.
+* Parameters are immutable. A function may have up to 16.
+* Functions can only be declared at the top level of a script or the prompt. So there are no closures. A script declares all of its functions before it starts. The order doesn't matter.
+* The prompt replaces an existing function. Declaring a function twice in a script is an error and so is the name of a builtin command. A function hides an external command, which is still reachable with backticks.
+
+### Result and Errors
+
+* The body works like any other block: its result is the value of the last expression and only the output of this expression is captured. `return <expression>` leaves the function early.
+* `throw "message"` raises an exception. `$command` is the name of the function.
+* `break` and `continue` don't leave a function.
+
+### Variables
+
+* A function has its own scope. It sees its own variables, those of the script and the global ones, but not those of its caller. The caller doesn't see those of the function.
+* It may read all variables that it sees. It has to name the scope to change a variable outside of the function: `$script:x = 1` or `$global:x = 1`. A plain `$x = 1` is an error.
+* `script` is the top level of a script. Its variables go away when the script is done. There is no script scope at the prompt. `global` is the scope of the shell with the environment variables. The scope `local` is gone.
+
+### Implementation
+
+* The parser turns the parameters into a table for the argument parser, once per declaration.
+* The name table holds a reference to the script of a function, because the AST and the constants belong to the script. The prompt creates a new script object after a line that has declared a function.
+* `VM_Call()` creates the frame and calls the interpreter for the body. The interpreter registers itself with the VM.
+* The size of the stack limits recursion. Too many levels are an error. The stack can become bigger once there is virtual memory.
+
+### Steps
+
+1. Declarations, calls, `return` and the rules for variables.
+2. Default values, remaining arguments and `throw`.
+
+### Later
+
+* **Parameters without a type.** The language needs a way to find out the type of a value first, so that a function can work with it safely.
+* **`import`:** makes the functions of a script available in another script or at the prompt.
 
 ## libflowterm Contexts
 

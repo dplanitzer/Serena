@@ -207,6 +207,7 @@ int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal, bool isCaptur
     int err;
     Frame f;
     CommandCallback cb = cmd_excom;
+    struct Function* function = NULL;
     FILE* savedOut = NULL;
     bool isReported = false;
     const size_t callerCount = OpStack_GetCount(self->opStack) - (argc + 1);
@@ -228,18 +229,20 @@ int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal, bool isCaptur
 
         if (np) {
             cb = np->cb;
+            function = np->function;
         }
     }
 
-    // An external command captures its output itself
-    const bool isRedirected = (isCaptured && cb != cmd_excom) ? true : false;
+    // An external command captures its output itself. A function works like a block: only
+    // the output of its last expression is captured
+    const bool isRedirected = (isCaptured && cb != cmd_excom && function == NULL) ? true : false;
 
     if (isRedirected) {
         savedOut = VM_BeginCapture(self);
     }
 
     self->currentFrame = &f;
-    err = cb(self, &f);
+    err = (function) ? self->functionCallback(self->functionContext, &f, function) : cb(self, &f);
     self->currentFrame = f.caller;
 
     if (isRedirected) {
@@ -255,7 +258,9 @@ int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal, bool isCaptur
         err = ECMDFAILED;
     }
 
-    if (err != 0) {
+    // An error in the body of a function already describes what has failed. The status of the
+    // frame is only set if the arguments are wrong
+    if (err != 0 && (function == NULL || f.status != EXIT_SUCCESS)) {
         VM_ClearException(self);
         self->exception.command = strdup(f.name);
         self->exception.message = f.message;

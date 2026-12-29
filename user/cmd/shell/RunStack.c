@@ -18,6 +18,7 @@ static Variable* _Nonnull Variable_Create(unsigned int modifiers, const char* _N
 
     self->name = strdup(name);
     Value_InitCopy(&self->value, value);
+    self->value.flags &= ~kValueFlag_Word;
     self->modifiers = modifiers;
 
     return self;
@@ -230,9 +231,6 @@ void RunStack_PushScope(RunStack* _Nonnull self)
     if (self->currentScope == NULL) {
         self->globalScope = scope;
     }
-    else if (self->currentScope == self->globalScope) {
-        self->scriptScope = scope;
-    }
     self->currentScope = scope;
 }
 
@@ -274,6 +272,48 @@ int RunStack_PopScope(RunStack* _Nonnull self)
     return 0;
 }
 
+void RunStack_PushScriptScope(RunStack* _Nonnull self)
+{
+    RunStack_PushScope(self);
+    self->scriptScope = self->currentScope;
+}
+
+// Public variables in the scopes of the caller are not visible to the function and the
+// commands that it runs.
+static void _RunStack_DidHideScopes(RunStack* _Nonnull self, const Scope* _Nonnull scope, const Scope* _Nonnull topScope)
+{
+    while (scope != topScope && scope) {
+        if (scope->publicVariablesCount > 0) {
+            self->generationOfPublicVariables++;
+            break;
+        }
+        scope = scope->parent;
+    }
+}
+
+void RunStack_BeginFunction(RunStack* _Nonnull self, FunctionMark* _Nonnull mark)
+{
+    Scope* topScope = (self->scriptScope) ? self->scriptScope : self->globalScope;
+
+    mark->currentScope = self->currentScope;
+    mark->functionScope = self->functionScope;
+
+    _RunStack_DidHideScopes(self, self->currentScope, topScope);
+    self->currentScope = topScope;
+    RunStack_PushScope(self);
+    self->functionScope = self->currentScope;
+}
+
+void RunStack_EndFunction(RunStack* _Nonnull self, const FunctionMark* _Nonnull mark)
+{
+    Scope* topScope = (self->scriptScope) ? self->scriptScope : self->globalScope;
+
+    RunStack_PopScope(self);
+    self->currentScope = mark->currentScope;
+    self->functionScope = mark->functionScope;
+    _RunStack_DidHideScopes(self, self->currentScope, topScope);
+}
+
 static Scope* _Nullable _RunStack_GetScopeForName(RunStack* _Nonnull self, const char* _Nullable scopeName)
 {
     Scope* scope = self->currentScope;
@@ -285,7 +325,7 @@ static Scope* _Nullable _RunStack_GetScopeForName(RunStack* _Nonnull self, const
         else if (!strcmp(scopeName, "script")) {
             scope = self->scriptScope;
         }
-        else if (strcmp(scopeName, "local")) {
+        else {
             scope = NULL;
         }
     }
@@ -304,7 +344,8 @@ static Variable* _Nullable _RunStack_GetVariable(RunStack* _Nonnull self, const 
             break;
         }
 
-        scope = scope->parent;
+        // A named scope doesn't include its parents
+        scope = (scopeName && *scopeName != '\0') ? NULL : scope->parent;
     }
 
     if (pOutScope) {
@@ -350,6 +391,25 @@ void RunStack_DidChangePublicVariable(RunStack* _Nonnull self)
 Variable* _Nullable RunStack_GetVariable(RunStack* _Nonnull self, const char* _Nullable scopeName, const char* _Nonnull name)
 {
     return _RunStack_GetVariable(self, scopeName, name, NULL);
+}
+
+int RunStack_GetMutableVariable(RunStack* _Nonnull self, const char* _Nullable scopeName, const char* _Nonnull name, Variable* _Nullable * _Nonnull pOutVar)
+{
+    Scope* scope;
+    Variable* vp = _RunStack_GetVariable(self, scopeName, name, &scope);
+
+    *pOutVar = vp;
+    if (vp == NULL) {
+        return EUNDEFVAR;
+    }
+    if ((vp->modifiers & kVarModifier_Mutable) == 0) {
+        return EIMMUTABLE;
+    }
+    if (self->functionScope && scope->level < self->functionScope->level && (scopeName == NULL || *scopeName == '\0')) {
+        return EOUTERVAR;
+    }
+
+    return 0;
 }
 
 int RunStack_Iterate(RunStack* _Nonnull self, RunStackIterator _Nonnull cb, void* _Nullable context)

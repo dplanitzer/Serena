@@ -18,6 +18,7 @@ expression
         | assignmentExpression
         | arithmeticExpression
         | breakExpression
+        | functionDeclaration
         | CONTINUE)? terminator
     ;
 
@@ -38,7 +39,19 @@ assignableExpression
     ;
 
 breakExpression
-    : BREAK arithmeticExpression?
+    : (BREAK | RETURN) arithmeticExpression?
+    ;
+
+functionDeclaration
+    : FUN dashedName OPEN_PARA (parameter (COMMA parameter)* COMMA?)? CLOSE_PARA block
+    ;
+
+parameter
+    : dashedName? VAR_NAME COLON IDENTIFIER
+    ;
+
+dashedName
+    : IDENTIFIER (MINUS IDENTIFIER)*
     ;
 
 command
@@ -61,6 +74,7 @@ commandSecondaryFragment
     | ELSE
     | FALSE
     | FOR
+    | FUN
     | IF
     | INTERNAL
     | LET
@@ -70,6 +84,7 @@ commandSecondaryFragment
     | VAR
     | WHILE
     | PUBLIC
+    | RETURN
     | TRUE
     | ASSIGNMENT
     | PERCENT

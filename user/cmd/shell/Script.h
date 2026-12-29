@@ -13,6 +13,7 @@
 #include "Value.h"
 
 //#define SCRIPT_PRINTING 1
+struct arg_param;
 struct Block;
 struct Arithmetic;
 
@@ -264,6 +265,7 @@ typedef enum ExpressionType {
     kExpression_Assignment,             // AssignmentExpression
     kExpression_VarDecl,                // VarDeclExpression
     kExpression_Break,                  // BreakExpression
+    kExpression_Return,                 // BreakExpression
     kExpression_Continue,               // ContinueExpression
 } ExpressionType;
 
@@ -306,7 +308,7 @@ extern Expression* _Nonnull Expression_CreateNull(StackAllocatorRef _Nonnull pAl
 extern Expression* _Nonnull Expression_CreateArithmeticExpression(StackAllocatorRef _Nonnull pAllocator, Arithmetic* _Nonnull expr);
 extern Expression* _Nonnull Expression_CreateAssignment(StackAllocatorRef _Nonnull pAllocator, Arithmetic* _Nonnull lvalue, Arithmetic* _Nonnull rvalue);
 extern Expression* _Nonnull Expression_CreateVarDecl(StackAllocatorRef _Nonnull pAllocator, unsigned int modifiers, VarRef* _Nonnull vref, struct Arithmetic* _Nonnull expr);
-extern Expression* _Nonnull Expression_CreateBreak(StackAllocatorRef _Nonnull pAllocator, Arithmetic* _Nullable expr);
+extern Expression* _Nonnull Expression_CreateBreak(StackAllocatorRef _Nonnull pAllocator, ExpressionType type, Arithmetic* _Nullable expr);
 extern Expression* _Nonnull Expression_CreateContinue(StackAllocatorRef _Nonnull pAllocator);
 #ifdef SCRIPT_PRINTING
 extern void Expression_Print(Expression* _Nonnull self);
@@ -338,8 +340,40 @@ extern void Block_Print(Block* _Nonnull self);
 
 
 
+#define MAX_FUNCTION_PARAMS 16
+
+typedef struct FunctionParam {
+    const char* _Nullable   label;      // Name of the option. NULL if the parameter is positional
+    const char* _Nonnull    name;       // Name of the variable without the '$'
+    ValueType               type;
+} FunctionParam;
+
+// Receives the value of a parameter from the argument parser
+typedef union FunctionArg {
+    const Value* _Nullable  value;
+    bool                    flag;       // Option of type Bool
+} FunctionArg;
+
+// A function belongs to a script. It is not part of the expressions of the script because
+// it is declared before the script runs.
+typedef struct Function {
+    struct Function* _Nullable          next;
+    const char* _Nonnull                name;
+    const struct arg_param* _Nonnull    params;     // The first 'paramCount' entries are the parameters. The parser stores the value of parameter 'i' in a FunctionArg[i]
+    size_t                              paramCount;
+    Block* _Nonnull                     body;
+    int                                 line;
+} Function;
+
+extern Function* _Nonnull Function_Create(StackAllocatorRef _Nonnull pAllocator, const char* _Nonnull name, const FunctionParam* _Nonnull params, size_t paramCount, Block* _Nonnull body, int line);
+
+
+
 typedef struct Script {
+    int32_t                     retainCount;
     ExpressionList              exprs;
+    Function* _Nullable         functions;
+    Function* _Nullable         lastFunction;
     ConstantsPool* _Nonnull     constantsPool;
     StackAllocatorRef _Nonnull  allocator;
 } Script;
@@ -347,8 +381,17 @@ typedef struct Script {
 // The script manages a stack allocator which is used to store all nodes in the
 // AST that the script manages.
 extern Script* _Nonnull Script_Create(void);
-extern void Script_Destroy(Script* _Nullable self);
+
+// The owner of the script and every declared function that belongs to it hold a reference.
+extern void Script_Retain(Script* _Nonnull self);
+extern void Script_Release(Script* _Nullable self);
+
+// Returns true if someone other than the owner needs the script. Do not reset it in this
+// case.
+#define Script_IsShared(__self) (((__self)->retainCount > 1) ? true : false)
+
 extern void Script_Reset(Script* _Nonnull self);
+extern void Script_AddFunction(Script* _Nonnull self, Function* _Nonnull function);
 #ifdef SCRIPT_PRINTING
 extern void Script_Print(Script* _Nonnull self);
 #endif

@@ -4,6 +4,7 @@
 //
 
 #include "NameTable.h"
+#include "Script.h"
 #include "Utilities.h"
 #include <string.h>
 #include <ext/hash.h>
@@ -13,7 +14,7 @@
 // Name
 ////////////////////////////////////////////////////////////////////////////////
 
-static Name* _Nonnull Name_Create(const char* _Nonnull name, CommandCallback _Nonnull cb)
+static Name* _Nonnull Name_Create(const char* _Nonnull name, CommandCallback _Nullable cb)
 {
     const size_t len = strlen(name);
     Name* self = calloc(1, sizeof(Name) + len);
@@ -24,9 +25,22 @@ static Name* _Nonnull Name_Create(const char* _Nonnull name, CommandCallback _No
     return self;
 }
 
+static void Name_SetFunction(Name* _Nonnull self, Script* _Nullable script, Function* _Nullable function)
+{
+    if (script) {
+        Script_Retain(script);
+    }
+    Script_Release(self->script);
+    self->script = script;
+    self->function = function;
+}
+
 static void Name_Destroy(Name* _Nullable self)
 {
-    free(self);
+    if (self) {
+        Name_SetFunction(self, NULL, NULL);
+        free(self);
+    }
 }
 
 
@@ -123,7 +137,7 @@ out:
     return err;
 }
 
-static int Namespace_DeclareName(Namespace* _Nonnull self, const char* _Nonnull name, CommandCallback _Nonnull cb)
+static int Namespace_DeclareName(Namespace* _Nonnull self, const char* _Nonnull name, CommandCallback _Nullable cb)
 {
     int err = 0;
     Name* np;
@@ -240,4 +254,23 @@ int NameTable_Iterate(NameTable* _Nonnull self, NameTableIterator _Nonnull cb, v
 int NameTable_DeclareName(NameTable* _Nonnull self, const char* _Nonnull name, CommandCallback _Nonnull cb)
 {
     return Namespace_DeclareName(self->currentNamespace, name, cb);
+}
+
+int NameTable_DeclareFunction(NameTable* _Nonnull self, Script* _Nonnull script, Function* _Nonnull function)
+{
+    Name* np = NameTable_GetName(self, function->name);
+
+    if (np == NULL) {
+        (void)Namespace_DeclareName(self->currentNamespace, function->name, NULL);
+        np = NameTable_GetName(self, function->name);
+    }
+    else if (np->function == NULL) {
+        return EISBUILTIN;
+    }
+    else if (np->script == script) {
+        return EREDEFFUN;
+    }
+
+    Name_SetFunction(np, script, function);
+    return 0;
 }

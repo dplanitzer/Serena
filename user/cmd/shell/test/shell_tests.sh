@@ -42,8 +42,9 @@ if "$script:x" != "5" {
     echo "FAILED: variable name with a scope"
     $failed = $failed + 1
 }
-if $local:x != 5 {
-    echo "FAILED: variable name with the local scope"
+let $local = 1
+if "$local:x" != "1:x" || (try? $global:x) != null {
+    echo "FAILED: scopes"
     $failed = $failed + 1
 }
 if "$x:80" != "5:80" {
@@ -658,8 +659,6 @@ if (try? shell -c "exit 0" {"a": null}) != "" || (try? { delete {"a": 1} }) != n
 
 
 # for and do
-
-# for and do
 var $forSum = 0
 for $x in $c {
     if $x == 2 {
@@ -696,7 +695,6 @@ if $done != 6 || (do { shell -c "echo a" }) != "a" || (echo do for in) != "do fo
 }
 
 
-# Too many levels are an error and don't crash the shell.
 # Too many levels are an error and don't crash the shell. We can not look at the
 # error message of another shell yet. The expressions are too long for an argument of
 # an external command (max 1024 characters). So we pass them in a file
@@ -732,6 +730,129 @@ try? shell -c 'echo [foo]'
 try? shell -c '{ echo a }'
 try? shell -c 'load [1]'
 try? shell -c 'load {}'
+
+
+# Functions. They may be called before their declaration
+var $counter = 0
+if (addTwo 1 2) != 3 || (addTwo 007 -5) != 2 || (try? addTwo 1 "2") != null || (try? addTwo 1 2 3) != null {
+    echo "FAILED: function with positional parameters"
+    $failed = $failed + 1
+}
+if (describe --to 5 -n 7 foo) != "foo 5 7 false" || (describe 007 --to=6 -n=1 --verbose) != "007 6 1 true" || (describe true --no-verbose -n 1 --to 2) != "true 2 1 false" {
+    echo "FAILED: function with named parameters"
+    $failed = $failed + 1
+}
+if (try { addTwo 1 } catch { "$command: $message" }) != "addTwo: expected a value for the parameter '\$b'" || (try { describe -n 1 foo } catch { $message }) != "expected the option '--to'" {
+    echo "FAILED: missing argument"
+    $failed = $failed + 1
+}
+if (sumOf [1, 2, 3]) != 6 || (nameOf {"name": "foo"}) != "foo" || (try? sumOf 1) != null || (try? nameOf []) != null || (negate true) || (try? negate 1) != null {
+    echo "FAILED: types of parameters"
+    $failed = $failed + 1
+}
+if (dry-run --dry-run) != true || (dry-run) != false || (dry-run --no-dry-run) != false {
+    echo "FAILED: names with a dash"
+    $failed = $failed + 1
+}
+if (factorial 5) != 120 || (firstBig [1, 20, 30]) != 20 || (firstBig [1]) != null || (nothing) != null || (empty) != null {
+    echo "FAILED: result of a function"
+    $failed = $failed + 1
+}
+echo "The next line should be: one"
+if (oneTwo) != "two" || (external) != "out" {
+    echo "FAILED: output of a function"
+    $failed = $failed + 1
+}
+do {
+    let $callerLocal = 1
+    if (try { readLocal } catch { $message }) != "Undefined variable" {
+        echo "FAILED: function sees a variable of its caller"
+        $failed = $failed + 1
+    }
+}
+countUp
+countUp
+if (try { badCountUp } catch { $message }) != "A function has to use '\$script:' or '\$global:' to change an outer variable" || $counter != 2 || (readCounter) != 2 {
+    echo "FAILED: function and script variables"
+    $failed = $failed + 1
+}
+if (for $x in [1, 2] { try { badBreak; $x } catch { $message } }) != "Not inside a loop body" {
+    echo "FAILED: break leaves a function"
+    $failed = $failed + 1
+}
+if (try { failing } catch { $command }) != "load" || (try? { badParameter 1; 5 }) != null {
+    echo "FAILED: exception in a function"
+    $failed = $failed + 1
+}
+
+fun addTwo($a: Int, $b: Int) {
+    $a + $b
+}
+
+fun describe(
+    to $size: Int,
+    n $n: Int,
+    verbose $isVerbose: Bool,       # false by default
+    $name: String,
+) {
+    "$name $size $n $isVerbose"
+}
+
+fun sumOf($values: Array) {
+    var $sum = 0
+
+    for $x in $values {
+        $sum = $sum + $x
+    }
+    $sum
+}
+
+fun nameOf($dict: Dictionary) { $dict["name"] }
+fun negate($flag: Bool) { !$flag }
+fun dry-run(dry-run $isDry: Bool) { $isDry }
+fun nothing() { return }
+fun empty() {}
+
+fun factorial($n: Int) {
+    if $n <= 1 {
+        return 1
+    }
+    $n * (factorial ($n - 1))
+}
+
+fun firstBig($values: Array) {
+    for $x in $values {
+        if $x > 10 {
+            return $x
+        }
+    }
+    null
+}
+
+fun oneTwo() {
+    echo one
+    echo two
+}
+
+fun external() { shell -c "echo out" }
+fun readLocal() { $callerLocal }
+fun countUp() { $script:counter = $script:counter + 1 }
+fun badCountUp() { $counter = 10 }
+fun readCounter() { $counter }
+fun badBreak() { break }
+fun failing() { load $noFile }
+fun badParameter($x: Int) { $x = 2 }
+
+echo "The next lines should be: Nested too deeply, cd: There is a builtin command with this name, f: Function redefinition, A function can not be declared inside of a block, A parameter needs a type, Unknown type, Not inside a function"
+try? shell -c 'fun f() { f }; f'
+try? shell -c 'fun cd() { }'
+try? shell -c 'fun f() { }; fun f() { }'
+try? shell -c 'if true { fun f() { } }'
+try? shell -c 'fun f($a) { }'
+try? shell -c 'fun f($a: Foo) { }'
+try? shell -c 'return 1'
+echo "The next lines should be the help page of the function 'f' with the options --help and --to"
+shell -c 'fun f(to $x: Int, $y: String) { }; f --help'
 
 
 delete $file

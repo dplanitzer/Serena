@@ -158,6 +158,9 @@ static ParseResult param_error(const ArgParser* _Nonnull self, const arg_param_t
     else if (p->short_label != '\0') {
         Frame_SetError(self->frame, "option '-%c': %s", p->short_label, msg);
     }
+    else if (p->type == kArg_Typed) {
+        Frame_SetError(self->frame, "parameter '$%s': %s", p->text, msg);
+    }
     else {
         Frame_SetError(self->frame, "%s", msg);
     }
@@ -165,10 +168,10 @@ static ParseResult param_error(const ArgParser* _Nonnull self, const arg_param_t
     return kParse_Error;
 }
 
-static ParseResult set_integer(ArgParser* _Nonnull self, const arg_param_t* _Nonnull p, const Value* _Nonnull vp)
+static ParseResult get_integer(ArgParser* _Nonnull self, const arg_param_t* _Nonnull p, const Value* _Nonnull vp, int* _Nonnull pOutVal)
 {
     if (vp->type == kValue_Integer) {
-        *var_ptr(self, int, p) = vp->u.i32;
+        *pOutVal = vp->u.i32;
         return kParse_Ok;
     }
 
@@ -194,7 +197,7 @@ static ParseResult set_integer(ArgParser* _Nonnull self, const arg_param_t* _Non
         return param_error(self, p, "integer is out of range");
     }
 
-    *var_ptr(self, int, p) = (int)val;
+    *pOutVal = (int)val;
     return kParse_Ok;
 }
 
@@ -243,17 +246,67 @@ static ParseResult set_enum(ArgParser* _Nonnull self, const arg_param_t* _Nonnul
     return param_error(self, p, "unknown value");
 }
 
+static ParseResult set_typed_value(ArgParser* _Nonnull self, const arg_param_t* _Nonnull p, Value* _Nonnull vp)
+{
+    ParseResult r = kParse_Ok;
+    int val;
+
+    switch (p->id) {
+        case kValue_Integer:
+            r = get_integer(self, p, vp, &val);
+            if (r == kParse_Ok) {
+                Value_Deinit(vp);
+                Value_InitInteger(vp, val);
+            }
+            break;
+
+        case kValue_String:
+            r = convert_to_string(self, p, vp);
+            break;
+
+        case kValue_Bool:
+            if (vp->type != kValue_Bool) {
+                r = param_error(self, p, "expected true or false");
+            }
+            break;
+
+        case kValue_Array:
+            if (vp->type != kValue_Array) {
+                r = param_error(self, p, "expected an array");
+            }
+            break;
+
+        case kValue_Dictionary:
+            if (vp->type != kValue_Dictionary) {
+                r = param_error(self, p, "expected a dictionary");
+            }
+            break;
+
+        default:
+            abort();
+            break;
+    }
+
+    if (r == kParse_Ok) {
+        *var_ptr(self, const Value*, p) = vp;
+    }
+    return r;
+}
+
 static ParseResult set_value(ArgParser* _Nonnull self, const arg_param_t* _Nonnull p, Value* _Nonnull vp)
 {
     switch (p->type) {
         case kArg_Integer:
-            return set_integer(self, p, vp);
+            return get_integer(self, p, vp, var_ptr(self, int, p));
 
         case kArg_Enum:
             return set_enum(self, p, vp);
 
         case kArg_String:
             return set_string(self, p, vp);
+
+        case kArg_Typed:
+            return set_typed_value(self, p, vp);
 
         case kArg_Value:
             *var_ptr(self, const Value*, p) = vp;
@@ -418,7 +471,18 @@ static ParseResult check_required_params(const ArgParser* _Nonnull self)
         const arg_param_t* p = &self->params[i];
 
         if ((p->flags & kArgFlag_Required) != 0 && (self->appeared & ((uint32_t)1 << i)) == 0) {
-            Frame_SetError(self->frame, "%s", p->help);
+            if (p->long_label) {
+                Frame_SetError(self->frame, "expected the option '--%s'", p->long_label);
+            }
+            else if (p->short_label != '\0') {
+                Frame_SetError(self->frame, "expected the option '-%c'", p->short_label);
+            }
+            else if (p->type == kArg_Typed) {
+                Frame_SetError(self->frame, "expected a value for the parameter '$%s'", p->text);
+            }
+            else {
+                Frame_SetError(self->frame, "%s", p->help);
+            }
             return kParse_Error;
         }
     }
@@ -551,6 +615,7 @@ static bool can_take_positional_argument(const arg_param_t* _Nonnull p)
         case kArg_String:
         case kArg_Value:
         case kArg_VarArg:
+        case kArg_Typed:
             return is_positional(p);
 
         default:

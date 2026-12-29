@@ -14,11 +14,13 @@ DO:         'do';
 ELSE:       'else';
 FALSE:      'false';
 FOR:        'for';
+FUN:        'fun';
 IF:         'if';
 INTERNAL:   'internal';
 LET:        'let';
 NULL:       'null';
 PUBLIC:     'public';
+RETURN:     'return';
 TRUE:       'true';
 TRY:        'try';
 TRY_OPTIONAL: 'try?';
@@ -86,7 +88,7 @@ INTEGER
     ;
 
 VAR_NAME(default, dq_mode, dbt_mode)
-    : '$' (('global' | 'script' | 'local') ':')? ('_' | [a-z] | [A-Z] | [0-9])+
+    : '$' (('global' | 'script') ':')? ('_' | [a-z] | [A-Z] | [0-9])+
     ;
 
 IDENTIFIER
@@ -94,4 +96,4 @@ IDENTIFIER
     ;
 ```
 
-The lexer is in literal mode inside of an array, a dictionary and an index. This mode is the same as the default mode, except that the characters `[`, `]`, `:` and `,` end an identifier and that line breaks are ignored. In default mode, `[` is only a token of its own at the beginning of a word. The word `in` is an ordinary identifier that has a special meaning in a for loop only.
+The lexer is in literal mode inside of an array, a dictionary, an index and the parameters of a function. This mode is the same as the default mode, except that the characters `[`, `]`, `:` and `,` end an identifier and that line breaks are ignored. In default mode, `[` is only a token of its own at the beginning of a word. The word `in` is an ordinary identifier that has a special meaning in a for loop only.

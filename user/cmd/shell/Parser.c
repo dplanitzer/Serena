@@ -457,6 +457,7 @@ catch:
 //     | ELSE
 //     | FALSE
 //     | FOR
+//     | FUN
 //     | IF
 //     | INTERNAL
 //     | LET
@@ -464,6 +465,7 @@ catch:
 //     | VAR
 //     | WHILE
 //     | PUBLIC
+//     | RETURN
 //     | TRUE
 //     | ASSIGNMENT
 //     | PERCENT
@@ -564,11 +566,13 @@ static int Parser_CommandSecondaryFragment(Parser* _Nonnull self, Atom* _Nullabl
         case kToken_Else:
         case kToken_False:
         case kToken_For:
+        case kToken_Fun:
         case kToken_If:
         case kToken_Internal:
         case kToken_Let:
         case kToken_Null:
         case kToken_Public:
+        case kToken_Return:
         case kToken_True:
         case kToken_Try:
         case kToken_TryOptional:
@@ -1582,14 +1586,14 @@ catch:
 
 //
 // breakExpression
-//     : BREAK arithmeticExpression?
+//     : (BREAK | RETURN) arithmeticExpression?
 //     ;
-static int Parser_BreakExpression(Parser* _Nonnull self, Expression* _Nullable * _Nonnull pOutExpr)
+static int Parser_BreakExpression(Parser* _Nonnull self, ExpressionType type, Expression* _Nullable * _Nonnull pOutExpr)
 {
     int err = 0;
     Arithmetic* arithExpr = NULL;
 
-    err = match(kToken_Break);
+    err = match((type == kExpression_Break) ? kToken_Break : kToken_Return);
     if (err != 0) {
         goto catch;
     }
@@ -1600,7 +1604,7 @@ static int Parser_BreakExpression(Parser* _Nonnull self, Expression* _Nullable *
         case kToken_Ampersand:
         case kToken_ClosingBrace:
         case kToken_Eof:
-            // This break has no arithmetic expression associated with it
+            // There is no arithmetic expression
             break;
 
         default:
@@ -1612,7 +1616,7 @@ static int Parser_BreakExpression(Parser* _Nonnull self, Expression* _Nullable *
             break;
     }
 
-    *pOutExpr = Expression_CreateBreak(self->allocator, arithExpr);
+    *pOutExpr = Expression_CreateBreak(self->allocator, type, arithExpr);
     return 0;
 
 catch:
@@ -1666,12 +1670,182 @@ static int Parser_Terminator(Parser* _Nonnull self, bool isNested, bool* _Nonnul
     return err;
 }
 
+// Names of functions and options may contain dashes. They must consist of characters that
+// don't need an escape on the command line.
+static int Parser_DashedName(Parser* _Nonnull self, const char* _Nullable * _Nonnull pOutName)
+{
+    char* name = NULL;
+    size_t len = 0;
+
+    *pOutName = NULL;
+    while (true) {
+        const Token* t = Lexer_GetToken(&self->lexer);
+
+        if (t->id != kToken_Identifier || (name && t->hasLeadingWhitespace)) {
+            return ESYNTAX;
+        }
+
+        char* newName = StackAllocator_ClearAlloc(self->allocator, len + t->length + 2);
+        if (name) {
+            memcpy(newName, name, len);
+            newName[len++] = '-';
+        }
+        memcpy(&newName[len], t->u.string, t->length);
+        name = newName;
+        len += t->length;
+        consume();
+
+        if (!peek(kToken_Minus) || Lexer_GetToken(&self->lexer)->hasLeadingWhitespace) {
+            break;
+        }
+        consume();
+    }
+
+    if (isdigit((unsigned char)name[0])) {
+        return ESYNTAX;
+    }
+    for (size_t i = 0; i < len; i++) {
+        if (!isalnum((unsigned char)name[i]) && name[i] != '_' && name[i] != '-') {
+            return ESYNTAX;
+        }
+    }
+
+    *pOutName = name;
+    return 0;
+}
+
+static ValueType get_type_for_name(const char* _Nonnull name)
+{
+    static const struct {
+        const char* _Nonnull    name;
+        ValueType               type;
+    } gTypes[] = {
+        { "Array",      kValue_Array },
+        { "Bool",       kValue_Bool },
+        { "Dictionary", kValue_Dictionary },
+        { "Int",        kValue_Integer },
+        { "String",     kValue_String },
+    };
+
+    for (size_t i = 0; i < sizeof(gTypes) / sizeof(gTypes[0]); i++) {
+        if (!strcmp(gTypes[i].name, name)) {
+            return gTypes[i].type;
+        }
+    }
+
+    return kValue_Never;
+}
+
+//
+// parameter
+//     : dashedName? VAR_NAME COLON IDENTIFIER
+//     ;
+//
+static int Parser_FunctionParameter(Parser* _Nonnull self, FunctionParam* _Nonnull param)
+{
+    int err;
+    VarRef* vref;
+
+    param->label = NULL;
+    if (!peek(kToken_VariableName)) {
+        err = Parser_DashedName(self, &param->label);
+        if (err != 0) {
+            return err;
+        }
+    }
+
+    err = Parser_VarReference(self, &vref);
+    if (err != 0) {
+        return err;
+    }
+    if (vref->scope[0] != '\0') {
+        return ESYNTAX;
+    }
+    param->name = vref->name;
+
+    if (!peek(kToken_Colon)) {
+        return ENOPARAMTYPE;
+    }
+    consume();
+
+    if (!peek(kToken_Identifier)) {
+        return ESYNTAX;
+    }
+    param->type = get_type_for_name(Lexer_GetToken(&self->lexer)->u.string);
+    if (param->type == kValue_Never) {
+        return EUNKNOWNTYPE;
+    }
+    consume();
+
+    return 0;
+}
+
+//
+// functionDeclaration
+//     : FUN dashedName OPEN_PARA (parameter (COMMA parameter)* COMMA?)? CLOSE_PARA block
+//     ;
+//
+static int Parser_FunctionDeclaration(Parser* _Nonnull self)
+{
+    FunctionParam params[MAX_FUNCTION_PARAMS];
+    size_t count = 0;
+    const char* name;
+    Block* body;
+    const int line = Lexer_GetToken(&self->lexer)->line;
+
+    consume();
+    int err = Parser_DashedName(self, &name);
+    if (err == 0) {
+        err = matchAndSwitchMode(kToken_OpeningParenthesis, kLexerMode_Literal);
+    }
+
+    while (err == 0 && !peek(kToken_ClosingParenthesis)) {
+        if (count == MAX_FUNCTION_PARAMS) {
+            return ETOOMANYPARAMS;
+        }
+
+        FunctionParam* p = &params[count];
+        err = Parser_FunctionParameter(self, p);
+        if (err != 0) {
+            break;
+        }
+
+        for (size_t i = 0; i < count; i++) {
+            if (!strcmp(params[i].name, p->name)) {
+                return EREDEFVAR;
+            }
+            if (p->label && params[i].label && !strcmp(params[i].label, p->label)) {
+                return ESYNTAX;
+            }
+        }
+        count++;
+
+        if (!peek(kToken_Comma)) {
+            break;
+        }
+        consume();
+    }
+
+    if (err == 0) {
+        err = matchAndSwitchMode(kToken_ClosingParenthesis, kLexerMode_Default);
+    }
+    if (err == 0) {
+        err = Parser_Block(self, &body);
+    }
+    if (err == 0) {
+        Script_AddFunction(self->script, Function_Create(self->allocator, name, params, count, body, line));
+    }
+
+    return err;
+}
+
 //
 // expression
 //     : (varDeclExpression
 //         | assignmentExpression
 //         | arithmeticExpression
 //         | breakExpression
+//         | functionDeclaration
 //         | CONTINUE)? terminator
 //     ;
 //
@@ -1681,10 +1855,6 @@ static int Parser_Terminator(Parser* _Nonnull self, bool isNested, bool* _Nonnul
 //
 // assignableExpression
 //     : VAR_NAME
-//     ;
-//
-// breakExpression
-//     : BREAK arithmeticExpression?
 //     ;
 static int Parser_Expression(Parser* _Nonnull self, bool isNested, Expression* _Nullable * _Nonnull pOutExpr)
 {
@@ -1714,10 +1884,30 @@ static int Parser_Expression(Parser* _Nonnull self, bool isNested, Expression* _
             break;
 
         case kToken_Break:
-            err = Parser_BreakExpression(self, &expr);
+            err = Parser_BreakExpression(self, kExpression_Break, &expr);
             if (err != 0) {
                 goto catch;
             }
+            break;
+
+        case kToken_Return:
+            err = Parser_BreakExpression(self, kExpression_Return, &expr);
+            if (err != 0) {
+                goto catch;
+            }
+            break;
+
+        case kToken_Fun:
+            if (isNested) {
+                err = ENOTTOPLEVEL;
+                goto catch;
+            }
+            err = Parser_FunctionDeclaration(self);
+            if (err != 0) {
+                goto catch;
+            }
+            // Nothing is left to do at the place of the declaration
+            expr = Expression_CreateNull(self->allocator);
             break;
 
         case kToken_Continue:
@@ -1840,6 +2030,7 @@ int Parser_Parse(Parser* _Nonnull self, const char* _Nonnull text, Script* _Nonn
     int err = 0;
 
     Lexer_SetInput(&self->lexer, text);
+    self->script = script;
     self->allocator = script->allocator;
     self->constantsPool = script->constantsPool;
     self->stackLimit = stack_limit();
@@ -1848,6 +2039,7 @@ int Parser_Parse(Parser* _Nonnull self, const char* _Nonnull text, Script* _Nonn
     
     self->constantsPool = NULL;
     self->allocator = NULL;
+    self->script = NULL;
     Lexer_SetInput(&self->lexer, NULL);
 
     return err;

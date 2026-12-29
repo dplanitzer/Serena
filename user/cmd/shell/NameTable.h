@@ -12,6 +12,8 @@
 #include <stdlib.h>
 
 struct Frame;
+struct Function;
+struct Script;
 struct VM;
 
 // See VM.h for what a command may expect and what it has to do.
@@ -20,7 +22,9 @@ typedef int (*CommandCallback)(struct VM* _Nonnull vm, struct Frame* _Nonnull f)
 
 typedef struct Name {
     struct Name* _Nullable      next;       // Next name in hash chain
-    CommandCallback _Nonnull    cb;
+    CommandCallback _Nullable   cb;         // Builtin command. NULL if this is a function
+    struct Function* _Nullable  function;   // Belongs to 'script'
+    struct Script* _Nullable    script;     // Retained
     char                        name[1];
 } Name;
 
@@ -62,5 +66,11 @@ extern Name* _Nullable NameTable_GetName(NameTable* _Nonnull self, const char* _
 extern int NameTable_Iterate(NameTable* _Nonnull self, NameTableIterator _Nonnull cb, void* _Nullable context);
 
 extern int NameTable_DeclareName(NameTable* _Nonnull self, const char* _Nonnull name, CommandCallback _Nonnull cb);
+
+// Declares a function of the script 'script' and keeps the script alive for as long as the
+// function exists. Replaces a function that belongs to another script. Returns EREDEFFUN if
+// the same script has already declared a function with this name and EISBUILTIN if this is
+// the name of a builtin command. Do not call this while a function is running.
+extern int NameTable_DeclareFunction(NameTable* _Nonnull self, struct Script* _Nonnull script, struct Function* _Nonnull function);
 
 #endif  /* NameTable_h */

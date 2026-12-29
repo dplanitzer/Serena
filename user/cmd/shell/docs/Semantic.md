@@ -71,7 +71,6 @@ Here are the semantic rules of the language:
   * A variable name may be prefixed with one of the following scope selectors to address a variable in that scope:
     * 'global': the global scope
     * 'script': the script scope
-    * 'local': the local scope. This is the scope that is used if no scope selector is specified
 
 * Variables:
   * Are scoped. A variable is bound to a scope at definition time and it remains in this scope until the variable is destroyed because the scope ends.

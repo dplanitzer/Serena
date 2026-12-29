@@ -10,6 +10,15 @@
 const char *shell_strerror(int err_no)
 {
     static const char* gErrorDescs[] = {
+        /*ETOOMANYPARAMS*/  "Too many parameters",
+        /*EOUTERVAR*/       "A function has to use '$script:' or '$global:' to change an outer variable",
+        /*EUNKNOWNTYPE*/    "Unknown type",
+        /*ENOPARAMTYPE*/    "A parameter needs a type",
+        /*ENOTTOPLEVEL*/    "A function can not be declared inside of a block",
+        /*EISBUILTIN*/      "There is a builtin command with this name",
+        /*EREDEFFUN*/       "Function redefinition",
+        /*ENOTFUN*/         "Not inside a function",
+        /*ERETURN*/         "Return",
         /*ENOTQUOTED*/      "Text inside of '[ ]' or '{ }' needs quotes and a command needs parentheses",
         /*EINDEX*/          "Index out of range",
         /*ECMDFAILED*/      "Command failed",

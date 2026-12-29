@@ -59,6 +59,8 @@
 //           ARG_VARARG_STRINGS replaces an array with its elements
 // - enum: accepts a string. See string
 // - value: accepts everything and doesn't convert it
+// - typed: used for the parameters of functions. Accepts a value of the given type. An
+//          integer and a string follow the rules above
 //
 // The frame owns all strings and values that the parser returns.
 
@@ -70,6 +72,7 @@ enum {
     kArg_String,        // const char*
     kArg_Value,         // const Value*
     kArg_VarArg,        // arg_list_t
+    kArg_Typed,         // const Value* (a value of the type 'id', see ValueType)
     kArg_Command,       // int (id of the command)
     kArg_Version,
     kArg_Usage,
@@ -86,11 +89,11 @@ typedef struct arg_param {
     uint8_t                                 type;
     uint8_t                                 flags;
     char                                    short_label;    // '\0' if there is none
-    int16_t                                 id;             // Command
+    int16_t                                 id;             // Command, type of the value
     uint16_t                                offset;         // Offset of the variable in args_t
     const char* _Nullable                   long_label;     // Name of the command if this is a command
     const char* _Nullable                   help;           // Error message if this is a required positional parameter that is missing
-    const char* _Nullable                   text;
+    const char* _Nullable                   text;           // Name of the variable if this is a kArg_Typed
     const char* const _Nullable * _Nullable enum_strings;   // NULL terminated
 } arg_param_t;
 

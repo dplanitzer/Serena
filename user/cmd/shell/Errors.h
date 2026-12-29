@@ -41,9 +41,18 @@
 #define ECMDFAILED      -21     /* A command has returned an exit status != 0 */
 #define EINDEX          -22     /* There is no array element with this index */
 #define ENOTQUOTED      -23     /* Unquoted text in an array, a dictionary or an index */
+#define ERETURN         -24     /* Internal: a function returns to its caller */
+#define ENOTFUN         -25     /* 'return' outside of a function */
+#define EREDEFFUN       -26     /* A script declares a function twice */
+#define EISBUILTIN      -27     /* A function has the name of a builtin command */
+#define ENOTTOPLEVEL    -28     /* Function declaration inside of a block */
+#define ENOPARAMTYPE    -29     /* Parameter without a type */
+#define EUNKNOWNTYPE    -30     /* Unknown name of a type */
+#define EOUTERVAR       -31     /* A function assigns to an outer variable without naming the scope */
+#define ETOOMANYPARAMS  -32     /* A function declares too many parameters */
 
 #define _EFIRST_SHELL   ESYNTAX
-#define _ELAST_SHELL    ENOTQUOTED
+#define _ELAST_SHELL    ETOOMANYPARAMS
 
 extern const char *shell_strerror(int err_no);
 

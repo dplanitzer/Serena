@@ -67,6 +67,8 @@ typedef enum TokenId {
     kToken_Catch = 282,                 // u.string
     kToken_Do = 283,                    // u.string
     kToken_For = 284,                   // u.string
+    kToken_Fun = 285,                   // u.string
+    kToken_Return = 286,                // u.string
     
     
     // DQ, DBT Mode
@@ -83,7 +85,7 @@ typedef enum TokenId {
 
 typedef enum LexerMode {
     kLexerMode_Default,
-    kLexerMode_Literal,             // Inside of an array, a dictionary or an index. Same as default mode, except that '[', ']', ':' and ',' end a word and that newlines are whitespace
+    kLexerMode_Literal,             // Inside of an array, a dictionary, an index or the parameters of a function. Same as default mode, except that '[', ']', ':' and ',' end a word and that newlines are whitespace
     kLexerMode_Header,              // Between if/while/for and the block. Same as default mode. Tells the parser that a '{' ends a command
     kLexerMode_DoubleQuote,
     kLexerMode_DoubleBacktick
