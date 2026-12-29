@@ -11,7 +11,7 @@ Here are the semantic rules of the language:
   * The value of a block/expression list is the value of the last expression in the expression list
   * A variable declaration produces a value of type Void
   * An assignment expression produces a value of type Void
-  * A command whose stdout is captured produces a value of type String; a command whose stdout is not captured produces a value of type Void
+  * An external command whose stdout is captured produces a value of type String; an external command whose stdout is not captured produces a value of type Void
   * A pipeline whose stdout is captured produces a value of type String; a pipeline whose stdout is not captured produces a value of type Void
 
 * Flow Control Expressions
@@ -33,6 +33,10 @@ Here are the semantic rules of the language:
   * A command is expected to return a status. 0 means that the command was successful; A value != 0 indicates that the command has failed and raises an exception
   * A command produces a result/value by writing data to stdout
   * The result/value of a command is by default not captured by the language runtime. A command must either appear in a context that implicitly triggers value capture (i.e. assignment) or it must be enclosed by '(' and ')' to capture the result.
+  * The output of a command in a block is only captured if it is the last expression and if the value of the block is needed
+  * The captured output is always a string. A single newline at the end is removed. The output is dropped if the command fails
+  * A builtin command that has a result, e.g. `exists`, returns this result with the type that it has. The output of the other builtin commands, e.g. `echo`, is captured. The value is Void if there is no output
+  * stdin and stderr of a command are never captured
   * The captured result/value of a command becomes the value of the command invocation expression
   * The result/value of a command that appears on the left side of the pipe operator '|' is always captured
   * A command must be enclosed in parenthesis if it should be used as a factor inside an expression. The reason for this requirement is that this way it is obvious how far the (parameter list) of the command extends. I.e. it is clear that 'foo + 1' is always the command 'foo' followed by the command parameters '+' and '1'. The exceptions are '&&' and '||', which end the command: `exists $a && exists $b`

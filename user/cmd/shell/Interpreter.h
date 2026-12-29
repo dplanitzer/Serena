@@ -18,6 +18,7 @@ typedef enum ExecuteOptions {
 typedef struct Interpreter {
     VM* _Nonnull _Weak  vm;
     int32_t             loopNestingCount;
+    bool                isLoopCaptured;     // The value of the innermost loop is needed
 } Interpreter;
 typedef Interpreter* InterpreterRef;
 

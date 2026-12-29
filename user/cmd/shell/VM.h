@@ -44,6 +44,7 @@ typedef struct Frame {
     const char* _Nonnull    name;
     Value* _Nonnull         args;
     size_t                  argc;       // Number of arguments without the name
+    bool                    isCaptured; // The output of the command should become its result
     Value                   result;
     int                     status;     // Exit status. 0 means success
     char* _Nullable         message;    // Describes the error if status != 0. May be NULL
@@ -56,6 +57,7 @@ typedef struct Exception {
     char* _Nullable message;    // NULL means that the error code says it all
     int             status;     // Exit status of the command. 0 if it wasn't a command
     int             line;       // Line of the innermost expression that has failed. 0 if not known yet
+    bool            isReported; // An external command has already told the user what went wrong
 } Exception;
 
 
@@ -76,6 +78,7 @@ typedef struct VM {
     Exception               exception;      // Only meaningful while an error is propagated
     const char* _Nullable   stackLimit;     // See stack_limit()
     FILE* _Nonnull _Weak    out;            // Commands write their output to this stream. It is stdout by default
+    FILE* _Nullable         captureOut;     // Memory stream that is reused to capture the output of builtin commands
 
     rl_t _Weak              lineReader;
     CDEntry* _Nullable      cdStackTos;
@@ -98,10 +101,15 @@ extern void VM_End(VM* _Nonnull self);
 // Replaces them with the result of the command. Runs an external command if there is no
 // builtin command with this name or if 'isForcedExternal' is true.
 //
+// The script needs the value of the command if 'isCaptured' is true. In this case, the
+// output of an external command becomes its result, which is always a string. A builtin
+// command keeps its own result if it has one. Otherwise its output becomes the result if
+// there is any. A single newline at the end of the output is removed.
+//
 // Returns an error and fills in the exception if the command has failed. There is no
 // result in this case. The error is ECMDFAILED if the command has returned an exit
 // status != 0.
-extern int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal);
+extern int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal, bool isCaptured);
 
 // Forgets about the current exception.
 extern void VM_ClearException(VM* _Nonnull self);
@@ -126,6 +134,10 @@ extern void Frame_SetBoolResult(Frame* _Nonnull self, bool flag);
 extern void Frame_SetIntegerResult(Frame* _Nonnull self, int32_t i32);
 extern void Frame_SetCStringResult(Frame* _Nonnull self, const char* _Nonnull str);
 extern void Frame_SetStringResult(Frame* _Nonnull self, const char* _Nonnull str, size_t len);
+
+// Turns the captured output of a command into its result. Removes a single newline from
+// the end.
+extern void Frame_SetOutputResult(Frame* _Nonnull self, const char* _Nonnull str, size_t len);
 
 // Marks the command as failed and sets the error message. The message should not include
 // the name of the command. It is added to the existing message if there is already one.

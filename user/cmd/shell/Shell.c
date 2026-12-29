@@ -56,10 +56,16 @@ void Shell_Destroy(ShellRef _Nullable self)
     }
 }
 
-// Reports an error that no one has caught.
+// Reports an error that no one has caught. An external command that has failed already
+// printed a message. So we only point out where this happened in a script and stay quiet
+// if the user has entered the command at the prompt.
 static void _Shell_PrintError(ShellRef _Nonnull self, int err, bool isInteractive)
 {
     const Exception* ex = &self->vm->exception;
+
+    if (ex->isReported && isInteractive) {
+        return;
+    }
 
     fflush(self->vm->out);
     fputs("Error: ", stderr);
@@ -70,8 +76,12 @@ static void _Shell_PrintError(ShellRef _Nonnull self, int err, bool isInteractiv
     if (ex->command) {
         const char* sp = strrchr(ex->command, '/');
 
-        fiprintf(stderr, "%s: ", (sp) ? sp + 1 : ex->command);
+        fiprintf(stderr, (ex->isReported) ? "%s failed.\n" : "%s: ", (sp) ? sp + 1 : ex->command);
     }
+    if (ex->isReported) {
+        return;
+    }
+
     fiprintf(stderr, "%s.\n", (ex->message) ? ex->message : shell_strerror(err));
 }
 

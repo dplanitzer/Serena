@@ -458,6 +458,58 @@ if (try { shell $file } catch { $status }) != 1 {
 }
 
 
+echo "The next two lines should be: an error message from delete, Error: line 2: delete failed"
+try? shell -c "nil\ndelete $noFile"
+
+
+# Captured output
+if (shell -c "echo hello") != "hello" || "<\(shell -c 'echo hello')>" != "<hello>" {
+    echo "FAILED: output of an external command"
+    $failed = $failed + 1
+}
+let $number = shell -c "echo 42"
+if $number != "42" {
+    echo "FAILED: captured output is a string"
+    $failed = $failed + 1
+}
+if (shell -c "echo a; echo ''") != "a\n" || (shell -c "nil") != "" {
+    echo "FAILED: newline at the end of the output"
+    $failed = $failed + 1
+}
+save (shell -c 'var $k = 0; while $k < 500 { echo 0123456789; $k = $k + 1 }') to $file
+if (file size $file) != 5499 {
+    echo "FAILED: output that is bigger than a pipe"
+    $failed = $failed + 1
+}
+if (try? shell -c "echo wrong; exit 3") != nil || (try { shell -c "echo wrong; exit 3" } catch { $status }) != 3 {
+    echo "FAILED: output of a command that has failed"
+    $failed = $failed + 1
+}
+if (echo abc def) != "abc def" || (echo x) != "x" || (echo "") != "" || (pwd) != $oldDir {
+    echo "FAILED: output of a builtin command"
+    $failed = $failed + 1
+}
+if (cd .) != nil {
+    echo "FAILED: builtin command without any output"
+    $failed = $failed + 1
+}
+let $brk = while true { break shell -c "echo b" }
+if $brk != "b" {
+    echo "FAILED: output of a command that belongs to a break"
+    $failed = $failed + 1
+}
+echo "The next two lines should be: one, two"
+let $lastOut = if true {
+    shell -c "echo one"
+    echo two
+    shell -c "echo three"
+}
+if $lastOut != "three" {
+    echo "FAILED: only the last command of a block is captured"
+    $failed = $failed + 1
+}
+
+
 # Too many levels are an error and don't crash the shell. We can not look at the
 # error message of another shell yet. The expressions are too long for an argument of
 # an external command (max 1024 characters). So we pass them in a file

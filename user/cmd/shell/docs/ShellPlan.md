@@ -1,6 +1,6 @@
 # Shell Virtual Machine and Language: Design and Implementation Plan
 
-**Status:** 2026-12-28. Phase 1 and topic A are done and tested. Topic B is implemented but not yet built and tested.
+**Status:** 2026-12-28. Phase 1 and the topics A and B are done and tested. Topic C is implemented but not yet built and tested.
 
 Phase 1 (internal organization) is designed in detail. Phase 2 (language) is a feasibility study with a recommended order. Each of its topics gets its own detailed design before work on it starts.
 
@@ -320,7 +320,7 @@ There is also no Swift style call syntax. Its purpose was to have a place where 
 ### Implementation
 
 * An exception is an error code that is returned up the call chain. The details are in `vm->exception`. `Interpreter_Try()` restores the op-stack; scopes and frames restore themselves.
-* Commands don't print their errors. They call `Frame_SetError()` or `Frame_SetErrno()`. An external command prints its own message, so we only know its exit status.
+* Commands don't print their errors. They call `Frame_SetError()` or `Frame_SetErrno()`. An external command prints its own message, so we only know its exit status. If no one catches the exception, a script only adds the short line `Error: line 3: copy failed.` and the prompt adds nothing. The full error is printed in both cases if the command wasn't found, has crashed or was terminated.
 * An error that no one has caught is printed to stderr in one place: `Error: line 5: load: foo: No such file`. The prompt leaves out the line. The exit status of the script is the one of the failed command.
 
 ### Later
@@ -330,9 +330,20 @@ There is also no Swift style call syntax. Its purpose was to have a place where 
 
 ## C. Capture
 
-* The interpreter knows from the syntax whether a value is needed: `let $x = cmd`, `(cmd)` and pipes capture, a command on a line of its own does not.
-* `excom` connects stdout to a pipe and reads until the end. stdin and stderr stay on the terminal.
-* A single trailing newline is removed.
+### Rules
+
+* The syntax decides whether the output is captured: `let $x = cmd`, `$x = cmd`, `(cmd)` and `"\(cmd)"` capture, a command on a line of its own does not. In a block, only the last command is captured, and only if someone needs the value of the block.
+* The output is always a string, even if it looks like a number. A single newline at the end is removed.
+* The output is thrown away if the command fails.
+* A builtin command that has a result (`pwd`, `exists`) returns it. Otherwise its output is the result, so `let $x = echo hello` works. It is `nil` if there is no output.
+* stdin and stderr stay on the terminal.
+* A command that is an operand of `&&` or `||` or the condition of an `if` or `while` isn't captured, unless it is in parentheses. Its output could never be a Bool.
+
+### Implementation
+
+* `Interpreter_XXX(..., isCaptured)` passes the information down to `VM_Call()`.
+* `excom` passes the write end of a pipe to the command as its stdout and reads until the end. Then it waits for the command.
+* `VM_Call()` points `vm->out` to a memory stream while a builtin command runs. The VM keeps the stream for the next time if it is small.
 
 ## D. Arrays and Dictionaries
 
