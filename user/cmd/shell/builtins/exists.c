@@ -3,39 +3,29 @@
 // Copyright (c) 2024 Dietmar Planitzer
 //
 
-#include "VM.h"
-#include <clap.h>
+#include "Args.h"
 #include <serena/file.h>
 
 
-static const char* path;
+typedef struct args {
+    const char* path;
+} args_t;
 
-static CLAP_DECL(params,
-    CLAP_VERSION("1.0"),
-    CLAP_HELP(),
-    CLAP_USAGE("exists <path>"),
+static ARG_DECL(params,
+    ARG_VERSION("1.0"),
+    ARG_USAGE("exists <path>"),
 
-    CLAP_REQUIRED_POSITIONAL_STRING(&path, "expected a path")
+    ARG_REQUIRED_POSITIONAL_STRING(path, "expected a path")
 );
 
 
 int cmd_exists(VM* _Nonnull vm, Frame* _Nonnull f)
 {
-    char** argv;
-    const int argc = Frame_GetArgv(f, &argv);
+    args_t args = {0};
 
-    path = "";
-    
-    const int status = clap_parse(clap_option_no_exit, params, argc, argv);
-    int exitCode = EXIT_SUCCESS;
+    if (Frame_ParseArgs(vm, f, params, &args)) {
+        Frame_SetBoolResult(f, (fs_access(NULL, args.path, F_OK) == 0) ? true : false);
+    }
 
-    if (!clap_should_exit(status)) {
-        Frame_SetBoolResult(f, (fs_access(NULL, path, F_OK) == 0) ? true : false);
-    }
-    else {
-        exitCode = clap_exit_code(status);
-    }
-    
-    f->status = exitCode;
     return 0;
 }

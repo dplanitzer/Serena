@@ -3,100 +3,96 @@
 // Copyright (c) 2026 Dietmar Planitzer
 //
 
-#include "VM.h"
+#include "Args.h"
 #include "Utilities.h"
 #include <errno.h>
-#include <string.h>
-#include <clap.h>
+#include <stdlib.h>
 #include <serena/file.h>
 
 
-static const char* cmd_id = "";
-static const char* path;
+enum {
+    kFile_Size,
+    kFile_Uid,
+    kFile_Gid,
+    kFile_Permissions,
+    kFile_Type,
+    kFile_Fsid
+};
 
-static CLAP_DECL(params,
-    CLAP_VERSION("1.0"),
-    CLAP_HELP(),
-    CLAP_USAGE("file <command> <path>"),
+typedef struct args {
+    int         cmd;
+    const char* path;
+} args_t;
 
-    CLAP_REQUIRED_COMMAND("size", &cmd_id, "<path>", "Returns the size of the file at 'path'."),
-        CLAP_POSITIONAL_STRING(&path),
+static ARG_DECL(params,
+    ARG_VERSION("1.0"),
+    ARG_USAGE("file <command> <path>"),
 
-    CLAP_REQUIRED_COMMAND("uid", &cmd_id, "<path>", "Returns the user id of the file at 'path'."),
-        CLAP_POSITIONAL_STRING(&path),
+    ARG_COMMAND("size", cmd, kFile_Size, "<path>", "Returns the size of the file at 'path'."),
+        ARG_REQUIRED_POSITIONAL_STRING(path, "expected a path"),
 
-    CLAP_REQUIRED_COMMAND("gid", &cmd_id, "<path>", "Returns the group id of the file at 'path'."),
-        CLAP_POSITIONAL_STRING(&path),
+    ARG_COMMAND("uid", cmd, kFile_Uid, "<path>", "Returns the user id of the file at 'path'."),
+        ARG_REQUIRED_POSITIONAL_STRING(path, "expected a path"),
 
-    CLAP_REQUIRED_COMMAND("permissions", &cmd_id, "<path>", "Returns the permissions of the file at 'path'."),
-        CLAP_POSITIONAL_STRING(&path),
+    ARG_COMMAND("gid", cmd, kFile_Gid, "<path>", "Returns the group id of the file at 'path'."),
+        ARG_REQUIRED_POSITIONAL_STRING(path, "expected a path"),
 
-    CLAP_REQUIRED_COMMAND("type", &cmd_id, "<path>", "Returns the file type of the file at 'path'."),
-        CLAP_POSITIONAL_STRING(&path),
+    ARG_COMMAND("permissions", cmd, kFile_Permissions, "<path>", "Returns the permissions of the file at 'path'."),
+        ARG_REQUIRED_POSITIONAL_STRING(path, "expected a path"),
 
-    CLAP_REQUIRED_COMMAND("fsid", &cmd_id, "<path>", "Returns the filesystem id of the file at 'path'."),
-        CLAP_POSITIONAL_STRING(&path)
+    ARG_COMMAND("type", cmd, kFile_Type, "<path>", "Returns the file type of the file at 'path'."),
+        ARG_REQUIRED_POSITIONAL_STRING(path, "expected a path"),
+
+    ARG_COMMAND("fsid", cmd, kFile_Fsid, "<path>", "Returns the filesystem id of the file at 'path'."),
+        ARG_REQUIRED_POSITIONAL_STRING(path, "expected a path")
 );
 
 
-// Returns the requested file attribute as the result of the command. Returns false if
-// the attribute can not be retrieved.
-static bool file_op(Frame* _Nonnull f, const char* _Nonnull cmd, const char* _Nonnull path)
-{
-    fs_attr_t attr;
-
-    if (fs_attr(NULL, path, &attr) != 0) {
-        return false;
-    }
-
-
-    if (!strcmp(cmd, "size")) {
-        Frame_SetIntegerResult(f, (int32_t)attr.size);
-    }
-    else if (!strcmp(cmd, "uid")) {
-        Frame_SetIntegerResult(f, attr.uid);
-    }
-    else if (!strcmp(cmd, "gid")) {
-        Frame_SetIntegerResult(f, attr.gid);
-    }
-    else if (!strcmp(cmd, "permissions")) {
-        Frame_SetIntegerResult(f, attr.permissions);
-    }
-    else if (!strcmp(cmd, "type")) {
-        Frame_SetIntegerResult(f, attr.file_type);
-    }
-    else if (!strcmp(cmd, "fsid")) {
-        Frame_SetIntegerResult(f, attr.fsid);
-    }
-    else {
-        errno = EINVAL;
-        return false;
-    }
-
-    return true;
-}
-
+// Returns the requested file attribute as the result of the command.
 int cmd_file(VM* _Nonnull vm, Frame* _Nonnull f)
 {
-    char** argv;
-    const int argc = Frame_GetArgv(f, &argv);
+    args_t args = {0};
+    fs_attr_t attr;
 
-    cmd_id = "";
-    path = "";
-    
-    const int status = clap_parse(clap_option_no_exit, params, argc, argv);
-    int r = EXIT_SUCCESS;
+    if (!Frame_ParseArgs(vm, f, params, &args)) {
+        return 0;
+    }
 
-    if (!clap_should_exit(status)) {
-        if (!file_op(f, cmd_id, path)) {
-            print_error(argv[0], path, errno);
-            r = EXIT_FAILURE;
-        }
+    if (fs_attr(NULL, args.path, &attr) != 0) {
+        print_error(f->name, args.path, errno);
+        f->status = EXIT_FAILURE;
+        return 0;
     }
-    else {
-        r = clap_exit_code(status);
+
+    switch (args.cmd) {
+        case kFile_Size:
+            Frame_SetIntegerResult(f, (int32_t)attr.size);
+            break;
+
+        case kFile_Uid:
+            Frame_SetIntegerResult(f, attr.uid);
+            break;
+
+        case kFile_Gid:
+            Frame_SetIntegerResult(f, attr.gid);
+            break;
+
+        case kFile_Permissions:
+            Frame_SetIntegerResult(f, attr.permissions);
+            break;
+
+        case kFile_Type:
+            Frame_SetIntegerResult(f, attr.file_type);
+            break;
+
+        case kFile_Fsid:
+            Frame_SetIntegerResult(f, attr.fsid);
+            break;
+
+        default:
+            abort();
+            break;
     }
-    
-    f->status = r;
+
     return 0;
 }

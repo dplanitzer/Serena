@@ -16,12 +16,9 @@ static void VM_DeclareCommands(VM* _Nonnull self);
 static void VM_DeclareEnvironmentVariables(VM* _Nonnull self);
 
 
-VM* _Nonnull VM_Create(rl_t _Nullable lineReader, bool isLoginShell)
+VM* _Nonnull VM_Create(void)
 {
     VM* self = calloc(1, sizeof(VM));
-
-    self->lineReader = lineReader;
-    self->isLoginShell = isLoginShell;
 
     self->nameTable = NameTable_Create();
     VM_DeclareCommands(self);

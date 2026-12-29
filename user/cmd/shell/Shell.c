@@ -15,27 +15,30 @@
 #include <string.h>
 
 
-ShellRef _Nonnull Shell_Create(bool isInteractive, bool isLogin)
+ShellRef _Nonnull Shell_Create(void)
 {
     ShellRef self = calloc(1, sizeof(Shell));
 
-    if (isInteractive) {
-        rl_create_info_t info;
-
-        info.tag = RL_CREATE_STRUCT_TAG;
-        info.flags = 0;
-        info.x = 0;
-        info.width = RL_SCREEN_WIDTH;
-        info.max_history_count = 10;
-        info.prompt = ">";
-
-        self->lineReader = rl_create(&info);
-    }
     self->parser = Parser_Create();
-    self->vm = VM_Create(self->lineReader, isLogin);
+    self->vm = VM_Create();
     self->interpreter = Interpreter_Create(self->vm);
 
     return self;
+}
+
+void Shell_MakeInteractive(ShellRef _Nonnull self)
+{
+    rl_create_info_t info;
+
+    info.tag = RL_CREATE_STRUCT_TAG;
+    info.flags = 0;
+    info.x = 0;
+    info.width = RL_SCREEN_WIDTH;
+    info.max_history_count = 10;
+    info.prompt = ">";
+
+    self->lineReader = rl_create(&info);
+    self->vm->lineReader = self->lineReader;
 }
 
 void Shell_Destroy(ShellRef _Nullable self)

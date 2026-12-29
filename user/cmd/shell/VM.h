@@ -73,7 +73,7 @@ typedef struct VM {
 } VM;
 
 
-extern VM* _Nonnull VM_Create(rl_t _Nullable lineReader, bool isLoginShell);
+extern VM* _Nonnull VM_Create(void);
 extern void VM_Destroy(VM* _Nullable self);
 
 // Prepares the VM for the execution of a script. This has to be called on the vcpu that

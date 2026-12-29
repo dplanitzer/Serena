@@ -1,6 +1,6 @@
 # Shell Virtual Machine and Language: Design and Implementation Plan
 
-**Status:** 2026-12-28. The design of phase 1 is agreed on. Steps 1 and 2 are done and tested. Step 3 is implemented but not yet built and tested.
+**Status:** 2026-12-28. The design of phase 1 is agreed on. Steps 1 to 3 are done and tested. Step 4 is implemented but not yet built and tested.
 
 Phase 1 (internal organization) is designed in detail. Phase 2 (language) is a feasibility study with a recommended order. Each of its topics gets its own detailed design before work on it starts.
 
@@ -148,13 +148,13 @@ Open: how does a script say that it wants to ignore a result?
 Modeled after libclap, but it reads the arguments from the frame. The declaration is constant and the parsed values go into a structure of the handler:
 
 ```c
-typedef struct echo_args {
+typedef struct args {
     bool        noline;
     bool        nospace;
     arg_list_t  strs;           // { Value* values; size_t count; }
-} echo_args_t;
+} args_t;                       // ARG_DECL() expects this name
 
-static const ARG_DECL(params, echo_args_t,
+static ARG_DECL(params,
     ARG_USAGE("echo [-n | --noline] [-s | --nospace] <strings ...>"),
 
     ARG_BOOL('n', "noline", noline, "Do not output a newline"),
@@ -164,9 +164,9 @@ static const ARG_DECL(params, echo_args_t,
 
 int cmd_echo(VM* _Nonnull vm, Frame* _Nonnull f)
 {
-    echo_args_t args = {0};
+    args_t args = {0};
 
-    if (!Frame_ParseArgs(f, params, &args)) {
+    if (!Frame_ParseArgs(vm, f, params, &args)) {
         return 0;       // error or --help. The status is already set
     }
 
@@ -179,16 +179,17 @@ int cmd_echo(VM* _Nonnull vm, Frame* _Nonnull f)
 ```
 
 * **No static variables.** Static parameters have to be reset by hand, which is easy to forget (`echo` does not reset its list of strings today). They also break as soon as a handler can call another handler, e.g. a sort command that calls a comparison function.
-* **Types:** Bool, Integer and Enum are stored as C values. Strings and values of any type are stored as `const Value*`.
+* **Types:** Bool, Integer and Enum are stored as C values. Strings are stored as `const char*`, values of any type as `const Value*` and variable arguments as `arg_list_t`.
 * **Conversions** happen in place in the argument slot or in a temporary of the frame. The frame owns the memory, so the handler never frees anything.
-* **Conversion rules:** a word is converted to the type of the parameter if its text allows it. Other values have to have the right type already, except that an Integer or Bool is accepted for a String.
+* **Conversion rules:** a word is converted to the type of the parameter if its text allows it. Other values have to have the right type already, except that an Integer or Bool is accepted for a String. nil is not accepted for a String, unless it is a word.
+* **Labels:** only a word can be a label. `-5` is a number and never a label.
 * **`--label=value`** arrives as a single word. The parser splits it.
 * **Supported:** required, optional, positional and variable arguments, subcommands (`file size`), clustered options, `--`, and generated help.
 * A declaration can be built at runtime. Functions written in the shell language use the same parser in phase 2.
 
 ### The Arguments of the Shell
 
-`main()` creates the VM, pushes argv as words, sets up the base frame and parses it like a builtin would. It then pops the frame. The strings of the arguments are copied to the shell state first, since the script path is still needed.
+`main()` creates the shell, pushes argv as words, sets up a frame and parses it like a builtin would. It then pops the arguments. The path of the script (or the command) is copied first, since it is still needed.
 
 ## Variables
 
@@ -245,7 +246,7 @@ A background expression in phase 2 gets a VM and an interpreter of its own and r
 
 ### Step 4: Argument Parser
 
-* Add the parser and its tests.
+* Add the parser (`Args.h`) and its tests. Integer, Enum and Value parameters and `--label=value` are not used by any of the commands below. They get tested in step 5.
 * Move `echo`, `exists`, `load`, `save` and `file` over. They cover all kinds of parameters.
 * Move the arguments of the shell itself over.
 

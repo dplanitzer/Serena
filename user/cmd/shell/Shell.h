@@ -18,11 +18,12 @@ typedef struct Shell {
 typedef Shell* ShellRef;
 
 
-// Creates a shell instance. The shell will be interactive if 'isInteractive' is
-// true. Otherwise the shell will not present a user interface and instead you
-// should use RunContentsOfFile commands to execute shell scripts. Pass true for
-// 'isLogin' if this is the login shell. The session of the user ends when it exits.
-extern ShellRef _Nonnull Shell_Create(bool isInteractive, bool isLogin);
+// Creates a shell instance. The shell does not present a user interface. Use the
+// Shell_RunContentsOfXXX() functions to execute shell scripts.
+extern ShellRef _Nonnull Shell_Create(void);
+
+// Turns the shell into an interactive shell. Has to be called before Shell_Run().
+extern void Shell_MakeInteractive(ShellRef _Nonnull self);
 
 // Destroys the given shell instance.
 

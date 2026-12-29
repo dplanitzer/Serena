@@ -191,7 +191,7 @@ Unmounts the filesystem mounted at the directory `/Volumes/FD1`. All data that i
 
 ## `echo`
 
-Prints the given list of strings separated by single space characters to standard out. The list of strings is followed by a single newline character. Note that all strings following a '--' parameter are printed verbatim and not interpreted as an option even if they start with '-' or '--' characters.
+Prints the given list of strings separated by single space characters to standard out. The list of strings is followed by a single newline character. Note that all strings following a '--' parameter are printed verbatim and not interpreted as an option even if they start with '-' or '--' characters. A string in quotes and a number like -5 are never interpreted as an option.
 
 ### Signature
 

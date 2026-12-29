@@ -8,10 +8,11 @@
 #include <stdbool.h>
 #include <stdlib.h>
 #include <stdio.h>
-#include <clap.h>
+#include <string.h>
 #include <flowterm.h>
 #include <serena/vcpu.h>
 #include <serena/vcpu_acquire.h>
+#include "Args.h"
 #include "Foreground.h"
 #include "Utilities.h"
 #include "Shell.h"
@@ -27,65 +28,120 @@ typedef struct main_args {
 
 static main_args_t gMainArgs;
 
-static clap_string_array_t arg_strings = {NULL, 0};
-static bool arg_isCommand = false;
-static bool arg_isLogin = false;
+typedef struct args {
+    bool        isCommand;
+    bool        isLogin;
+    arg_list_t  strs;
+} args_t;
 
-static CLAP_DECL(params,
-    CLAP_VERSION("1.0"),
-    CLAP_HELP(),
-    CLAP_USAGE("shell [path ...]"),
+static ARG_DECL(params,
+    ARG_VERSION("1.0"),
+    ARG_USAGE("shell [-l | --login] [path]"),
+    ARG_USAGE("shell -c <command>"),
 
-    CLAP_BOOL('c', "command", &arg_isCommand, "tells the shell to interpret the provided string as a command"),
-    CLAP_BOOL('l', "login", &arg_isLogin, "tells the shell that it is the login shell"),
-    CLAP_VARARG(&arg_strings)
+    ARG_BOOL('c', "command", isCommand, "tells the shell to interpret the provided string as a command"),
+    ARG_BOOL('l', "login", isLogin, "tells the shell that it is the login shell"),
+    ARG_VARARG(strs)
 );
 
+typedef struct options {
+    char* _Nullable script;         // Path or command. NULL if the shell is interactive
+    bool            isCommand;
+    bool            isLogin;
+} options_t;
+
+
+// Parses the command line of the shell the same way the arguments of a builtin command
+// are parsed: every argument is a word on the value stack. Returns false if the shell
+// should exit with the exit code 'pOutStatus'.
+static bool parse_command_line(VM* _Nonnull vm, int argc, char** _Nonnull argv, options_t* _Nonnull opts, int* _Nonnull pOutStatus)
+{
+    args_t args = {0};
+    Frame f = {0};
+    bool ok;
+
+    for (int i = 0; i < argc; i++) {
+        const int err = OpStack_PushString(vm->opStack, argv[i], strlen(argv[i]));
+
+        if (err != 0) {
+            print_error(argv[0], NULL, err);
+            *pOutStatus = EXIT_FAILURE;
+            return false;
+        }
+
+        if (i > 0) {
+            Value* vp = OpStack_GetTos(vm->opStack);
+
+            Value_FromLiteral(vp);
+            vp->flags |= kValueFlag_Word;
+        }
+    }
+
+    f.name = argv[0];
+    f.args = OpStack_GetNth(vm->opStack, argc - 1) + 1;
+    f.argc = argc - 1;
+    Value_InitVoid(&f.result);
+
+    ok = Frame_ParseArgs(vm, &f, params, &args);
+    if (ok) {
+        // XXX args.strs.values[1]... should be passed as arguments to the shell script/command
+        if (args.strs.count > 0) {
+            Value_ToString(&args.strs.values[0]);
+            opts->script = strdup(Value_GetCharacters(&args.strs.values[0]));
+        }
+        opts->isCommand = args.isCommand;
+        opts->isLogin = args.isLogin;
+    }
+
+    *pOutStatus = f.status;
+    OpStack_PopAll(vm->opStack);
+
+    return ok;
+}
 
 static void shell_main(void* _Nullable arg)
 {
     const int argc = ((const main_args_t*)arg)->argc;
     char** argv = ((const main_args_t*)arg)->argv;
+    options_t opts = {0};
+    int status = EXIT_SUCCESS;
 
     ft_init(0);
 
-    clap_parse(0, params, argc, argv);
-    const bool isInteractive = (arg_strings.count == 0) ? true : false;
+    ShellRef sh = Shell_Create();
 
-    
-    if (isInteractive) {
-        Foreground_Init();
-    }
-    ShellRef sh = Shell_Create(isInteractive, arg_isLogin);
-    bool hasError = false;
+    if (parse_command_line(sh->vm, argc, argv, &opts, &status)) {
+        sh->vm->isLoginShell = opts.isLogin;
 
-    if (isInteractive) {
-        if (!arg_isLogin) {
-            ft_fgcolor(&ft_ansi_cyan);
-            ft_puts("\nSerena Shell v0.11.0-beta\n");
-            ft_fgcolor(&ft_ansi_default);
-            ft_puts("Copyright 2023 - 2026, Dietmar Planitzer.\n\n");
-        }
+        if (opts.script == NULL) {
+            Foreground_Init();
+            Shell_MakeInteractive(sh);
 
-        if (Shell_Run(sh) != 0) {
-            print_error(argv[0], NULL, errno);
-            hasError = true;
-        }
-    }
-    else {
-        // XXX arg_strings[1]... should be passed as arguments to the shell script/command
-        // Note that the shell already reported the error to the user
-        if (arg_isCommand) {
-            hasError = (Shell_RunContentsOfString(sh, arg_strings.strings[0]) != 0) ? true : false;
+            if (!opts.isLogin) {
+                ft_fgcolor(&ft_ansi_cyan);
+                ft_puts("\nSerena Shell v0.11.0-beta\n");
+                ft_fgcolor(&ft_ansi_default);
+                ft_puts("Copyright 2023 - 2026, Dietmar Planitzer.\n\n");
+            }
+
+            if (Shell_Run(sh) != 0) {
+                print_error(argv[0], NULL, errno);
+                status = EXIT_FAILURE;
+            }
         }
         else {
-            hasError = (Shell_RunContentsOfFile(sh, arg_strings.strings[0]) != 0) ? true : false;
+            // Note that the shell already reported the error to the user
+            const int err = (opts.isCommand) ? Shell_RunContentsOfString(sh, opts.script) : Shell_RunContentsOfFile(sh, opts.script);
+
+            status = exit_code(err);
         }
     }
+
+    free(opts.script);
     Shell_Destroy(sh);
     ft_cleanup();
 
-    exit((hasError) ? EXIT_FAILURE : EXIT_SUCCESS);
+    exit(status);
 }
 
 // The stack of the main vcpu is too small for us and there is no way to ask for a

@@ -256,6 +256,48 @@ if (load $file) != "true" {
 }
 
 
+# Options and arguments
+save -5 to $file
+if (load $file) != "-5" {
+    echo "FAILED: negative number is not an option"
+    $failed = $failed + 1
+}
+save "-x" to $file
+if (load $file) != "-x" {
+    echo "FAILED: quoted string is not an option"
+    $failed = $failed + 1
+}
+save b --append to $file
+save -ar 7 to $file
+if (load $file) != "-xb7" {
+    echo "FAILED: options"
+    $failed = $failed + 1
+}
+save -a --no-append abc to $file
+if (load $file) != "abc" {
+    echo "FAILED: negated option"
+    $failed = $failed + 1
+}
+if (file size $file) != 3 {
+    echo "FAILED: subcommand"
+    $failed = $failed + 1
+}
+shell --command "save 'from a command' to $file"
+if (load $file) != "from a command" {
+    echo "FAILED: arguments of the shell"
+    $failed = $failed + 1
+}
+echo "The next lines should be: exists: expected a path, exists: superfluous argument 'b', save: unknown option '-x', load: expected a string instead of nil, file: unknown command 'foo'"
+shell -c "exists"
+shell -c "exists a b"
+shell -c "save -x a to b"
+shell -c "load (nil)"
+shell -c "file foo a"
+echo -s "The next line should be: " "-n a -n 007 -5 true nil"
+echo "-n" a -n 007 -5 true nil
+
+
+
 # A script warns about results that are ignored, but only once per expression
 echo "The next two lines should be: Warning: line 1, Warning: line 5"
 save "1 + 2\nvar \$i = 0\nwhile \$i < 3 {\n    \$i = \$i + 1\n    \$i; nil\n}\n" to $file
