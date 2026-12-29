@@ -10,6 +10,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <ext/stdio.h>
 
 //
 // Notes:
@@ -32,7 +33,8 @@
 // - Expressions:
 //   Every expression is expected to leave a single result value on the op-stack.
 //   This value will be consumed by the parent expression. The value of a top-level
-//   expression is printed to the console if the value is not Void.
+//   expression is printed to the console in interactive mode if the value is not
+//   Void. A script warns the user if a value that is not Void is ignored.
 //
 
 static int Interpreter_CompoundString(InterpreterRef _Nonnull self, CompoundString* _Nonnull str);
@@ -105,9 +107,18 @@ static int Interpreter_CommandFragment(InterpreterRef _Nonnull self, Atom* _Nonn
     }
 }
 
-// Pushes the name of the command and its arguments on the op-stack. Every one of them
-// is a string for now. Note that a literal number is passed on exactly as it was
-// written. E.g. 'echo 007' prints 007.
+static bool is_unquoted_text(const Atom* _Nonnull atom)
+{
+    return (atom->type == kAtom_Identifier || atom->type == kAtom_Integer) ? true : false;
+}
+
+// Pushes the name of the command and its arguments on the op-stack. A word is made up of
+// an atom and all the atoms that follow it without whitespace in between:
+//
+// - a single variable, expression or quoted string keeps its type
+// - unquoted text turns into an integer, bool or nil if this doesn't change the text. E.g.
+//   'echo 007' still prints 007
+// - everything else is a string
 static int Interpreter_Command(InterpreterRef _Nonnull self, CommandArithmetic* _Nonnull cmd)
 {
     int err = 0;
@@ -117,13 +128,17 @@ static int Interpreter_Command(InterpreterRef _Nonnull self, CommandArithmetic* 
     size_t nWords = 0;
 
     while (atom) {
+        const bool isWord = is_unquoted_text(atom);
+        bool isLiteral = true;
         size_t nAtoms = 0;
 
-        // A word is made up of an atom and all the atoms that follow it without
-        // whitespace in between
         do {
             if (nWords == 0 && (atom->type == kAtom_BacktickString || atom->type == kAtom_DoubleBacktickString)) {
                 isForcedExternal = true;
+            }
+
+            if (!is_unquoted_text(atom)) {
+                isLiteral = false;
             }
 
             err = Interpreter_CommandFragment(self, atom);
@@ -135,9 +150,23 @@ static int Interpreter_Command(InterpreterRef _Nonnull self, CommandArithmetic* 
             nAtoms++;
         } while (atom && !atom->hasLeadingWhitespace);
 
-        err = Interpreter_ConcatValues(self, nAtoms);
-        if (err != 0) {
-            return err;
+        // The name of a command is always a string
+        if (nAtoms > 1 || nWords == 0) {
+            err = Interpreter_ConcatValues(self, nAtoms);
+            if (err != 0) {
+                return err;
+            }
+        }
+
+        if (nWords > 0) {
+            Value* vp = OpStack_GetTos(self->vm->opStack);
+
+            if (isLiteral) {
+                Value_FromLiteral(vp);
+            }
+            if (isWord) {
+                vp->flags |= kValueFlag_Word;
+            }
         }
         nWords++;
     }
@@ -543,6 +572,19 @@ static void Interpreter_PrintResult(InterpreterRef _Nonnull self)
     }
 }
 
+// Called before the result of 'expr', which is on top of the op-stack, is dropped. Tells
+// the user about it if this happens in a script, since it is probably a mistake. The
+// user is told only once per expression because it may be inside of a loop.
+static void Interpreter_WillIgnoreResult(InterpreterRef _Nonnull self, Expression* _Nonnull expr)
+{
+    const Value* rp = OpStack_GetTos(self->vm->opStack);
+
+    if (!self->vm->isInteractive && rp->type != kValue_Void && !expr->didWarn) {
+        expr->didWarn = true;
+        fiprintf(stderr, "Warning: line %d: result is ignored.\n", expr->line);
+    }
+}
+
 static int Interpreter_ExpressionList(InterpreterRef _Nonnull self, ExpressionList* _Nonnull exprList, bool bPrintResults)
 {
     int err = 0;
@@ -562,11 +604,12 @@ static int Interpreter_ExpressionList(InterpreterRef _Nonnull self, ExpressionLi
                 Interpreter_PrintResult(self);
             }
 
-            expr = expr->next;
-            if (expr) {
+            if (expr->next) {
                 // Result of an expression list is the result of the last expression
+                Interpreter_WillIgnoreResult(self, expr);
                 OpStack_Pop(self->vm->opStack);
             }
+            expr = expr->next;
         }
     }
     else {
@@ -604,6 +647,9 @@ int Interpreter_Execute(InterpreterRef _Nonnull self, Script* _Nonnull script, E
     }
 
     err = Interpreter_ExpressionList(self, &script->exprs, bInteractive);
+    if (err == 0 && script->exprs.lastExpr) {
+        Interpreter_WillIgnoreResult(self, script->exprs.lastExpr);
+    }
 
     if (bPushScope) {
         RunStack_PopScope(self->vm->runStack);

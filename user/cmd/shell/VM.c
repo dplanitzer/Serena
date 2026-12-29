@@ -187,6 +187,7 @@ void Frame_SetResult(Frame* _Nonnull self, const Value* _Nonnull value)
 
     // 'value' may be the current result
     Value_InitCopy(&newResult, value);
+    newResult.flags &= ~kValueFlag_Word;
     Value_Deinit(&self->result);
     self->result = newResult;
 }

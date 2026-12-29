@@ -115,6 +115,22 @@ static int wait_for_command(pid_t pid, const char* _Nonnull name, int* _Nonnull 
     return 0;
 }
 
+// An external command receives strings only. nil has no string representation that the
+// command would be able to recognize. So we don't want to run e.g. 'delete $x' if $x is
+// nil because this would delete a file named 'nil'. The word nil is just text though.
+static bool has_nil_argument(const Frame* _Nonnull f)
+{
+    for (size_t i = 0; i < f->argc; i++) {
+        const Value* vp = &f->args[i];
+
+        if (vp->type == kValue_Void && (vp->flags & kValueFlag_Word) == 0) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 // Runs an external command. The VM calls this if there is no builtin command with the
 // name of the frame. This is the only place that knows how to do this.
 int cmd_excom(VM* _Nonnull vm, Frame* _Nonnull f)
@@ -122,6 +138,10 @@ int cmd_excom(VM* _Nonnull vm, Frame* _Nonnull f)
     char* path = NULL;
     char** argv;
     pid_t pid;
+
+    if (has_nil_argument(f)) {
+        return ETYPEMISMATCH;
+    }
 
     int err = copy_command_path(f->name, &path);
     if (err == 0) {

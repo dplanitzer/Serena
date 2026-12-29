@@ -1,6 +1,6 @@
 # Shell Virtual Machine and Language: Design and Implementation Plan
 
-**Status:** 2026-12-28. The design of phase 1 is agreed on. Step 1 is done and tested. Step 2 is implemented but not yet built and tested.
+**Status:** 2026-12-28. The design of phase 1 is agreed on. Steps 1 and 2 are done and tested. Step 3 is implemented but not yet built and tested.
 
 Phase 1 (internal organization) is designed in detail. Phase 2 (language) is a feasibility study with a recommended order. Each of its topics gets its own detailed design before work on it starts.
 
@@ -132,7 +132,16 @@ A **word** is an argument that starts with unquoted text. The interpreter marks 
 * A parameter of type String accepts every word as its text, but a Void that is not a word is an error. `delete $x` fails if `$x` is `nil` instead of deleting a file named "nil".
 * Everything in the argv of the shell process itself is a word.
 
-`excom` can not pass the distinction on to an external command, since argv has only strings.
+`excom` accepts all types except a Void that is not a word. It can not pass the distinction between a word and other strings on to an external command, since argv has only strings.
+
+## Ignored Results
+
+A result that nobody has picked up is still on the stack after its expression has been executed:
+
+* **Interactive shell:** the shell prints it and pops it. The next line starts with an empty stack.
+* **Script:** the shell pops it and warns the user on stderr: "Warning: line 12: result is ignored.". This is like a C function that is called without a cast to void. Void is never reported. The shell warns only once per expression, since the expression may be inside of a loop.
+
+Open: how does a script say that it wants to ignore a result?
 
 ## Argument Parser
 
@@ -232,6 +241,7 @@ A background expression in phase 2 gets a VM and an interpreter of its own and r
 
 * Add the word flag. The interpreter pushes typed arguments instead of strings.
 * Only `excom` and the bridge convert arguments to strings (`Frame_GetArgv()`).
+* Add the warning about ignored results. The nodes of expressions now have a line number.
 
 ### Step 4: Argument Parser
 
@@ -363,6 +373,6 @@ In `{ a; b }&` the `&` applies to the block as a whole. The block is one unit th
 ## H. Objects and JSON
 
 * `list` returns an array of dictionaries. `sort` works on it. The shell prints whatever is left in the end, e.g. as a table.
-* Open: a script doesn't print results today, only the interactive shell does. `list` on a line of its own has to print in a script too. Proposed: a command prints its result in this position, an expression does not.
+* Open: a script doesn't print a result that nobody picks up, but warns about it (see Ignored Results). So how does `list` on a line of its own print in a script? Proposed: `list | print`, or `list` prints by itself if its result isn't used.
 * **Guessing the type of the output of an external command is risky.** The type of `let x = (type file)` would depend on what is in the file, and "007" would become 7. Proposed: the output is a String. An explicit conversion, e.g. `ext | json`, turns it into an object.
 * Similarly, a program that filters text would receive JSON from `list | ext`. Proposed: strings are passed as they are, an array of strings as lines and everything else as JSON.

@@ -191,8 +191,8 @@ if (exists $file) != true || (exists "/tmp/does_not_exist") != false {
 # Every command should clean up the value stack
 $i = 0
 while $i < 600 {
-    exists $file
-    exists (load $file)
+    let $a = exists $file
+    let $b = exists (load $file)
     $i = $i + 1
 }
 
@@ -201,6 +201,65 @@ if (load $file) != "type" {
     echo "FAILED: backticks in an argument"
     $failed = $failed + 1
 }
+
+
+# Unquoted text keeps its spelling, no matter whether it turns into a number, bool or nil
+save 0 to $file
+if (load $file) != "0" {
+    echo "FAILED: zero as an argument"
+    $failed = $failed + 1
+}
+save -- -5 to $file
+if (load $file) != "-5" {
+    echo "FAILED: negative number as an argument"
+    $failed = $failed + 1
+}
+save -- -0 to $file
+if (load $file) != "-0" {
+    echo "FAILED: negative zero as an argument"
+    $failed = $failed + 1
+}
+save 2147483647 to $file
+if (load $file) != "2147483647" {
+    echo "FAILED: biggest integer as an argument"
+    $failed = $failed + 1
+}
+save 2147483648 to $file
+if (load $file) != "2147483648" {
+    echo "FAILED: number bigger than the biggest integer as an argument"
+    $failed = $failed + 1
+}
+save -- -2147483648 to $file
+if (load $file) != "-2147483648" {
+    echo "FAILED: smallest integer as an argument"
+    $failed = $failed + 1
+}
+save -- -2147483649 to $file
+if (load $file) != "-2147483649" {
+    echo "FAILED: number smaller than the smallest integer as an argument"
+    $failed = $failed + 1
+}
+save true to $file
+if (load $file) != "true" {
+    echo "FAILED: true as an argument"
+    $failed = $failed + 1
+}
+save nil to $file
+if (load $file) != "nil" {
+    echo "FAILED: nil as an argument"
+    $failed = $failed + 1
+}
+save (2 > 1) to $file
+if (load $file) != "true" {
+    echo "FAILED: boolean expression as an argument"
+    $failed = $failed + 1
+}
+
+
+# A script warns about results that are ignored, but only once per expression
+echo "The next two lines should be: Warning: line 1, Warning: line 5"
+save "1 + 2\nvar \$i = 0\nwhile \$i < 3 {\n    \$i = \$i + 1\n    \$i; nil\n}\n" to $file
+shell $file
 
 
 # Too many levels are an error and don't crash the shell. We can not look at the
@@ -224,7 +283,7 @@ while $i < 11 {
     $words = "$words$words"
     $i = $i + 1
 }
-echo "The next lines should be: Nested too deeply (2x), Stack overflow, foo: Unknown command"
+echo "The next lines should be: Nested too deeply (2x), Stack overflow, foo: Unknown command, type: Type mismatch"
 save $chain to $file
 shell $file
 save $paras to $file
@@ -232,6 +291,7 @@ shell $file
 save "echo$words" to $file
 shell $file
 shell -c foo
+shell -c 'let $x = nil; type $x'
 
 
 delete $file

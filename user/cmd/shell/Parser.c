@@ -1270,6 +1270,7 @@ static int Parser_Expression(Parser* _Nonnull self, bool isNested, Expression* _
 {
     int err = 0;
     const Token* t = Lexer_GetToken(&self->lexer);
+    const int line = t->line;
     Expression* expr = NULL;
 
     switch (t->id) {
@@ -1328,6 +1329,8 @@ static int Parser_Expression(Parser* _Nonnull self, bool isNested, Expression* _
             }
         }
     }
+
+    expr->line = line;
 
     // Required terminator
     err = Parser_Terminator(self, isNested, &expr->isAsync);

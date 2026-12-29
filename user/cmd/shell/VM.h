@@ -34,6 +34,10 @@
 // - VM_Call() pops the temporaries, the arguments and the name and pushes the result
 //
 // Values on the stack do not move. So pointers to them are good until they are popped.
+//
+// The arguments have the type that they had in the script. The name is always a string.
+// An argument that starts with unquoted text has the flag kValueFlag_Word. Note that this
+// is the only way to tell whether '-n' is an option or just a string.
 typedef struct Frame {
     struct Frame* _Nullable caller;
     const char* _Nonnull    name;
@@ -94,7 +98,8 @@ extern int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal, int* _
 // For use by command handlers
 //
 
-// Set the result of the command. An existing result is replaced.
+// Set the result of the command. An existing result is replaced. A result is never a
+// word, even if 'value' is one.
 extern void Frame_SetResult(Frame* _Nonnull self, const Value* _Nonnull value);
 extern void Frame_SetBoolResult(Frame* _Nonnull self, bool flag);
 extern void Frame_SetIntegerResult(Frame* _Nonnull self, int32_t i32);
