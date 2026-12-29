@@ -1,6 +1,6 @@
 # Shell Virtual Machine and Language: Design and Implementation Plan
 
-**Status:** 2026-12-28. Phase 1 is done and tested. Phase 2: the design of topic A is written and waits for approval.
+**Status:** 2026-12-28. Phase 1 is done and tested. Phase 2: topic A is implemented but not yet built and tested.
 
 Phase 1 (internal organization) is designed in detail. Phase 2 (language) is a feasibility study with a recommended order. Each of its topics gets its own detailed design before work on it starts.
 
@@ -19,7 +19,7 @@ Compatibility with bash, zsh or ksh is not a goal.
 |---|---|---|
 | VM, stack frames, typed arguments | Yes | The user stack of the shell is only 4KB (see Constraints) |
 | Own argument parser | Yes | Has to tell the option `-n` from the string "-n" (see Words) |
-| No `$` in front of variables | Yes, with one restriction | An argument like `bar` in `echo bar` is ambiguous (see Phase 2) |
+| No `$` in front of variables | Dropped | Names of variables and commands would be ambiguous (see topic A) |
 | Exceptions | Yes | Errors already propagate and the VM knows how to unwind the stack |
 | Value capture | Yes | Exceptions |
 | Arrays, dictionaries | Yes | Same reference counting and copy-on-write as strings |
@@ -271,7 +271,7 @@ A background expression in phase 2 gets a VM and an interpreter of its own and r
 
 | Topic | Why here |
 |---|---|
-| A. Variables without `$`, call syntax | Everything that follows adds syntax |
+| A. Names and operators | Everything that follows adds syntax |
 | B. Exceptions | Capture, functions and pipes need a way to report failure |
 | C. Capture of external commands | First user of exceptions |
 | D. Arrays and dictionaries | Needed for objects and variable arguments |
@@ -281,74 +281,28 @@ A background expression in phase 2 gets a VM and an interpreter of its own and r
 | G. Background and job control | A job is a whole expression, including pipes |
 | H. Objects and JSON | Builtins return data instead of text |
 
-## A. Variables Without `$` and Call Syntax
+## A. Names and Operators
 
-There is a real conflict here. In `copy a b` the words are strings. In `echo bar` inside of `fun foo(bar: Int)` the word is meant to be a variable. Looking up the variable first and falling back to a string is not an option: declaring a variable named `a` would then change what `copy a b` does. So the syntax alone has to decide, without looking at which variables or commands exist.
+### Variables Keep the `$`
 
-### Two Forms
+The `$` makes sure that the names of variables, commands and functions can never be confused. Without it, the meaning of `x * 2` or `let y = x -1` would depend on whitespace, on the position in the line or on which variables exist.
 
-| Form | Arguments are | Example |
-|---|---|---|
-| Command | words | `copy a b`, `echo $bar`, `echo (bar + 1)` |
-| Call | expressions | `copy("a", dst)`, `echo(bar)`, `ext(foo: 1, b: 3, x)` |
+There is also no Swift style call syntax. Its purpose was to have a place where a name means a variable. `foo --bar 1 $x` does the same and `(max $a $b) + 1` works inside of an expression.
 
-`name(` without whitespace is a call. `name (` is a command with an argument in parentheses. Both forms push the same frame. The handler can't tell the difference.
+### Rules
 
-`$name` always means the variable. It is required in words and strings and optional everywhere else.
+* **`&&` and `||` end a command.** The right side may be a command too: `if exists $a && exists $b {`. Both sides have to be a Bool. All other operators are still text in a command, so that `echo * 2` works. It has to be `(file size $f) + 1`.
+* **`name(` is an error.** `echo(1)` used to run a command named `echo1`.
+* **Scope prefixes:** only `global`, `script` and `local` are scopes. In `"$host:80"` the `:80` is text.
 
-### Start of a Line
+### Decided for Later Topics
 
-| Text | Meaning |
-|---|---|
-| `name = ...` | assignment |
-| `name(...)` | call |
-| `name ...` | command |
-
-A line that starts with a name is never a calculation, because `echo * 2` and `x * 2` look the same. This matters for the last line of a block, which is the value of the block: it has to be `$x * 2` or `(x * 2)`. `return x * 2` (topic E) and `break x * 2` don't have this problem.
-
-### Inside of an Expression
-
-This is the right side of `=`, the condition of an `if` or `while`, everything in parentheses, `\(...)` in a string, an argument of a call and the value of `break`. What follows the name decides:
-
-| What follows the name | Meaning | Example |
-|---|---|---|
-| `(` without whitespace | call | `let n = max(a, b)` |
-| end of the expression: newline, `;`, `&`, `)`, `,`, `{`, `}`, `\|` | variable | `let y = x`, `if done {` |
-| `==`, `!=`, `<=`, `>=`, `&&`, `\|\|` | variable | `if x == y {` |
-| `+`, `-`, `*`, `/`, `%`, `<`, `>` with whitespace on both sides or on neither side | variable | `let y = x + 1`, `while i<10 {` |
-| anything else | command | `let e = exists $file`, `let x = foo -n 5` |
-
-* Whitespace around operators already works like this according to the grammar ("Infix operators must either exhibit whitespace on both sides or on neither side").
-* **A command without arguments needs parentheses:** `let dir = pwd()`. `let dir = pwd` reads a variable. The error message for an undefined variable points this out if there is a command with this name.
-* `x -1` is a command `x` with the argument `-1`.
-* A command whose name is not a plain name has to be put in backticks here, e.g. `` `foo-bar` `` and `` `foo.sh` ``. `foo-bar` is a subtraction. `foo.bar` is an error for now and is reserved for the fields of objects. Names that start with `/` or `.` are always commands.
-* `global:x` and `script:x` still need the `$`. `x: 1` is a label.
-* A command after a `|` is always a command.
-
-### Labels in Calls
-
-A label becomes an option, so that the argument parser and external commands understand it:
-
-| Call | Frame |
-|---|---|
-| `foo(bar: 1)` | word `--bar`, Integer 1 |
-| `foo(b: 1)` | word `-b`, Integer 1 |
-| `foo(bar: true)` | word `--bar` |
-| `foo(bar: false)` | word `--no-bar` |
-
-An argument without a label is never an option, no matter what it contains: `list("--all")` lists a directory named `--all`. This does not work for external commands, since they only see strings.
-
-Newlines are allowed after the `(` and after a `,`.
-
-### Compatibility
-
-Scripts with `$` continue to work. The exceptions are a command without arguments inside of an expression (`let $d = pwd`, `(pwd)`) and a line of the form `name = ...`.
-
-### Implementation
-
-1. **Names in expressions.** An identifier may contain `,`, `:` and `.` today, because it is made for words. The lexer gets a function that scans a plain name (letters, digits, `_`) from the start of the current token and tells what follows it. The parser uses it to choose between variable, call and command. Declarations and assignments accept a name without `$`.
-2. **Calls.** New AST node with a name and a list of expressions with optional labels. The interpreter pushes the arguments and uses `VM_Call()`.
-3. **Error messages, docs, demos and tests.** The grammar changes in `Grammar.md`, `Semantic.md` (which says that `foo + 1` is always a command) and `Variables.md`.
+* **Redirection (F):** a `>` or `<` that belongs to a command inside of a condition is an error, unless the command is in parentheses. So `if file size $f > 10 {` doesn't write to a file named `10`. The comparison is `if (file size $f) > 10 {`.
+* **Objects (H):** fields are only accessible in expressions. `$file.txt` in a word or string is still the value of `$file` followed by `.txt`. It has to be `($obj.size)` or `\($obj.size)` there.
+* **Functions (E):** parameters are declared with a `$`: `fun foo(bar $bar: Int, $hicks: String)`. The name without the `$` is the option.
+* `fun`, `return`, `try` and `catch` become keywords. A command with such a name needs backticks. They are still fine as arguments.
+* Open: should the scope prefixes be removed? With them, a function deep down in a call tree can change a global variable, which may be surprising. On the other hand a script can use them to update the environment of the shell on purpose.
+* Open (F): `$a && b | c` is `($a && b) | c` today. A pipe should probably bind tighter than `&&`.
 
 ## B. Exceptions
 
@@ -361,7 +315,7 @@ Scripts with `$` continue to work. The exceptions are a command without argument
 
 ## C. Capture
 
-* The interpreter knows from the syntax whether a value is needed: `let x = cmd()`, `(cmd arg)` and pipes capture, a command on a line of its own does not.
+* The interpreter knows from the syntax whether a value is needed: `let $x = cmd`, `(cmd)` and pipes capture, a command on a line of its own does not.
 * `excom` connects stdout to a pipe and reads until the end. stdin and stderr stay on the terminal.
 * A single trailing newline is removed.
 
@@ -374,7 +328,7 @@ Scripts with `$` continue to work. The exceptions are a command without argument
 
 * A function keeps the script that contains it alive. The AST and the constants pool are reset for every line today.
 * A function sees its own variables and the global ones, not those of its caller.
-* `fun foo(bar bar: Int, hicks: String)` can be mapped directly to a declaration for the argument parser: `foo --bar 1 "hello"` or `foo(bar: 1, "hello")`.
+* `fun foo(bar $bar: Int, $hicks: String)` can be mapped directly to a declaration for the argument parser: `foo --bar 1 "hello"`.
 
 ## libflowterm Contexts
 
@@ -401,7 +355,7 @@ extern void ft_ctx_reset(ft_ctx_t _Nonnull ctx);
 * A pipe is executed as a whole and not command by command. Neighboring external commands are connected directly, so that the data does not go through the shell and `ext | ext` works with endless output.
 * An external command between two builtins needs to be fed and drained at the same time. Otherwise both sides block once 1KB is buffered. The event monitor handles this in a single vcpu.
 * `>` and `<` are allowed as argument text today, e.g. `echo 5 > 3`. They become redirections in commands and stay comparisons in expressions.
-* Open: `let x = (sort < names)` is a comparison according to the rules of topic A, since `sort` has no arguments.
+* A redirection in a condition needs parentheses around the command (see topic A).
 
 ## G. Background and Job Control
 

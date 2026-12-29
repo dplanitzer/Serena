@@ -84,7 +84,11 @@ Variable names support a special notation which allows you to refer to a variabl
 echo $global:x      # Prints the value of the global variable 'x'
 
 echo $script:x      # Prints the value of the script variable 'x'
+
+echo $local:x       # Same as $x
 ```
+
+There are no other scope names. A colon after any other variable name is plain text. E.g. `"$host:80"` is the value of the variable 'host' followed by ':80'.
 
 A global variable is a variable that was declared on the shell level. Typically environment variables are declared on this level. A script variable is a variable that was declared in a shell script.
 

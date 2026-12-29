@@ -285,7 +285,7 @@ static Scope* _Nullable _RunStack_GetScopeForName(RunStack* _Nonnull self, const
         else if (!strcmp(scopeName, "script")) {
             scope = self->scriptScope;
         }
-        else {
+        else if (strcmp(scopeName, "local")) {
             scope = NULL;
         }
     }

@@ -67,8 +67,6 @@ commandSecondaryFragment
     | PUBLIC
     | TRUE
     | ASSIGNMENT
-    | CONJUNCTION
-    | DISJUNCTION
     | PERCENT
     | PLUS
     | MINUS
@@ -88,12 +86,11 @@ commandSecondaryFragment
     ;
 
 pipeline
-    : (disjunction | command) BAR command (BAR command)*
+    : disjunction BAR command (BAR command)*
     ;
 
 arithmeticExpression
     : disjunction
-    | command
     | pipeline
     ;
 
@@ -102,7 +99,12 @@ disjunction
     ;
 
 conjunction
-    : comparison (CONJUNCTION comparison)*
+    : logicalOperand (CONJUNCTION logicalOperand)*
+    ;
+
+logicalOperand
+    : comparison
+    | command
     ;
 
 comparison
@@ -221,6 +223,8 @@ escapedArithmeticExpression
 * The 'break' and 'continue' keywords may only appear inside of a loop body
 * A character sequence enclosed by single or double backticks indicates that the character sequence names an external command
 * A command name is the longest sequence of a commandPrimaryFragment followed by 0 or more command SecondaryFragment instances which are not separated by whitespace
+* There must be whitespace between a command name and an opening parenthesis. `foo(1)` is an error
+* The operators '&&' and '||' end a command. All other operators in a command are plain text and become part of the command parameters
 * A single command parameter is the longest sequence of commandSecondaryFragment instances which are not separated by whitespace
 * a string that is enclosed in single or double backticks and that appears as part of a command name forces the resolution of the command name to an external command. Thus none of the internal commands are considered in this case
 * a string that is enclosed in single or double backticks and that appears as part of a command parameter is treated as a plain string with no special semantics

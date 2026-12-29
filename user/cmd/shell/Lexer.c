@@ -334,9 +334,18 @@ static void Lexer_ScanStringSegment(Lexer* _Nonnull self)
     Lexer_AddCharToTextBuffer(self, '\0');
 }
 
+static bool is_scope_name(const char* _Nonnull str, size_t len)
+{
+    return ((len == 6 && (!memcmp(str, "global", 6) || !memcmp(str, "script", 6)))
+        || (len == 5 && !memcmp(str, "local", 5))) ? true : false;
+}
+
 // Tries scanning a variable name of the form:
-// '$' (('_' | [a-z] | [A-Z] | [0-9])* ':')? ('_' | [a-z] | [A-Z] | [0-9])+
+// '$' (('global' | 'script' | 'local') ':')? ('_' | [a-z] | [A-Z] | [0-9])+
 // 
+// A ':' that doesn't follow the name of a scope isn't part of the variable name. E.g.
+// "$name: " or "$host:80".
+//
 // Expects that the current input position is at the '$' character.
 static bool Lexer_TryScanVariableName(Lexer* _Nonnull self)
 {
@@ -363,15 +372,9 @@ static bool Lexer_TryScanVariableName(Lexer* _Nonnull self)
         Lexer_AddCharToTextBuffer(self, ch);
     }
 
-    if (self->source[self->sourceIndex] == ':') {
-        const char ch = self->source[self->sourceIndex + 1];
+    const char nextCh = (self->source[self->sourceIndex] == ':') ? self->source[self->sourceIndex + 1] : '\0';
 
-        if (nameLen > 0 && !isalnum((unsigned char)ch) && ch != '_') {
-            // The ':' isn't part of the variable name. E.g. "$name: "
-            Lexer_AddCharToTextBuffer(self, '\0');
-            return true;
-        }
-
+    if ((isalnum((unsigned char)nextCh) || nextCh == '_') && is_scope_name(self->textBuffer, nameLen)) {
         self->sourceIndex++;
         self->column++;
         Lexer_AddCharToTextBuffer(self, ':');

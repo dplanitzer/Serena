@@ -77,7 +77,7 @@ INTEGER
     ;
 
 VAR_NAME(default, dq_mode, dbt_mode)
-    : '$' (('_' | [a-z] | [A-Z] | [0-9])* ':')? ('_' | [a-z] | [A-Z] | [0-9])+
+    : '$' (('global' | 'script' | 'local') ':')? ('_' | [a-z] | [A-Z] | [0-9])+
     ;
 
 IDENTIFIER

@@ -248,8 +248,6 @@ catch:
 static const char* _Nonnull get_op2_token_string(TokenId id)
 {
     switch (id) {
-        case kToken_Conjunction:        return "&&";
-        case kToken_Disjunction:        return "||";
         case kToken_EqualEqual:         return "==";
         case kToken_GreaterEqual:       return ">=";
         case kToken_LessEqual:          return "<=";
@@ -332,8 +330,6 @@ catch:
 //     | PUBLIC
 //     | TRUE
 //     | ASSIGNMENT
-//     | CONJUNCTION
-//     | DISJUNCTION
 //     | PERCENT
 //     | PLUS
 //     | MINUS
@@ -373,8 +369,6 @@ static int Parser_CommandSecondaryFragment(Parser* _Nonnull self, Atom* _Nullabl
             consume();
             break;
 
-        case kToken_Conjunction:
-        case kToken_Disjunction:
         case kToken_EqualEqual:
         case kToken_GreaterEqual:
         case kToken_LessEqual:
@@ -502,7 +496,20 @@ static int Parser_Command(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnul
 
 
     // Secondary fragments are optional
+    bool isName = true;
     for (;;) {
+        const Token* t = Lexer_GetToken(&self->lexer);
+
+        if (t->hasLeadingWhitespace) {
+            isName = false;
+        }
+        if (isName && t->id == kToken_OpeningParenthesis) {
+            // 'foo(1)' looks like a function call. Tell the user instead of running a
+            // command named 'foo1'
+            err = ENOTCALL;
+            goto catch;
+        }
+
         err = Parser_CommandSecondaryFragment(self, &atom);
         if (err != 0) {
             goto catch;
@@ -971,8 +978,27 @@ catch:
 }
 
 //
+// logicalOperand
+//     : comparison
+//     | command
+//     ;
+static int Parser_LogicalOperand(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
+{
+    switch (Lexer_GetToken(&self->lexer)->id) {
+        case kToken_BacktickString:
+        case kToken_DoubleBacktick:
+        case kToken_Slash:
+        case kToken_Identifier:
+            return Parser_Command(self, pOutExpr);
+
+        default:
+            return Parser_Comparison(self, pOutExpr);
+    }
+}
+
+//
 // conjunction
-//     : comparison (CONJUNCTION comparison)*
+//     : logicalOperand (CONJUNCTION logicalOperand)*
 //     ;
 static int Parser_Conjunction(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
 {
@@ -981,7 +1007,7 @@ static int Parser_Conjunction(Parser* _Nonnull self, Arithmetic* _Nullable * _No
     Arithmetic* lhs = NULL;
     Arithmetic* rhs = NULL;
 
-    err = Parser_Comparison(self, &lhs);
+    err = Parser_LogicalOperand(self, &lhs);
     if (err != 0) {
         goto catch;
     }
@@ -990,7 +1016,7 @@ static int Parser_Conjunction(Parser* _Nonnull self, Arithmetic* _Nullable * _No
         const bool hasLeadingWhitespace = Lexer_GetToken(&self->lexer)->hasLeadingWhitespace;
 
         consume();
-        err = Parser_Comparison(self, &rhs);
+        err = Parser_LogicalOperand(self, &rhs);
         if (err != 0) {
             goto catch;
         }
@@ -1046,7 +1072,7 @@ catch:
 
 //
 // arithmeticExpression
-//     : (disjunction | command) (BAR command)*
+//     : disjunction (BAR command)*
 //     ;
 static int Parser_ArithmeticExpression(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
 {
@@ -1063,25 +1089,9 @@ static int Parser_ArithmeticExpression(Parser* _Nonnull self, Arithmetic* _Nulla
     }
 
     // The first component may be a mathematical expression or a command
-    switch (Lexer_GetToken(&self->lexer)->id) {
-        case kToken_BacktickString:
-        case kToken_DoubleBacktick:
-        case kToken_Slash:
-        case kToken_Identifier:
-            // a command
-            err = Parser_Command(self, &lhs);
-            if (err != 0) {
-                goto catch;
-            }
-            break;
-
-        default:
-            // a disjunction
-            err = Parser_Disjunction(self, &lhs);
-            if (err != 0) {
-                goto catch;
-            }
-            break;
+    err = Parser_Disjunction(self, &lhs);
+    if (err != 0) {
+        goto catch;
     }
 
     // The rest is the tail of a pipeline if the rest exists 

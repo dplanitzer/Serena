@@ -42,6 +42,45 @@ if "$script:x" != "5" {
     echo "FAILED: variable name with a scope"
     $failed = $failed + 1
 }
+if $local:x != 5 {
+    echo "FAILED: variable name with the local scope"
+    $failed = $failed + 1
+}
+if "$x:80" != "5:80" {
+    echo "FAILED: colon that doesn't belong to the variable name"
+    $failed = $failed + 1
+}
+
+
+# '&&' and '||' end a command and the right side may be a command too
+let $noFile = "/tmp/does_not_exist"
+save "a" to $file
+if exists $file && exists $noFile {
+    echo "FAILED: conjunction of commands"
+    $failed = $failed + 1
+}
+var $isOk = exists $noFile || exists $file
+if !$isOk {
+    echo "FAILED: disjunction of commands"
+    $failed = $failed + 1
+}
+$isOk = false
+if (file size $file) == 1 && exists $file && $x == 5 {
+    $isOk = true
+}
+if !$isOk {
+    echo "FAILED: conjunction of a comparison and a command"
+    $failed = $failed + 1
+}
+if exists $noFile && nil {
+    echo "FAILED: right side of a conjunction is not needed"
+    $failed = $failed + 1
+}
+save "a&&b" to $file
+if (load $file) != "a&&b" {
+    echo "FAILED: quoted conjunction"
+    $failed = $failed + 1
+}
 
 
 # 'continue' and 'break'
@@ -348,7 +387,7 @@ while $i < 11 {
     $words = "$words$words"
     $i = $i + 1
 }
-echo "The next lines should be: Nested too deeply (2x), Stack overflow, foo: Unknown command, type: Type mismatch"
+echo "The next lines should be: Nested too deeply (2x), Stack overflow, foo: Unknown command, type: Type mismatch, Missing space between command name and '('"
 save $chain to $file
 shell $file
 save $paras to $file
@@ -357,6 +396,7 @@ save "echo$words" to $file
 shell $file
 shell -c foo
 shell -c 'let $x = nil; type $x'
+shell -c 'echo(1)'
 
 
 delete $file
