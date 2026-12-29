@@ -204,13 +204,40 @@ static int CommandStream_CheckState(CommandStream* _Nonnull self, const proc_chi
     return (canRaise) ? VM_RaiseException(self->vm, self->name, msg, status, isReported) : 0;
 }
 
-// Waits until the command has terminated. Returns true if the user has pressed Ctrl-Z and the
-// command should turn into a job.
+// Waits until the command of a background VM has terminated. The VM that has brought the job to the
+// foreground wants to know if the command is stopped.
+static int CommandStream_WaitInBackground(CommandStream* _Nonnull self, proc_childstate_t* _Nonnull ps)
+{
+    Interrupt* interrupt = &self->vm->interrupt;
+    int err = 0;
+
+    Interrupt_SetWaiting(interrupt, true);
+    for (;;) {
+        if (proc_waitchild(PROC_STATE_ANY, PROC_CHILD_PID, self->pid, 0, ps) != 0) {
+            err = errno;
+            break;
+        }
+        if (ps->state == PROC_STATE_TERMINATED) {
+            break;
+        }
+        Interrupt_SetStopped(interrupt, (ps->state == PROC_STATE_STOPPED) ? true : false);
+    }
+    Interrupt_SetWaiting(interrupt, false);
+
+    return err;
+}
+
+// Waits until the command has terminated. Returns true if it was stopped, e.g. with Ctrl-Z, and
+// if it should turn into a job.
 static bool CommandStream_WaitForEnd(CommandStream* _Nonnull self, proc_childstate_t* _Nonnull ps, int* _Nonnull pOutErr)
 {
-    // Pausing a job is no concern of the VM that runs it
-    const bool isForeground = (self->group && !self->group->isBackground) ? true : false;
-    const int wstate = (isForeground) ? PROC_STATE_ANY : PROC_STATE_TERMINATED;
+    if (self->vm->isBackground) {
+        *pOutErr = CommandStream_WaitInBackground(self, ps);
+        return false;
+    }
+
+    // We don't care about stopped commands if there is no job control
+    const int wstate = (self->group) ? PROC_STATE_ANY : PROC_STATE_TERMINATED;
 
     for (;;) {
         *pOutErr = (proc_waitchild(wstate, PROC_CHILD_PID, self->pid, 0, ps) == 0) ? 0 : errno;
@@ -218,12 +245,14 @@ static bool CommandStream_WaitForEnd(CommandStream* _Nonnull self, proc_childsta
             return false;
         }
 
-        if (ps->state == PROC_STATE_STOPPED && ps->reason == PROC_REASON_EVENT) {
+        if (ps->state == PROC_STATE_STOPPED) {
             if (self->canDetach) {
                 return true;
             }
-            // Ctrl-Z came at the wrong time. We would wait forever
-            (void)proc_sendevent(PROC_TARGET_GROUP, self->group->pgrp, PROC_EVT_CONTINUE);
+            if (ps->reason == PROC_REASON_EVENT) {
+                // Ctrl-Z came at the wrong time. We would wait forever
+                (void)proc_sendevent(PROC_TARGET_GROUP, self->group->pgrp, PROC_EVT_CONTINUE);
+            }
         }
     }
 }

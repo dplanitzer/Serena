@@ -40,7 +40,7 @@ typedef struct Job {
     int                             err;            // Only valid if the job is done. The exception is in the VM
     int                             number;         // Identifies a job of the prompt. 0 for all other jobs
     struct Stream* _Nullable        stream;         // The user has turned this command into a job with Ctrl-Z. The job only waits for it. The vcpu of the job owns the stream
-    bool                            isNewlyPaused;  // The user doesn't know the number of the job yet
+    bool                            isNewlyPaused;  // The user has pressed Ctrl-Z and wasn't told about the result yet
 } Job;
 
 
@@ -92,6 +92,12 @@ extern Job* _Nullable JobScope_GetJob(JobScope* _Nonnull self, int number);
 extern int JobScope_AdoptCommand(JobScope* _Nonnull self, struct VM* _Nonnull vm, struct Script* _Nonnull script, struct Expression* _Nonnull expr, struct Stream* _Nonnull stream);
 
 extern bool Job_IsPaused(Job* _Nonnull self);
+
+// Gives the terminal to the external commands of 'job', lets them continue if they are paused and
+// waits until the job has ended. The job is removed in this case and the function returns its
+// error as if the caller had executed the command itself. The job is paused again and the
+// function returns 0 if the user presses Ctrl-Z.
+extern int JobScope_RunInForeground(JobScope* _Nonnull self, struct VM* _Nonnull vm, Job* _Nonnull job);
 
 // Pauses the external commands of a job or lets them continue.
 extern void Job_SetPaused(Job* _Nonnull self, bool isPaused);

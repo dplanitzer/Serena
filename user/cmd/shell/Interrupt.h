@@ -23,8 +23,8 @@ typedef struct InterruptProcess {
 
 
 // Tells a VM that it should stop what it is doing. Every VM has its own interrupt. Only the
-// vcpu that runs the VM may call the functions below, except for Interrupt_Stop(),
-// Interrupt_SetPaused() and Interrupt_WakeUp().
+// vcpu that runs the VM may call the functions below, except for Interrupt_Stop() and the ones
+// that come after it.
 //
 // There are two ways to raise an interrupt:
 // - the user presses Ctrl-C. The event monitor of the interrupt receives the process event.
@@ -37,9 +37,19 @@ typedef struct Interrupt {
     bool                            hasProcEvents;      // The monitor receives process events. Each one raises the interrupt
     atomic_int                      level;              // One of kInterrupt_XXX
     bool                            isPaused;           // External commands are stopped until this is false again. See Interrupt_SetPaused()
-    mtx_t                           mutex;              // Protects 'processes' and 'isPaused'
+    bool                            isWaiting;          // Background VM: it waits for the end of an external command and notices if the command is stopped
+    bool                            hasStopped;         // Background VM: the external command was stopped, e.g. with Ctrl-Z
+    int                             observer;           // Event monitor of the VM that has brought this job to the foreground. -1 if there is none
+    mtx_t                           mutex;              // Protects everything from 'isPaused' on
     InterruptProcess* _Nullable     processes;
 } Interrupt;
+
+// What the VM that has brought a job to the foreground needs to know about the job
+typedef struct InterruptState {
+    pid_t   pgrp;           // Process group of the external commands. 0 if there is none at the moment
+    bool    isWaiting;
+    bool    hasStopped;
+} InterruptState;
 
 enum {
     kInterrupt_None = 0,
@@ -92,6 +102,20 @@ extern void Interrupt_Stop(Interrupt* _Nonnull self, bool isForced);
 // processes that belong to their process groups and commands that are added later. The VM itself
 // doesn't stop. Interrupt_Stop() ends the pause. Only the vcpu that owns the job may call this.
 extern void Interrupt_SetPaused(Interrupt* _Nonnull self, bool isPaused);
+
+// Tells the interrupt that the external commands were stopped by somebody else and that the job is
+// paused from now on.
+extern void Interrupt_AcceptStop(Interrupt* _Nonnull self);
+
+// The VM of a background command calls these functions while it waits for an external command.
+// See 'isWaiting' and 'hasStopped'.
+extern void Interrupt_SetWaiting(Interrupt* _Nonnull self, bool isWaiting);
+extern void Interrupt_SetStopped(Interrupt* _Nonnull self, bool hasStopped);
+
+// Another VM calls these functions to watch the external commands of a job. The VM with the event
+// monitor 'monitor' is woken up when the state changes. -1 ends this.
+extern void Interrupt_SetObserver(Interrupt* _Nonnull self, int monitor);
+extern void Interrupt_GetState(Interrupt* _Nonnull self, InterruptState* _Nonnull state);
 
 // Wakes up the VM whose interrupt has the event monitor 'monitor'. Any vcpu may call this.
 extern void Interrupt_WakeUp(int monitor);

@@ -403,6 +403,18 @@ The user may press Ctrl-d to cancel the input. The command returns `null` in thi
 
 * `prompt`: a string
 
+## `job foreground`
+
+Brings a job to the foreground: gives it the terminal, lets it continue if it is paused and waits until it has ended. Ctrl-c stops the job and Ctrl-z pauses it again. The job has to be an external command or a pipe of external commands. This command fails if the job fails.
+
+### Signature
+
+`job foreground <number>`
+
+### Parameters
+
+* `number`: the number of the job
+
 ## `job list`
 
 Prints the number, the state and the text of all jobs. A job is a [background command](BackgroundCommands.md) that was started at the prompt. The state is one of `running`, `paused`, `done`, `failed` and `stopped`. The `job` commands only work at the prompt.

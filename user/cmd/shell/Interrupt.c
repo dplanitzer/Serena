@@ -19,6 +19,9 @@ void Interrupt_Init(Interrupt* _Nonnull self)
     self->monitor = -1;
     self->hasProcEvents = false;
     self->isPaused = false;
+    self->isWaiting = false;
+    self->hasStopped = false;
+    self->observer = -1;
     self->processes = NULL;
     atomic_init(&self->level, kInterrupt_None);
     (void)mtx_init(&self->mutex, mtx_plain);
@@ -114,6 +117,14 @@ void Interrupt_Sleep(Interrupt* _Nonnull self, const nanotime_t* _Nonnull dur)
 }
 
 
+// The caller has to hold the lock. The observer may close its monitor after we have dropped it
+static void wake_up_observer(const Interrupt* _Nonnull self)
+{
+    if (self->observer != -1) {
+        Interrupt_WakeUp(self->observer);
+    }
+}
+
 static void stop_process(pid_t pid, int level)
 {
     // The process may already be gone
@@ -151,6 +162,7 @@ void Interrupt_AddProcess(Interrupt* _Nonnull self, InterruptProcess* _Nonnull p
     else if (self->isPaused) {
         send_job_event(proc, PROC_EVT_STOP);
     }
+    wake_up_observer(self);
     (void)mtx_unlock(&self->mutex);
 }
 
@@ -165,6 +177,7 @@ void Interrupt_RemoveProcess(Interrupt* _Nonnull self, InterruptProcess* _Nonnul
     if (*pp) {
         *pp = proc->next;
     }
+    wake_up_observer(self);
     (void)mtx_unlock(&self->mutex);
 }
 
@@ -182,6 +195,7 @@ void Interrupt_Stop(Interrupt* _Nonnull self, bool isForced)
         }
     }
     self->isPaused = false;
+    self->hasStopped = false;
     (void)mtx_unlock(&self->mutex);
 
     Interrupt_WakeUp(self->monitor);
@@ -192,11 +206,53 @@ void Interrupt_SetPaused(Interrupt* _Nonnull self, bool isPaused)
     (void)mtx_lock(&self->mutex);
     if (self->isPaused != isPaused) {
         self->isPaused = isPaused;
+        self->hasStopped = false;
 
         for (const InterruptProcess* proc = self->processes; proc; proc = proc->next) {
             send_job_event(proc, (isPaused) ? PROC_EVT_STOP : PROC_EVT_CONTINUE);
         }
     }
+    (void)mtx_unlock(&self->mutex);
+}
+
+void Interrupt_AcceptStop(Interrupt* _Nonnull self)
+{
+    (void)mtx_lock(&self->mutex);
+    self->isPaused = true;
+    self->hasStopped = false;
+    (void)mtx_unlock(&self->mutex);
+}
+
+void Interrupt_SetWaiting(Interrupt* _Nonnull self, bool isWaiting)
+{
+    (void)mtx_lock(&self->mutex);
+    self->isWaiting = isWaiting;
+    wake_up_observer(self);
+    (void)mtx_unlock(&self->mutex);
+}
+
+void Interrupt_SetStopped(Interrupt* _Nonnull self, bool hasStopped)
+{
+    (void)mtx_lock(&self->mutex);
+    self->hasStopped = hasStopped;
+    wake_up_observer(self);
+    (void)mtx_unlock(&self->mutex);
+}
+
+void Interrupt_SetObserver(Interrupt* _Nonnull self, int monitor)
+{
+    (void)mtx_lock(&self->mutex);
+    self->observer = monitor;
+    (void)mtx_unlock(&self->mutex);
+}
+
+void Interrupt_GetState(Interrupt* _Nonnull self, InterruptState* _Nonnull state)
+{
+    (void)mtx_lock(&self->mutex);
+    // All commands of a pipe are in the same group
+    state->pgrp = (self->processes) ? self->processes->pgrp : 0;
+    state->isWaiting = self->isWaiting;
+    state->hasStopped = self->hasStopped;
     (void)mtx_unlock(&self->mutex);
 }
 

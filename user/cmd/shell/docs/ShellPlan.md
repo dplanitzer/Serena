@@ -1,6 +1,6 @@
 # Shell Virtual Machine and Language: Design and Implementation Plan
 
-**Status:** 2026-12-29. Phase 1 and the topics A to E are done and tested. libflowterm contexts: done and tested. Topic F: redirection is done and tested. Pipes, streams and lazy builtins are done and tested. Topic G: designed and agreed. Step 1 is done and tested. Step 2 is done and tested. Step 3 is done and tested. Step 4 is implemented but not yet built and tested.
+**Status:** 2026-12-29. Phase 1 and the topics A to E are done and tested. libflowterm contexts: done and tested. Topic F: redirection is done and tested. Pipes, streams and lazy builtins are done and tested. Topic G: designed and agreed. Step 1 is done and tested. Step 2 is done and tested. Step 3 is done and tested. Steps 4 and 5 are done and tested. This completes topic G.
 
 Phase 1 (internal organization) is designed in detail. Phase 2 (language) is a feasibility study with a recommended order. Each of its topics gets its own detailed design before work on it starts.
 
@@ -584,6 +584,7 @@ Open: if there isn't enough memory for one more vcpu then a job may have to wait
   * `job list`: number, state and text of all jobs
   * `job wait [number]`: waits for one job or for all of them. Ctrl-C stops the waiting and not the jobs
   * `job stop <number>`
+  * `job foreground <number>`: external commands only. The vcpu of the job keeps waiting for the commands. It tells the foreground VM if they are stopped. The foreground VM owns the terminal and only switches the foreground group and the hot keys. The end of the job counts as the end of a normal foreground command: there's no `done` line and a failure is an exception. Open: full screen programs like `snake` have to redraw the screen when they continue
   * `job pause <number>`, `job resume <number>`: external commands only
 * `job` only works at the prompt. It is an error in a script and in the background: `job wait` would return right away there, since the background commands belong to other scopes.
 * The number of a new job is the highest number that is in use plus 1.
@@ -594,7 +595,7 @@ Open: if there isn't enough memory for one more vcpu then a job may have to wait
   * The hot key is only turned on while the shell waits for such a command. The interactive shell itself ignores `PROC_EVT_STOP`.
   * `job pause`, `job resume` and Ctrl-Z apply to the whole process group. So they reach the commands that a script has started.
   * `job wait` ignores paused jobs. `job wait <number>` is an error if the job is paused.
-  * Open: there is no way to bring a job back to the foreground. A command that reads from the terminal competes with the prompt after `job resume`. The kernel does not stop it because it doesn't send `PROC_EVT_BKG_READ` yet.
+  * Open: a command that reads from the terminal competes with the prompt after `job resume`. The kernel does not stop it because it doesn't send `PROC_EVT_BKG_READ` yet.
 
 #### Implementation
 
@@ -614,6 +615,7 @@ Open: if there isn't enough memory for one more vcpu then a job may have to wait
 2. **`&` and scopes:** jobs, waiting, failures, stopping. Works in scripts and at the prompt.
 3. **`job`** and the messages at the prompt.
 4. **Pause, resume and Ctrl-Z.**
+5. **`job foreground`**
 
 ### Decisions
 

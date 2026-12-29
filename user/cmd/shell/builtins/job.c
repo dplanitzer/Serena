@@ -14,6 +14,7 @@
 
 
 enum {
+    kJob_Foreground,
     kJob_List,
     kJob_Pause,
     kJob_Resume,
@@ -29,6 +30,9 @@ typedef struct args {
 static ARG_DECL(params,
     ARG_VERSION("1.0"),
     ARG_USAGE("job <command> [number]"),
+
+    ARG_COMMAND("foreground", cmd, kJob_Foreground, "<number>", "Gives the terminal to a job and waits for it. This has to be an external command or a pipe of external commands."),
+        ARG_REQUIRED_POSITIONAL_INT(number, "expected the number of a job"),
 
     ARG_COMMAND("list", cmd, kJob_List, "", "Prints the number, the state and the text of all jobs."),
 
@@ -51,6 +55,18 @@ static void list_jobs(VM* _Nonnull vm, const JobScope* _Nonnull scope)
     for (Job* job = scope->jobs; job; job = job->next) {
         fiprintf(vm->out, "%3d  %-7s  %s\n", job->number, Job_GetStateName(job), job->expr->text);
     }
+}
+
+// Marks the command as failed and returns false if the job does more than to execute external
+// commands.
+static bool check_external(Frame* _Nonnull f, InterpreterRef _Nonnull interpreter, const Job* _Nonnull job)
+{
+    if (job->stream || Interpreter_IsExternalCommand(interpreter, job->expr)) {
+        return true;
+    }
+
+    Frame_SetError(f, "job %d is not an external command", job->number);
+    return false;
 }
 
 // The jobs are the background commands that were started at the prompt. All others belong to a
@@ -81,16 +97,19 @@ int cmd_job(VM* _Nonnull vm, Frame* _Nonnull f)
     }
 
     switch (args.cmd) {
+        case kJob_Foreground:
+            if (check_external(f, interpreter, job)) {
+                return JobScope_RunInForeground(scope, vm, job);
+            }
+            break;
+
         case kJob_List:
             list_jobs(vm, scope);
             break;
 
         case kJob_Pause:
-            if (job->stream || Interpreter_IsExternalCommand(interpreter, job->expr)) {
+            if (check_external(f, interpreter, job)) {
                 Job_SetPaused(job, true);
-            }
-            else {
-                Frame_SetError(f, "job %d is not an external command", args.number);
             }
             break;
 

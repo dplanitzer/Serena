@@ -5,6 +5,7 @@
 
 #include "Job.h"
 #include "CommandStream.h"
+#include "Foreground.h"
 #include "Interpreter.h"
 #include "Script.h"
 #include "VM.h"
@@ -458,4 +459,115 @@ void JobScope_StopJob(JobScope* _Nonnull self, struct VM* _Nonnull vm, Job* _Non
             isForced = true;
         }
     }
+}
+
+// Removes a job that has ended. Moves its exception to 'vm'.
+static int JobScope_FinishJob(JobScope* _Nonnull self, struct VM* _Nonnull vm, Job* _Nonnull job)
+{
+    int err = job->err;
+
+    if (err != 0) {
+        // It had no chance to clean up the terminal
+        ft_reset();
+    }
+    if (err == EINTERRUPTED) {
+        // Same as for a command that was started in the foreground
+        Interrupt_Raise(&vm->interrupt);
+    }
+    else if (err != 0) {
+        VM_ClearException(vm);
+        vm->exception = job->vm->exception;
+        memset(&job->vm->exception, 0, sizeof(Exception));
+
+        if (vm->exception.message == NULL) {
+            vm->exception.message = strdup(shell_strerror(err));
+        }
+        err = ERAISED;
+    }
+
+    Job** pp = &self->jobs;
+    while (*pp != job) {
+        pp = &(*pp)->next;
+    }
+    JobScope_RemoveJob(pp);
+
+    return err;
+}
+
+int JobScope_RunInForeground(JobScope* _Nonnull self, struct VM* _Nonnull vm, Job* _Nonnull job)
+{
+    Interrupt* interrupt = &job->vm->interrupt;
+    InterruptState state;
+    pid_t pgrp = 0;
+    bool isStopKeyEnabled = false;
+    bool isPaused = false;
+
+    Interrupt_GetState(interrupt, &state);
+    if (state.hasStopped) {
+        // Somebody else has stopped the commands while the job was in the background
+        Interrupt_AcceptStop(interrupt);
+    }
+    Interrupt_SetObserver(interrupt, vm->interrupt.monitor);
+
+    while (!Job_IsDone(job)) {
+        Interrupt_GetState(interrupt, &state);
+
+        if (state.pgrp != pgrp) {
+            // The job may execute one command after the other. E.g. 'foo (bar)'
+            if (pgrp != 0) {
+                Foreground_RestoreHotKeys();
+                isStopKeyEnabled = false;
+                Foreground_EndCommand(pgrp, 0);
+            }
+            pgrp = state.pgrp;
+            if (pgrp != 0) {
+                (void)Foreground_BeginCommand(pgrp);
+            }
+            // This may have picked up a wake up. So look at the state again
+            continue;
+        }
+        if (Job_IsPaused(job)) {
+            // The commands own the terminal now
+            Job_SetPaused(job, false);
+            continue;
+        }
+        if (Interrupt_WasRaised(&vm->interrupt)) {
+            // Ctrl-C while the job didn't execute an external command
+            JobScope_StopJob(self, vm, job);
+            break;
+        }
+        if (state.hasStopped) {
+            isPaused = true;
+            break;
+        }
+
+        // Nobody would notice that the command has stopped if the job doesn't wait for it
+        if (pgrp != 0 && state.isWaiting != isStopKeyEnabled) {
+            if (state.isWaiting) {
+                Foreground_EnableStopKey();
+            }
+            else {
+                Foreground_RestoreHotKeys();
+            }
+            isStopKeyEnabled = state.isWaiting;
+        }
+
+        (void)Interrupt_Wait(&vm->interrupt, NULL);
+    }
+
+    Interrupt_SetObserver(interrupt, -1);
+    // Do this before the hot keys start to apply to us
+    Foreground_RestoreHotKeys();
+    if (pgrp != 0) {
+        Foreground_EndCommand(pgrp, 0);
+    }
+
+    if (isPaused) {
+        Interrupt_AcceptStop(interrupt);
+        job->isNewlyPaused = true;
+        // The command may have changed the terminal
+        ft_reset();
+        return 0;
+    }
+    return JobScope_FinishJob(self, vm, job);
 }
