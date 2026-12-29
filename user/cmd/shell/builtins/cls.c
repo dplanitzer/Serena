@@ -17,8 +17,11 @@ static ARG_DECL(params,
 int cmd_cls(VM* _Nonnull vm, Frame* _Nonnull f)
 {
     if (Frame_ParseArgs(vm, f, params, NULL)) {
-        ft_cls();
-        ft_flush();
+        // There is nothing to clear if the output is captured or goes to a file
+        if (ft_ctx_isterm(vm->term)) {
+            ft_ctx_cls(vm->term);
+            ft_ctx_flush(vm->term);
+        }
     }
 
     return 0;

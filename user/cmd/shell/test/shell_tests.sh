@@ -464,6 +464,10 @@ try? shell -c "null\ndelete $noFile"
 
 
 # Captured output
+if (cls) != null {
+    echo "FAILED: captured cls"
+    $failed = $failed + 1
+}
 if (shell -c "echo hello") != "hello" || "<\(shell -c 'echo hello')>" != "<hello>" {
     echo "FAILED: output of an external command"
     $failed = $failed + 1

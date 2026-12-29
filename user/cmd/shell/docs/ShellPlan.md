@@ -1,6 +1,6 @@
 # Shell Virtual Machine and Language: Design and Implementation Plan
 
-**Status:** 2026-12-28. Phase 1 and the topics A to E are done and tested. libflowterm contexts: step 1 is implemented but not yet built and tested, step 2 is open.
+**Status:** 2026-12-28. Phase 1 and the topics A to E are done and tested. libflowterm contexts: step 1 is done and tested, step 2 is implemented but not yet built and tested.
 
 Phase 1 (internal organization) is designed in detail. Phase 2 (language) is a feasibility study with a recommended order. Each of its topics gets its own detailed design before work on it starts.
 
@@ -258,7 +258,7 @@ A background expression in phase 2 gets a VM and an interpreter of its own and r
 ### Step 6: Output Stream of the VM
 
 * Builtins write to `vm->out` instead of `stdout`. Errors still go to `stderr`.
-* libflowterm is not redirected with `ft_settermout()`, because this would affect all VMs of the process. Instead `list` only uses colors if `vm->out` is `termout`. So captured output never contains escape sequences.
+* libflowterm is not redirected with `ft_settermout()`, because this would affect all VMs of the process. Instead the VM has a terminal context for `vm->out`, which ignores colors if the output isn't a terminal. So captured output never contains escape sequences.
 * `cls`, the line reader and the questions of `exit`, `logout` and `shutdown` always use the terminal.
 * `excom` flushes `vm->out` before it starts a command. An external command writes to the file descriptor and not to `vm->out`. Capturing its output needs a pipe (phase 2).
 * This prepares capture and redirection: `fopen_memory()` captures the output of a builtin.
@@ -461,7 +461,7 @@ extern void ft_ctx_reset(ft_ctx_t _Nonnull ctx);
 * `infile` may be NULL for a context that is only used for output. It doesn't need an event queue, which is the biggest part of a context (about 1.5KB).
 * **A context makes the library reentrant. It does not make a terminal shareable:** a context may only be used by one vcpu at a time, two contexts on the same terminal still mix up their escape sequences and colors, and only one context should read from a terminal. `O_NONBLOCK` belongs to the descriptor and not to the context.
 * libreadline gets an optional context in `rl_create_info_t`.
-* The VM gets the context `vm->term` for `vm->out`. Capturing output switches both. `list` then no longer has to compare `vm->out` with `termout`: a context whose output isn't a terminal ignores colors on its own.
+* The VM gets the context `vm->term` for `vm->out`. Capturing output switches both. `list` then no longer has to compare `vm->out` with `termout`: a context whose output isn't a terminal ignores colors on its own. `cls` does nothing if its output is captured.
 * The prompt, `input` and `shutdown` stay on the default context, because they always talk to the terminal.
 
 Steps:

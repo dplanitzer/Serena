@@ -7,7 +7,6 @@
 #include <assert.h>
 #include <ctype.h>
 #include <errno.h>
-#include <flowterm.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -34,6 +33,8 @@ rl_t _Nullable rl_create(const rl_create_info_t* _Nonnull info)
     rl_t self = calloc(1, sizeof(struct readline));
 
     if (self) {
+        self->term = (info->term) ? info->term : FT_DEFAULT_CTX;
+
         self->lrX = info->x;
         self->lrWidth = info->width;
 
@@ -294,7 +295,7 @@ static void rl_print_text(rl_t _Nonnull self, int col, int count)
 {
     const size_t len = rl_convert_text(self, col, count);
 
-    ft_write(self->text, len);
+    fwrite(self->text, 1, len, ft_ctx_out(self->term));
 }
 
 // Fills the first 'count' columns of the input line with spaces.
@@ -341,23 +342,23 @@ static void rl_set_line(rl_t _Nonnull self, const char* _Nonnull new_line)
     self->cursorX = __min(self->textLastCol + 1, self->lineLastCol);
 
 
-    ft_movetox(self->inputAreaFirstCol + 1);
+    ft_ctx_movetox(self->term, self->inputAreaFirstCol + 1);
     rl_print_text(self, 0, self->lineLastCol + 1);
-    ft_movetox(self->inputAreaFirstCol + self->cursorX + 1);
+    ft_ctx_movetox(self->term, self->inputAreaFirstCol + self->cursorX + 1);
 }
 
 static void rl_print_prompt(rl_t _Nonnull self)
 {
     if (self->promptWidth > 0) {
-        ft_movetox(self->promptX + 1);
-        ft_write(self->prompt, self->promptLength);
+        ft_ctx_movetox(self->term, self->promptX + 1);
+        fwrite(self->prompt, 1, self->promptLength, ft_ctx_out(self->term));
     }
 }
 
 static void rl_print_input_line(rl_t _Nonnull self)
 {
     if (self->textLastCol >= 0) {
-        ft_movetox(self->inputAreaFirstCol + 1);
+        ft_ctx_movetox(self->term, self->inputAreaFirstCol + 1);
         rl_print_text(self, 0, self->textLastCol + 1);
     }
 }
@@ -374,20 +375,20 @@ static void rl_on_user_input(rl_t _Nonnull self)
 static void rl_cursor_bol(rl_t _Nonnull self)
 {
     self->cursorX = 0;
-    ft_movetox(self->inputAreaFirstCol + 1);
+    ft_ctx_movetox(self->term, self->inputAreaFirstCol + 1);
 }
 
 static void rl_cursor_eol(rl_t _Nonnull self)
 {
     self->cursorX = __min(self->textLastCol + 1, self->lineLastCol);
-    ft_movetox(self->inputAreaFirstCol + self->cursorX + 1);
+    ft_ctx_movetox(self->term, self->inputAreaFirstCol + self->cursorX + 1);
 }
 
 static void rl_cursor_left(rl_t _Nonnull self)
 {
     if (self->cursorX > 0) {
         self->cursorX--;
-        ft_move(-1, 0);
+        ft_ctx_move(self->term, -1, 0);
     }
 }
 
@@ -395,7 +396,7 @@ static void rl_cursor_right(rl_t _Nonnull self)
 {
     if (self->cursorX <= self->textLastCol && self->cursorX < self->lineLastCol) {
         self->cursorX++;
-        ft_move(1, 0);
+        ft_ctx_move(self->term, 1, 0);
     }
 }
 
@@ -403,10 +404,10 @@ static void rl_cls(rl_t _Nonnull self)
 {
     // Clear the screen but preserve the current state of the input line. This
     // action does not count as dirtying the input buffer.
-    ft_cls();
+    ft_ctx_cls(self->term);
     rl_print_prompt(self);
     rl_print_input_line(self);
-    ft_movetox(self->inputAreaFirstCol + self->cursorX + 1);
+    ft_ctx_movetox(self->term, self->inputAreaFirstCol + self->cursorX + 1);
 }
 
 static void rl_input_bs(rl_t _Nonnull self)
@@ -424,9 +425,9 @@ static void rl_input_bs(rl_t _Nonnull self)
     self->cursorX--;
     self->textLastCol--;
 
-    ft_putc(8);
+    fputc(8, ft_ctx_out(self->term));
     rl_print_text(self, self->cursorX, (self->textLastCol + 2) - self->cursorX);
-    ft_movetox(self->inputAreaFirstCol + self->cursorX + 1);
+    ft_ctx_movetox(self->term, self->inputAreaFirstCol + self->cursorX + 1);
 
     rl_on_user_input(self);
 }
@@ -446,7 +447,7 @@ static void rl_input_del(rl_t _Nonnull self)
     self->textLastCol--;
 
     rl_print_text(self, self->cursorX, (self->textLastCol + 2) - self->cursorX);
-    ft_movetox(self->inputAreaFirstCol + self->cursorX + 1);
+    ft_ctx_movetox(self->term, self->inputAreaFirstCol + self->cursorX + 1);
 
     rl_on_user_input(self);
 }
@@ -470,13 +471,13 @@ static void rl_input_char(rl_t _Nonnull self, int ch)
         self->line[self->cursorX] = ch;
 
         if (self->flags.hasTermInsertMode) {
-            ft_insertmode(FT_ON);
+            ft_ctx_insertmode(self->term, FT_ON);
             rl_print_text(self, self->cursorX, 1);
-            ft_insertmode(FT_OFF);
+            ft_ctx_insertmode(self->term, FT_OFF);
         }
         else {
             rl_print_text(self, self->cursorX, __min(self->textLastCol + 2, self->lineLastCol + 1) - self->cursorX);
-            ft_movetox(self->inputAreaFirstCol + self->cursorX + 1 + 1);
+            ft_ctx_movetox(self->term, self->inputAreaFirstCol + self->cursorX + 1 + 1);
         }
 
         if (self->textLastCol < self->lineLastCol) {
@@ -508,7 +509,7 @@ static int rl_layout(rl_t _Nonnull self)
 {
     int w, h;
 
-    ft_screensize(&w, &h);
+    ft_ctx_screensize(self->term, &w, &h);
 
     self->promptX = self->lrX;
 
@@ -587,23 +588,23 @@ const char* _Nonnull rl_readline(rl_t _Nonnull self)
 
     // We have to redraw the rest of the line when we insert a character if the
     // terminal has no insert mode
-    self->flags.hasTermInsertMode = (ft_hascap(FT_CAP_INSERT_MODE)) ? 1 : 0;
+    self->flags.hasTermInsertMode = (ft_ctx_hascap(self->term, FT_CAP_INSERT_MODE)) ? 1 : 0;
 
     // Replace mode, auto-wrap off, cursor on, reset character attributes
-    ft_insertmode(FT_OFF);
-    ft_autowrap(FT_OFF);
-    ft_cursor(FT_ON);
-    ft_resetstyle();
+    ft_ctx_insertmode(self->term, FT_OFF);
+    ft_ctx_autowrap(self->term, FT_OFF);
+    ft_ctx_cursor(self->term, FT_ON);
+    ft_ctx_resetstyle(self->term);
 
 
     // Print the prompt
     rl_print_prompt(self);
-    ft_flush();
+    ft_ctx_flush(self->term);
 
 
     bool done = false;
     while (!done) {
-        const int ch = ft_getchar(0);
+        const int ch = ft_ctx_getchar(self->term, 0);
 
         switch (ch) {
             case '\n':
@@ -703,15 +704,15 @@ const char* _Nonnull rl_readline(rl_t _Nonnull self)
                 break;
         }
 
-        ft_flush();
+        ft_ctx_flush(self->term);
     }
 
 
     // Replace mode, auto-wrap on, reset character attributes
-    ft_insertmode(FT_OFF);
-    ft_autowrap(FT_ON);
-    ft_resetstyle();
-    ft_flush();
+    ft_ctx_insertmode(self->term, FT_OFF);
+    ft_ctx_autowrap(self->term, FT_ON);
+    ft_ctx_resetstyle(self->term);
+    ft_ctx_flush(self->term);
 
     if (self->status == RL_STATUS_CANCELLED || self->status == RL_STATUS_EOF) {
         return "";

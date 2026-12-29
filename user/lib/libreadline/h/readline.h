@@ -9,6 +9,8 @@
 #include <_cmndef.h>
 #include <stddef.h>
 
+struct ft_ctx;
+
 
 // Tag to mark a rl_create_info structure
 #define RL_CREATE_STRUCT_TAG    0
@@ -30,12 +32,13 @@
 
 
 typedef struct rl_create_info {
-    int                     tag;            // RL_CREATE_STRUCT_TAG
-    unsigned int            flags;          // RL_FLAG_XXX
-    size_t                  max_history_count;
-    int                     x;
-    int                     width;
-    const char* _Nullable   prompt;
+    int                         tag;            // RL_CREATE_STRUCT_TAG
+    unsigned int                flags;          // RL_FLAG_XXX
+    size_t                      max_history_count;
+    int                         x;
+    int                         width;
+    const char* _Nullable       prompt;
+    struct ft_ctx* _Nullable    term;           // Terminal context (ft_ctx_t). NULL means the default context
 } rl_create_info_t;
 
 
@@ -48,6 +51,9 @@ typedef struct readline* rl_t;
 // left edge of the prompt appears at 'x' and the line reader is 'width' columns
 // wide (prompt + input line length). Pass RL_SCREEN_WIDTH as 'width' to
 // make the line reader as wide as the screen. Note that 'x' is zero based.
+// The line reader uses the terminal context 'term'. The context has to stay alive until
+// the line reader is destroyed. Call ft_init() first if you want to use the default
+// context.
 extern rl_t _Nullable rl_create(const rl_create_info_t* _Nonnull info);
 
 // Frees all resources allocated by 'self'.

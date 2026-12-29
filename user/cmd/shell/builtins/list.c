@@ -25,7 +25,8 @@
 #define PERMISSIONS_STRING_LENGTH  11
 
 typedef struct list_ctx {
-    FILE*   out;
+    FILE*       out;
+    ft_ctx_t    term;
 
     int     cur_year;
     int     cur_month;
@@ -37,7 +38,6 @@ typedef struct list_ctx {
     int     size_w;
 
     bool    print_all;
-    bool    colorize;
 
     char    buf[BUF_SIZE];
     char    path_buf[PATH_MAX];
@@ -88,32 +88,27 @@ static bool is_recent_date(list_ctx_t* _Nonnull ctx, const struct tm* _Nonnull t
 
 static void print_filename(list_ctx_t* _Nonnull ctx, const char* _Nonnull filename, const fs_attr_t* _Nonnull attr)
 {
-    if (ctx->colorize) {
-        const ft_color_t* clr;
+    const ft_color_t* clr;
 
-        switch (attr->file_type) {
-            case FS_FTYPE_DEV:  clr = &ft_ansi_yellow;  break;
-            case FS_FTYPE_DIR:  clr = &ft_ansi_cyan;    break;
-            case FS_FTYPE_FIFO: clr = &ft_ansi_yellow;  break;
-            case FS_FTYPE_LNK:  clr = &ft_ansi_magenta; break;
+    switch (attr->file_type) {
+        case FS_FTYPE_DEV:  clr = &ft_ansi_yellow;  break;
+        case FS_FTYPE_DIR:  clr = &ft_ansi_cyan;    break;
+        case FS_FTYPE_FIFO: clr = &ft_ansi_yellow;  break;
+        case FS_FTYPE_LNK:  clr = &ft_ansi_magenta; break;
 
-            default:
-                if ((attr->permissions & FS_ANY_X) != 0) {
-                    clr = &ft_ansi_green;
-                } else {
-                    clr = &ft_ansi_white;
-                }
-                break;
-        }
-
-        ft_fgcolor(clr);
+        default:
+            if ((attr->permissions & FS_ANY_X) != 0) {
+                clr = &ft_ansi_green;
+            } else {
+                clr = &ft_ansi_white;
+            }
+            break;
     }
+
+    ft_ctx_fgcolor(ctx->term, clr);
 
     fputs(filename, ctx->out);
-    
-    if (ctx->colorize) {
-        ft_resetstyle();
-    }
+    ft_ctx_resetstyle(ctx->term);
 }
 
 static int print_inode(list_ctx_t* _Nonnull ctx, const char* _Nonnull path, const char* _Nonnull entryName)
@@ -291,8 +286,8 @@ int cmd_list(VM* _Nonnull vm, Frame* _Nonnull f)
     ctx->cur_year = date.tm_year;
     ctx->cur_month = date.tm_mon;
     ctx->print_all = args.isAll;
-    ctx->colorize = (vm->out == termout) ? true : false;
     ctx->out = vm->out;
+    ctx->term = vm->term;
 
     for (size_t i = 0; i < count; i++) {
         const char* path = (args.paths.count > 0) ? Value_GetCharacters(&args.paths.values[i]) : ".";
