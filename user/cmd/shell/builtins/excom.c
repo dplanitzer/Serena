@@ -162,6 +162,8 @@ int cmd_excom(VM* _Nonnull vm, Frame* _Nonnull f)
     if (err == 0) {
         char** argv = create_argv(f);
 
+        // The command writes to the same file or terminal. Keep the output in order
+        fflush(vm->out);
         err = spawn_command(path, argv, EnvironCache_GetEnvironment(vm->environCache), &pid);
         free(argv);
     }

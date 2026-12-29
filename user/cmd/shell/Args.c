@@ -50,13 +50,13 @@ typedef struct ArgParser {
 // Help
 ////////////////////////////////////////////////////////////////////////////////
 
-static int print_texts(const arg_param_t* _Nonnull p, int type, const char* _Nonnull first, const char* _Nonnull other)
+static int print_texts(FILE* _Nonnull out, const arg_param_t* _Nonnull p, int type, const char* _Nonnull first, const char* _Nonnull other)
 {
     int count = 0;
 
     for (; p->type != kArg_End; p++) {
         if (p->type == type) {
-            iprintf("%s%s\n", (count == 0) ? first : other, p->text);
+            fiprintf(out, "%s%s\n", (count == 0) ? first : other, p->text);
             count++;
         }
     }
@@ -78,22 +78,22 @@ static int label_width(const arg_param_t* _Nonnull p)
     return w;
 }
 
-static void print_label_help(const arg_param_t* _Nonnull p, int width)
+static void print_label_help(FILE* _Nonnull out, const arg_param_t* _Nonnull p, int width)
 {
-    fputs("  ", stdout);
+    fputs("  ", out);
     if (p->short_label != '\0') {
-        iprintf("-%c", p->short_label);
+        fiprintf(out, "-%c", p->short_label);
     }
     if (p->short_label != '\0' && p->long_label) {
-        fputs(", ", stdout);
+        fputs(", ", out);
     }
     if (p->long_label) {
-        iprintf("--%s", p->long_label);
+        fiprintf(out, "--%s", p->long_label);
     }
-    iprintf("%*s%s\n", 3 + width - label_width(p), "", p->help);
+    fiprintf(out, "%*s%s\n", 3 + width - label_width(p), "", p->help);
 }
 
-static void print_commands_help(const arg_param_t* _Nonnull params)
+static void print_commands_help(FILE* _Nonnull out, const arg_param_t* _Nonnull params)
 {
     int width = 0;
 
@@ -105,28 +105,29 @@ static void print_commands_help(const arg_param_t* _Nonnull params)
         }
     }
 
-    puts("The following commands are supported:");
+    fputs("The following commands are supported:\n", out);
     for (const arg_param_t* p = params; p->type != kArg_End; p++) {
         if (p->type == kArg_Command) {
-            iprintf("  %s%*s%s   %s\n", p->long_label, 3 + width - (int)strlen(p->long_label), "", p->text, p->help);
+            fiprintf(out, "  %s%*s%s   %s\n", p->long_label, 3 + width - (int)strlen(p->long_label), "", p->text, p->help);
         }
     }
-    putchar('\n');
+    fputc('\n', out);
 }
 
 static void print_help(const ArgParser* _Nonnull self)
 {
     static const arg_param_t helpParam = {kArg_End, 0, 'h', 0, 0, "help", "Print help", NULL, NULL};
+    FILE* out = self->vm->out;
     int width = label_width(&helpParam);
 
-    if (print_texts(self->params, kArg_Usage, "usage: ", "       ") > 0) {
-        putchar('\n');
+    if (print_texts(out, self->params, kArg_Usage, "usage: ", "       ") > 0) {
+        fputc('\n', out);
     }
-    if (print_texts(self->params, kArg_Prolog, "", "") > 0) {
-        putchar('\n');
+    if (print_texts(out, self->params, kArg_Prolog, "", "") > 0) {
+        fputc('\n', out);
     }
     if (self->hasCommands) {
-        print_commands_help(self->params);
+        print_commands_help(out, self->params);
     }
 
     for (size_t i = 0; i < self->firstCmdIdx; i++) {
@@ -135,10 +136,10 @@ static void print_help(const ArgParser* _Nonnull self)
         width = (w > width) ? w : width;
     }
 
-    print_label_help(&helpParam, width);
+    print_label_help(out, &helpParam, width);
     for (size_t i = 0; i < self->firstCmdIdx; i++) {
         if (!is_positional(&self->params[i])) {
-            print_label_help(&self->params[i], width);
+            print_label_help(out, &self->params[i], width);
         }
     }
 }
@@ -314,7 +315,7 @@ static ParseResult parse_labeled_param(ArgParser* _Nonnull self, const arg_param
             return param_error(self, p, "does not take a value");
         }
         if (p->type == kArg_Version) {
-            puts(p->text);
+            fiprintf(self->vm->out, "%s\n", p->text);
             return kParse_Done;
         }
 

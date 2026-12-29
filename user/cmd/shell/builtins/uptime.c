@@ -32,7 +32,7 @@ int cmd_uptime(VM* _Nonnull vm, Frame* _Nonnull f)
         const time_t m = minsAsSecs / 60;
         const time_t s = minsAsSecs - m * 60;
 
-        iprintf("Uptime: %.2ld:%.2ld:%.2ld\n", h, m, s);
+        fiprintf(vm->out, "Uptime: %.2ld:%.2ld:%.2ld\n", h, m, s);
     }
     else {
         print_error(f->name, NULL, errno);

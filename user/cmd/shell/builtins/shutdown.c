@@ -19,9 +19,10 @@ static ARG_DECL(params,
 
 // Asks the leader of our session to shut the system down. The system tells the user when
 // it is safe to turn off power. Only returns if this fails.
-static int do_shutdown(const char* _Nonnull proc_name)
+static int do_shutdown(VM* _Nonnull vm, const char* _Nonnull proc_name)
 {
-    fputs("Shutting down...\n", stdout);
+    fputs("Shutting down...\n", vm->out);
+    fflush(vm->out);
     ft_cursor(FT_OFF);
     ft_flush();
 
@@ -44,7 +45,7 @@ int cmd_shutdown(VM* _Nonnull vm, Frame* _Nonnull f)
 
     // A script can not answer the question
     if (!vm->isInteractive || confirm_prompt("Are you sure you want to shut down the computer?")) {
-        f->status = do_shutdown(f->name);
+        f->status = do_shutdown(vm, f->name);
     }
 
     return 0;

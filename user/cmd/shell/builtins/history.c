@@ -29,7 +29,8 @@ int cmd_history(VM* _Nonnull vm, Frame* _Nonnull f)
     }
 
     for (int i = count - 1; i >= 0; i--) {
-        puts(VM_GetHistoryAt(vm, i));
+        fputs(VM_GetHistoryAt(vm, i), vm->out);
+        fputc('\n', vm->out);
     }
 
     // XXX should push an Array<String> 

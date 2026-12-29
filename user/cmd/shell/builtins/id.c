@@ -26,7 +26,7 @@ int cmd_id(VM* _Nonnull vm, Frame* _Nonnull f)
     }
 
     if (proc_info(PROC_SELF, PROC_INFO_USER, &info) == 0) {
-        iprintf("uid=%u, gid=%u\n", info.uid, info.gid);
+        fiprintf(vm->out, "uid=%u, gid=%u\n", info.uid, info.gid);
     }
     else {
         print_error(f->name, NULL, errno);

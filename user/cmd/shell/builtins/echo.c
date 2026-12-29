@@ -33,16 +33,16 @@ int cmd_echo(VM* _Nonnull vm, Frame* _Nonnull f)
 
     for (size_t i = 0; i < args.strs.count; i++) {
         if (i > 0 && !args.isNoSpace) {
-            fputc(' ', stdout);
+            fputc(' ', vm->out);
         }
-        Value_Write(&args.strs.values[i], stdout);
+        Value_Write(&args.strs.values[i], vm->out);
     }
 
     if (!args.isNoLine) {
-        fputc('\n', stdout);
+        fputc('\n', vm->out);
     }
     else {
-        fflush(stdout);
+        fflush(vm->out);
     }
 
     return 0;

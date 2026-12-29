@@ -7,6 +7,7 @@
 #include <stdio.h>
 
 struct Context {
+    FILE*   out;
     bool    matchPublic;
     size_t  outVarCount;
 };
@@ -28,10 +29,10 @@ static int iter_vars(void* _Nullable context, const Variable* _Nonnull v, int le
         return 0;
     }
 
-    fputs(v->name, stdout);
-    fputc('=', stdout);
-    Value_Write(&v->value, stdout);
-    fputc('\n', stdout);
+    fputs(v->name, ctx->out);
+    fputc('=', ctx->out);
+    Value_Write(&v->value, ctx->out);
+    fputc('\n', ctx->out);
 
     ctx->outVarCount++;
 
@@ -42,13 +43,15 @@ static void do_vars(VM* _Nonnull vm)
 {
     struct Context ctx;
 
+    ctx.out = vm->out;
+
     // Internal vars
     ctx.matchPublic = false;
     ctx.outVarCount = 0;
     RunStack_Iterate(vm->runStack, iter_vars, &ctx);
 
     if (ctx.outVarCount > 0) {
-        puts("");
+        fputc('\n', ctx.out);
     }
 
     // Public vars

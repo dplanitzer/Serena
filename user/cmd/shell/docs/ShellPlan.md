@@ -1,6 +1,6 @@
 # Shell Virtual Machine and Language: Design and Implementation Plan
 
-**Status:** 2026-12-28. The design of phase 1 is agreed on. Steps 1 to 4 are done and tested. Step 5 is implemented but not yet built and tested.
+**Status:** 2026-12-28. The design of phase 1 is agreed on. Steps 1 to 5 are done and tested. Step 6 is implemented but not yet built and tested.
 
 Phase 1 (internal organization) is designed in detail. Phase 2 (language) is a feasibility study with a recommended order. Each of its topics gets its own detailed design before work on it starts.
 
@@ -257,7 +257,10 @@ A background expression in phase 2 gets a VM and an interpreter of its own and r
 
 ### Step 6: Output Stream of the VM
 
-* Builtins write to `vm->out` instead of `stdout`. libflowterm can be redirected with `ft_settermout()`.
+* Builtins write to `vm->out` instead of `stdout`. Errors still go to `stderr`.
+* libflowterm is not redirected with `ft_settermout()`, because this would affect all VMs of the process. Instead `list` only uses colors if `vm->out` is `termout`. So captured output never contains escape sequences.
+* `cls`, the line reader and the questions of `exit`, `logout` and `shutdown` always use the terminal.
+* `excom` flushes `vm->out` before it starts a command. An external command writes to the file descriptor and not to `vm->out`. Capturing its output needs a pipe (phase 2).
 * This prepares capture and redirection: `fopen_memory()` captures the output of a builtin.
 
 ---

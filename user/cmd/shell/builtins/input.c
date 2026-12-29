@@ -6,8 +6,8 @@
 #include "Args.h"
 #include "Foreground.h"
 #include "Utilities.h"
+#include <flowterm.h>
 #include <readline.h>
-#include <stdio.h>
 
 
 typedef struct args {
@@ -58,7 +58,7 @@ static void do_input(VM* _Nonnull vm, Frame* _Nonnull f, const char* _Nonnull pr
     Foreground_Resume();
         
     if (vm->isInteractive) {
-        putchar('\n');
+        ft_putc('\n');
     }
 
     rl_destroy(lineReader);

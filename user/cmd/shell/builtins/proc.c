@@ -57,7 +57,7 @@ static ARG_DECL(params,
 );
 
 
-static int print_com_strings(pid_t pid, const proc_basic_info_t* _Nonnull info, int property)
+static int print_com_strings(FILE* _Nonnull out, pid_t pid, const proc_basic_info_t* _Nonnull info, int property)
 {
     size_t blksiz;
 
@@ -91,7 +91,8 @@ static int print_com_strings(pid_t pid, const proc_basic_info_t* _Nonnull info, 
             break;
         }
 
-        puts(p);
+        fputs(p, out);
+        fputc('\n', out);
         p += (len + 1);
     }
 
@@ -101,7 +102,7 @@ static int print_com_strings(pid_t pid, const proc_basic_info_t* _Nonnull info, 
 
 // Returns the requested process property as the result of the command. Returns false if
 // the property can not be retrieved.
-static bool proc_op(Frame* _Nonnull f, int cmd, pid_t pid)
+static bool proc_op(VM* _Nonnull vm, Frame* _Nonnull f, int cmd, pid_t pid)
 {
     proc_basic_info_t basic;
     char buf[STR_BUF_SIZE];
@@ -133,11 +134,11 @@ static bool proc_op(Frame* _Nonnull f, int cmd, pid_t pid)
 
         case kProc_CmdLine:
             //XXX this should return an array once this is supported by the shell
-            return (print_com_strings(pid, &basic, PROC_PROP_CMDLINE) == 0) ? true : false;
+            return (print_com_strings(vm->out, pid, &basic, PROC_PROP_CMDLINE) == 0) ? true : false;
 
         case kProc_Environ:
             //XXX this should return an array once this is supported by the shell
-            return (print_com_strings(pid, &basic, PROC_PROP_ENVIRON) == 0) ? true : false;
+            return (print_com_strings(vm->out, pid, &basic, PROC_PROP_ENVIRON) == 0) ? true : false;
 
         default:
             abort();
@@ -155,7 +156,7 @@ int cmd_proc(VM* _Nonnull vm, Frame* _Nonnull f)
         return 0;
     }
 
-    if (!proc_op(f, args.cmd, args.pid)) {
+    if (!proc_op(vm, f, args.cmd, args.pid)) {
         command_error(f->name, "%d: %s", args.pid, shell_strerror(errno));
         f->status = EXIT_FAILURE;
     }

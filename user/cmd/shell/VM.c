@@ -20,6 +20,8 @@ VM* _Nonnull VM_Create(void)
 {
     VM* self = calloc(1, sizeof(VM));
 
+    self->out = stdout;
+
     self->nameTable = NameTable_Create();
     VM_DeclareCommands(self);
 

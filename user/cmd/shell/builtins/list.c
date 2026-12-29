@@ -25,6 +25,8 @@
 #define PERMISSIONS_STRING_LENGTH  11
 
 typedef struct list_ctx {
+    FILE*   out;
+
     int     cur_year;
     int     cur_month;
 
@@ -107,7 +109,7 @@ static void print_filename(list_ctx_t* _Nonnull ctx, const char* _Nonnull filena
         ft_fgcolor(clr);
     }
 
-    ft_puts(filename);
+    fputs(filename, ctx->out);
     
     if (ctx->colorize) {
         ft_resetstyle();
@@ -144,7 +146,7 @@ static int print_inode(list_ctx_t* _Nonnull ctx, const char* _Nonnull path, cons
 
     localtime_r(&attr.mod_time.tv_sec, &date);
         
-    ft_iprintf("%s %*d  %*u %*u  %*lld  ",
+    fiprintf(ctx->out, "%s %*d  %*u %*u  %*lld  ",
         ctx->buf,
         ctx->nlink_w, attr.nlink,
         ctx->uid_w, attr.uid,
@@ -154,10 +156,10 @@ static int print_inode(list_ctx_t* _Nonnull ctx, const char* _Nonnull path, cons
     // Both formats produce the same number of characters
     const char* dateFormat = (is_recent_date(ctx, &date)) ? "%b %e %H:%M" : "%b %e  %Y";
     strftime(ctx->buf, sizeof(ctx->buf), dateFormat, &date);
-    ft_iprintf("%s  ", ctx->buf);
+    fiprintf(ctx->out, "%s  ", ctx->buf);
 
     print_filename(ctx, entryName, &attr);
-    ft_putc('\n');
+    fputc('\n', ctx->out);
 
     return 0;
 }
@@ -289,13 +291,14 @@ int cmd_list(VM* _Nonnull vm, Frame* _Nonnull f)
     ctx->cur_year = date.tm_year;
     ctx->cur_month = date.tm_mon;
     ctx->print_all = args.isAll;
-    ctx->colorize = true;
+    ctx->colorize = (vm->out == termout) ? true : false;
+    ctx->out = vm->out;
 
     for (size_t i = 0; i < count; i++) {
         const char* path = (args.paths.count > 0) ? Value_GetCharacters(&args.paths.values[i]) : ".";
 
         if (count > 1) {
-            iprintf("%s:\n", path);
+            fiprintf(ctx->out, "%s:\n", path);
         }
 
         // Every listing gets its own column widths
@@ -310,7 +313,7 @@ int cmd_list(VM* _Nonnull vm, Frame* _Nonnull f)
         }
 
         if (i < (count - 1)) {
-            putchar('\n');
+            fputc('\n', ctx->out);
         }
     }
 

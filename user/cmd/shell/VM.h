@@ -13,6 +13,7 @@
 #include "RunStack.h"
 #include <readline.h>
 #include <stdbool.h>
+#include <stdio.h>
 
 
 // A frame describes the invocation of a command. The arguments, including the name
@@ -64,6 +65,7 @@ typedef struct VM {
     Frame* _Nullable        currentFrame;
     char* _Nullable         failedCommand;  // Name of the command that has stopped the script with an error
     const char* _Nullable   stackLimit;     // See stack_limit()
+    FILE* _Nonnull _Weak    out;            // Commands write their output to this stream. It is stdout by default
 
     rl_t _Weak              lineReader;
     CDEntry* _Nullable      cdStackTos;
@@ -95,6 +97,11 @@ extern int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal, int* _
 
 //
 // For use by command handlers
+//
+// A command writes its output to 'vm->out' and never directly to stdout. The stream may
+// not be connected to the terminal. Use the output functions of libflowterm only for
+// things that make no sense without a terminal, e.g. colors, and only if 'vm->out' is
+// 'termout'. Errors go to stderr.
 //
 
 // Set the result of the command. An existing result is replaced. A result is never a

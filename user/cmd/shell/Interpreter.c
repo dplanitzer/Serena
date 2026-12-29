@@ -556,18 +556,19 @@ static int Interpreter_Expression(InterpreterRef _Nonnull self, Expression* _Non
 static void Interpreter_PrintResult(InterpreterRef _Nonnull self)
 {
     const Value* rp = OpStack_GetTos(self->vm->opStack);
+    FILE* out = self->vm->out;
 
     switch (rp->type) {
         case kValue_Void:
             break;
 
         case kValue_Never:
-            puts("No value");
+            fputs("No value\n", out);
             break;
 
         default:
-            Value_Write(rp, stdout);
-            putchar('\n');
+            Value_Write(rp, out);
+            fputc('\n', out);
             break;
     }
 }
