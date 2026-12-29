@@ -1,6 +1,6 @@
 # Shell Virtual Machine and Language: Design and Implementation Plan
 
-**Status:** 2026-12-28. The design of phase 1 is agreed on. Steps 1 to 5 are done and tested. Step 6 is implemented but not yet built and tested.
+**Status:** 2026-12-28. Phase 1 is done and tested. Phase 2: the design of topic A is written and waits for approval.
 
 Phase 1 (internal organization) is designed in detail. Phase 2 (language) is a feasibility study with a recommended order. Each of its topics gets its own detailed design before work on it starts.
 
@@ -276,29 +276,79 @@ A background expression in phase 2 gets a VM and an interpreter of its own and r
 | C. Capture of external commands | First user of exceptions |
 | D. Arrays and dictionaries | Needed for objects and variable arguments |
 | E. Functions | Uses arrays for variable arguments |
+| libflowterm contexts | Makes the terminal library reentrant. Needed before F and G |
 | F. Pipes and redirection | Uses capture. Both are about connecting descriptors |
 | G. Background and job control | A job is a whole expression, including pipes |
 | H. Objects and JSON | Builtins return data instead of text |
 
 ## A. Variables Without `$` and Call Syntax
 
-There is a real conflict here. In `copy a b` the words are strings. In `echo bar` inside of `fun foo(bar: Int)` the word is meant to be a variable. Looking up the variable first and falling back to a string is not an option: declaring a variable named `a` would then change what `copy a b` does.
+There is a real conflict here. In `copy a b` the words are strings. In `echo bar` inside of `fun foo(bar: Int)` the word is meant to be a variable. Looking up the variable first and falling back to a string is not an option: declaring a variable named `a` would then change what `copy a b` does. So the syntax alone has to decide, without looking at which variables or commands exist.
 
-The Swift style call resolves this, so it is more than a matter of taste:
+### Two Forms
 
 | Form | Arguments are | Example |
 |---|---|---|
 | Command | words | `copy a b`, `echo $bar`, `echo (bar + 1)` |
 | Call | expressions | `copy("a", dst)`, `echo(bar)`, `ext(foo: 1, b: 3, x)` |
 
-Recommended rules:
+`name(` without whitespace is a call. `name (` is a command with an argument in parentheses. Both forms push the same frame. The handler can't tell the difference.
 
-* `name(` without whitespace is a call. `name (` is a command with an argument in parentheses.
-* In an expression, a name on its own is a variable: `let y = x + 1`. A command without arguments needs parentheses there: `let files = list()`.
-* At the start of a line, `name =` is an assignment. Any other name is a command.
-* `$name` always means the variable. It is required in words and strings and optional everywhere else.
+`$name` always means the variable. It is required in words and strings and optional everywhere else.
 
-Both forms push the same frame. The handler can't tell the difference.
+### Start of a Line
+
+| Text | Meaning |
+|---|---|
+| `name = ...` | assignment |
+| `name(...)` | call |
+| `name ...` | command |
+
+A line that starts with a name is never a calculation, because `echo * 2` and `x * 2` look the same. This matters for the last line of a block, which is the value of the block: it has to be `$x * 2` or `(x * 2)`. `return x * 2` (topic E) and `break x * 2` don't have this problem.
+
+### Inside of an Expression
+
+This is the right side of `=`, the condition of an `if` or `while`, everything in parentheses, `\(...)` in a string, an argument of a call and the value of `break`. What follows the name decides:
+
+| What follows the name | Meaning | Example |
+|---|---|---|
+| `(` without whitespace | call | `let n = max(a, b)` |
+| end of the expression: newline, `;`, `&`, `)`, `,`, `{`, `}`, `\|` | variable | `let y = x`, `if done {` |
+| `==`, `!=`, `<=`, `>=`, `&&`, `\|\|` | variable | `if x == y {` |
+| `+`, `-`, `*`, `/`, `%`, `<`, `>` with whitespace on both sides or on neither side | variable | `let y = x + 1`, `while i<10 {` |
+| anything else | command | `let e = exists $file`, `let x = foo -n 5` |
+
+* Whitespace around operators already works like this according to the grammar ("Infix operators must either exhibit whitespace on both sides or on neither side").
+* **A command without arguments needs parentheses:** `let dir = pwd()`. `let dir = pwd` reads a variable. The error message for an undefined variable points this out if there is a command with this name.
+* `x -1` is a command `x` with the argument `-1`.
+* A command whose name is not a plain name has to be put in backticks here, e.g. `` `foo-bar` `` and `` `foo.sh` ``. `foo-bar` is a subtraction. `foo.bar` is an error for now and is reserved for the fields of objects. Names that start with `/` or `.` are always commands.
+* `global:x` and `script:x` still need the `$`. `x: 1` is a label.
+* A command after a `|` is always a command.
+
+### Labels in Calls
+
+A label becomes an option, so that the argument parser and external commands understand it:
+
+| Call | Frame |
+|---|---|
+| `foo(bar: 1)` | word `--bar`, Integer 1 |
+| `foo(b: 1)` | word `-b`, Integer 1 |
+| `foo(bar: true)` | word `--bar` |
+| `foo(bar: false)` | word `--no-bar` |
+
+An argument without a label is never an option, no matter what it contains: `list("--all")` lists a directory named `--all`. This does not work for external commands, since they only see strings.
+
+Newlines are allowed after the `(` and after a `,`.
+
+### Compatibility
+
+Scripts with `$` continue to work. The exceptions are a command without arguments inside of an expression (`let $d = pwd`, `(pwd)`) and a line of the form `name = ...`.
+
+### Implementation
+
+1. **Names in expressions.** An identifier may contain `,`, `:` and `.` today, because it is made for words. The lexer gets a function that scans a plain name (letters, digits, `_`) from the start of the current token and tells what follows it. The parser uses it to choose between variable, call and command. Declarations and assignments accept a name without `$`.
+2. **Calls.** New AST node with a name and a list of expressions with optional labels. The interpreter pushes the arguments and uses `VM_Call()`.
+3. **Error messages, docs, demos and tests.** The grammar changes in `Grammar.md`, `Semantic.md` (which says that `foo + 1` is always a command) and `Variables.md`.
 
 ## B. Exceptions
 
@@ -311,7 +361,7 @@ Both forms push the same frame. The handler can't tell the difference.
 
 ## C. Capture
 
-* The interpreter knows from the syntax whether a value is needed: `let x = cmd`, `(cmd)` and pipes capture, a command on a line of its own does not.
+* The interpreter knows from the syntax whether a value is needed: `let x = cmd()`, `(cmd arg)` and pipes capture, a command on a line of its own does not.
 * `excom` connects stdout to a pipe and reads until the end. stdin and stderr stay on the terminal.
 * A single trailing newline is removed.
 
@@ -326,11 +376,32 @@ Both forms push the same frame. The handler can't tell the difference.
 * A function sees its own variables and the global ones, not those of its caller.
 * `fun foo(bar bar: Int, hicks: String)` can be mapped directly to a declaration for the argument parser: `foo --bar 1 "hello"` or `foo(bar: 1, "hello")`.
 
+## libflowterm Contexts
+
+Everything that libflowterm knows about the terminal is in global variables: the streams, the type and capabilities of the terminal, the event queue, the state of the input parser, the buffer for escape sequences and the current input and mouse modes. All of this moves into a context:
+
+```c
+typedef struct ft_ctx* ft_ctx_t;
+
+extern ft_ctx_t _Nullable ft_ctx_create(FILE* _Nullable infile, FILE* _Nonnull outfile);
+extern void ft_ctx_destroy(ft_ctx_t _Nullable ctx);
+extern void ft_ctx_reset(ft_ctx_t _Nonnull ctx);
+...
+```
+
+* Every `ft_xxx()` function gets an `ft_ctx_xxx()` version that does the work. `ft_init()` creates the default context. The existing functions become macros that pass the default context, so that they cost no additional call. Existing programs don't change.
+* `termin` and `termout` stay global variables. They are the streams of the default context.
+* `infile` may be NULL for a context that is only used for output. It doesn't need an event queue, which is the biggest part of a context (about 1.5KB).
+* **A context makes the library reentrant. It does not make a terminal shareable:** a context may only be used by one vcpu at a time, two contexts on the same terminal still mix up their escape sequences and colors, and only one context should read from a terminal. `O_NONBLOCK` belongs to the descriptor and not to the context.
+* libreadline gets an optional context in `rl_create_info_t`.
+* The VM gets a context for `vm->out`. `list` then no longer has to compare `vm->out` with `termout`: a context whose output isn't a terminal ignores colors on its own.
+
 ## F. Pipes and Redirection
 
 * A pipe is executed as a whole and not command by command. Neighboring external commands are connected directly, so that the data does not go through the shell and `ext | ext` works with endless output.
 * An external command between two builtins needs to be fed and drained at the same time. Otherwise both sides block once 1KB is buffered. The event monitor handles this in a single vcpu.
 * `>` and `<` are allowed as argument text today, e.g. `echo 5 > 3`. They become redirections in commands and stay comparisons in expressions.
+* Open: `let x = (sort < names)` is a comparison according to the rules of topic A, since `sort` has no arguments.
 
 ## G. Background and Job Control
 
