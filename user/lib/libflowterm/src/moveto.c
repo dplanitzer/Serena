@@ -10,11 +10,11 @@
 // '!' is 2, etc. '~' is the last printable character.
 #define MAX_CHAR_COORD  ('~' - ' ' + 1)
 
-void ft_moveto(int x, int y)
+void ft_ctx_moveto(ft_ctx_t _Nonnull self, int x, int y)
 {
-    char* p = __ft_outbuf;
+    char* p = self->outbuf;
 
-    if (__ft_term_type == _FT_TERM_NONE) {
+    if (self->type == _FT_TERM_NONE) {
         return;
     }
     if (x <= 0 || y <= 0) {
@@ -23,7 +23,7 @@ void ft_moveto(int x, int y)
     }
 
 
-    if (__ft_term_type == _FT_TERM_VT100) {
+    if (self->type == _FT_TERM_VT100) {
         *p++ = '\033';
         *p++ = '[';
         p = __ft_itoa(y, p);
@@ -32,13 +32,13 @@ void ft_moveto(int x, int y)
         *p++ = 'f';
         *p = '\0';
 
-        fputs(__ft_outbuf, termout);
+        fputs(self->outbuf, self->out);
     }
     else {
         const int cx = __min(x, MAX_CHAR_COORD);
         const int cy = __min(y, MAX_CHAR_COORD);
 
-        if (__ft_term_type == _FT_TERM_VT05) {
+        if (self->type == _FT_TERM_VT05) {
             *p++ = '\016';
         }
         else {
@@ -49,7 +49,7 @@ void ft_moveto(int x, int y)
         *p++ = ' ' + (cx - 1);
         *p = '\0';
 
-        fputs(__ft_outbuf, termout);
-        ft_move(x - cx, y - cy);
+        fputs(self->outbuf, self->out);
+        ft_ctx_move(self, x - cx, y - cy);
     }
 }

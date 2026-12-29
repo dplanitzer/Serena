@@ -6,19 +6,9 @@
 #include "__flowterm.h"
 #include <stdbool.h>
 #include <stdlib.h>
-#include <ext/__utf8.h>
 #include <ext/math.h>
-#include <ext/queue.h>
 #include <serena/fd.h>
 #include <serena/tty.h>
-
-struct ft_event_node {
-    queue_node_t    node;
-    ft_event_t      evt;
-};
-
-#define EVENT_NODE_COUNT        48
-#define CSI_BUFFER_CAPACITY     128
 
 // Generated in place of an invalid UTF-8 byte sequence
 #define UNICODE_REPLACEMENT_CHAR    0xfffd
@@ -30,57 +20,37 @@ struct ft_event_node {
 #define STATE_VT52_KEYPAD   4   // Inside an 'ESC ?' escape sequence payload (VT52 alternate keypad mode) [payload length: 1 char]
 
 
-static queue_t              g_evt_queue;
-static queue_t              g_evt_cache;
-static struct ft_event_node g_evt_nodes[EVENT_NODE_COUNT];
-
-static char             g_termin_state = STATE_TEXT;
-static __utf8_state_t   g_utf8;     // Character that we've only received in part so far (STATE_TEXT)
-
-static char         g_csi_buffer[CSI_BUFFER_CAPACITY + 1];  // +1 for trailing \0
-static short        g_csi_buffer_index = 0;
-static bool         g_csi_overflowed = false;
-
-
-void __ft_init_events(void)
+void __ft_init_input(struct ft_input* _Nonnull self)
 {
-    static bool g_is_inited;
-
-    // The event nodes must be added to the cache only once
-    if (g_is_inited) {
-        return;
+    for (int i = 0; i < _FT_EVENT_NODE_COUNT; i++) {
+        queue_add_last(&self->evt_cache, &self->evt_nodes[i].node);
     }
-
-    for (int i = 0; i < EVENT_NODE_COUNT; i++) {
-        queue_add_last(&g_evt_cache, &g_evt_nodes[i].node);
-    }
-    g_is_inited = true;
 }
 
-static ft_event_t* _Nullable _acquire_event(void)
+static ft_event_t* _Nullable _acquire_event(struct ft_input* _Nonnull self)
 {
-    struct ft_event_node* evt = (struct ft_event_node*)g_evt_cache.first;
+    struct ft_event_node* evt = (struct ft_event_node*)self->evt_cache.first;
 
     if (evt) {
-        _queue_remove_first(&g_evt_cache);
+        _queue_remove_first(&self->evt_cache);
     }
     else {
         // All nodes are queued up with events that nobody has asked for yet.
         // Drop the oldest event to make room. Dropping the new event instead
         // could block a caller forever that waits for exactly this event (e.g.
         // a cursor position report).
-        evt = (struct ft_event_node*)queue_remove_first(&g_evt_queue);
+        evt = (struct ft_event_node*)queue_remove_first(&self->evt_queue);
         if (evt == NULL) {
             return NULL;
         }
     }
 
-    _queue_add_last(&g_evt_queue, &evt->node);
+    _queue_add_last(&self->evt_queue, &evt->node);
     return &evt->evt;
 }
 
-#define _put_char_event(__evt, __ch) \
-__evt = _acquire_event(); \
+#define _put_char_event(__self, __evt, __ch) \
+__evt = _acquire_event(__self); \
 if (__evt) { \
     (__evt)->type = FT_EVT_CHAR; \
     (__evt)->data.character.unicode = __ch; \
@@ -102,7 +72,7 @@ static bool _parse_csi_params(const char* _Nonnull csi, int paramsCount, unsigne
 }
 
 // First character in 'csi' is the first character after the CSI prefix: '\e['. 
-static ft_event_t* _Nullable _put_esc_bracket_event(const char* _Nonnull csi, short len)
+static ft_event_t* _Nullable _put_esc_bracket_event(struct ft_input* _Nonnull self, const char* _Nonnull csi, short len)
 {
 #define TILDE_CSI_CODE_TABLE_SIZE   34
     static const unsigned short g_tilde_csi_code_to_pua_code[TILDE_CSI_CODE_TABLE_SIZE] = {
@@ -148,7 +118,7 @@ static ft_event_t* _Nullable _put_esc_bracket_event(const char* _Nonnull csi, sh
         return NULL;
     }
 
-    ft_event_t* evt = _acquire_event();
+    ft_event_t* evt = _acquire_event(self);
     if (evt == NULL) {
         return NULL;
     }
@@ -260,10 +230,10 @@ static ft_event_t* _Nullable _put_esc_bracket_event(const char* _Nonnull csi, sh
 }
 
 // Character 'ch' is the first (and last) character after the 'ESC O' CSI.
-static ft_event_t* _Nullable _put_app_mode_event(char ch)
+static ft_event_t* _Nullable _put_app_mode_event(struct ft_input* _Nonnull self, char ch)
 {
     unsigned int uch;
-    ft_event_t* evt = _acquire_event();
+    ft_event_t* evt = _acquire_event(self);
     
     if (evt == NULL) {
         return NULL;
@@ -316,10 +286,10 @@ static ft_event_t* _Nullable _put_app_mode_event(char ch)
 
 
 #define _append_csi_char(__ch) \
-if (g_csi_buffer_index < CSI_BUFFER_CAPACITY) { \
-    g_csi_buffer[g_csi_buffer_index++] = __ch; \
+if (self->csi_buffer_index < _FT_CSI_BUFFER_CAPACITY) { \
+    self->csi_buffer[self->csi_buffer_index++] = __ch; \
 } else { \
-    g_csi_overflowed = true; \
+    self->csi_overflowed = true; \
 }
 
 
@@ -352,17 +322,17 @@ static unsigned int _map_vt52_esc(int ch)
     }
 }
 
-static int _read_lookahead_byte(void)
+static int _read_lookahead_byte(int fd)
 {
     //XXX should really use a small timeout instead so that lookahead can
     // work correctly with serial terminals. We're currently assuming that
     // we're always talking to the local console which inserts a CSI atomically.
     // Timeout e.g. 20ms to 100ms or so.  
     char ch;
-    const fd_flags_t oflags = fd_setflags(__ft_termin_fd, FD_FOP_ADD, O_NONBLOCK);
-    const ssize_t nBytesRead = fd_read(__ft_termin_fd, &ch, 1);
+    const fd_flags_t oflags = fd_setflags(fd, FD_FOP_ADD, O_NONBLOCK);
+    const ssize_t nBytesRead = fd_read(fd, &ch, 1);
 
-    fd_setflags(__ft_termin_fd, FD_FOP_REPLACE, oflags);
+    fd_setflags(fd, FD_FOP_REPLACE, oflags);
     errno = 0;
 
     // No byte available (-1, EAGAIN) or EOF (0)
@@ -379,12 +349,12 @@ static int _read_lookahead_byte(void)
 // 'pOutEvent' alone if more bytes are needed. Returns false if 'by' has broken off an
 // incomplete character. The caller has to process 'by' again in this case because it
 // is the start of something new (e.g. an ESC).
-static bool _put_text_byte(char by, ft_event_t* _Nullable * _Nonnull pOutEvent)
+static bool _put_text_byte(struct ft_input* _Nonnull self, char by, ft_event_t* _Nullable * _Nonnull pOutEvent)
 {
-    const bool was_pending = !__utf8_state_isinitial(&g_utf8);
+    const bool was_pending = !__utf8_state_isinitial(&self->utf8);
     uint32_t ch;
     ft_event_t* evt;
-    const int r = __utf8_decode(&g_utf8, &by, 1, &ch);
+    const int r = __utf8_decode(&self->utf8, &by, 1, &ch);
 
     if (r == __UTF8_INCOMPLETE) {
         return true;
@@ -395,7 +365,7 @@ static bool _put_text_byte(char by, ft_event_t* _Nullable * _Nonnull pOutEvent)
         ch = UNICODE_REPLACEMENT_CHAR;
     }
 
-    _put_char_event(evt, ch);
+    _put_char_event(self, evt, ch);
     *pOutEvent = evt;
 
     return (r == __UTF8_INVALID && was_pending) ? false : true;
@@ -410,15 +380,15 @@ static bool _put_text_byte(char by, ft_event_t* _Nullable * _Nonnull pOutEvent)
 // to start.
 // Returns -1 on error (including EAGAIN in case of non-blocking), 0 on EOF and
 // 1 on event has arrived.
-static int _wait_event(void)
+static int _wait_event(struct ft_input* _Nonnull self, int fd, int type)
 {
     for (;;) {
         ft_event_t* evt = NULL;
         char by = 0;
 
         // STATE_ESC does its own reading because it must not block
-        if (g_termin_state != STATE_ESC) {
-            const ssize_t r = fd_read(__ft_termin_fd, &by, 1);
+        if (self->state != STATE_ESC) {
+            const ssize_t r = fd_read(fd, &by, 1);
 
             if (r <= 0) {
                 return (int)r;
@@ -426,56 +396,56 @@ static int _wait_event(void)
         }
 
 
-        switch (g_termin_state) {
+        switch (self->state) {
             case STATE_TEXT: {
                 // Continue an incomplete character. We fall through to the code below
                 // if 'by' isn't part of it. 'evt' is the U+FFFD event in this case
-                if (!__utf8_state_isinitial(&g_utf8) && _put_text_byte(by, &evt)) {
+                if (!__utf8_state_isinitial(&self->utf8) && _put_text_byte(self, by, &evt)) {
                     break;
                 }
 
-                if (__ft_term_type == _FT_TERM_VT05 && (unsigned char)by < 0x80) {
+                if (type == _FT_TERM_VT05 && (unsigned char)by < 0x80) {
                     // A VT05 doesn't send escape sequences
-                    _put_char_event(evt, _map_vt05_char((unsigned char)by));
+                    _put_char_event(self, evt, _map_vt05_char((unsigned char)by));
                 }
                 else if (by == '\033') {
-                    g_termin_state = STATE_ESC;
+                    self->state = STATE_ESC;
                 }
                 else {
-                    (void)_put_text_byte(by, &evt);
+                    (void)_put_text_byte(self, by, &evt);
                 }
                 break;
             }
 
             case STATE_ESC: {
-                const int ch = _read_lookahead_byte();
+                const int ch = _read_lookahead_byte(fd);
 
-                if (__ft_term_type == _FT_TERM_VT52) {
+                if (type == _FT_TERM_VT52) {
                     const unsigned int uch = _map_vt52_esc(ch);
 
                     if (ch == '?') {
-                        g_termin_state = STATE_VT52_KEYPAD;
+                        self->state = STATE_VT52_KEYPAD;
                     }
                     else if (uch) {
-                        _put_char_event(evt, uch);
-                        g_termin_state = STATE_TEXT;
+                        _put_char_event(self, evt, uch);
+                        self->state = STATE_TEXT;
                     }
                     else {
                         // not a function key
-                        (void)_put_text_byte((ch == EOF) ? '\033' : (char)ch, &evt);
-                        g_termin_state = STATE_TEXT;
+                        (void)_put_text_byte(self, (ch == EOF) ? '\033' : (char)ch, &evt);
+                        self->state = STATE_TEXT;
                     }
                 }
                 else if (ch == '[') {
-                    g_termin_state = STATE_BRACKET_CSI;
+                    self->state = STATE_BRACKET_CSI;
                 }
                 else if (ch == 'O') {
-                    g_termin_state = STATE_APP_MODE_CSI;
+                    self->state = STATE_APP_MODE_CSI;
                 }
                 else {
                     // not a CSI
-                    (void)_put_text_byte((ch == EOF) ? '\033' : (char)ch, &evt);
-                    g_termin_state = STATE_TEXT;
+                    (void)_put_text_byte(self, (ch == EOF) ? '\033' : (char)ch, &evt);
+                    self->state = STATE_TEXT;
                 }
                 break;
             }
@@ -485,14 +455,14 @@ static int _wait_event(void)
                 _append_csi_char(by);
 
                 if (by >= '@' && by <= '~') {
-                    g_csi_buffer[g_csi_buffer_index] = '\0';
-                    if (!g_csi_overflowed) {
-                        evt = _put_esc_bracket_event(g_csi_buffer, g_csi_buffer_index);
+                    self->csi_buffer[self->csi_buffer_index] = '\0';
+                    if (!self->csi_overflowed) {
+                        evt = _put_esc_bracket_event(self, self->csi_buffer, self->csi_buffer_index);
                     }
-                    g_csi_buffer_index = 0;
-                    g_csi_overflowed = false;
+                    self->csi_buffer_index = 0;
+                    self->csi_overflowed = false;
 
-                    g_termin_state = STATE_TEXT;
+                    self->state = STATE_TEXT;
                 }
                 break;
             }
@@ -500,8 +470,8 @@ static int _wait_event(void)
             case STATE_VT52_KEYPAD:
             case STATE_APP_MODE_CSI: {
                 // payload length: 1 character
-                evt = _put_app_mode_event(by);
-                g_termin_state = STATE_TEXT;
+                evt = _put_app_mode_event(self, by);
+                self->state = STATE_TEXT;
                 break;
             }
         }
@@ -516,20 +486,22 @@ static int _wait_event(void)
 }
 
 
-int ft_getevent(unsigned int mask, unsigned int flags, ft_event_t* _Nonnull pOutEvent)
+int ft_ctx_getevent(ft_ctx_t _Nonnull self, unsigned int mask, unsigned int flags, ft_event_t* _Nonnull pOutEvent)
 {
-    if (__ft_termin_fd < 0) {
+    struct ft_input* input = self->input;
+
+    if (input == NULL) {
         pOutEvent->type = FT_EVT_EOF;
         return 0;
     }
 
-    __ft_config_termin(flags);
+    __ft_config_termin(self, flags);
 
     for (;;) {
         struct ft_event_node* the_evt = NULL;
         struct ft_event_node* prev_evt = NULL;
 
-        queue_for_each(&g_evt_queue, struct ft_event_node, it,
+        queue_for_each(&input->evt_queue, struct ft_event_node, it,
             if (((1u << (unsigned int)it->evt.type) & mask) != 0) {
                 the_evt = it;
                 break;
@@ -543,13 +515,13 @@ int ft_getevent(unsigned int mask, unsigned int flags, ft_event_t* _Nonnull pOut
             *pOutEvent = the_evt->evt;
             
             if ((flags & FT_PEEK) == 0) {
-                queue_remove(&g_evt_queue, (prev_evt) ? &prev_evt->node : NULL, &the_evt->node);
-                _queue_add_first(&g_evt_cache, &the_evt->node);
+                queue_remove(&input->evt_queue, (prev_evt) ? &prev_evt->node : NULL, &the_evt->node);
+                _queue_add_first(&input->evt_cache, &the_evt->node);
             }
             return 0;
         }
 
-        const int r = _wait_event();
+        const int r = _wait_event(input, self->in_fd, self->type);
         if (r < 0) {
             return -1;
         }
@@ -560,24 +532,28 @@ int ft_getevent(unsigned int mask, unsigned int flags, ft_event_t* _Nonnull pOut
     }
 }
 
-void ft_discard(void)
+void ft_ctx_discard(ft_ctx_t _Nonnull self)
 {
-    while (!queue_empty(&g_evt_queue)) {
-        queue_node_t* evt = queue_remove_first(&g_evt_queue);
-        _queue_add_first(&g_evt_cache, evt);
+    struct ft_input* input = self->input;
+
+    if (input == NULL) {
+        return;
+    }
+
+    while (!queue_empty(&input->evt_queue)) {
+        queue_node_t* evt = queue_remove_first(&input->evt_queue);
+        _queue_add_first(&input->evt_cache, evt);
     }
 
     // Forget the escape sequence or character that we've only received in part so far
-    g_termin_state = STATE_TEXT;
-    __utf8_state_init(&g_utf8);
-    g_csi_buffer_index = 0;
-    g_csi_overflowed = false;
+    input->state = STATE_TEXT;
+    __utf8_state_init(&input->utf8);
+    input->csi_buffer_index = 0;
+    input->csi_overflowed = false;
 
     // Fails if the input isn't connected to a terminal. That's fine
-    if (__ft_termin_fd >= 0) {
-        const int saved_err = errno;
+    const int saved_err = errno;
 
-        (void)tty_discard(__ft_termin_fd, TTY_DISCARD_INPUT);
-        errno = saved_err;
-    }
+    (void)tty_discard(self->in_fd, TTY_DISCARD_INPUT);
+    errno = saved_err;
 }

@@ -9,7 +9,7 @@
 
 char* _Nonnull __ft_itoa(int val, char* _Nonnull buf)
 {
-    static char digits[_FT_ITOA_BUF_SIZE];
+    char digits[_FT_ITOA_BUF_SIZE];
     char* ep = &digits[_FT_ITOA_BUF_SIZE];
     char *p = ep - 1;
 

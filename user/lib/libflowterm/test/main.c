@@ -16,6 +16,7 @@
 
 extern void bell_test(int argc, char *argv[]);
 extern void caps_test(int argc, char *argv[]);
+extern void contexts_test(int argc, char *argv[]);
 extern void curpos_test(int argc, char *argv[]);
 extern void speed_test(int argc, char *argv[]);
 extern void screensize_test(int argc, char *argv[]);
@@ -51,6 +52,7 @@ typedef struct test {
 static const test_t gTests[] = {
     {"bell", bell_test},
     {"caps", caps_test},
+    {"contexts", contexts_test},
     {"curpos", curpos_test},
     {"frame", frame_test},
     {"getevent", getevent_test},

@@ -5,11 +5,11 @@
 
 #include "__flowterm.h"
 
-void ft_cls(void)
+void ft_ctx_cls(ft_ctx_t _Nonnull self)
 {
     const char* str;
 
-    switch (__ft_term_type) {
+    switch (self->type) {
         case _FT_TERM_NONE:
             str = "\n\n";
             break;
@@ -27,5 +27,5 @@ void ft_cls(void)
             break;
     }
 
-    fputs(str, termout);
+    fputs(str, self->out);
 }

@@ -1,6 +1,6 @@
 # Shell Virtual Machine and Language: Design and Implementation Plan
 
-**Status:** 2026-12-28. Phase 1 and the topics A, B, C and D are done and tested. Topic E (functions): step 1 is done and tested, step 2 is implemented but not yet built and tested.
+**Status:** 2026-12-28. Phase 1 and the topics A to E are done and tested. libflowterm contexts: step 1 is implemented but not yet built and tested, step 2 is open.
 
 Phase 1 (internal organization) is designed in detail. Phase 2 (language) is a feasibility study with a recommended order. Each of its topics gets its own detailed design before work on it starts.
 
@@ -453,12 +453,21 @@ extern void ft_ctx_reset(ft_ctx_t _Nonnull ctx);
 ...
 ```
 
-* Every `ft_xxx()` function gets an `ft_ctx_xxx()` version that does the work. `ft_init()` creates the default context. The existing functions become macros that pass the default context, so that they cost no additional call. Existing programs don't change.
-* `termin` and `termout` stay global variables. They are the streams of the default context.
+* Every `ft_xxx()` function gets an `ft_ctx_xxx()` version that does the work. The default context is a static variable, so that `ft_init()` can not run out of memory. The existing functions become macros that pass the default context, so that they cost no additional call. Existing programs don't change.
+* `termin` and `termout` stay global variables. They are the streams of the default context. A context keeps the streams it was created with. `ft_settermin()` and `ft_settermout()` only exist for the default context.
+* `ft_ctx_out()` returns the output stream. Text is written with the stdio functions, there is no `ft_ctx_puts()` or `ft_ctx_printf()`.
+* Creating and destroying a context sends nothing to the terminal. A background command that finishes must not reset the colors and the cursor of the program in the foreground.
+* Reports, mouse events and keypad mode are only available if the input is a terminal. Otherwise the reply of the terminal would show up as typed text in another program. This also applies to the default context.
 * `infile` may be NULL for a context that is only used for output. It doesn't need an event queue, which is the biggest part of a context (about 1.5KB).
 * **A context makes the library reentrant. It does not make a terminal shareable:** a context may only be used by one vcpu at a time, two contexts on the same terminal still mix up their escape sequences and colors, and only one context should read from a terminal. `O_NONBLOCK` belongs to the descriptor and not to the context.
 * libreadline gets an optional context in `rl_create_info_t`.
-* The VM gets a context for `vm->out`. `list` then no longer has to compare `vm->out` with `termout`: a context whose output isn't a terminal ignores colors on its own.
+* The VM gets the context `vm->term` for `vm->out`. Capturing output switches both. `list` then no longer has to compare `vm->out` with `termout`: a context whose output isn't a terminal ignores colors on its own.
+* The prompt, `input` and `shutdown` stay on the default context, because they always talk to the terminal.
+
+Steps:
+
+1. libflowterm: contexts and a test that uses a number of them at the same time (`flowterm_test contexts`).
+2. libreadline and the shell.
 
 ## F. Pipes and Redirection
 

@@ -5,16 +5,16 @@
 
 #include "__flowterm.h"
 
-void ft_cursor(int op)
+void ft_ctx_cursor(ft_ctx_t _Nonnull self, int op)
 {
-    if (!__ft_hascap(FT_CAP_CURSOR)) {
+    if (!__ft_hascap(self, FT_CAP_CURSOR)) {
         return;
     }
 
-    if (__ft_term_type == _FT_TERM_VT52) {
-        fputs((op == FT_ON) ? "\033e" : "\033f", termout);
+    if (self->type == _FT_TERM_VT52) {
+        fputs((op == FT_ON) ? "\033e" : "\033f", self->out);
     }
     else {
-        fputs((op == FT_ON) ? "\033[?25h" : "\033[?25l", termout);
+        fputs((op == FT_ON) ? "\033[?25h" : "\033[?25l", self->out);
     }
 }

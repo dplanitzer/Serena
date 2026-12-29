@@ -5,7 +5,7 @@
 
 #include "__flowterm.h"
 
-void ft_hline(unsigned int ch, int count)
+void ft_ctx_hline(ft_ctx_t _Nonnull self, unsigned int ch, int count)
 {
     if (ch == '\0' || count <= 0) {
         return;
@@ -14,19 +14,19 @@ void ft_hline(unsigned int ch, int count)
     int count8 = count >> 3;
     int count1 = count & 0x7;
 
-    __ft_outbuf[0] = (char)ch;
-    __ft_outbuf[1] = (char)ch;
-    __ft_outbuf[2] = (char)ch;
-    __ft_outbuf[3] = (char)ch;
-    __ft_outbuf[4] = (char)ch;
-    __ft_outbuf[5] = (char)ch;
-    __ft_outbuf[6] = (char)ch;
-    __ft_outbuf[7] = (char)ch;
+    self->outbuf[0] = (char)ch;
+    self->outbuf[1] = (char)ch;
+    self->outbuf[2] = (char)ch;
+    self->outbuf[3] = (char)ch;
+    self->outbuf[4] = (char)ch;
+    self->outbuf[5] = (char)ch;
+    self->outbuf[6] = (char)ch;
+    self->outbuf[7] = (char)ch;
 
     while (count8-- > 0) {
-        fwrite(__ft_outbuf, 1, 8, termout);
+        fwrite(self->outbuf, 1, 8, self->out);
     }
     if (count1 > 0) {
-        fwrite(__ft_outbuf, 1, count1, termout);
+        fwrite(self->outbuf, 1, count1, self->out);
     }
 }
