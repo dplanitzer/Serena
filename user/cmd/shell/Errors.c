@@ -10,6 +10,9 @@
 const char *shell_strerror(int err_no)
 {
     static const char* gErrorDescs[] = {
+        /*EREDIRTWICE*/     "Input or output is redirected more than once",
+        /*EREDIRNOTLAST*/   "A redirection has to follow the last argument",
+        /*EREDIRCOND*/      "Put the command in parentheses to compare or redirect its output here",
         /*ETHROWN*/         "Exception",
         /*ENOTLASTPARAM*/   "The parameter with the remaining arguments has to be the last one",
         /*EPARAMORDER*/     "A required parameter can not follow an optional one",

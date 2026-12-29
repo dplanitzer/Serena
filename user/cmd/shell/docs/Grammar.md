@@ -57,7 +57,11 @@ dashedName
     ;
 
 command
-    : commandPrimaryFragment commandSecondaryFragment*
+    : commandPrimaryFragment commandSecondaryFragment* redirection*
+    ;
+
+redirection
+    : (LESS | ('err' | 'all')? GREATER GREATER?) commandSecondaryFragment+
     ;
 
 commandPrimaryFragment
@@ -99,8 +103,6 @@ commandSecondaryFragment
     | NOEQ
     | LEEQ
     | GREQ
-    | LESS
-    | GREATER
     | VAR_NAME
     | SINGLE_BACKTICK_STRING
     | doubleBacktickString
@@ -203,7 +205,7 @@ dictionaryEntry
     ;
 
 doExpression
-    : DO block
+    : DO block redirection*
     ;
 
 forExpression

@@ -56,27 +56,33 @@ static int copy_command_path(const char* _Nonnull name, char* _Nullable * _Nonnu
     return 0;
 }
 
-// Spawns a command. The command shares stdin, stdout and stderr with the shell. If
-// 'pOutFd' is not NULL then stdout is a pipe instead and the caller receives the read end
-// of the pipe, which it has to close.
-static int spawn_command(const char* _Nonnull path, char** _Nonnull argv, char** _Nullable envp, pid_t* _Nonnull pOutPid, int* _Nullable pOutFd)
+// Spawns a command. The command shares the streams 'inFd', 'outFd' and 'errFd' of the VM.
+// If 'pOutFd' is not NULL then stdout is a pipe instead and the caller receives the read
+// end of the pipe, which it has to close.
+static int spawn_command(const VM* _Nonnull vm, const char* _Nonnull path, char** _Nonnull argv, char** _Nullable envp, pid_t* _Nonnull pOutPid, int* _Nullable pOutFd)
 {
     proc_spawnres_t sres;
     proc_spawnattr_t sa;
     proc_spawn_actions_t actions;
     int fds[2];
+    const bool hasActions = (pOutFd || vm->inFd != FD_STDIN || vm->outFd != FD_STDOUT || vm->errFd != FD_STDERR) ? true : false;
 
-    if (pOutFd) {
-        if (pipe_create(fds) != 0) {
-            return errno;
-        }
+    if (pOutFd && pipe_create(fds) != 0) {
+        return errno;
+    }
 
-        // The write end moves to the command. We would never see the end of the output
-        // if we would keep it open
+    if (hasActions) {
         proc_spawn_actions_init(&actions);
-        proc_spawn_actions_share_fd(&actions, FD_STDIN, FD_STDIN);
-        proc_spawn_actions_pass_fd(&actions, fds[PIPE_FD_WRITE], FD_STDOUT);
-        proc_spawn_actions_share_fd(&actions, FD_STDERR, FD_STDERR);
+        proc_spawn_actions_share_fd(&actions, vm->inFd, FD_STDIN);
+        if (pOutFd) {
+            // The write end moves to the command. We would never see the end of the output
+            // if we would keep it open
+            proc_spawn_actions_pass_fd(&actions, fds[PIPE_FD_WRITE], FD_STDOUT);
+        }
+        else {
+            proc_spawn_actions_share_fd(&actions, vm->outFd, FD_STDOUT);
+        }
+        proc_spawn_actions_share_fd(&actions, vm->errFd, FD_STDERR);
     }
 
     proc_spawnattr_init(&sa);
@@ -86,13 +92,14 @@ static int spawn_command(const char* _Nonnull path, char** _Nonnull argv, char**
         proc_spawnattr_settype(&sa, SPAWN_GROUP_LEADER);
     }
 
-    const int r = proc_spawn(NULL, path, argv, envp, &sa, (pOutFd) ? &actions : NULL, &sres);
+    const int r = proc_spawn(NULL, path, argv, envp, &sa, (hasActions) ? &actions : NULL, &sres);
     const int err = (r == 0) ? 0 : errno;
 
     proc_spawnattr_destroy(&sa);
-    if (pOutFd) {
+    if (hasActions) {
         proc_spawn_actions_destroy(&actions);
-
+    }
+    if (pOutFd) {
         if (err == 0) {
             *pOutFd = fds[PIPE_FD_READ];
         }
@@ -290,7 +297,7 @@ int cmd_excom(VM* _Nonnull vm, Frame* _Nonnull f)
 
         // The command writes to the same file or terminal. Keep the output in order
         fflush(vm->out);
-        err = spawn_command(path, cl.argv, EnvironCache_GetEnvironment(vm->environCache), &pid, (f->isCaptured) ? &fd : NULL);
+        err = spawn_command(vm, path, cl.argv, EnvironCache_GetEnvironment(vm->environCache), &pid, (f->isCaptured) ? &fd : NULL);
         CommandLine_Deinit(&cl);
     }
     free(path);

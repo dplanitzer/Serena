@@ -84,6 +84,9 @@ typedef struct VM {
     const char* _Nullable   stackLimit;     // See stack_limit()
     FILE* _Nonnull _Weak    out;            // Commands write their output to this stream. It is stdout by default
     ft_ctx_t _Nonnull _Weak term;           // Terminal context for 'out'. Ignores colors, etc. if 'out' isn't connected to a terminal
+    int                     inFd;           // stdin, stdout and stderr of external commands. The output of a command that is captured goes to a pipe instead
+    int                     outFd;
+    int                     errFd;
     FILE* _Nullable         captureOut;     // Memory stream that is reused to capture the output of builtin commands
     ft_ctx_t _Nullable      captureTerm;    // Terminal context for 'captureOut'
 

@@ -12,6 +12,7 @@
 #include <string.h>
 #include <ext/limits.h>
 #include <ext/stdio.h>
+#include <serena/fd.h>
 #include <serena/process.h>
 
 // The memory stream for captured output is not reused if it is bigger than this
@@ -36,6 +37,9 @@ VM* _Nonnull VM_Create(void)
 
     self->out = stdout;
     self->term = FT_DEFAULT_CTX;
+    self->inFd = FD_STDIN;
+    self->outFd = FD_STDOUT;
+    self->errFd = FD_STDERR;
 
     self->nameTable = NameTable_Create();
     VM_DeclareCommands(self);

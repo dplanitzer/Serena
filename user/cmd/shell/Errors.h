@@ -53,9 +53,12 @@
 #define EPARAMORDER     -33     /* A required positional parameter follows an optional one */
 #define ENOTLASTPARAM   -34     /* A parameter follows the one that takes the remaining arguments */
 #define ETHROWN         -35     /* The script has executed a 'throw' */
+#define EREDIRCOND      -36     /* '<' or '>' behind a command in a condition */
+#define EREDIRNOTLAST   -37     /* Argument behind a redirection */
+#define EREDIRTWICE     -38     /* Same stream is redirected more than once */
 
 #define _EFIRST_SHELL   ESYNTAX
-#define _ELAST_SHELL    ETHROWN
+#define _ELAST_SHELL    EREDIRTWICE
 
 extern const char *shell_strerror(int err_no);
 

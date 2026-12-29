@@ -478,8 +478,6 @@ catch:
 //     | NOEQ
 //     | LEEQ
 //     | GREQ
-//     | LESS
-//     | GREATER
 //     | VAR_NAME
 //     | SINGLE_BACKTICK_STRING
 //     | doubleBacktickString
@@ -498,8 +496,6 @@ static int Parser_CommandSecondaryFragment(Parser* _Nonnull self, Atom* _Nullabl
         case kToken_Assignment:
         case kToken_Asterisk:
         case kToken_Bang:
-        case kToken_Greater:
-        case kToken_Less:
         case kToken_Minus:
         case kToken_Percent:
         case kToken_Plus:
@@ -672,9 +668,113 @@ catch:
     return err;
 }
 
+// Returns true if a redirection starts at the current token. 'err' and 'all' are only
+// special if they are a word of their own that is directly followed by a '>'.
+static bool Parser_IsRedirection(Parser* _Nonnull self)
+{
+    const Token* t = Lexer_GetToken(&self->lexer);
+
+    switch (t->id) {
+        case kToken_Less:
+        case kToken_Greater:
+            return true;
+
+        case kToken_Identifier:
+            return (t->hasLeadingWhitespace && (!strcmp(t->u.string, "err") || !strcmp(t->u.string, "all"))
+                && Lexer_IsFollowedByGreater(&self->lexer)) ? true : false;
+
+        default:
+            return false;
+    }
+}
+
+//
+// redirection
+//     : (LESS | ('err' | 'all')? GREATER GREATER?) commandSecondaryFragment+
+//     ;
+static int Parser_Redirection(Parser* _Nonnull self, RedirectArithmetic* _Nonnull expr)
+{
+    const Token* t = Lexer_GetToken(&self->lexer);
+    uint8_t streams = kStream_Out;
+    bool isAppend = false;
+
+    if (t->id == kToken_Less) {
+        streams = kStream_In;
+    }
+    else if (t->id == kToken_Identifier) {
+        streams = (t->u.string[0] == 'e') ? kStream_Err : (kStream_Out | kStream_Err);
+        consume();
+    }
+    consume();
+
+    if (streams != kStream_In && peek(kToken_Greater) && !Lexer_GetToken(&self->lexer)->hasLeadingWhitespace) {
+        isAppend = true;
+        consume();
+    }
+
+    if ((expr->streams & streams) != 0) {
+        return EREDIRTWICE;
+    }
+    if (peek(kToken_GreaterEqual) || peek(kToken_LessEqual)) {
+        return ESYNTAX;
+    }
+
+
+    // The path is a single word
+    Redirection* rp = RedirectArithmetic_AddRedirection(expr, self->allocator, streams, isAppend);
+    do {
+        Atom* atom;
+        const int err = Parser_CommandSecondaryFragment(self, &atom);
+
+        if (err != 0) {
+            return err;
+        }
+        if (atom == NULL) {
+            break;
+        }
+        Redirection_AddAtom(rp, atom);
+    } while (!Lexer_GetToken(&self->lexer)->hasLeadingWhitespace);
+
+    return (rp->atoms) ? 0 : ESYNTAX;
+}
+
+// Parses the redirections that follow a command or a do block, if there are any.
+static int Parser_Redirections(Parser* _Nonnull self, Arithmetic* _Nonnull * _Nonnull pInOutExpr)
+{
+    Atom* atom;
+
+    if (!Parser_IsRedirection(self)) {
+        return 0;
+    }
+    if (Lexer_GetMode(&self->lexer) == kLexerMode_Header) {
+        // This is most likely supposed to be a comparison. E.g. 'if count $a > 10 {'
+        return EREDIRCOND;
+    }
+
+    Arithmetic* expr = Arithmetic_CreateRedirect(self->allocator, (*pInOutExpr)->hasLeadingWhitespace, *pInOutExpr);
+    while (Parser_IsRedirection(self)) {
+        const int err = Parser_Redirection(self, AS(expr, RedirectArithmetic));
+
+        if (err != 0) {
+            return err;
+        }
+    }
+
+    const int err = Parser_CommandSecondaryFragment(self, &atom);
+    if (err != 0) {
+        return err;
+    }
+    if (atom) {
+        return EREDIRNOTLAST;
+    }
+
+    *pInOutExpr = expr;
+    return 0;
+}
+
 //
 // command
-//     : commandPrimaryFragment commandSecondaryFragment*
+//     : commandPrimaryFragment commandSecondaryFragment* redirection*
 //     ;
 static int Parser_Command(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutCmd)
 {
@@ -713,6 +813,14 @@ static int Parser_Command(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnul
             goto catch;
         }
 
+        if (Parser_IsRedirection(self)) {
+            break;
+        }
+        if (Lexer_GetMode(&self->lexer) == kLexerMode_Header && (t->id == kToken_GreaterEqual || t->id == kToken_LessEqual)) {
+            err = EREDIRCOND;
+            goto catch;
+        }
+
         err = Parser_CommandSecondaryFragment(self, &atom);
         if (err != 0) {
             goto catch;
@@ -723,6 +831,11 @@ static int Parser_Command(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnul
 
         CommandArithmetic_AddAtom(cmd, atom);
         atom = NULL;
+    }
+
+    err = Parser_Redirections(self, &expr);
+    if (err != 0) {
+        goto catch;
     }
 
     *pOutCmd = expr;
@@ -963,7 +1076,7 @@ catch:
 
 //
 // doExpression
-//     : DO block
+//     : DO block redirection*
 //     ;
 static int Parser_DoExpression(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
 {
@@ -975,7 +1088,13 @@ static int Parser_DoExpression(Parser* _Nonnull self, Arithmetic* _Nullable * _N
         err = Parser_Block(self, &block);
     }
 
-    *pOutExpr = (err == 0) ? Arithmetic_CreateDo(self->allocator, hasLeadingWhitespace, block) : NULL;
+    if (err == 0) {
+        *pOutExpr = Arithmetic_CreateDo(self->allocator, hasLeadingWhitespace, block);
+        err = Parser_Redirections(self, pOutExpr);
+    }
+    if (err != 0) {
+        *pOutExpr = NULL;
+    }
     return err;
 }
 

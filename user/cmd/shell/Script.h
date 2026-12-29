@@ -154,6 +154,7 @@ typedef enum ArithmeticType {
     kArithmetic_Array,              // ArrayArithmetic
     kArithmetic_Dictionary,         // ArrayArithmetic      (key 1, value 1, key 2, ...)
     kArithmetic_Index,              // BinaryArithmetic     (array, index)
+    kArithmetic_Redirect,           // RedirectArithmetic
 } ArithmeticType;
 
 typedef struct Arithmetic {
@@ -219,6 +220,28 @@ typedef struct DoArithmetic {
     struct Block* _Nonnull  block;
 } DoArithmetic;
 
+// Standard streams that are redirected
+#define kStream_In  1
+#define kStream_Out 2
+#define kStream_Err 4
+
+typedef struct Redirection {
+    struct Redirection* _Nullable   next;
+    Atom* _Nonnull                  atoms;      // Path of the file
+    Atom* _Nonnull                  lastAtom;
+    uint8_t                         streams;    // kStream_XXX
+    bool                            isAppend;
+} Redirection;
+
+// 'expr' is a CommandArithmetic or a DoArithmetic
+typedef struct RedirectArithmetic {
+    Arithmetic                  super;
+    Arithmetic* _Nonnull        expr;
+    Redirection* _Nullable      redirs;
+    Redirection* _Nullable      lastRedir;
+    uint8_t                     streams;    // All streams that are redirected
+} RedirectArithmetic;
+
 typedef struct ForArithmetic {
     Arithmetic              super;
     VarRef* _Nonnull        vref;
@@ -248,6 +271,9 @@ extern Arithmetic* _Nonnull Arithmetic_CreateWhile(StackAllocatorRef _Nonnull pA
 extern Arithmetic* _Nonnull Arithmetic_CreateTry(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, struct Block* _Nonnull block, struct Block* _Nullable catchBlock);
 extern Arithmetic* _Nonnull Arithmetic_CreateTryOptional(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, Arithmetic* _Nullable expr, struct Block* _Nullable block);
 extern Arithmetic* _Nonnull Arithmetic_CreateDo(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, struct Block* _Nonnull block);
+extern Arithmetic* _Nonnull Arithmetic_CreateRedirect(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, Arithmetic* _Nonnull expr);
+extern Redirection* _Nonnull RedirectArithmetic_AddRedirection(RedirectArithmetic* _Nonnull self, StackAllocatorRef _Nonnull pAllocator, uint8_t streams, bool isAppend);
+extern void Redirection_AddAtom(Redirection* _Nonnull self, Atom* _Nonnull atom);
 extern Arithmetic* _Nonnull Arithmetic_CreateFor(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, VarRef* _Nonnull vref, Arithmetic* _Nonnull array, struct Block* _Nonnull body);
 extern Arithmetic* _Nonnull Arithmetic_CreateArray(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, ArithmeticType type);
 extern void ArrayArithmetic_AddElement(ArrayArithmetic* _Nonnull self, StackAllocatorRef _Nonnull pAllocator, Arithmetic* _Nonnull expr);

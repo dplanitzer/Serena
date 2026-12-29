@@ -352,6 +352,46 @@ Arithmetic* _Nonnull Arithmetic_CreateTryOptional(StackAllocatorRef _Nonnull pAl
     return (Arithmetic*)self;
 }
 
+Arithmetic* _Nonnull Arithmetic_CreateRedirect(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, Arithmetic* _Nonnull expr)
+{
+    RedirectArithmetic* self = StackAllocator_ClearAlloc(pAllocator, sizeof(RedirectArithmetic));
+
+    self->super.type = kArithmetic_Redirect;
+    self->super.hasLeadingWhitespace = hasLeadingWhitespace;
+    self->expr = expr;
+    return (Arithmetic*)self;
+}
+
+Redirection* _Nonnull RedirectArithmetic_AddRedirection(RedirectArithmetic* _Nonnull self, StackAllocatorRef _Nonnull pAllocator, uint8_t streams, bool isAppend)
+{
+    Redirection* rp = StackAllocator_ClearAlloc(pAllocator, sizeof(Redirection));
+
+    rp->streams = streams;
+    rp->isAppend = isAppend;
+
+    if (self->lastRedir) {
+        self->lastRedir->next = rp;
+    }
+    else {
+        self->redirs = rp;
+    }
+    self->lastRedir = rp;
+    self->streams |= streams;
+
+    return rp;
+}
+
+void Redirection_AddAtom(Redirection* _Nonnull self, Atom* _Nonnull atom)
+{
+    if (self->lastAtom) {
+        self->lastAtom->next = atom;
+    }
+    else {
+        self->atoms = atom;
+    }
+    self->lastAtom = atom;
+}
+
 Arithmetic* _Nonnull Arithmetic_CreateDo(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, Block* _Nonnull block)
 {
     DoArithmetic* self = StackAllocator_ClearAlloc(pAllocator, sizeof(DoArithmetic));
@@ -509,6 +549,24 @@ void Arithmetic_Print(Arithmetic* _Nonnull self)
             fputs("do ", stdout);
             Block_Print(AS(self, DoArithmetic)->block);
             break;
+
+        case kArithmetic_Redirect: {
+            Redirection* rp = AS(self, RedirectArithmetic)->redirs;
+
+            Arithmetic_Print(AS(self, RedirectArithmetic)->expr);
+            while (rp) {
+                Atom* atom = rp->atoms;
+
+                fputs((rp->streams == kStream_In) ? " <" : (rp->streams == kStream_Out) ? " >" : (rp->streams == kStream_Err) ? " err>" : " all>", stdout);
+                fputs((rp->isAppend) ? ">" : "", stdout);
+                while (atom) {
+                    Atom_Print(atom);
+                    atom = atom->next;
+                }
+                rp = rp->next;
+            }
+            break;
+        }
 
         case kArithmetic_For: {
             ForArithmetic* fe = AS(self, ForArithmetic);

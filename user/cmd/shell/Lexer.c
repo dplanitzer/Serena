@@ -343,6 +343,11 @@ static void Lexer_ScanStringSegment(Lexer* _Nonnull self)
     Lexer_AddCharToTextBuffer(self, '\0');
 }
 
+bool Lexer_IsFollowedByGreater(const Lexer* _Nonnull self)
+{
+    return (self->source[self->sourceIndex] == '>' && self->source[self->sourceIndex + 1] != '=') ? true : false;
+}
+
 static bool is_scope_name(const char* _Nonnull str, size_t len)
 {
     return (len == 6 && (!memcmp(str, "global", 6) || !memcmp(str, "script", 6))) ? true : false;

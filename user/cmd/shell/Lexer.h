@@ -180,4 +180,7 @@ extern void Lexer_GetMark(Lexer* _Nonnull self, LexerMark* _Nonnull mark);
 // recorded is the current token again.
 extern void Lexer_ReturnToMark(Lexer* _Nonnull self, const LexerMark* _Nonnull mark);
 
+// Returns true if the current token is directly followed by a '>' and not by a '>='.
+extern bool Lexer_IsFollowedByGreater(const Lexer* _Nonnull self);
+
 #endif  /* Lexer_h */

@@ -907,6 +907,112 @@ echo "The next lines should be the help page of the function 'f' with the option
 shell -c 'fun f(to $x: Int, by $z: Int = 1, $y: String...) { }; f --help'
 
 
+# Redirection
+let $in = "/tmp/shell_tests_in.tmp"
+let $out = "/tmp/shell_tests_out.tmp"
+let $noDir = "/tmp/does_not_exist/file"
+echo hello > $out
+echo world>>$out
+if (load $out) != "hello\nworld\n" {
+    echo "FAILED: output of a builtin command"
+    $failed = $failed + 1
+}
+shell -c "echo a" > $out
+shell -c "echo b" >> $out
+echo c >> $out
+if (load $out) != "a\nb\nc\n" {
+    echo "FAILED: output of an external command"
+    $failed = $failed + 1
+}
+save "x\ny" to $in
+load $in > $out
+if (load $out) != "x\ny\n" {
+    echo "FAILED: value of a command"
+    $failed = $failed + 1
+}
+load $out > $in
+if (load $in) != "x\ny\n" || (echo a > $out) != null || (load $out) != "a\n" {
+    echo "FAILED: value of a redirected command"
+    $failed = $failed + 1
+}
+do {
+    echo a
+    shell -c "echo b"
+    echo c
+    echo d > $in
+    let $captured = (echo e)
+    5 + 1
+} > $out
+if (load $out) != "a\nb\nc\n6\n" || (load $in) != "d\n" {
+    echo "FAILED: redirected block"
+    $failed = $failed + 1
+}
+redirected > $out
+if (load $out) != "one\ntwo\n3\n" {
+    echo "FAILED: redirected function"
+    $failed = $failed + 1
+}
+try? shell -c "echo out; load $noDir" > $out err> $in
+if (load $out) != "out\n" || (load $in) == "" {
+    echo "FAILED: error output"
+    $failed = $failed + 1
+}
+let $errValue = (shell -c "echo out" err> $out)
+if $errValue != "out" || (load $out) != "" {
+    echo "FAILED: value of a command with redirected error output"
+    $failed = $failed + 1
+}
+try? shell -c "echo out; load $noDir" all> $out
+let $all = (load $out)
+echo more all>> $out
+if (load $out) != "$all\(echo more)\n" || $all == "out\n" {
+    echo "FAILED: output and error output"
+    $failed = $failed + 1
+}
+save "typed\n" to $in
+shell -c "save (input \"\") to $file" < $in > $out
+if (load $file) != "typed" {
+    echo "FAILED: input"
+    $failed = $failed + 1
+}
+if (try { echo a > $noDir } catch { "$command $status" }) != "null 1" || (try? echo a > (null)) != null || (try? echo a > [1]) != null {
+    echo "FAILED: file that can not be opened"
+    $failed = $failed + 1
+}
+echo a > "/tmp/"shell_tests"_out".tmp
+if (load $out) != "a\n" || (echo "a > b" 'c' err all "err>" 1 >= 2) != "a > b c err all err> 1 >= 2" || !((count [1, 2]) > 1) {
+    echo "FAILED: path of a redirection and text"
+    $failed = $failed + 1
+}
+if (do { 5 }) > 3 {} else {
+    echo "FAILED: comparison with a block"
+    $failed = $failed + 1
+}
+if (try { do { echo a; throw "x" } > $out } catch { $message }) != "x" || (load $out) != "a\n" || (echo back) != "back" {
+    echo "FAILED: exception in a redirected block"
+    $failed = $failed + 1
+}
+
+fun redirected() {
+    echo one
+    shell -c "echo two"
+    3
+}
+
+echo "The next lines should be: Put the command in parentheses to compare or redirect its output here (2x), A redirection has to follow the last argument, Input or output is redirected more than once (2x), Syntax error (3x), /tmp/does_not_exist/file: ..."
+try? shell -c 'if count [1] > 0 { }'
+try? shell -c 'if count [1] >= 0 { }'
+try? shell -c 'echo > /tmp/a b'
+try? shell -c 'echo > /tmp/a > /tmp/b'
+try? shell -c 'echo err> /tmp/a all> /tmp/b'
+try? shell -c 'echo >'
+try? shell -c 'echo >>= a'
+try? shell -c 'echo > > a'
+try? shell -c "echo > $noDir"
+
+delete $in $out
+
+
 delete $file
 
 if $failed > 0 {

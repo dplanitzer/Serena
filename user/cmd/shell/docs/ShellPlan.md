@@ -1,6 +1,6 @@
 # Shell Virtual Machine and Language: Design and Implementation Plan
 
-**Status:** 2026-12-28. Phase 1 and the topics A to E are done and tested. libflowterm contexts: step 1 is done and tested, step 2 is implemented but not yet built and tested.
+**Status:** 2026-12-28. Phase 1 and the topics A to E are done and tested. libflowterm contexts: done and tested. Topic F: redirection is implemented but not yet built and tested, pipes are open.
 
 Phase 1 (internal organization) is designed in detail. Phase 2 (language) is a feasibility study with a recommended order. Each of its topics gets its own detailed design before work on it starts.
 
@@ -302,7 +302,7 @@ There is also no Swift style call syntax. Its purpose was to have a place where 
 * **Functions (E):** parameters are declared with a `$`: `fun foo(bar $bar: Int, $hicks: String)`. The name without the `$` is the option.
 * `fun`, `return`, `try` and `catch` become keywords. A command with such a name needs backticks. They are still fine as arguments.
 * Open: should the scope prefixes be removed? With them, a function deep down in a call tree can change a global variable, which may be surprising. On the other hand a script can use them to update the environment of the shell on purpose.
-* Open (F): `$a && b | c` is `($a && b) | c` today. A pipe should probably bind tighter than `&&`.
+* **Pipes (F):** a pipe binds tighter than `&&` and `||`. `a | b && c` is `(a | b) && c`. Today `$a && b | c` is still `($a && b) | c`.
 
 ## B. Exceptions
 
@@ -473,8 +473,33 @@ Steps:
 
 * A pipe is executed as a whole and not command by command. Neighboring external commands are connected directly, so that the data does not go through the shell and `ext | ext` works with endless output.
 * An external command between two builtins needs to be fed and drained at the same time. Otherwise both sides block once 1KB is buffered. The event monitor handles this in a single vcpu.
-* `>` and `<` are allowed as argument text today, e.g. `echo 5 > 3`. They become redirections in commands and stay comparisons in expressions.
-* A redirection in a condition needs parentheses around the command (see topic A).
+* A pipe binds tighter than `&&` and `||`.
+
+### Redirection
+
+| Syntax | Meaning |
+|--------|---------|
+| `cmd > file` | Output replaces the file |
+| `cmd >> file` | Output is added to the end of the file |
+| `cmd err> file`, `cmd err>> file` | Error output |
+| `cmd all> file`, `cmd all>> file` | Output and error output |
+| `cmd < file` | Input |
+
+* Redirections follow the last argument of a command or function call. A `do` block can be redirected too: `do { list; id } > file`. A `>` behind a `do` block is always a redirection. It has to be `(do { ... }) > 3` for a comparison.
+* `err>` and `all>` have to be words of their own without a space in front of the `>`. There are no descriptor numbers and nothing like `2>&1`, where the order matters.
+* `>` and `<` stay comparisons in expressions. They need quotes if they are supposed to be text. `>=` and `<=` are still text in a command.
+* A `<`, `>`, `<=` or `>=` behind a command in a condition is an error. The command needs parentheses there (see topic A).
+* Every stream can be redirected once per command.
+* The path is a single word, like an argument. It is an error if it is `null`, an array or a dictionary.
+* The value of a command is `null` if its output is redirected. If the command, function or block has a value then the value is written to the file, followed by a newline, unless it is text that ends with one. So `load a > b` works. `err>` and `<` have no influence on the value.
+* Errors of builtin commands are exceptions. `err>` doesn't catch them. `<` and `err>` only apply to external commands. `input` always reads from the terminal.
+* A `Redirector` opens the files and changes `vm->out`, `vm->term` and the descriptors that `excom` passes to external commands. Everything that runs until it is done uses these. It restores the previous state even if there is an exception.
+* In a pipe, only the last command may redirect its output and only the first one its input.
+
+### Steps
+
+1. Redirection.
+2. Pipes.
 
 ## G. Background and Job Control
 

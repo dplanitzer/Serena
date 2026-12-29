@@ -7,6 +7,7 @@
 #include "Args.h"
 #include "Errors.h"
 #include "Foreground.h"
+#include "Redirector.h"
 #include "Utilities.h"
 #include <stdbool.h>
 #include <stdio.h>
@@ -194,6 +195,120 @@ static int Interpreter_Command(InterpreterRef _Nonnull self, CommandArithmetic* 
     }
 
     return VM_Call(self->vm, nWords - 1, isForcedExternal, isCaptured);
+}
+
+// Pushes the path of the file as a string.
+static int Interpreter_RedirectionPath(InterpreterRef _Nonnull self, const Redirection* _Nonnull redir)
+{
+    size_t nAtoms = 0;
+
+    for (Atom* atom = redir->atoms; atom; atom = atom->next) {
+        const int err = Interpreter_CommandFragment(self, atom);
+
+        if (err != 0) {
+            return err;
+        }
+        nAtoms++;
+    }
+
+    if (nAtoms > 1) {
+        return Interpreter_ConcatValues(self, nAtoms);
+    }
+
+    // Don't write to a file named 'null' if a variable is null
+    Value* vp = OpStack_GetTos(self->vm->opStack);
+    if (vp->type == kValue_Void || vp->type == kValue_Array || vp->type == kValue_Dictionary) {
+        return ETYPEMISMATCH;
+    }
+    Value_ToString(vp);
+
+    return 0;
+}
+
+// Raises an exception that tells the user which file is the problem.
+static int Interpreter_RaiseFileError(InterpreterRef _Nonnull self, const char* _Nullable path, int err)
+{
+    Exception* ex = &self->vm->exception;
+    char* msg = NULL;
+
+    (void)asiprintf(&msg, "%s: %s", (path) ? path : "redirection", shell_strerror(err));
+
+    VM_ClearException(self->vm);
+    ex->message = msg;
+    ex->status = EXIT_FAILURE;
+
+    return err;
+}
+
+// Writes the value of a command or block whose output is redirected. It would get lost
+// otherwise. Doesn't add a newline to text that already ends with one. So 'load a > b'
+// creates an exact copy.
+static void Interpreter_WriteRedirectedValue(InterpreterRef _Nonnull self)
+{
+    const Value* vp = OpStack_GetTos(self->vm->opStack);
+    FILE* out = self->vm->out;
+
+    if (vp->type == kValue_Void || vp->type == kValue_Never) {
+        return;
+    }
+
+    Value_Write(vp, out);
+    if (vp->type == kValue_String) {
+        const size_t len = Value_GetLength(vp);
+
+        if (len > 0 && Value_GetCharacters(vp)[len - 1] == '\n') {
+            return;
+        }
+    }
+    fputc('\n', out);
+}
+
+static int Interpreter_Redirect(InterpreterRef _Nonnull self, RedirectArithmetic* _Nonnull expr, bool isCaptured)
+{
+    OpStack* opStack = self->vm->opStack;
+    const size_t baseCount = OpStack_GetCount(opStack);
+    const bool isOutput = ((expr->streams & kStream_Out) != 0) ? true : false;
+    Redirector redirector;
+    size_t count = 0;
+    int err = 0;
+
+    // Do this first because a path may be the output of a command
+    for (const Redirection* rp = expr->redirs; rp; rp = rp->next) {
+        err = Interpreter_RedirectionPath(self, rp);
+        if (err != 0) {
+            return err;
+        }
+        count++;
+    }
+
+    Redirector_Begin(&redirector, self->vm);
+    for (const Redirection* rp = expr->redirs; rp; rp = rp->next) {
+        const char* path = Value_GetCharacters(OpStack_GetNth(opStack, --count));
+
+        err = Redirector_Redirect(&redirector, self->vm, rp->streams, rp->isAppend, path);
+        if (err != 0) {
+            Interpreter_RaiseFileError(self, path, err);
+            break;
+        }
+    }
+    OpStack_PopToCount(opStack, baseCount);
+
+    if (err == 0) {
+        err = Interpreter_ArithmeticExpression(self, expr->expr, (isOutput) ? false : isCaptured);
+    }
+    if (err == 0 && isOutput) {
+        // Everything has gone to the file
+        Interpreter_WriteRedirectedValue(self);
+        OpStack_Pop(opStack);
+        err = OpStack_PushVoid(opStack);
+    }
+
+    const int closeErr = Redirector_End(&redirector, self->vm);
+    if (err == 0 && closeErr != 0) {
+        err = Interpreter_RaiseFileError(self, NULL, closeErr);
+    }
+
+    return err;
 }
 
 static int Interpreter_CompoundString(InterpreterRef _Nonnull self, CompoundString* _Nonnull str)
@@ -686,6 +801,9 @@ static int Interpreter_ArithmeticExpression(InterpreterRef _Nonnull self, Arithm
 
         case kArithmetic_Do:
             return Interpreter_Block(self, AS(expr, DoArithmetic)->block, isCaptured);
+
+        case kArithmetic_Redirect:
+            return Interpreter_Redirect(self, AS(expr, RedirectArithmetic), isCaptured);
 
         case kArithmetic_Array:
         case kArithmetic_Dictionary:
