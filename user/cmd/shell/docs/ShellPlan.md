@@ -1,6 +1,6 @@
 # Shell Virtual Machine and Language: Design and Implementation Plan
 
-**Status:** 2026-12-29. Phase 1 and the topics A to E are done and tested. libflowterm contexts: done and tested. Topic F: redirection is done and tested. Pipes, streams and lazy builtins are done and tested. Topic G: designed and agreed. Step 1 is done and tested. Step 2 is done and tested. Step 3 is done and tested. Steps 4 and 5 are done and tested. This completes topic G.
+**Status:** 2026-12-29. Phase 1 and the topics A to E are done and tested. libflowterm contexts: done and tested. Topic F: redirection is done and tested. Pipes, streams and lazy builtins are done and tested. Topic G: designed and agreed. Step 1 is done and tested. Step 2 is done and tested. Step 3 is done and tested. Steps 4 and 5 are done and tested. This completes topic G. Topic H: designed and agreed, implementation deferred.
 
 Phase 1 (internal organization) is designed in detail. Phase 2 (language) is a feasibility study with a recommended order. Each of its topics gets its own detailed design before work on it starts.
 
@@ -298,7 +298,7 @@ There is also no Swift style call syntax. Its purpose was to have a place where 
 ### Decided for Later Topics
 
 * **Redirection (F):** a `>` or `<` that belongs to a command inside of a condition is an error, unless the command is in parentheses. So `if file size $f > 10 {` doesn't write to a file named `10`. The comparison is `if (file size $f) > 10 {`.
-* **Objects (H):** fields are only accessible in expressions. `$file.txt` in a word or string is still the value of `$file` followed by `.txt`. It has to be `($obj.size)` or `\($obj.size)` there.
+* **Objects (H):** `$f.txt` in a word or string is a field if `$f` is a dictionary. Otherwise it is still the value of `$f` followed by `.txt`.
 * **Functions (E):** parameters are declared with a `$`: `fun foo(bar $bar: Int, $hicks: String)`. The name without the `$` is the option.
 * `fun`, `return`, `try` and `catch` become keywords. A command with such a name needs backticks. They are still fine as arguments.
 * Open: should the scope prefixes be removed? With them, a function deep down in a call tree can change a global variable, which may be surprising. On the other hand a script can use them to update the environment of the shell on purpose.
@@ -625,7 +625,167 @@ Open: if there isn't enough memory for one more vcpu then a job may have to wait
 
 ## H. Objects and JSON
 
-* `list` returns an array of dictionaries. `sort` works on it. The shell prints whatever is left in the end, e.g. as a table.
-* Open: a script doesn't print a result that nobody picks up, but warns about it (see Ignored Results). So how does `list` on a line of its own print in a script? Proposed: `list | print`, or `list` prints by itself if its result isn't used.
-* **Guessing the type of the output of an external command is risky.** The type of `let x = (type file)` would depend on what is in the file, and "007" would become 7. Proposed: the output is a String. An explicit conversion, e.g. `ext | json`, turns it into an object.
-* Similarly, a program that filters text would receive JSON from `list | ext`. Proposed: strings are passed as they are, an array of strings as lines and everything else as JSON.
+**Status:** design agreed 2026-12-29. The implementation is deferred to a later date.
+
+An object is a dictionary. There is no new kind of value for it.
+
+```
+list
+list | sort by modified
+list | where { $it.size < 10KB }
+list | where { $it.type == "file" } | map { $it.name } | save to names.txt
+list | to json | save to files.json
+let $cfg = (load cfg.json | from json)
+```
+
+The first three lines all print a directory listing that looks like the one of `list` today.
+
+### Builtins Return Values, the Printer Prints Them
+
+* A builtin that produces data (`list`, `history`, `vars`, `job list`) returns a value or a stream. It never prints. It has no second code path for the screen.
+* **The printer** is the only place that turns a value into something for the user. It pulls from the stream if the value is one.
+* `echo` and external commands write text while they run. This does not change.
+
+| Written as | What happens |
+|---|---|
+| `list` | `list` → printer → screen. At the prompt and in a script |
+| `file size foo` in a script | The printer drops the value and the script warns. The prompt prints it |
+| `list > file` | `list` → printer → file. Same text as on the screen, but without colors |
+| `list \| <builtin or function>` | Values travel as they are. The printer is at the end of the pipe |
+| `let $x = list`, `(list)` | The value. The printer isn't involved |
+| `list \| <external command>` | An error that suggests `to json`. Later maybe an implicit `to <format>` with a global setting for the format |
+
+* The last rule applies to dictionaries and to arrays or streams that contain one. Text, numbers and arrays of these go to an external command as before: `list | map { $it.name } | ext` works.
+
+### Abandoned Values
+
+A value that nobody uses may have been meant to be seen or not. The command that creates it knows:
+
+* `list` wants its result to be printed, unless somebody else picks it up. It says so with a flag in the value: `kValueFlag_Print`.
+* `exists`, `count` or a function that returns a number don't care what happens with their result. They don't set the flag.
+
+The printer gets every abandoned value:
+
+| | With the flag | Without the flag |
+|---|---|---|
+| Script, function body, `shell -c` | Printed | Dropped, with a warning if it isn't `null` |
+| Line at the prompt, including its blocks | Printed | Printed, so that `1 + 2` does what everybody expects |
+
+* So `list` in a script and `shell -c "list"` print the listing, and `shell -c` needs no special rule.
+* **The flag travels with the data.** A command that passes the data of its input on in some form also passes the flag on: `where`, `sort`, `first`, `select`, `map` and `to`. So `list | sort by size` and `list | to json` print in a script. `count` creates something new and doesn't.
+* A function passes the flag on with its result: `fun ll() { list --all }` behaves like `list`. This way a builtin can be replaced with a function of the shell library.
+* **The flag is gone once the value is stored or used:** in a variable, as an element, as an argument or as an operand. This is the same as with `kValueFlag_Word`. So `$x` on a line of its own in a script doesn't print, even if the value came from `list`. It has to be `print $x`. The hint is not affected by this.
+* `print` returns its value with the flag set. It does nothing else.
+* These commands set the flag: `list`, `history`, `vars`, `job list`, `uptime`, `id` and `pwd`.
+* The printer writes to the output of the VM. So `do { list a; list b } > file` writes both listings.
+* The printer also pulls on a stream that it drops. A pipe has to run to its end because its parts may have side effects: `list | map { delete $it.path }`. It is also the only way to find out that the stream has failed. A stream or array that only contains `null` counts as `null`: nothing is printed and there is no warning.
+* A background command follows the same rules as one without the `&`.
+* Implementation: a command that is evaluated with `kCapture_None` hands its value to the printer, inside of the `try` it belongs to. The conditions of `if`, `while`, `&&` and `||` use the same mode today and need one of their own, because `if exists $f` must not print anything at the prompt.
+
+### Hints
+
+* A `Value` gets a **hint** that says what the value means. The type stays what it is. There is room for it in `Value.reserved`, so a value doesn't grow.
+
+| Hint | Type | Text |
+|---|---|---|
+| Date | Integer: seconds since 1970, UTC | `2026-12-29 14:03:05` in local time |
+| Duration | Integer: seconds | `3d 4h 10s` |
+| Size | Integer: bytes | `12345` |
+| Permissions | Integer | `rw-r--r--` |
+| Directory entry, job, ... | Dictionary | JSON |
+| Directory content, jobs, ... | Array or stream | JSON |
+
+* **A hint is no type.** It never causes an error and comparisons ignore it. Commands compare, sort and calculate with integers and never have to parse a date. A time zone only matters when a date turns into text.
+* A hint survives being assigned, passed to a command, stored in an array and passed through a pipe.
+* Arithmetic keeps the hint if the result still has the same meaning:
+  * date - date = duration; date ± duration or plain integer = date
+  * size ± size or plain integer = size; the same for durations
+  * size or duration `*` or `/` plain integer keeps the hint
+  * everything else is a plain integer
+* The column "Text" is what `echo`, strings, arguments of external commands and `to json` use. It never loses information, except that a date loses its time zone. `to json` writes dates in UTC for this reason: `2026-12-29T14:03:05Z`. The printer may use a shorter form, like `Dec 29 14:03` or later `12KB`.
+* `from json` doesn't restore hints. A date is a string afterwards. A way to turn it back into a date is needed later.
+* Integers get 64 bits. 32 bits are too small for sizes and for dates after 2038. `file size` already returns a wrong number for a file of 2GB or more. A `Value` has 8 bytes of data anyway because of `NoCopyString`.
+
+### Literals
+
+* `10KB`, `5MB`, `1GB` are integers with the hint Size. 1KB is 1024 bytes.
+* `10s`, `5m`, `2h`, `7d` are integers with the hint Duration. These are the units of `wait`, plus days: `list | where { $it.modified > (now) - 7d }` with a new builtin `now`. `ms` stays a unit of `wait` only.
+* Only in expressions. `10KB` is still text as an argument.
+
+### How the Printer Knows the Layout
+
+* The hint of a value inside of a row says how to print this value. It can't say which fields to print, in which order and in which color.
+* **So the stream or array itself has a hint:** `list` marks its stream as "directory content" and every dictionary in it as "directory entry". The hint of the stream is known before the first element arrives.
+* **The printer is a set of functions, one per hint of a stream.** The function for a directory content knows all fields and the whole layout. A builtin only creates and marks its dictionaries and doesn't care about the rest.
+* A command that passes elements on also passes the hint of its input on: `where`, `sort` and `first`. So the listing always looks the same. `map`, `select` and `lines` produce something else and don't. `$a + $b` keeps the hint if both arrays have the same one.
+* An array without a hint, like `[$a, $b]`, is treated as a directory content if all of its elements are directory entries. A single directory entry is printed as a listing with one line.
+* A hint is no guarantee. The function leaves a column empty if a field is missing or has the wrong type.
+* Everything without a known hint goes to the default function:
+  * dictionaries that all have the same fields: a column for every field and a line with the names of the fields. The values still have their hints, so that dates look like dates
+  * dictionaries that don't have the same fields or that contain an array or dictionary: JSON, one element per line. The same goes for a single dictionary
+  * anything else: one element per line, right away
+* Dictionaries have to be collected first because the width of the columns depends on all rows. `list` does two passes today for the same reason. Nothing is collected if the value is dropped.
+* Later: the user can configure which columns a directory listing has and in which order. This only affects the printer because the dictionaries always contain all fields.
+* Later: the user can replace the function for a hint with a function that is written in the shell language. It gets the stream as its `$input`.
+
+### `list`
+
+* Fields: `name`, `type`, `size`, `modified`, `permissions`, `owner`, `group`, `links`, `path`. `type` is one of `file`, `directory`, `device`, `link` and `pipe`.
+* The layout combines `type` and `permissions` into `drwxr-xr-x` and picks the color of the name based on them. `path` isn't shown. It is there for other commands and works no matter which directory was listed.
+* `list a b` prints a headline per directory today. This makes no sense after a `sort`. Instead the listing shows the path in place of the name if the entries come from different directories.
+* The directory is read as a whole before the first entry is passed on. So `list | map { delete $it.path }` is safe. The entries share the strings of their keys.
+
+### Fields
+
+* `$f.size` is the same as `$f["size"]`, with one difference: it is an error if there is no such field, while `$f["size"]` is `null`. So a typo doesn't go unnoticed. This also answers how to tell a missing key from one whose value is `null`.
+* It works behind everything that may be followed by an index: `(list)[0].name`. `$f.size = 5` changes an existing field. `$f["size"] = 5` is needed to add a new one.
+* **Short form in words and strings:** `echo $f.size` and `echo $a[0]` work without parentheses. This is meant for a quick look at a value, e.g. to debug a script. It is a variable followed by a single field or a single index and nothing else. Everything beyond that needs a real expression: `echo ($f.size + 1)`, `echo ($a[0].name)`.
+  * The value decides, since `$file.txt` has to stay possible: if the variable is a dictionary then `.size` is a field, otherwise it is text. This is safe because a dictionary followed by text is never useful. Nothing changes for existing scripts.
+  * If the result is an array or a dictionary and is followed by another `.name` or `[`, then this is an error that suggests parentheses. So `echo $a[0].name` doesn't print something strange. `$f.name.bak` is fine: it is the name followed by `.bak`.
+  * The same works in a string: `"Size: $f.size"` and `"First: $a[0]"`. `[` is text there today. It becomes an index if the variable is an array. Only a number or a variable is possible as an index in a string.
+  * `$f.size` as a whole argument passes the value with its type and hint, like `$x` does.
+
+### New Commands
+
+| Command | Meaning |
+|---------|---------|
+| `where { }` | Keeps the elements for which the block is `true`. The value has to be a Bool |
+| `map { }` | Replaces every element with the value of the block |
+| `sort [--reverse] [by <field ...>]` | The name is not final (`sort` or `sorted`). Sorts elements, or dictionaries by one or more fields. Elements that are equal keep their order. Values of different types are an error |
+| `select <field ...>` | Keeps only these fields |
+| `to <format> [value]` | Value to text. The only format is `json` for now. Replaces the command `json` |
+| `from <format> [text]` | Text to value. The only format is `json` for now |
+| `now` | The current date |
+| `print [value]` | Marks a value as meant to be printed: `print $x`, `$x \| print` |
+| `ignore` | Drops its input without a warning: `foo \| ignore` |
+
+* `to` and `from` have a table of formats, so that `csv`, `yaml`, etc. can be added later.
+* `where` and `map` are part of the syntax because of the block. They are only special directly behind a `|`, so that they don't become keywords. The current element is `$it`. The inner one wins if they are nested.
+* `where`, `map` and `select` are lazy: `lines | where { } | first 5` stops early. `sort`, `to json` and `from json` need the whole input.
+* The block runs when somebody asks for the next element. This may be in the middle of a function on the right side of the pipe. It has to see the variables of the place where it was written and not the ones of this function. `return`, `break` and `continue` can't leave the block.
+
+### JSON
+
+* The output of an external command is always a string. Only `from json` turns it into a value. We never guess the type. The type of a value would depend on what is in a file otherwise.
+* One value per line: `ext | lines | map { from json $it }`.
+* `from json` fails with the line of the error. A number with a fraction or an exponent is an error until there is a floating-point type. The limit of 16 levels applies.
+
+### Decisions
+
+* There is no `table` command. JSON is the format for other programs and the printer is for people.
+* Builtins don't format data for the screen.
+
+### Open
+
+* How to pass a listing to an external command as formatted text. Converting it with `to` would need a text format, e.g. `list | to text | ext`.
+* How to test a single permission, e.g. "is executable". Comparing with `0o644` works, but there are no bit operators.
+* A function can't set a hint yet. The shell library needs this.
+
+### Steps
+
+1. Integers with 64 bits, hints, literals and `now`.
+2. Fields.
+3. The printer. The flag for abandoned values. `list` returns data. `print` and `ignore`.
+4. `sort`, `select`, `to` and `from`.
+5. `where` and `map`.
+6. `job list`, `history` and `vars` return data too. New command `file info`.
