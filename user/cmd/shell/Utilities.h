@@ -12,11 +12,8 @@
 #include <stdlib.h>
 #include <ext/math.h>
 
-#define exit_code(__err) \
-(((__err) == 0) ? EXIT_SUCCESS : EXIT_FAILURE)
-
 // Prints an error message of the form "cmd: message" to stderr. 'cmd' may be a path. Only
-// the last component is printed in this case.
+// the last component is printed in this case. Commands use Frame_SetError() instead.
 extern void command_error(const char* _Nonnull cmd, const char* _Nonnull format, ...);
 extern void print_error(const char* _Nonnull cmd, const char* _Nullable path, int err);
 extern const char* char_to_ascii(char ch, char buf[3]);

@@ -7,8 +7,10 @@
 #include "Utilities.h"
 #include "builtins/Builtins.h"
 #include <assert.h>
+#include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ext/stdio.h>
 #include <serena/process.h>
 
 
@@ -60,8 +62,7 @@ void VM_Destroy(VM* _Nullable self)
         }
         self->cdStackTos = NULL;
 
-        free(self->failedCommand);
-        self->failedCommand = NULL;
+        VM_ClearException(self);
 
         self->lineReader = NULL;
         free(self);
@@ -120,8 +121,7 @@ static void VM_DeclareEnvironmentVariables(VM* _Nonnull self)
 
 void VM_Begin(VM* _Nonnull self, bool isInteractive)
 {
-    free(self->failedCommand);
-    self->failedCommand = NULL;
+    VM_ClearException(self);
 
     self->stackLimit = stack_limit();
     self->isInteractive = isInteractive;
@@ -132,7 +132,7 @@ void VM_End(VM* _Nonnull self)
     OpStack_PopAll(self->opStack);
 }
 
-int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal, int* _Nonnull pOutStatus)
+int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal)
 {
     int err;
     Frame f;
@@ -147,7 +147,8 @@ int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal, int* _Nonnull
     f.args = namep + 1;
     f.argc = argc;
     Value_InitVoid(&f.result);
-    f.status = 0;
+    f.status = EXIT_SUCCESS;
+    f.message = NULL;
 
     if (!isForcedExternal) {
         Name* np = NameTable_GetName(self->nameTable, f.name);
@@ -161,9 +162,18 @@ int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal, int* _Nonnull
     err = cb(self, &f);
     self->currentFrame = f.caller;
 
+    if (err == 0 && f.status != EXIT_SUCCESS) {
+        if (f.message == NULL) {
+            Frame_SetError(&f, "failed with exit status %d", f.status);
+        }
+        err = ECMDFAILED;
+    }
+
     if (err != 0) {
-        free(self->failedCommand);
-        self->failedCommand = strdup(f.name);
+        VM_ClearException(self);
+        self->exception.command = strdup(f.name);
+        self->exception.message = f.message;
+        self->exception.status = (f.status != EXIT_SUCCESS) ? f.status : EXIT_FAILURE;
     }
 
     OpStack_PopToCount(self->opStack, callerCount);
@@ -173,8 +183,14 @@ int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal, int* _Nonnull
     }
     Value_Deinit(&f.result);
 
-    *pOutStatus = f.status;
     return err;
+}
+
+void VM_ClearException(VM* _Nonnull self)
+{
+    free(self->exception.command);
+    free(self->exception.message);
+    memset(&self->exception, 0, sizeof(self->exception));
 }
 
 
@@ -218,6 +234,42 @@ void Frame_SetStringResult(Frame* _Nonnull self, const char* _Nonnull str, size_
     }
 }
 
+
+void Frame_SetError(Frame* _Nonnull self, const char* _Nonnull format, ...)
+{
+    char* msg = NULL;
+    va_list ap;
+
+    va_start(ap, format);
+    (void)vasiprintf(&msg, format, ap);
+    va_end(ap);
+
+    if (self->message) {
+        char* both = NULL;
+
+        (void)asiprintf(&both, "%s; %s", self->message, msg);
+        free(self->message);
+        free(msg);
+        msg = both;
+    }
+
+    self->message = msg;
+    if (self->status == EXIT_SUCCESS) {
+        self->status = EXIT_FAILURE;
+    }
+}
+
+void Frame_SetErrno(Frame* _Nonnull self, const char* _Nullable path, int err)
+{
+    const char* errstr = shell_strerror(err);
+
+    if (path && *path != '\0') {
+        Frame_SetError(self, "%s: %s", path, errstr);
+    }
+    else {
+        Frame_SetError(self, "%s", errstr);
+    }
+}
 
 int VM_GetHistoryCount(VM* _Nonnull self)
 {

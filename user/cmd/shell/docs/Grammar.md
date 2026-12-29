@@ -55,6 +55,7 @@ commandPrimaryFragment
 commandSecondaryFragment
     : IDENTIFIER
     | BREAK
+    | CATCH
     | CONTINUE
     | ELSE
     | FALSE
@@ -62,6 +63,8 @@ commandSecondaryFragment
     | INTERNAL
     | LET
     | NIL
+    | TRY
+    | TRY_OPTIONAL
     | VAR
     | WHILE
     | PUBLIC
@@ -90,8 +93,13 @@ pipeline
     ;
 
 arithmeticExpression
-    : disjunction
+    : tryOptionalExpression
+    | disjunction
     | pipeline
+    ;
+
+tryOptionalExpression
+    : TRY_OPTIONAL (block | arithmeticExpression)
     ;
 
 disjunction
@@ -155,6 +163,7 @@ primaryExpression
     | parenthesizedArithmeticExpression
     | conditionalExpression
     | loopExpression
+    | tryExpression
     ;
 
 parenthesizedArithmeticExpression
@@ -175,6 +184,10 @@ loopExpression
 
 whileExpression
     : WHILE arithmeticExpression block
+    ;
+
+tryExpression
+    : TRY block (NL* CATCH block)?
     ;
 
 block

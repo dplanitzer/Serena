@@ -23,8 +23,10 @@ typedef struct Keyword {
     TokenId                 id;
 } Keyword;
 
+// Sorted by keyword
 static const Keyword gKeywords[] = {
     { "break",      kToken_Break },
+    { "catch",      kToken_Catch },
     { "continue",   kToken_Continue },
     { "else",       kToken_Else },
     { "false",      kToken_False },
@@ -34,6 +36,8 @@ static const Keyword gKeywords[] = {
     { "nil",        kToken_Nil },
     { "public",     kToken_Public },
     { "true",       kToken_True },
+    { "try",        kToken_Try },
+    { "try?",       kToken_TryOptional },
     { "var",        kToken_Var },
     { "while",      kToken_While },
 };

@@ -149,17 +149,17 @@ static void print_help(const ArgParser* _Nonnull self)
 // Values
 ////////////////////////////////////////////////////////////////////////////////
 
-// Prints an error that is related to the value of a parameter
+// Reports an error that is related to the value of a parameter
 static ParseResult param_error(const ArgParser* _Nonnull self, const arg_param_t* _Nonnull p, const char* _Nonnull msg)
 {
     if (p->long_label) {
-        command_error(self->frame->name, "option '--%s': %s", p->long_label, msg);
+        Frame_SetError(self->frame, "option '--%s': %s", p->long_label, msg);
     }
     else if (p->short_label != '\0') {
-        command_error(self->frame->name, "option '-%c': %s", p->short_label, msg);
+        Frame_SetError(self->frame, "option '-%c': %s", p->short_label, msg);
     }
     else {
-        command_error(self->frame->name, "%s", msg);
+        Frame_SetError(self->frame, "%s", msg);
     }
 
     return kParse_Error;
@@ -364,7 +364,7 @@ static ParseResult parse_long_label(ArgParser* _Nonnull self, const char* _Nonnu
             return kParse_Done;
         }
 
-        command_error(self->frame->name, "unknown option '--%.*s'", (int)len, label);
+        Frame_SetError(self->frame, "unknown option '--%.*s'", (int)len, label);
         return kParse_Error;
     }
 
@@ -387,7 +387,7 @@ static ParseResult parse_short_labels(ArgParser* _Nonnull self, const char* _Non
                 return kParse_Done;
             }
 
-            command_error(self->frame->name, "unknown option '-%c'", label);
+            Frame_SetError(self->frame, "unknown option '-%c'", label);
             return kParse_Error;
         }
 
@@ -411,7 +411,7 @@ static ParseResult check_required_params(const ArgParser* _Nonnull self)
         const arg_param_t* p = &self->params[i];
 
         if ((p->flags & kArgFlag_Required) != 0 && (self->appeared & ((uint32_t)1 << i)) == 0) {
-            command_error(self->frame->name, "%s", p->help);
+            Frame_SetError(self->frame, "%s", p->help);
             return kParse_Error;
         }
     }
@@ -430,7 +430,7 @@ static ParseResult parse_command(ArgParser* _Nonnull self, Value* _Nonnull vp)
         p++;
     }
     if (p->type == kArg_End) {
-        command_error(self->frame->name, "unknown command '%s'", name);
+        Frame_SetError(self->frame, "unknown command '%s'", name);
         return kParse_Error;
     }
 
@@ -532,7 +532,7 @@ static ParseResult parse_positional_argument(ArgParser* _Nonnull self)
     }
 
     Value_ToString(vp);
-    command_error(self->frame->name, "superfluous argument '%s'", Value_GetCharacters(vp));
+    Frame_SetError(self->frame, "superfluous argument '%s'", Value_GetCharacters(vp));
     return kParse_Error;
 }
 
@@ -565,7 +565,7 @@ static ParseResult parse_args(ArgParser* _Nonnull self)
         r = check_required_params(self);
     }
     if (r == kParse_Ok && self->hasCommands && !self->isCommandSelected) {
-        command_error(self->frame->name, "expected a command");
+        Frame_SetError(self->frame, "expected a command");
         r = kParse_Error;
     }
 

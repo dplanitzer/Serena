@@ -110,12 +110,10 @@ int cmd_wait(VM* _Nonnull vm, Frame* _Nonnull f)
         Foreground_Sleep(&dur);
     }
     else if (ms == kParse_BadUnit) {
-        command_error(f->name, "unknown time unit '%s'", unit);
-        f->status = EXIT_FAILURE;
+        Frame_SetError(f, "unknown time unit '%s'", unit);
     }
     else if (ms == kParse_BadValue) {
-        command_error(f->name, "invalid duration '%s'", args.duration);
-        f->status = EXIT_FAILURE;
+        Frame_SetError(f, "invalid duration '%s'", args.duration);
     }
 
     return 0;

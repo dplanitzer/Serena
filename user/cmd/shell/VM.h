@@ -31,7 +31,7 @@
 // - VM_Call() creates the frame and calls the handler of the command
 // - the handler may read and convert the arguments in place, but it may not pop
 //   them. It may push temporaries and it doesn't have to pop them. It may set a
-//   result and an exit status. The result is Void and the status is 0 if it doesn't
+//   result. The result is Void if it doesn't. It calls Frame_SetError() if it fails
 // - VM_Call() pops the temporaries, the arguments and the name and pushes the result
 //
 // Values on the stack do not move. So pointers to them are good until they are popped.
@@ -45,8 +45,18 @@ typedef struct Frame {
     Value* _Nonnull         args;
     size_t                  argc;       // Number of arguments without the name
     Value                   result;
-    int                     status;
+    int                     status;     // Exit status. 0 means success
+    char* _Nullable         message;    // Describes the error if status != 0. May be NULL
 } Frame;
+
+
+// Describes the error that is currently on its way up to the closest 'catch'.
+typedef struct Exception {
+    char* _Nullable command;    // Name of the command that has failed. NULL if it wasn't a command
+    char* _Nullable message;    // NULL means that the error code says it all
+    int             status;     // Exit status of the command. 0 if it wasn't a command
+    int             line;       // Line of the innermost expression that has failed. 0 if not known yet
+} Exception;
 
 
 typedef struct CDEntry {
@@ -63,7 +73,7 @@ typedef struct VM {
     NameTable* _Nonnull     nameTable;
     EnvironCache* _Nonnull  environCache;
     Frame* _Nullable        currentFrame;
-    char* _Nullable         failedCommand;  // Name of the command that has stopped the script with an error
+    Exception               exception;      // Only meaningful while an error is propagated
     const char* _Nullable   stackLimit;     // See stack_limit()
     FILE* _Nonnull _Weak    out;            // Commands write their output to this stream. It is stdout by default
 
@@ -85,14 +95,16 @@ extern void VM_Begin(VM* _Nonnull self, bool isInteractive);
 extern void VM_End(VM* _Nonnull self);
 
 // Calls the command whose name and 'argc' arguments are on top of the value stack.
-// Replaces them with the result of the command and returns the exit status of the
-// command in 'pOutStatus'. Runs an external command if there is no builtin command
-// with this name or if 'isForcedExternal' is true.
+// Replaces them with the result of the command. Runs an external command if there is no
+// builtin command with this name or if 'isForcedExternal' is true.
 //
-// Returns an error if the script can not go on. There is no result in this case. Note
-// that a command that has failed on its own terms, e.g. because a file doesn't exist,
-// is not an error. It returns an exit status != 0.
-extern int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal, int* _Nonnull pOutStatus);
+// Returns an error and fills in the exception if the command has failed. There is no
+// result in this case. The error is ECMDFAILED if the command has returned an exit
+// status != 0.
+extern int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal);
+
+// Forgets about the current exception.
+extern void VM_ClearException(VM* _Nonnull self);
 
 
 //
@@ -101,7 +113,10 @@ extern int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal, int* _
 // A command writes its output to 'vm->out' and never directly to stdout. The stream may
 // not be connected to the terminal. Use the output functions of libflowterm only for
 // things that make no sense without a terminal, e.g. colors, and only if 'vm->out' is
-// 'termout'. Errors go to stderr.
+// 'termout'.
+//
+// A command does not print its errors. They become an exception and the script may
+// handle or ignore it.
 //
 
 // Set the result of the command. An existing result is replaced. A result is never a
@@ -111,6 +126,14 @@ extern void Frame_SetBoolResult(Frame* _Nonnull self, bool flag);
 extern void Frame_SetIntegerResult(Frame* _Nonnull self, int32_t i32);
 extern void Frame_SetCStringResult(Frame* _Nonnull self, const char* _Nonnull str);
 extern void Frame_SetStringResult(Frame* _Nonnull self, const char* _Nonnull str, size_t len);
+
+// Marks the command as failed and sets the error message. The message should not include
+// the name of the command. It is added to the existing message if there is already one.
+// The exit status is EXIT_FAILURE unless the command has already set a different one.
+extern void Frame_SetError(Frame* _Nonnull self, const char* _Nonnull format, ...);
+
+// Same as above with a message of the form "path: description of the error 'err'".
+extern void Frame_SetErrno(Frame* _Nonnull self, const char* _Nullable path, int err);
 
 // Returns the number of entries that currently exist in the history.
 extern int VM_GetHistoryCount(VM* _Nonnull self);

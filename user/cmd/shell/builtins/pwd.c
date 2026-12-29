@@ -29,8 +29,7 @@ int cmd_pwd(VM* _Nonnull vm, Frame* _Nonnull f)
         Frame_SetCStringResult(f, buf);
     }
     else {
-        print_error(f->name, NULL, errno);
-        f->status = EXIT_FAILURE;
+        Frame_SetErrno(f, NULL, errno);
     }
     free(buf);
 

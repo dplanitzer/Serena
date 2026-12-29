@@ -10,6 +10,7 @@
 const char *shell_strerror(int err_no)
 {
     static const char* gErrorDescs[] = {
+        /*ECMDFAILED*/      "Command failed",
         /*ENOTCALL*/        "Missing space between command name and '('",
         /*ESTACKOVERFLOW*/  "Stack overflow",
         /*ETOODEEP*/        "Nested too deeply",

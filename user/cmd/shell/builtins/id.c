@@ -29,8 +29,7 @@ int cmd_id(VM* _Nonnull vm, Frame* _Nonnull f)
         fiprintf(vm->out, "uid=%u, gid=%u\n", info.uid, info.gid);
     }
     else {
-        print_error(f->name, NULL, errno);
-        f->status = EXIT_FAILURE;
+        Frame_SetErrno(f, NULL, errno);
     }
 
     return 0;

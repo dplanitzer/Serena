@@ -330,6 +330,28 @@ Arithmetic* _Nonnull Arithmetic_CreateWhile(StackAllocatorRef _Nonnull pAllocato
     return (Arithmetic*)self;
 }
 
+Arithmetic* _Nonnull Arithmetic_CreateTry(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, Block* _Nonnull block, Block* _Nullable catchBlock)
+{
+    TryArithmetic* self = StackAllocator_ClearAlloc(pAllocator, sizeof(TryArithmetic));
+
+    self->super.type = kArithmetic_Try;
+    self->super.hasLeadingWhitespace = hasLeadingWhitespace;
+    self->block = block;
+    self->catchBlock = catchBlock;
+    return (Arithmetic*)self;
+}
+
+Arithmetic* _Nonnull Arithmetic_CreateTryOptional(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, Arithmetic* _Nullable expr, Block* _Nullable block)
+{
+    TryArithmetic* self = StackAllocator_ClearAlloc(pAllocator, sizeof(TryArithmetic));
+
+    self->super.type = kArithmetic_TryOptional;
+    self->super.hasLeadingWhitespace = hasLeadingWhitespace;
+    self->expr = expr;
+    self->block = block;
+    return (Arithmetic*)self;
+}
+
 Arithmetic* _Nonnull Arithmetic_CreateCommand(StackAllocatorRef _Nonnull pAllocator)
 {
     CommandArithmetic* self = StackAllocator_ClearAlloc(pAllocator, sizeof(CommandArithmetic));
@@ -435,6 +457,23 @@ void Arithmetic_Print(Arithmetic* _Nonnull self)
             Arithmetic_Print(we->cond);
             putchar(' ');
             Block_Print(we->body);
+            break;
+        }
+
+        case kArithmetic_Try:
+        case kArithmetic_TryOptional: {
+            TryArithmetic* te = AS(self, TryArithmetic);
+            fputs((self->type == kArithmetic_Try) ? "try " : "try? ", stdout);
+            if (te->block) {
+                Block_Print(te->block);
+            }
+            else {
+                Arithmetic_Print(te->expr);
+            }
+            if (te->catchBlock) {
+                fputs(" catch ", stdout);
+                Block_Print(te->catchBlock);
+            }
             break;
         }
 

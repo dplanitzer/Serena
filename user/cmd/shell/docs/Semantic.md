@@ -5,8 +5,9 @@ Here are the semantic rules of the language:
 * Expressions
   * Everything is an expression
   * An expression either succeeds and produces a value or it fails
-  * An expression that fails leads to the termination of the script
-  * The shell guarantees that no more side-effects will be produced after detecting an error and that the script will be immediately terminated
+  * An expression that fails raises an exception
+  * An exception ends the evaluation of all enclosing expressions up to the closest 'try' that has a 'catch' or the closest 'try?'. It terminates the script if there is none
+  * The shell guarantees that no more side-effects will be produced between detecting an error and handling the exception
   * The value of a block/expression list is the value of the last expression in the expression list
   * A variable declaration produces a value of type Void
   * An assignment expression produces a value of type Void
@@ -23,10 +24,13 @@ Here are the semantic rules of the language:
   * The result of a break expression is the result of the associated arithmetic expression
   * The result of a break expression that does not come with an associated arithmetic expression, is Void
   * The result of a continue expression is Void
+  * The result of a try-catch expression is the result of the try block if it succeeds and the result of the catch block otherwise
+  * The result of a 'try?' expression is the result of its expression or block if it succeeds and Void otherwise
+  * break, continue and Ctrl-C are not exceptions
 
 * Commands:
   * A command may take any number of parameters. How those parameters are interpreted is up to the command
-  * A command is expected to return a status. 0 means that the command was successful; A value != 0 indicates that the command has failed
+  * A command is expected to return a status. 0 means that the command was successful; A value != 0 indicates that the command has failed and raises an exception
   * A command produces a result/value by writing data to stdout
   * The result/value of a command is by default not captured by the language runtime. A command must either appear in a context that implicitly triggers value capture (i.e. assignment) or it must be enclosed by '(' and ')' to capture the result.
   * The captured result/value of a command becomes the value of the command invocation expression

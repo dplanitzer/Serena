@@ -16,13 +16,13 @@ static ARG_DECL(params,
 );
 
 
-static int do_popcd(VM* _Nonnull vm, const char* _Nonnull proc_name)
+static void do_popcd(VM* _Nonnull vm, Frame* _Nonnull f)
 {
     if (vm->cdStackTos) {
         if (proc_setcwd(vm->cdStackTos->path) != 0) {
             // Leave the entry on the stack so that the user can try again
-            print_error(proc_name, vm->cdStackTos->path, errno);
-            return EXIT_FAILURE;
+            Frame_SetErrno(f, vm->cdStackTos->path, errno);
+            return;
         }
 
         CDEntry* ep = vm->cdStackTos;
@@ -30,19 +30,16 @@ static int do_popcd(VM* _Nonnull vm, const char* _Nonnull proc_name)
         vm->cdStackTos = ep->prev;
         free(ep->path);
         free(ep);
-
-        return EXIT_SUCCESS;
     }
     else {
-        command_error(proc_name, "empty stack");
-        return EXIT_FAILURE;
+        Frame_SetError(f, "empty stack");
     }
 }
 
 int cmd_popcd(VM* _Nonnull vm, Frame* _Nonnull f)
 {
     if (Frame_ParseArgs(vm, f, params, NULL)) {
-        f->status = do_popcd(vm, f->name);
+        do_popcd(vm, f);
     }
 
     return 0;

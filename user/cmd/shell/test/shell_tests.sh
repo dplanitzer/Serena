@@ -342,19 +342,19 @@ if (pwd) != $oldDir {
     $failed = $failed + 1
 }
 echo "The next lines should be: exists: expected a path, exists: superfluous argument 'b', save: unknown option '-x', load: expected a string instead of nil, file: unknown command 'foo'"
-shell -c "exists"
-shell -c "exists a b"
-shell -c "save -x a to b"
-shell -c "load (nil)"
-shell -c "file foo a"
+try? shell -c "exists"
+try? shell -c "exists a b"
+try? shell -c "save -x a to b"
+try? shell -c "load (nil)"
+try? shell -c "file foo a"
 echo "The next lines should be: proc: expected an integer, wait: unknown time unit 'x', wait: invalid duration '-5', popcd: empty stack, list: expected a string instead of nil, id: superfluous argument 'foo', exit: expected an integer"
-shell -c "proc uid abc"
-shell -c "wait 5x"
-shell -c "wait -5"
-shell -c "popcd"
-shell -c "list (nil)"
-shell -c "id foo"
-shell -c "exit abc; echo 'FAILED: exit does not exit'"
+try? shell -c "proc uid abc"
+try? shell -c "wait 5x"
+try? shell -c "wait -5"
+try? shell -c "popcd"
+try? shell -c "list (nil)"
+try? shell -c "id foo"
+try? shell -c "exit abc; echo 'FAILED: exit does not exit'"
 echo -s "The next line should be: " "-n a -n 007 -5 true nil"
 echo "-n" a -n 007 -5 true nil
 
@@ -364,6 +364,98 @@ echo "-n" a -n 007 -5 true nil
 echo "The next two lines should be: Warning: line 1, Warning: line 5"
 save "1 + 2\nvar \$i = 0\nwhile \$i < 3 {\n    \$i = \$i + 1\n    \$i; nil\n}\n" to $file
 shell $file
+
+
+# Exceptions
+var $log = ""
+try {
+    $log = "$log 1"
+    load $noFile
+    $log = "$log 2"
+}
+catch {
+    $log = "$log $command $status"
+    if $message == "" {
+        $log = "$log no message"
+    }
+}
+if $log != " 1 load 1" {
+    echo "FAILED: try-catch:$log"
+    $failed = $failed + 1
+}
+if (try { 1 } catch { 2 }) != 1 || (try { load $noFile } catch { 2 }) != 2 {
+    echo "FAILED: result of try-catch"
+    $failed = $failed + 1
+}
+if (try { 1 / 0 } catch { $command }) != nil || (try { 1 / 0 } catch { $message }) != "Division by zero" {
+    echo "FAILED: exception that is not from a command"
+    $failed = $failed + 1
+}
+if (try { try { load $noFile } } catch { "outer" }) != "outer" {
+    echo "FAILED: try without a catch"
+    $failed = $failed + 1
+}
+if (try { try { load $noFile } catch { cd $noFile } } catch { $command }) != "cd" {
+    echo "FAILED: exception inside of a catch"
+    $failed = $failed + 1
+}
+if (try { shell -c "exit 7" } catch { "$command $status" }) != "shell 7" {
+    echo "FAILED: exit status of an external command"
+    $failed = $failed + 1
+}
+if (try { let $status = 3; load $noFile } catch { let $status = 4; $status }) != 4 {
+    echo "FAILED: catch variables can be shadowed"
+    $failed = $failed + 1
+}
+if (try? load $noFile) != nil || (try? 5) != 5 || (try? { load $noFile; 5 }) != nil {
+    echo "FAILED: try?"
+    $failed = $failed + 1
+}
+$log = ""
+try? {
+    $log = "$log 1"
+    cd $noFile
+    $log = "$log 2"
+}
+if $log != " 1" {
+    echo "FAILED: try? with a block:$log"
+    $failed = $failed + 1
+}
+$log = ""
+$i = 0
+while $i < 4 {
+    $i = $i + 1
+    $log = "$log$i"
+    let $n = 1 + try {
+        if $i == 1 {
+            continue
+        }
+        if $i == 3 {
+            break
+        }
+        1 + (load $noFile)
+    }
+    catch {
+        1
+    }
+    $log = "$log=$n,"
+}
+if $log != "12=2,3" {
+    echo "FAILED: break and continue inside of a try: $log"
+    $failed = $failed + 1
+}
+if "\(try? load $noFile)" != "nil" {
+    echo "FAILED: try? inside of a string"
+    $failed = $failed + 1
+}
+echo -s "The next line should be: " "try catch"
+echo try catch
+echo "The next line should be: Error: line 2: load: /tmp/does_not_exist: ..."
+save "try? load $noFile\nload $noFile\necho 'FAILED: exception does not end the script'\n" to $file
+if (try { shell $file } catch { $status }) != 1 {
+    echo "FAILED: exit status of a failed script"
+    $failed = $failed + 1
+}
 
 
 # Too many levels are an error and don't crash the shell. We can not look at the
@@ -389,14 +481,14 @@ while $i < 11 {
 }
 echo "The next lines should be: Nested too deeply (2x), Stack overflow, foo: Unknown command, type: Type mismatch, Missing space between command name and '('"
 save $chain to $file
-shell $file
+try? shell $file
 save $paras to $file
-shell $file
+try? shell $file
 save "echo$words" to $file
-shell $file
-shell -c foo
-shell -c 'let $x = nil; type $x'
-shell -c 'echo(1)'
+try? shell $file
+try? shell -c foo
+try? shell -c 'let $x = nil; type $x'
+try? shell -c 'echo(1)'
 
 
 delete $file

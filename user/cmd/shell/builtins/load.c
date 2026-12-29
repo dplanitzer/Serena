@@ -36,8 +36,7 @@ int cmd_load(VM* _Nonnull vm, Frame* _Nonnull f)
         free(text);
     }
     else {
-        print_error(f->name, args.path, errno);
-        f->status = EXIT_FAILURE;
+        Frame_SetErrno(f, args.path, errno);
     }
 
     return 0;

@@ -76,9 +76,9 @@ static int spawn_command(const char* _Nonnull path, char** _Nonnull argv, char**
     return err;
 }
 
-// Waits for the command to complete its task and returns its exit status. The exit
+// Waits for the command to complete its task and sets the exit status of 'f'. The exit
 // status of a command that was terminated is EXIT_FAILURE.
-static int wait_for_command(pid_t pid, const char* _Nonnull name, int* _Nonnull pOutStatus)
+static int wait_for_command(pid_t pid, Frame* _Nonnull f)
 {
     proc_childstate_t ps;
 
@@ -90,7 +90,7 @@ static int wait_for_command(pid_t pid, const char* _Nonnull name, int* _Nonnull 
     }
 
     if (ps.reason == PROC_REASON_EXITED) {
-        *pOutStatus = ps.u.status;
+        f->status = ps.u.status;
         return 0;
     }
 
@@ -98,17 +98,17 @@ static int wait_for_command(pid_t pid, const char* _Nonnull name, int* _Nonnull 
     // The command had no chance to clean up the terminal (colors, cursor,
     // non-blocking input, etc)
     ft_reset();
-    *pOutStatus = EXIT_FAILURE;
+    f->status = EXIT_FAILURE;
 
     if (ps.reason == PROC_REASON_EVENT && (ps.u.event == PROC_EVT_INTERRUPT || ps.u.event == PROC_EVT_QUIT)) {
         return EINTERRUPTED;
     }
     if (ps.reason == PROC_REASON_EXCEPTION) {
         if (ps.u.excptno == EXCPT_FORCED_ABORT) {
-            fiprintf(stderr, "%s aborted.\n", name);
+            Frame_SetError(f, "aborted");
         }
         else {
-            fiprintf(stderr, "%s crashed: %d\n", name, ps.u.excptno);
+            Frame_SetError(f, "crashed with exception %d", ps.u.excptno);
         }
     }
 
@@ -171,7 +171,7 @@ int cmd_excom(VM* _Nonnull vm, Frame* _Nonnull f)
 
     if (err == 0) {
         // XXX the result is always Void for now (will change once we got value capture support)
-        err = wait_for_command(pid, f->name, &f->status);
+        err = wait_for_command(pid, f);
     }
 
     return (err == ENOENT) ? ENOCMD : err;

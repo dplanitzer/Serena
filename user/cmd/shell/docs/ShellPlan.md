@@ -1,6 +1,6 @@
 # Shell Virtual Machine and Language: Design and Implementation Plan
 
-**Status:** 2026-12-28. Phase 1 is done and tested. Phase 2: topic A is implemented but not yet built and tested.
+**Status:** 2026-12-28. Phase 1 and topic A are done and tested. Topic B is implemented but not yet built and tested.
 
 Phase 1 (internal organization) is designed in detail. Phase 2 (language) is a feasibility study with a recommended order. Each of its topics gets its own detailed design before work on it starts.
 
@@ -306,12 +306,27 @@ There is also no Swift style call syntax. Its purpose was to have a place where 
 
 ## B. Exceptions
 
-* A nonzero exit status throws. The error has the command name, the status and a message.
-* `try { } catch { }` is an expression, like `if` and `while`.
-* The interpreter records the stack depth, scope and frame at the `try` and returns to them. This is what `while` already does for `break` and `continue`.
-* This changes behavior: a failing command ends a script today only on paper (see `Semantic.md`).
-* `try? <expression>` drops the error and moves on. Open: its result if there was an error (proposed: `nil`).
-* An uncaught error should show the line number. Tokens have it, the AST doesn't yet.
+### Rules
+
+* A command that returns an exit status != 0 throws. So does every error in an expression.
+* `try { } catch { }` is an expression. The catch block gets the variables `$command` (`nil` if it wasn't a command), `$status` and `$message`. They may turn into an object later.
+* `try { }` without a `catch` does not handle the exception. It goes up to the next `catch`.
+* `try? <expression>` and `try? { }` ignore the exception. The result is `nil`. The rest of the block is skipped.
+* `try?` applies to everything that follows, e.g. to a whole pipeline. It can't be an operand: it has to be `1 + (try? foo)`.
+* A script and every line at the prompt run in an implicit `try` whose `catch` prints the error.
+* Ctrl-C can't be caught.
+* `break` and `continue` work across a `try`.
+
+### Implementation
+
+* An exception is an error code that is returned up the call chain. The details are in `vm->exception`. `Interpreter_Try()` restores the op-stack; scopes and frames restore themselves.
+* Commands don't print their errors. They call `Frame_SetError()` or `Frame_SetErrno()`. An external command prints its own message, so we only know its exit status.
+* An error that no one has caught is printed to stderr in one place: `Error: line 5: load: foo: No such file`. The prompt leaves out the line. The exit status of the script is the one of the failed command.
+
+### Later
+
+* **Backtrace:** shows the name of the script, the line numbers and the functions that the exception has passed through, plus the command that has caused it. A variable that is global to the shell but not an environment variable turns it on and off. Every level would add an entry to the exception on its way up. Do this after functions (E).
+* A syntax error should show its line too.
 
 ## C. Capture
 

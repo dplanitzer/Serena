@@ -33,7 +33,7 @@ static ARG_DECL(params,
 );
 
 
-static int do_save(const args_t* _Nonnull args, const char* _Nonnull proc_name)
+static void do_save(const args_t* _Nonnull args, Frame* _Nonnull f)
 {
     const char* path = args->path;
     const size_t textLen = strlen(args->text);
@@ -49,19 +49,17 @@ static int do_save(const args_t* _Nonnull args, const char* _Nonnull proc_name)
 
     FILE* fp = fopen(path, mode);
     if (fp == NULL) {
-        print_error(proc_name, path, errno);
-        return EXIT_FAILURE;
+        Frame_SetErrno(f, path, errno);
+        return;
     }
 
     const bool isWriteOk = (fwrite(args->text, 1, textLen, fp) == textLen) ? true : false;
     const int writeErr = errno;
 
     if (fclose(fp) != 0 || !isWriteOk) {
-        print_error(proc_name, path, (isWriteOk) ? errno : writeErr);
-        return EXIT_FAILURE;
+        Frame_SetErrno(f, path, (isWriteOk) ? errno : writeErr);
+        return;
     }
-
-    return EXIT_SUCCESS;
 }
 
 int cmd_save(VM* _Nonnull vm, Frame* _Nonnull f)
@@ -74,11 +72,10 @@ int cmd_save(VM* _Nonnull vm, Frame* _Nonnull f)
 
     // save "test" to my_file.txt
     if (strcmp(args.to, "to")) {
-        command_error(f->name, "%s", SYNTAX_ERROR);
-        f->status = EXIT_FAILURE;
+        Frame_SetError(f, "%s", SYNTAX_ERROR);
         return 0;
     }
 
-    f->status = do_save(&args, f->name);
+    do_save(&args, f);
     return 0;
 }

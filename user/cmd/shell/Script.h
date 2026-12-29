@@ -146,6 +146,8 @@ typedef enum ArithmeticType {
     kArithmetic_Command,            // CommandArithmetic
     kArithmetic_If,                 // IfArithmetic
     kArithmetic_While,              // WhileArithmetic
+    kArithmetic_Try,                // TryArithmetic
+    kArithmetic_TryOptional,        // TryArithmetic
 } ArithmeticType;
 
 typedef struct Arithmetic {
@@ -198,6 +200,14 @@ typedef struct WhileArithmetic {
     struct Block* _Nonnull  body;
 } WhileArithmetic;
 
+// Either 'expr' or 'block' is set. 'expr' is only used by 'try? expr'
+typedef struct TryArithmetic {
+    Arithmetic              super;
+    Arithmetic* _Nullable   expr;
+    struct Block* _Nullable block;
+    struct Block* _Nullable catchBlock;
+} TryArithmetic;
+
 // Does not retain 'value'. See Segment_CreateLiteral()
 extern Arithmetic* _Nonnull Arithmetic_CreateLiteral(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, const Value* value);
 extern Arithmetic* _Nonnull Arithmetic_CreateCompoundString(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, CompoundString* _Nonnull str);
@@ -206,6 +216,8 @@ extern Arithmetic* _Nonnull Arithmetic_CreateUnary(StackAllocatorRef _Nonnull pA
 extern Arithmetic* _Nonnull Arithmetic_CreateVarRef(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, VarRef* _Nonnull vref);
 extern Arithmetic* _Nonnull Arithmetic_CreateIfThen(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, Arithmetic* _Nonnull cond, struct Block* _Nonnull thenBlock, struct Block* _Nullable elseBlock);
 extern Arithmetic* _Nonnull Arithmetic_CreateWhile(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, Arithmetic* _Nonnull cond, struct Block* _Nonnull body);
+extern Arithmetic* _Nonnull Arithmetic_CreateTry(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, struct Block* _Nonnull block, struct Block* _Nullable catchBlock);
+extern Arithmetic* _Nonnull Arithmetic_CreateTryOptional(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, Arithmetic* _Nullable expr, struct Block* _Nullable block);
 extern Arithmetic* _Nonnull Arithmetic_CreateCommand(StackAllocatorRef _Nonnull pAllocator);
 extern void CommandArithmetic_AddAtom(CommandArithmetic* _Nonnull self, Atom* _Nonnull atom);
 #ifdef SCRIPT_PRINTING

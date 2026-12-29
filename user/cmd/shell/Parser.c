@@ -318,6 +318,7 @@ catch:
 // commandSecondaryFragment
 //     : IDENTIFIER
 //     | BREAK
+//     | CATCH
 //     | CONTINUE
 //     | ELSE
 //     | FALSE
@@ -422,6 +423,7 @@ static int Parser_CommandSecondaryFragment(Parser* _Nonnull self, Atom* _Nullabl
 
         case kToken_Identifier:
         case kToken_Break:
+        case kToken_Catch:
         case kToken_Continue:
         case kToken_Else:
         case kToken_False:
@@ -431,6 +433,8 @@ static int Parser_CommandSecondaryFragment(Parser* _Nonnull self, Atom* _Nullabl
         case kToken_Nil:
         case kToken_Public:
         case kToken_True:
+        case kToken_Try:
+        case kToken_TryOptional:
         case kToken_Var:
         case kToken_While:
             if (t->isIncomplete) {
@@ -603,10 +607,10 @@ catch:
     return err;
 }
 
-// Moves on to the next ELSE token if it is the current token or only separated from
+// Moves on to the next 'id' token if it is the current token or only separated from
 // it by newlines. Otherwise stays at the current token, since a newline terminates
 // the expression in this case, and returns false.
-static bool Parser_SkipToElse(Parser* _Nonnull self)
+static bool Parser_SkipToKeyword(Parser* _Nonnull self, TokenId id)
 {
     LexerMark mark;
 
@@ -617,12 +621,12 @@ static bool Parser_SkipToElse(Parser* _Nonnull self)
             consume();
         }
 
-        if (!peek(kToken_Else)) {
+        if (!peek(id)) {
             Lexer_ReturnToMark(&self->lexer, &mark);
         }
     }
 
-    return peek(kToken_Else);
+    return peek(id);
 }
 
 //
@@ -650,7 +654,7 @@ static int Parser_IfExpression(Parser* _Nonnull self, Arithmetic* _Nullable * _N
     if (err != 0) {
         goto catch;
     }
-    if (Parser_SkipToElse(self)) {
+    if (Parser_SkipToKeyword(self, kToken_Else)) {
         consume();
         err = Parser_Block(self, &elseBlock);
         if (err != 0) {
@@ -700,12 +704,82 @@ catch:
 }
 
 //
+// tryExpression
+//     : TRY block (NL* CATCH block)?
+//     ;
+static int Parser_TryExpression(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
+{
+    int err = 0;
+    const bool hasLeadingWhitespace = Lexer_GetToken(&self->lexer)->hasLeadingWhitespace;
+    Block* block = NULL;
+    Block* catchBlock = NULL;
+
+    err = match(kToken_Try);
+    if (err != 0) {
+        goto catch;
+    }
+    err = Parser_Block(self, &block);
+    if (err != 0) {
+        goto catch;
+    }
+    if (Parser_SkipToKeyword(self, kToken_Catch)) {
+        consume();
+        err = Parser_Block(self, &catchBlock);
+        if (err != 0) {
+            goto catch;
+        }
+    }
+
+    *pOutExpr = Arithmetic_CreateTry(self->allocator, hasLeadingWhitespace, block, catchBlock);
+    return 0;
+
+catch:
+    *pOutExpr = NULL;
+    return err;
+}
+
+//
+// tryOptionalExpression
+//     : TRY_OPTIONAL (block | arithmeticExpression)
+//     ;
+static int Parser_TryOptionalExpression(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
+{
+    int err = 0;
+    const bool hasLeadingWhitespace = Lexer_GetToken(&self->lexer)->hasLeadingWhitespace;
+    Arithmetic* expr = NULL;
+    Block* block = NULL;
+
+    err = match(kToken_TryOptional);
+    if (err != 0) {
+        goto catch;
+    }
+
+    if (peek(kToken_OpeningBrace)) {
+        err = Parser_Block(self, &block);
+    }
+    else {
+        err = Parser_ArithmeticExpression(self, &expr);
+    }
+    if (err != 0) {
+        goto catch;
+    }
+
+    *pOutExpr = Arithmetic_CreateTryOptional(self->allocator, hasLeadingWhitespace, expr, block);
+    return 0;
+
+catch:
+    *pOutExpr = NULL;
+    return err;
+}
+
+//
 // primaryExpression
 //     : literal
 //     | VAR_NAME
 //     | parenthesizedArithmeticExpression
 //     | conditionalExpression
 //     | loopExpression
+//     | tryExpression
 //    ;
 static int Parser_PrimaryExpression(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
 {
@@ -744,6 +818,13 @@ static int Parser_PrimaryExpression(Parser* _Nonnull self, Arithmetic* _Nullable
 
         case kToken_While:
             err = Parser_WhileExpression(self, pOutExpr);
+            if (err != 0) {
+                goto catch;
+            }
+            break;
+
+        case kToken_Try:
+            err = Parser_TryExpression(self, pOutExpr);
             if (err != 0) {
                 goto catch;
             }
@@ -1072,7 +1153,8 @@ catch:
 
 //
 // arithmeticExpression
-//     : disjunction (BAR command)*
+//     : tryOptionalExpression
+//     | disjunction (BAR command)*
 //     ;
 static int Parser_ArithmeticExpression(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
 {
@@ -1086,6 +1168,11 @@ static int Parser_ArithmeticExpression(Parser* _Nonnull self, Arithmetic* _Nulla
     if (is_stack_low(self->stackLimit)) {
         err = ETOODEEP;
         goto catch;
+    }
+
+    // 'try?' applies to everything that follows. E.g. to the whole pipeline
+    if (peek(kToken_TryOptional)) {
+        return Parser_TryOptionalExpression(self, pOutExpr);
     }
 
     // The first component may be a mathematical expression or a command

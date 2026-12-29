@@ -84,3 +84,55 @@ if $name == nil {
     echo "Cancelled"
 }
 ```
+
+## Errors
+
+A command that returns an exit status other than 0 has failed. This raises an exception which ends the script unless you handle it. The same is true for errors in an expression, e.g. a division by zero. The shell prints an exception that no one has handled together with the line number.
+
+Use `try` and `catch` to handle an exception:
+
+```
+try {
+    copy $from $to
+    delete $from
+}
+catch {
+    echo "$command has failed with status $status: $message"
+}
+```
+
+The rest of the `try` block is skipped if one of its expressions fails and the script continues with the `catch` block. It has access to these variables:
+
+* `$command`: the name of the command that has failed. This is `nil` if the exception wasn't raised by a command
+* `$status`: the exit status of the command. 1 if the exception wasn't raised by a command
+* `$message`: a description of the error. Note that external commands print their error message themselves. The message is just "failed with exit status N" in this case
+
+A `try` without a `catch` does not handle the exception. It is passed on to the next `try` further up that has a `catch`.
+
+Like all other control flow constructs, `try` may be used as an expression. Its value is the value of the `try` block or the value of the `catch` block if there was an exception:
+
+```
+let $size = try { file size $path } catch { 0 }
+```
+
+Use `try?` to ignore an exception. The value of the expression is `nil` if there was one:
+
+```
+try? delete $tmpFile
+
+let $text = try? load $path
+if $text == nil {
+    echo "No such file"
+}
+```
+
+`try?` applies to everything that follows it. It also accepts a block. The rest of the block is skipped if one of its expressions fails:
+
+```
+try? {
+    cd $tmpDir
+    delete $file
+}
+```
+
+Pressing Ctrl-C always ends the script. It can not be caught or ignored.

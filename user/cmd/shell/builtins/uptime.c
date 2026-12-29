@@ -35,8 +35,7 @@ int cmd_uptime(VM* _Nonnull vm, Frame* _Nonnull f)
         fiprintf(vm->out, "Uptime: %.2ld:%.2ld:%.2ld\n", h, m, s);
     }
     else {
-        print_error(f->name, NULL, errno);
-        f->status = EXIT_FAILURE;
+        Frame_SetErrno(f, NULL, errno);
     }
 
     return 0;

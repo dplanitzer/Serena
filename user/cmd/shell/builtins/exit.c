@@ -25,12 +25,6 @@ int cmd_exit(VM* _Nonnull vm, Frame* _Nonnull f)
     args_t args = {0};
 
     if (!Frame_ParseArgs(vm, f, params, &args)) {
-        if (f->status != EXIT_SUCCESS && !vm->isInteractive) {
-            // A script that wants to exit should not go on just because the exit code
-            // is wrong
-            exit(EXIT_FAILURE);
-            /* NOT REACHED */
-        }
         return 0;
     }
 

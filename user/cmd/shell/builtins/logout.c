@@ -17,7 +17,7 @@ static ARG_DECL(params,
 
 
 // Ends the session of the user. Only returns if this fails.
-static int do_logout(VM* _Nonnull vm, const char* _Nonnull proc_name)
+static void do_logout(VM* _Nonnull vm, Frame* _Nonnull f)
 {
     if (vm->isLoginShell) {
         // The session ends when the login shell exits
@@ -31,8 +31,7 @@ static int do_logout(VM* _Nonnull vm, const char* _Nonnull proc_name)
         /* NOT REACHED */
     }
 
-    print_error(proc_name, NULL, errno);
-    return EXIT_FAILURE;
+    Frame_SetErrno(f, NULL, errno);
 }
 
 int cmd_logout(VM* _Nonnull vm, Frame* _Nonnull f)
@@ -43,7 +42,7 @@ int cmd_logout(VM* _Nonnull vm, Frame* _Nonnull f)
 
     // A script can not answer the question
     if (!vm->isInteractive || confirm_prompt("Are you sure you want to logout?")) {
-        f->status = do_logout(vm, f->name);
+        do_logout(vm, f);
     }
 
     return 0;

@@ -93,6 +93,11 @@ static bool parse_command_line(VM* _Nonnull vm, int argc, char** _Nonnull argv, 
         opts->isLogin = args.isLogin;
     }
 
+    if (f.message) {
+        command_error(argv[0], "%s", f.message);
+        free(f.message);
+    }
+
     *pOutStatus = f.status;
     OpStack_PopAll(vm->opStack);
 
@@ -131,9 +136,7 @@ static void shell_main(void* _Nullable arg)
         }
         else {
             // Note that the shell already reported the error to the user
-            const int err = (opts.isCommand) ? Shell_RunContentsOfString(sh, opts.script) : Shell_RunContentsOfFile(sh, opts.script);
-
-            status = exit_code(err);
+            status = (opts.isCommand) ? Shell_RunContentsOfString(sh, opts.script) : Shell_RunContentsOfFile(sh, opts.script);
         }
     }
 

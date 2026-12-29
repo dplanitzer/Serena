@@ -8,6 +8,7 @@ NL
     ;
 
 BREAK:      'break';
+CATCH:      'catch';
 CONTINUE:   'continue';
 ELSE:       'else';
 FALSE:      'false';
@@ -17,6 +18,8 @@ LET:        'let';
 NIL:        'nil';
 PUBLIC:     'public';
 TRUE:       'true';
+TRY:        'try';
+TRY_OPTIONAL: 'try?';
 VAR:        'var';
 WHILE:      'while';
 

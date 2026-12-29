@@ -122,7 +122,6 @@ static bool is_unquoted_text(const Atom* _Nonnull atom)
 static int Interpreter_Command(InterpreterRef _Nonnull self, CommandArithmetic* _Nonnull cmd)
 {
     int err = 0;
-    int status;
     Atom* atom = cmd->atoms;
     bool isForcedExternal = false;
     size_t nWords = 0;
@@ -171,9 +170,7 @@ static int Interpreter_Command(InterpreterRef _Nonnull self, CommandArithmetic* 
         nWords++;
     }
 
-    // XXX we ignore the exit status for now. It will turn into an exception once we
-    // support them
-    return VM_Call(self->vm, nWords - 1, isForcedExternal, &status);
+    return VM_Call(self->vm, nWords - 1, isForcedExternal);
 }
 
 static int Interpreter_CompoundString(InterpreterRef _Nonnull self, CompoundString* _Nonnull str)
@@ -389,6 +386,94 @@ static int Interpreter_While(InterpreterRef _Nonnull self, WhileArithmetic* _Non
     return err;
 }
 
+// Returns true if 'err' is an exception that a script can handle. 'break' and 'continue'
+// are not errors and Ctrl-C always stops the script.
+static bool is_exception(int err)
+{
+    switch (err) {
+        case 0:
+        case EBREAK:
+        case ECONTINUE:
+        case EINTERRUPTED:
+            return false;
+
+        default:
+            return true;
+    }
+}
+
+static void Interpreter_DeclareCatchVariable(InterpreterRef _Nonnull self, const char* _Nonnull name, const char* _Nullable str)
+{
+    Value val;
+
+    if (str) {
+        Value_InitCString(&val, str, 0);
+    }
+    else {
+        Value_InitVoid(&val);
+    }
+
+    // Can not fail because the scope is new
+    (void)RunStack_DeclareVariable(self->vm->runStack, 0, NULL, name, &val);
+    Value_Deinit(&val);
+}
+
+// Executes a catch block. The block has access to these variables:
+//
+// $command     name of the command that has failed; nil if it wasn't a command
+// $status      exit status of the command; 1 if it wasn't a command
+// $message     description of the error
+static int Interpreter_Catch(InterpreterRef _Nonnull self, int err, Block* _Nonnull block)
+{
+    const Exception* ex = &self->vm->exception;
+    Value status;
+
+    // The variables live in a scope of their own. So the block may declare variables
+    // with the same names
+    RunStack_PushScope(self->vm->runStack);
+
+    Interpreter_DeclareCatchVariable(self, "command", ex->command);
+    Interpreter_DeclareCatchVariable(self, "message", (ex->message) ? ex->message : shell_strerror(err));
+    Value_InitInteger(&status, (ex->status != 0) ? ex->status : EXIT_FAILURE);
+    (void)RunStack_DeclareVariable(self->vm->runStack, 0, NULL, "status", &status);
+
+    VM_ClearException(self->vm);
+    err = Interpreter_Block(self, block);
+
+    RunStack_PopScope(self->vm->runStack);
+
+    return err;
+}
+
+static int Interpreter_Try(InterpreterRef _Nonnull self, TryArithmetic* _Nonnull expr)
+{
+    const bool isOptional = (expr->super.type == kArithmetic_TryOptional) ? true : false;
+    const size_t baseCount = OpStack_GetCount(self->vm->opStack);
+    const int err = (expr->block) ? Interpreter_Block(self, expr->block) : Interpreter_ArithmeticExpression(self, expr->expr);
+
+    if (!is_exception(err)) {
+        return err;
+    }
+    if (Foreground_IsInterrupted()) {
+        // The command has probably failed because of the Ctrl-C
+        return EINTERRUPTED;
+    }
+    if (!isOptional && expr->catchBlock == NULL) {
+        return err;
+    }
+
+    // Drop the operands of expressions that were only partially evaluated
+    OpStack_PopToCount(self->vm->opStack, baseCount);
+
+    if (isOptional) {
+        VM_ClearException(self->vm);
+        return OpStack_PushVoid(self->vm->opStack);
+    }
+    else {
+        return Interpreter_Catch(self, err, expr->catchBlock);
+    }
+}
+
 static int Interpreter_ArithmeticExpression(InterpreterRef _Nonnull self, Arithmetic* _Nonnull expr)
 {
     // Every recursion goes through here. Note that a long chain of operators like
@@ -445,6 +530,10 @@ static int Interpreter_ArithmeticExpression(InterpreterRef _Nonnull self, Arithm
 
         case kArithmetic_While:
             return Interpreter_While(self, AS(expr, WhileArithmetic));
+
+        case kArithmetic_Try:
+        case kArithmetic_TryOptional:
+            return Interpreter_Try(self, AS(expr, TryArithmetic));
 
         default:
             return ENOTIMPL;
@@ -594,10 +683,14 @@ static int Interpreter_ExpressionList(InterpreterRef _Nonnull self, ExpressionLi
     if (expr) {
         while (expr) {
             err = Interpreter_Expression(self, expr);
-            if (err == 0 && Foreground_IsInterrupted()) {
+            if ((err == 0 || is_exception(err)) && Foreground_IsInterrupted()) {
                 err = EINTERRUPTED;
             }
             if (err != 0) {
+                if (is_exception(err) && self->vm->exception.line == 0) {
+                    // This is the innermost expression
+                    self->vm->exception.line = expr->line;
+                }
                 break;
             }
 
