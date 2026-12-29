@@ -617,37 +617,47 @@ static int Interpreter_While(InterpreterRef _Nonnull self, WhileArithmetic* _Non
 static int Interpreter_For(InterpreterRef _Nonnull self, ForArithmetic* _Nonnull expr, CaptureMode capture)
 {
     LoopState ls;
-    Value array;
-    int err = Interpreter_ArithmeticExpression(self, expr->array, kCapture_Value);
+    ElementReader reader;
+    Value element;
+    // A pipe is read while the loop is running
+    int err = Interpreter_ArithmeticExpression(self, expr->array, kCapture_Stream);
 
     if (err != 0) {
         return err;
     }
 
-    // Our copy doesn't change if the loop body assigns to the variable that holds the array
-    Value_InitCopy(&array, OpStack_GetTos(self->vm->opStack));
+    // The reader has its own copy, which doesn't change if the loop body assigns to the
+    // variable that holds the array
+    err = ElementReader_Init(&reader, OpStack_GetTos(self->vm->opStack));
     OpStack_Pop(self->vm->opStack);
-    if (array.type != kValue_Array) {
-        Value_Deinit(&array);
-        return ETYPEMISMATCH;
+    if (err != 0) {
+        return err;
     }
 
-    const size_t count = Value_GetCount(&array);
-
     Interpreter_BeginLoop(self, &ls, capture);
-    for (size_t i = 0; i < count && err == 0 && !ls.isDone; i++) {
+    while (err == 0 && !ls.isDone) {
         if (Foreground_IsInterrupted()) {
             err = EINTERRUPTED;
             break;
         }
 
+        err = ElementReader_Next(&reader, &element);
+        if (err != 0 || element.type == kValue_Never) {
+            break;
+        }
+
         // Every iteration gets a new variable
         RunStack_PushScope(self->vm->runStack);
-        (void)RunStack_DeclareVariable(self->vm->runStack, 0, NULL, expr->vref->name, Value_GetElement(&array, i));
+        (void)RunStack_DeclareVariable(self->vm->runStack, 0, NULL, expr->vref->name, &element);
+        Value_Deinit(&element);
         err = Interpreter_LoopBody(self, &ls, expr->body);
         RunStack_PopScope(self->vm->runStack);
     }
-    Value_Deinit(&array);
+    if (err == 0) {
+        // Nobody reads the rest after a 'break'
+        err = ElementReader_Close(&reader, true);
+    }
+    ElementReader_Deinit(&reader);
 
     return Interpreter_EndLoop(self, &ls, err);
 }

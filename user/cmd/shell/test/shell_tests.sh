@@ -1032,7 +1032,7 @@ if (try { shell -c "echo a; exit 3" | type } catch { "$command $status" }) != "s
     echo "FAILED: failure in a pipe"
     $failed = $failed + 1
 }
-if (try { echo a | count } catch { "$command: $message" }) != "count: does not read the input of the pipe" || (try? echo a | redirected) != null || (try? shell -c "echo a" | doesNotExist) != null {
+if (try { echo a | pwd } catch { "$command: $message" }) != "pwd: does not read the input of the pipe" || (try? echo a | redirected) != null || (try? shell -c "echo a" | doesNotExist) != null {
     echo "FAILED: command that does not read its input"
     $failed = $failed + 1
 }
@@ -1047,7 +1047,55 @@ if (load $out) != "a\n" || (echo b | passOn > $out) != null || (load $out) != "b
     $failed = $failed + 1
 }
 
+# Lazy builtins
+if (lines "a\nb\n") != ["a", "b"] || (lines "a\n\nb") != ["a", "", "b"] || (lines "") != [] || (lines "\n") != [""] || (shell -c "echo a; echo b" | lines) != ["a", "b"] || (json [1, "x"] | lines) != ["[1, \"x\"]"] {
+    echo "FAILED: lines"
+    $failed = $failed + 1
+}
+if (first 2 [1, 2, 3]) != [1, 2] || (first 5 [1]) != [1] || (first 0 [1]) != [] || ([1, [2], null] | first 3) != [1, [2], null] || ($big | type | lines | first 1) != ["0123456789"] {
+    echo "FAILED: first"
+    $failed = $failed + 1
+}
+if ($big | lines | count) != 500 || (type $file | lines | count) != 500 || ([1, 2] | count) != 2 || ({"a": 1} | count) != 1 {
+    echo "FAILED: count with a pipe"
+    $failed = $failed + 1
+}
+save "a\nb\n\n" to $in
+load $in | save to $out
+if (load $out) != "a\nb\n\n" || (load $in | readAll) != "a\nb\n\n" || (load $in | lines) != ["a", "b", ""] || (load $in | type --raw) != "a\nb\n" {
+    echo "FAILED: load with a pipe"
+    $failed = $failed + 1
+}
+[1, "x"] | save to $out
+echo b | save --append to $out
+if (load $out) != "1\nx\nb\n" || (try? echo a | save b to $out) != null || (try? echo a | save b $out) != null || (try? load $out | save to $out) != null || (try? load $out | type > $out) != null || (load $out) != "1\nx\nb\n" {
+    echo "FAILED: save with a pipe"
+    $failed = $failed + 1
+}
+var $lineCount = 0
+var $lastLine = null
+for $line in (load $file | lines) {
+    $lineCount = $lineCount + 1
+    if $lineCount == 3 { break }
+}
+for $line in (shell -c "echo a; echo b" | lines) {
+    $lastLine = (echo $line | type)
+}
+if $lineCount != 3 || $lastLine != "b" || (load $in | linesOf) != "ab" || (for $x in ([1, 2, 3] | first 2) { $x }) != 2 {
+    echo "FAILED: for loop with a pipe"
+    $failed = $failed + 1
+}
+if (try { shell -c "echo a; exit 3" | lines | count } catch { $status }) != 3 || (try { for $x in (shell -c "echo a; exit 4" | lines) { $x } } catch { $status }) != 4 || (try { load /tmp/does_not_exist | lines | count } catch { $command }) != "load" {
+    echo "FAILED: failure in front of a lazy command"
+    $failed = $failed + 1
+}
+if (try? echo a | count) != null || (try? lines [1]) != null || (try? lines) != null || (try? count) != null || (try? first 1 "a") != null || (try? first -1 [1]) != null || (try? [1] | first 1 [2]) != null || (try? for $x in (echo a) { $x }) != null {
+    echo "FAILED: wrong input of a lazy command"
+    $failed = $failed + 1
+}
+
 fun readAll() { $input }
+fun linesOf() { var $all = ""; for $x in ($input | lines) { $all = "$all$x" }; $all }
 fun readTwice() { let $first = $input; "$first$input" }
 fun readAgain() { let $text = ($input | type); $input | type }
 fun tryRead() { try { $input } catch { "caught" } }

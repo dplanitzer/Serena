@@ -4,6 +4,7 @@
 //
 
 #include "Redirector.h"
+#include "FileStream.h"
 #include "Script.h"
 #include <errno.h>
 #include <string.h>
@@ -21,6 +22,10 @@ void Redirector_Begin(Redirector* _Nonnull self, VM* _Nonnull vm)
 
 int Redirector_Redirect(Redirector* _Nonnull self, VM* _Nonnull vm, unsigned int streams, bool isAppend, const char* _Nonnull path)
 {
+    if (streams != kStream_In && FileStream_IsReading(vm, path)) {
+        return EFILEINUSE;
+    }
+
     // Unlocked stream ('u') because no other vcpu uses it
     FILE* fp = fopen(path, (streams == kStream_In) ? "ru" : (isAppend) ? "au" : "wu");
 

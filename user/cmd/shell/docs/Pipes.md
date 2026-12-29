@@ -6,7 +6,7 @@ A pipe passes the output of a command to the next command:
 list | type --hex
 ```
 
-The first part of a pipe may be any expression. All other parts have to be external commands or [functions](Functions.md).
+The first part of a pipe may be any expression. All other parts have to be external commands, [functions](Functions.md) or one of the builtin commands `count`, `first`, `lines` and `save`.
 
 A pipe binds tighter than `&&` and `||`: `a | b && c` is the same as `(a | b) && c`.
 
@@ -50,7 +50,41 @@ fun hexdump() {
 
 `$input` is `null` if the function isn't used in a pipe. You can not declare a variable with this name. A function doesn't see the `$input` of the function that calls it.
 
-It is an error if a function in a pipe doesn't use `$input`. The same is true for builtin commands, because none of them reads any input yet.
+It is an error if a function in a pipe doesn't use `$input`.
+
+## Builtin Commands
+
+These builtin commands work on the input of the pipe if you leave out the argument with the data:
+
+| Command | Input | Result |
+|---------|-------|--------|
+| `count` | Array or dictionary | Number of elements |
+| `first <count>` | Array | The first elements |
+| `lines` | Text | Array of lines |
+| `save to <path>` | Everything | Nothing |
+
+They only read as much as they need. This prints the first five lines of a file and doesn't read the rest of it:
+
+```
+load huge.csv | lines | first 5
+```
+
+This works because `load`, `lines` and `first` pass their result on piece by piece if they are followed by another command.
+
+All other builtin commands do not read any input. It is an error to use them after a `|`.
+
+## For Loops
+
+A `for` loop reads from a pipe while it is running. It stops reading if you leave the loop with `break`:
+
+```
+for $line in (load huge.csv | lines) {
+    if $line == "end" { break }
+    echo $line
+}
+```
+
+You can not write to a file while `load` is still reading from it. So `load a.txt | save to a.txt` is an error and doesn't change the file.
 
 ## Value
 

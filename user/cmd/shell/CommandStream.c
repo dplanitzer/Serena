@@ -19,12 +19,14 @@
 #include <serena/proc_waitchild.h>
 
 
-// The process group of the commands in a pipe. It is the foreground group until all of its
-// commands are done.
+// The process group of the commands in a pipe. It is the foreground group while the shell waits
+// for one of its commands. The shell has to see a Ctrl-C itself while it is doing something
+// else with the data.
 typedef struct CommandGroup {
     int32_t retainCount;
     pid_t   pgrp;
-    pid_t   previous;       // Foreground group at the time when the group was created
+    int     waitCount;      // > 0 if the shell waits for a command
+    pid_t   previous;       // Foreground group before the shell has started to wait
 } CommandGroup;
 
 
@@ -38,14 +40,8 @@ typedef struct CommandStream {
     int                     outFd;          // We read the output from this pipe. -1 if there is no (more) output
     int                     monitor;        // Waits for both pipes. -1 if there is only one pipe
 
-    Value                   input;          // kValue_Never if there is none
-    size_t                  inputIndex;     // Next element of the input
+    TextReader              input;          // There's no source if the command uses the stdin of the VM
     int                     inputErr;       // The input stream has failed
-    bool                    isInputDone;
-    bool                    needsNewline;
-    Value                   piece;          // Holds 'text'
-    const char* _Nonnull    text;           // Not written yet
-    size_t                  textLength;
 
     char                    buffer[1024];
 } CommandStream;
@@ -61,7 +57,8 @@ static CommandGroup* _Nonnull CommandGroup_Create(pid_t pgrp)
 
     self->retainCount = 1;
     self->pgrp = pgrp;
-    self->previous = Foreground_BeginCommand(pgrp);
+    self->waitCount = 0;
+    self->previous = 0;
     return self;
 }
 
@@ -70,9 +67,23 @@ static void CommandGroup_Release(CommandGroup* _Nullable self)
     if (self) {
         self->retainCount--;
         if (self->retainCount == 0) {
-            Foreground_EndCommand(self->pgrp, self->previous);
             free(self);
         }
+    }
+}
+
+// Interrupts the commands if the user has pressed Ctrl-C in the meantime.
+static void CommandGroup_BeginWait(CommandGroup* _Nullable self)
+{
+    if (self && self->waitCount++ == 0) {
+        self->previous = Foreground_BeginCommand(self->pgrp);
+    }
+}
+
+static void CommandGroup_EndWait(CommandGroup* _Nullable self)
+{
+    if (self && --self->waitCount == 0) {
+        Foreground_EndCommand(self->pgrp, self->previous);
     }
 }
 
@@ -89,70 +100,25 @@ static void close_fd(int* _Nonnull pFd)
     }
 }
 
-// Makes the next part of the input available in 'text'. Sets 'isInputDone' at the end.
-static int CommandStream_NextText(CommandStream* _Nonnull self)
-{
-    const Value* input = &self->input;
-    int err = 0;
-
-    if (self->needsNewline) {
-        self->needsNewline = false;
-        self->text = "\n";
-        self->textLength = 1;
-        return 0;
-    }
-
-    Value_Deinit(&self->piece);
-    switch (input->type) {
-        case kValue_Void:
-            break;
-
-        case kValue_Stream:
-            err = Stream_Next(input->u.stream, &self->piece);
-            break;
-
-        case kValue_Array:
-            if (self->inputIndex < Value_GetCount(input)) {
-                Value_InitCopy(&self->piece, Value_GetElement(input, self->inputIndex++));
-                Value_ToString(&self->piece);
-                self->needsNewline = true;
-            }
-            break;
-
-        default:
-            if (self->inputIndex++ == 0) {
-                Value_InitCopy(&self->piece, input);
-                Value_ToString(&self->piece);
-
-                const size_t len = Value_GetLength(&self->piece);
-                self->needsNewline = (len == 0 || Value_GetCharacters(&self->piece)[len - 1] != '\n') ? true : false;
-            }
-            break;
-    }
-
-    self->isInputDone = (self->piece.type == kValue_Never) ? true : false;
-    self->text = Value_GetCharacters(&self->piece);
-    self->textLength = Value_GetLength(&self->piece);
-    return err;
-}
-
 // Writes the next part of the input to the command. Closes 'inFd' at the end of the input and
 // if the command isn't interested in it anymore. 'inFd' may be non-blocking.
 static void CommandStream_WriteInput(CommandStream* _Nonnull self)
 {
-    while (self->textLength == 0) {
-        self->inputErr = CommandStream_NextText(self);
-        if (self->inputErr != 0 || self->isInputDone) {
+    TextReader* input = &self->input;
+
+    while (input->length == 0) {
+        self->inputErr = TextReader_Next(input);
+        if (self->inputErr != 0 || input->text == NULL) {
             // The command sees the end of its input
             close_fd(&self->inFd);
             return;
         }
     }
 
-    const ssize_t r = fd_write(self->inFd, self->text, self->textLength);
+    const ssize_t r = fd_write(self->inFd, input->text, input->length);
     if (r > 0) {
-        self->text += r;
-        self->textLength -= (size_t)r;
+        input->text += r;
+        input->length -= (size_t)r;
     }
     else if (r == 0 || errno != EAGAIN) {
         close_fd(&self->inFd);
@@ -213,6 +179,8 @@ static int CommandStream_CheckState(CommandStream* _Nonnull self, const proc_chi
         ft_reset();
 
         if (ps->reason == PROC_REASON_EVENT && (ps->u.event == PROC_EVT_INTERRUPT || ps->u.event == PROC_EVT_QUIT)) {
+            // The other commands and the shell should stop too
+            Foreground_Interrupt();
             return EINTERRUPTED;
         }
         if (!canRaise) {
@@ -243,6 +211,7 @@ static int CommandStream_Finish(CommandStream* _Nonnull self, bool canRaise)
     bool isCutOff = false;
     int err;
 
+    CommandGroup_BeginWait(self->group);
     close_fd(&self->monitor);
     if (self->outFd != -1) {
         isCutOff = !is_hung_up(self->outFd);
@@ -261,6 +230,11 @@ static int CommandStream_Finish(CommandStream* _Nonnull self, bool canRaise)
     }
 
     err = (proc_waitchild(PROC_STATE_TERMINATED, PROC_CHILD_PID, self->pid, 0, &ps) == 0) ? 0 : errno;
+    if (self->group && self->group->retainCount == 1) {
+        // Do this before the hot keys start to apply to us
+        Foreground_RestoreHotKeys();
+    }
+    CommandGroup_EndWait(self->group);
     CommandGroup_Release(self->group);
     self->group = NULL;
 
@@ -271,12 +245,10 @@ static int CommandStream_Finish(CommandStream* _Nonnull self, bool canRaise)
     if (self->inputErr != 0 && err != EINTERRUPTED) {
         err = self->inputErr;
     }
-    if (self->input.type == kValue_Stream) {
-        const int inputErr = Stream_Close(self->input.u.stream, canRaise);
 
-        if (inputErr != 0 && err != EINTERRUPTED) {
-            err = inputErr;
-        }
+    const int closeErr = TextReader_Close(&self->input, canRaise);
+    if (closeErr != 0 && err != EINTERRUPTED) {
+        err = closeErr;
     }
 
     return err;
@@ -290,6 +262,8 @@ static int CommandStream_Finish(CommandStream* _Nonnull self, bool canRaise)
 static int CommandStream_Next(Stream* _Nonnull stream, Value* _Nonnull pOutPiece)
 {
     CommandStream* self = (CommandStream*)stream;
+
+    CommandGroup_BeginWait(self->group);
 
     // Read and write at the same time. The command would stop reading its input if we
     // wouldn't pick up its output, because a pipe is only able to buffer a small amount
@@ -322,6 +296,7 @@ static int CommandStream_Next(Stream* _Nonnull stream, Value* _Nonnull pOutPiece
     }
 
     const ssize_t r = fd_read(self->outFd, self->buffer, sizeof(self->buffer));
+    CommandGroup_EndWait(self->group);
     if (r > 0) {
         Value_InitString(pOutPiece, self->buffer, (size_t)r, 0);
         return 0;
@@ -340,8 +315,7 @@ static void CommandStream_Deinit(Stream* _Nonnull stream)
 {
     CommandStream* self = (CommandStream*)stream;
 
-    Value_Deinit(&self->piece);
-    Value_Deinit(&self->input);
+    TextReader_Deinit(&self->input);
     free(self->name);
 }
 
@@ -355,8 +329,10 @@ static const StreamClass gCommandStreamClass = {
 // Returns the command whose output is the input of this command.
 static CommandStream* _Nullable CommandStream_GetSource(const CommandStream* _Nonnull self)
 {
-    if (self->input.type == kValue_Stream && self->input.u.stream->cls == &gCommandStreamClass) {
-        CommandStream* source = (CommandStream*)self->input.u.stream;
+    const Value* input = &self->input.source;
+
+    if (input->type == kValue_Stream && input->u.stream->cls == &gCommandStreamClass) {
+        CommandStream* source = (CommandStream*)input->u.stream;
 
         return (source->outFd != -1) ? source : NULL;
     }
@@ -406,7 +382,7 @@ static int CommandStream_Spawn(CommandStream* _Nonnull self, const char* _Nonnul
         // Nobody would write the input of 'source' if we wouldn't read its output
         stdinFd = source->outFd;
     }
-    else if (self->input.type != kValue_Never) {
+    else if (self->input.source.type != kValue_Never) {
         if (pipe_create(inFds) != 0) {
             return errno;
         }
@@ -486,20 +462,13 @@ int CommandStream_Create(struct VM* _Nonnull vm, const char* _Nonnull name, cons
 {
     CommandStream* self = calloc(1, sizeof(CommandStream));
 
-    Stream_Init(&self->super, &gCommandStreamClass);
+    Stream_Init(&self->super, &gCommandStreamClass, kStreamKind_Output);
     self->vm = vm;
     self->name = strdup(name);
     self->inFd = -1;
     self->outFd = -1;
     self->monitor = -1;
-    self->text = "";
-    Value_InitNever(&self->piece);
-    if (input) {
-        Value_InitCopy(&self->input, input);
-    }
-    else {
-        Value_InitNever(&self->input);
-    }
+    TextReader_Init(&self->input, input, true);
 
     const int err = CommandStream_Spawn(self, path, argv, hasOutput);
     if (err != 0) {

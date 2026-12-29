@@ -4,6 +4,7 @@
 //
 
 #include "Args.h"
+#include "FileStream.h"
 #include "Utilities.h"
 #include <errno.h>
 #include <stdlib.h>
@@ -28,6 +29,20 @@ int cmd_load(VM* _Nonnull vm, Frame* _Nonnull f)
     size_t len = 0;
 
     if (!Frame_ParseArgs(vm, f, params, &args)) {
+        return 0;
+    }
+
+    if (f->capture == kCapture_Stream) {
+        // The next command in the pipe may not need the whole file
+        Stream* stream;
+        const int err = FileStream_Create(vm, f->name, args.path, &stream);
+
+        if (err == 0) {
+            Value_InitStream(&f->result, stream);
+        }
+        else {
+            Frame_SetErrno(f, args.path, err);
+        }
         return 0;
     }
 

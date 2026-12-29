@@ -10,6 +10,8 @@
 const char *shell_strerror(int err_no)
 {
     static const char* gErrorDescs[] = {
+        /*EFILEINUSE*/      "'load' is still reading from this file",
+        /*ENOTELEMENTS*/    "Expected an array. Use 'lines' to split text into lines",
         /*ERAISED*/         "Exception",
         /*EINPUTUSED*/      "The input has already been read",
         /*ERESERVED*/       "'$input' is always the input of a pipe",

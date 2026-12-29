@@ -17,12 +17,8 @@ struct VM;
 //
 // 'input' is what the command reads from its stdin. The command uses the input descriptor of
 // the VM if it is NULL. The output of another command is connected directly to stdin. The
-// shell isn't involved in this case. It writes everything else to a pipe:
-//
-// - string:  as it is, but with a newline at the end
-// - array:   every element on a line of its own
-// - null:    nothing
-// - stream:  as it is
+// shell isn't involved in this case. It writes everything else to a pipe.
+// See TextReader. A string ends with a newline.
 //
 // The commands of a pipe belong to the same process group.
 extern int CommandStream_Create(struct VM* _Nonnull vm, const char* _Nonnull name, const char* _Nonnull path, char* _Nullable * _Nonnull argv, const Value* _Nullable input, bool hasOutput, Stream* _Nullable * _Nonnull pOutStream);

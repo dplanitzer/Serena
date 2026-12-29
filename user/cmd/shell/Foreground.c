@@ -157,14 +157,18 @@ pid_t Foreground_BeginCommand(pid_t pgrp)
 void Foreground_EndCommand(pid_t pgrp, pid_t previous)
 {
     if (gIsEnabled && gCommandGroup == pgrp) {
-        // Do this before the hot keys start to apply to us
-        restore_hotkeys();
-
         gCommandGroup = previous;
         if (previous == 0 || tty_setforeground(FD_STDIN, previous) != 0) {
             gCommandGroup = 0;
             (void)tty_setforeground(FD_STDIN, gShellGroup);
         }
+    }
+}
+
+void Foreground_RestoreHotKeys(void)
+{
+    if (gIsEnabled) {
+        restore_hotkeys();
     }
 }
 

@@ -46,10 +46,12 @@ extern void Foreground_End(void);
 // loading. Returns the previous group of external commands, or 0 if this was the shell itself.
 extern pid_t Foreground_BeginCommand(pid_t pgrp);
 
-// Makes the process group 'previous' the foreground process group again and undoes the changes
-// that the command has made to the hot keys of the terminal. Does nothing if another group
-// than 'pgrp' is in the foreground.
+// Makes the process group 'previous' the foreground process group again. Does nothing if
+// another group than 'pgrp' is in the foreground.
 extern void Foreground_EndCommand(pid_t pgrp, pid_t previous);
+
+// Undoes the changes that a command has made to the hot keys of the terminal.
+extern void Foreground_RestoreHotKeys(void);
 
 // Suspend turns Ctrl-C into an ordinary character for the line editor while a
 // line is executing. Resume makes the shell the foreground process group again.

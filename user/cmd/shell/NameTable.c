@@ -137,7 +137,7 @@ out:
     return err;
 }
 
-static int Namespace_DeclareName(Namespace* _Nonnull self, const char* _Nonnull name, CommandCallback _Nullable cb)
+static int Namespace_DeclareName(Namespace* _Nonnull self, const char* _Nonnull name, CommandCallback _Nullable cb, bool readsInput)
 {
     int err = 0;
     Name* np;
@@ -150,6 +150,7 @@ static int Namespace_DeclareName(Namespace* _Nonnull self, const char* _Nonnull 
     }
 
     np = Name_Create(name, cb);
+    np->readsInput = readsInput;
     np->next = self->hashtable[hashIndex];
     self->hashtable[hashIndex] = np;
 
@@ -251,9 +252,9 @@ int NameTable_Iterate(NameTable* _Nonnull self, NameTableIterator _Nonnull cb, v
     return err;
 }
 
-int NameTable_DeclareName(NameTable* _Nonnull self, const char* _Nonnull name, CommandCallback _Nonnull cb)
+int NameTable_DeclareName(NameTable* _Nonnull self, const char* _Nonnull name, CommandCallback _Nonnull cb, bool readsInput)
 {
-    return Namespace_DeclareName(self->currentNamespace, name, cb);
+    return Namespace_DeclareName(self->currentNamespace, name, cb, readsInput);
 }
 
 int NameTable_DeclareFunction(NameTable* _Nonnull self, Script* _Nonnull script, Function* _Nonnull function)
@@ -261,7 +262,7 @@ int NameTable_DeclareFunction(NameTable* _Nonnull self, Script* _Nonnull script,
     Name* np = NameTable_GetName(self, function->name);
 
     if (np == NULL) {
-        (void)Namespace_DeclareName(self->currentNamespace, function->name, NULL);
+        (void)Namespace_DeclareName(self->currentNamespace, function->name, NULL, false);
         np = NameTable_GetName(self, function->name);
     }
     else if (np->function == NULL) {

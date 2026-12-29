@@ -60,9 +60,11 @@
 #define ERESERVED       -40     /* Declaration of $input */
 #define EINPUTUSED      -41     /* $input is a stream that was already read */
 #define ERAISED         -42     /* The exception is already filled in */
+#define ENOTELEMENTS    -43     /* Text instead of the elements of an array */
+#define EFILEINUSE      -44     /* A stream is still reading from the file that should be written */
 
 #define _EFIRST_SHELL   ESYNTAX
-#define _ELAST_SHELL    ERAISED
+#define _ELAST_SHELL    EFILEINUSE
 
 extern const char *shell_strerror(int err_no);
 

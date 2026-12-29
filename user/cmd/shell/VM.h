@@ -45,6 +45,8 @@ typedef enum CaptureMode {
 //
 // Values on the stack do not move. So pointers to them are good until they are popped.
 //
+// The result may always be a stream. VM_Call() turns it into a normal value if necessary.
+//
 // The arguments have the type that they had in the script. The name is always a string.
 // An argument that starts with unquoted text has the flag kValueFlag_Word. Note that this
 // is the only way to tell whether '-n' is an option or just a string.
@@ -97,6 +99,7 @@ typedef struct VM {
     int                     inFd;           // stdin, stdout and stderr of external commands. The output of a command that is captured goes to a pipe instead
     int                     outFd;
     int                     errFd;
+    struct FileStream* _Nullable _Weak  fileStreams;    // All open file streams
     FILE* _Nullable         captureOut;     // Memory stream that is reused to capture the output of builtin commands
     ft_ctx_t _Nullable      captureTerm;    // Terminal context for 'captureOut'
 
@@ -168,6 +171,12 @@ extern void Frame_SetStringResult(Frame* _Nonnull self, const char* _Nonnull str
 // Turns the captured output of a command into its result. Removes a single newline from
 // the end.
 extern void Frame_SetOutputResult(Frame* _Nonnull self, const char* _Nonnull str, size_t len);
+
+// Returns the value that the command should work on. This is 'arg' if it isn't NULL and the
+// input of the pipe otherwise, which may be a stream. Returns NULL and marks the command as
+// failed if there are both or if there is none. The error message is 'missingHelp' if there is
+// none.
+extern const Value* _Nullable Frame_GetSource(Frame* _Nonnull self, const Value* _Nullable arg, const char* _Nonnull missingHelp);
 
 // Marks the command as failed and sets the error message. The message should not include
 // the name of the command. It is added to the existing message if there is already one.

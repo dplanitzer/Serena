@@ -1,6 +1,6 @@
 # Shell Virtual Machine and Language: Design and Implementation Plan
 
-**Status:** 2026-12-28. Phase 1 and the topics A to E are done and tested. libflowterm contexts: done and tested. Topic F: redirection is done and tested. Pipes: step 2 (streams) is implemented but not yet built and tested.
+**Status:** 2026-12-29. Phase 1 and the topics A to E are done and tested. libflowterm contexts: done and tested. Topic F: redirection is done and tested. Pipes: step 2 (streams) is done and tested. Step 3 (lazy builtins) is implemented but not yet built and tested.
 
 Phase 1 (internal organization) is designed in detail. Phase 2 (language) is a feasibility study with a recommended order. Each of its topics gets its own detailed design before work on it starts.
 
@@ -501,6 +501,11 @@ Steps:
 * A command does not need its whole input to start working. Something like `load huge.csv | lines | first 5` must not read the whole file. So the parts of a pipe are connected by **streams**.
 * **Pull instead of push.** A stream has a function `next()` that returns the next piece and a function `close()`. The right side of a pipe asks its input for more data when it needs it. This needs no threads and no second VM. A lazy builtin returns a stream that reads from its input stream.
 * A function or builtin gets its input from `$input`. It is `null` outside of a pipe and every function has its own. `$input` at the start of a pipe passes the stream on. This works once. Everything else reads all of it and turns it into a normal value.
+* A stream produces the output of a command (one newline at the end is removed when it turns into a value), exact text (`load`) or the elements of an array (`lines`, `first`).
+* A builtin command that reads input is marked in the name table: `count`, `first`, `lines` and `save`. It is an error to give it both an argument with the data and the input of a pipe.
+* `for` asks for a stream too and reads one element per iteration. Text is an error: use `lines`.
+* It is an error to open a file for writing while `load` is still reading it. `load a | save to a` would destroy the file.
+* The commands of a pipe are only in the foreground while the shell waits for them. In between, the shell is in the foreground and sees a Ctrl-C itself.
 * A stream never ends up in a variable. The interpreter asks for one with `kCapture_Stream`, which is only used for the left side of a pipe. The value of a loop and of a `try` is never a stream: the exception of a stream would show up outside of the `try`.
 * It is an error if a function in a pipe doesn't use `$input` or if a builtin doesn't read its input.
 * An external command is a `CommandStream`:
@@ -510,7 +515,7 @@ Steps:
 * All external commands of a pipe are in the same process group. The shell waits for all of them.
 * **Errors:** the leftmost failure wins. A command that is still writing when its reader is done has not failed, no matter what its exit status is. The shell recognizes this by looking at the pipe: the command has closed it if it was done by itself.
 * Text for an external command: strings as they are with a newline at the end, one line per element of an array, JSON for a dictionary and nothing for `null`.
-* Open: Serena has nothing like `SIGPIPE`. A command that ignores write errors keeps running after its reader is gone, and the shell waits for it.
+* Open: a command that ignores write errors keeps running after its reader is gone, and the shell waits for it. See "Later".
 
 ### Steps
 
@@ -520,6 +525,7 @@ Steps:
 
 ### Later
 
+* **Commands that do not read their input:** we do not want a copy of the Unix `SIGPIPE`. In `foo | bar`, where `bar` never reads from stdin, the data gets lost and `foo` gets the blame because it receives the `SIGPIPE`. The shell creates the pipes and connects the commands. So it should find out whether `bar` has ever read from its pipe and report an error for `bar` if it has not. This matches the rule for functions and builtins. Probably needs help from the kernel: something like an attribute of the pipe that says how many bytes were read. Also needs an answer for a command that keeps writing without a reader.
 * **Shell library:** builtins that are written in the shell language and live in a script that the shell loads at startup. The shell then only needs a small number of low-level commands in C that make this possible. The user doesn't see a difference between the two kinds. Needs lazy functions (something like `yield`), and a fast way to load the library.
 
 ## G. Background and Job Control
