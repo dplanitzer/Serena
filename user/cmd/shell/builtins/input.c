@@ -33,6 +33,7 @@ static void do_input(VM* _Nonnull vm, Frame* _Nonnull f, const char* _Nonnull pr
     info.width = RL_SCREEN_WIDTH;
     info.max_history_count = 0;
     info.prompt = prompt;
+    info.term = NULL;
 
     rl_t lineReader = rl_create(&info); 
     

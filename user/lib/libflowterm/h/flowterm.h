@@ -284,9 +284,15 @@ typedef struct rectstyle {
 // functions instead so that flowterm can manage configuration and state changes
 // correctly.
 //
-// Concurrency: please note that flowterm assumes that all code that wants to
-// receive events or that uses any of the output related functions run on the
-// same vcpu.
+// Contexts: a context holds everything that flowterm knows about a terminal. Every
+// function ft_xxx() has a version ft_ctx_xxx() that takes a context. The functions
+// without a context use the default context, which is connected to termin and termout.
+// Most programs only need the default context.
+//
+// Concurrency: a context may only be used by one vcpu at a time. Different vcpus may
+// use different contexts at the same time. However this doesn't make it possible to share
+// a terminal: two contexts that are connected to the same terminal don't know about each
+// other and their output gets mixed up. Only one context should read from a terminal.
 //
 // Buffering:
 // * Terminal input: not buffered and turns off buffering on the provided input
@@ -307,8 +313,17 @@ typedef struct rectstyle {
 // functions work with all terminals. The functions for styles, colors, cursor
 // visibility, auto-wrap, save/restore, insert mode, keypad mode and mouse events do
 // nothing if the terminal doesn't support them. Use ft_hascap() to find out what the
-// terminal supports.
+// terminal supports. Keypad mode, mouse events and reports also require that the input
+// is connected to a terminal.
 //
+
+
+struct ft_ctx;
+typedef struct ft_ctx* ft_ctx_t;
+
+// The default context. You have to call ft_init() before you use it.
+extern struct ft_ctx __ft_default_ctx;
+#define FT_DEFAULT_CTX  (&__ft_default_ctx)
 
 
 // Initializes flowterm. Call this function before you call any other flowterm
@@ -324,42 +339,69 @@ extern void ft_cleanup(void);
 // default style and colors. You may continue to use flowterm after this call. Call
 // this function if e.g. a child process has terminated unexpectedly and may have
 // left the terminal in an unknown state.
-extern void ft_reset(void);
+extern void ft_ctx_reset(ft_ctx_t _Nonnull ctx);
+#define ft_reset() \
+ft_ctx_reset(FT_DEFAULT_CTX)
 
 
-// Input stream from the terminal
+// Creates a context that reads events from 'infile' and writes to 'outfile'. Pass NULL
+// for 'infile' if you only want to write to the terminal. The context doesn't change the
+// state of the terminal. There is no need to call ft_init() first. Returns NULL and sets
+// errno if the context can not be created. E.g. because 'infile' isn't backed by a file
+// descriptor.
+extern ft_ctx_t _Nullable ft_ctx_create(FILE* _Nullable infile, FILE* _Nonnull outfile);
+
+// Frees the context. Doesn't close its streams and doesn't change the state of the
+// terminal. Call ft_ctx_reset() first if you want to reset it. Don't pass the default
+// context to this function.
+extern void ft_ctx_destroy(ft_ctx_t _Nullable ctx);
+
+// Returns the output stream of the context. Use it with the stdio functions to write text
+// to the terminal.
+extern FILE* _Nonnull ft_ctx_out(ft_ctx_t _Nonnull ctx);
+
+
+// Input stream of the default context
 extern FILE* _Nonnull   termin;
 
-// Output stream to the terminal
+// Output stream of the default context
 extern FILE* _Nonnull   termout;
 
 
-// Sets the terminal input to 'stream' and returns 0 on success. Returns -1 if
-// the provided stream is not compatible with flowterm. The default terminal
+// Sets the terminal input of the default context to 'stream' and returns 0 on success.
+// Returns -1 if the provided stream is not compatible with flowterm. The default terminal
 // input stream is stdin. Note that the provided stream should be backed by a
 // file descriptor.
 extern int ft_settermin(FILE* _Nonnull stream);
 
-// Sets the terminal output to 'stream' and returns 0 on success. Returns -1 if
-// the provided stream is not compatible with flowterm. The default terminal
+// Sets the terminal output of the default context to 'stream' and returns 0 on success.
+// Returns -1 if the provided stream is not compatible with flowterm. The default terminal
 // output stream is stdout.
 extern int ft_settermout(FILE* _Nonnull stream);
 
 // Returns a value > 0 if terminal output is actually connected to a terminal
 // and a value == 0 if the output is connected to something else like a file
 // or pipe.
-extern int ft_isterm(void);
+extern int ft_ctx_isterm(ft_ctx_t _Nonnull ctx);
+#define ft_isterm() \
+ft_ctx_isterm(FT_DEFAULT_CTX)
 
 // Returns a value > 0 if the terminal that is connected to the terminal output
 // supports all of the FT_CAP_XXX capabilities 'caps' and 0 otherwise. No
 // capabilities are supported if the output isn't connected to a terminal.
-extern int ft_hascap(unsigned int caps);
+extern int ft_ctx_hascap(ft_ctx_t _Nonnull ctx, unsigned int caps);
+#define ft_hascap(caps) \
+ft_ctx_hascap(FT_DEFAULT_CTX, caps)
 
 // Discards all pending terminal input: the events that flowterm has queued up and
 // the input that is still buffered in the terminal driver.
-extern void ft_discard(void);
+extern void ft_ctx_discard(ft_ctx_t _Nonnull ctx);
+#define ft_discard() \
+ft_ctx_discard(FT_DEFAULT_CTX)
 
 // Flush all buffered output to the terminal.
+#define ft_ctx_flush(ctx) \
+fflush(ft_ctx_out(ctx))
 #define ft_flush() \
 fflush(termout)
 
@@ -370,7 +412,9 @@ fflush(termout)
 // problem (see errno for more detailed error info) and a code > FT_OK indicates
 // a problem with the terminal itself. Returns -1 with errno set to ENOTSUP if the
 // terminal isn't able to report its status.
-extern int ft_status(void);
+extern int ft_ctx_status(ft_ctx_t _Nonnull ctx);
+#define ft_status() \
+ft_ctx_status(FT_DEFAULT_CTX)
 
 
 // Configures the generation of mouse events. Mouse event generation may be
@@ -378,10 +422,14 @@ extern int ft_status(void);
 // on will cause the console to show a mouse cursor. Additionally allows you to
 // control whether mouse motion events should be generated or not. Mouse motion
 // events are turned off by default and only mouse clicks are registered. 
-extern unsigned int ft_mousecntl(unsigned int mask);
+extern unsigned int ft_ctx_mousecntl(ft_ctx_t _Nonnull ctx, unsigned int mask);
+#define ft_mousecntl(mask) \
+ft_ctx_mousecntl(FT_DEFAULT_CTX, mask)
 
 // Configures the keypad mode based on 'mode'.
-extern void ft_keypadmode(int mode);
+extern void ft_ctx_keypadmode(ft_ctx_t _Nonnull ctx, int mode);
+#define ft_keypadmode(mode) \
+ft_ctx_keypadmode(FT_DEFAULT_CTX, mode)
 
 
 // Blocks the caller until a character, mouse or terminal report event arrives.
@@ -397,7 +445,9 @@ extern void ft_keypadmode(int mode);
 // continues with it.
 // AN EOF event is returned if either the current input stream is not valid
 // or the underlying stream read operation has encountered an EOF condition. 
-extern int ft_getevent(unsigned int mask, unsigned int flags, ft_event_t* _Nonnull evt);
+extern int ft_ctx_getevent(ft_ctx_t _Nonnull ctx, unsigned int mask, unsigned int flags, ft_event_t* _Nonnull evt);
+#define ft_getevent(mask, flags, evt) \
+ft_ctx_getevent(FT_DEFAULT_CTX, mask, flags, evt)
 
 // Returns the next available character as a UTF-32 code point. Blocks the caller
 // until a character is available if FT_NONBLOCKING is not specified. If it is specified
@@ -407,55 +457,81 @@ extern int ft_getevent(unsigned int mask, unsigned int flags, ft_event_t* _Nonnu
 // this mouse event is internally discarded and ft_getchar() continues to wait
 // until a character event becomes available.
 // This function returns EOF and sets errno to 0 if it encounters an EOF condition.
-extern int ft_getchar(unsigned int flags);
+extern int ft_ctx_getchar(ft_ctx_t _Nonnull ctx, unsigned int flags);
+#define ft_getchar(flags) \
+ft_ctx_getchar(FT_DEFAULT_CTX, flags)
 
 
 // Returns the current cursor position. Returns 0 on success and -1 if the terminal
 // didn't report the position. errno is ENOTSUP if the terminal isn't able to do
 // this. The position is set to (1, 1) in this case.
-extern int ft_curpos(int* _Nonnull x, int* _Nonnull y);
+extern int ft_ctx_curpos(ft_ctx_t _Nonnull ctx, int* _Nonnull x, int* _Nonnull y);
+#define ft_curpos(x, y) \
+ft_ctx_curpos(FT_DEFAULT_CTX, x, y)
 
 // Returns the size of the terminal screen.
-extern void ft_screensize(int* _Nonnull width, int* _Nonnull height);
+extern void ft_ctx_screensize(ft_ctx_t _Nonnull ctx, int* _Nonnull width, int* _Nonnull height);
+#define ft_screensize(width, height) \
+ft_ctx_screensize(FT_DEFAULT_CTX, width, height)
 
 
 // Clears the screen and moves the cursor to the home position (1, 1).
-extern void ft_cls(void);
+extern void ft_ctx_cls(ft_ctx_t _Nonnull ctx);
+#define ft_cls() \
+ft_ctx_cls(FT_DEFAULT_CTX)
 
 
 // Saves/restores the current text cursor position, text style, text foreground
 // and background colors.
-extern void ft_save(void);
-extern void ft_restore(void);
+extern void ft_ctx_save(ft_ctx_t _Nonnull ctx);
+#define ft_save() \
+ft_ctx_save(FT_DEFAULT_CTX)
+extern void ft_ctx_restore(ft_ctx_t _Nonnull ctx);
+#define ft_restore() \
+ft_ctx_restore(FT_DEFAULT_CTX)
 
 
 // Shows or hides the terminal text cursor. Use FT_ON toshow it and FT_OFF to
 // hide it.
-extern void ft_cursor(int op);
+extern void ft_ctx_cursor(ft_ctx_t _Nonnull ctx, int op);
+#define ft_cursor(op) \
+ft_ctx_cursor(FT_DEFAULT_CTX, op)
 
 // Selects insert (FT_ON) or replace mode (FT_OFF). Note that ft_init() selects
 // replace mode by default.
-extern void ft_insertmode(int op);
+extern void ft_ctx_insertmode(ft_ctx_t _Nonnull ctx, int op);
+#define ft_insertmode(op) \
+ft_ctx_insertmode(FT_DEFAULT_CTX, op)
 
 // Enables auto-wrap (FT_ON) or disables it (FT_OFF).
-extern void ft_autowrap(int op);
+extern void ft_ctx_autowrap(ft_ctx_t _Nonnull ctx, int op);
+#define ft_autowrap(op) \
+ft_ctx_autowrap(FT_DEFAULT_CTX, op)
 
 
 // Moves the cursor to the home location, which is (1, 1).
-extern void ft_home(void);
+extern void ft_ctx_home(ft_ctx_t _Nonnull ctx);
+#define ft_home() \
+ft_ctx_home(FT_DEFAULT_CTX)
 
 // Moves the text cursor to the specified absolute position (x, y). Note that
 // cursor coordinates are 1-based.
-extern void ft_moveto(int x, int y);
+extern void ft_ctx_moveto(ft_ctx_t _Nonnull ctx, int x, int y);
+#define ft_moveto(x, y) \
+ft_ctx_moveto(FT_DEFAULT_CTX, x, y)
 
 // Moves the text cursor to the specified column in the current row. Note that
 // cursor coordinates are 1-based.
-extern void ft_movetox(int x);
+extern void ft_ctx_movetox(ft_ctx_t _Nonnull ctx, int x);
+#define ft_movetox(x) \
+ft_ctx_movetox(FT_DEFAULT_CTX, x)
 
 // Moves the text cursor by 'dx' and 'dy' cells. A negative 'dy' moves the
 // cursor up and a negative 'dx' moves the cursor to the left. Note that cursor
 // coordinates are 1-based.
-extern void ft_move(int dx, int dy);
+extern void ft_ctx_move(ft_ctx_t _Nonnull ctx, int dx, int dy);
+#define ft_move(dx, dy) \
+ft_ctx_move(FT_DEFAULT_CTX, dx, dy)
 
 
 // Applies the text style 'style', the foreground color 'fg' and the background
@@ -465,24 +541,34 @@ extern void ft_move(int dx, int dy);
 // are applied. A color which is passed as NULL remains unchanged. You can change
 // the text color(s) without changing the text style by specifying FT_IGNORE for
 // the text style.
-extern void ft_style(ft_textstyle_t style, const ft_color_t* _Nullable fg, const ft_color_t* _Nullable bg);
+extern void ft_ctx_style(ft_ctx_t _Nonnull ctx, ft_textstyle_t style, const ft_color_t* _Nullable fg, const ft_color_t* _Nullable bg);
+#define ft_style(style, fg, bg) \
+ft_ctx_style(FT_DEFAULT_CTX, style, fg, bg)
 
 // Convenience macro to reset the text style back to plain with default
 // foreground and background colors.
+#define ft_ctx_resetstyle(ctx) \
+ft_ctx_style(ctx, FT_RESET, NULL, NULL)
 #define ft_resetstyle() \
-ft_style(FT_RESET, NULL, NULL)
+ft_ctx_resetstyle(FT_DEFAULT_CTX)
 
 // Changes the text style only.
+#define ft_ctx_textstyle(ctx, style) \
+ft_ctx_style(ctx, style, NULL, NULL)
 #define ft_textstyle(style) \
-ft_style(style, NULL, NULL)
+ft_ctx_textstyle(FT_DEFAULT_CTX, style)
 
 // Convenience macro to just change the foreground color.
+#define ft_ctx_fgcolor(ctx, clr_ptr) \
+ft_ctx_style(ctx, FT_IGNORE, clr_ptr, NULL)
 #define ft_fgcolor(clr_ptr) \
-ft_style(FT_IGNORE, clr_ptr, NULL)
+ft_ctx_fgcolor(FT_DEFAULT_CTX, clr_ptr)
 
 // Convenience macro to just change the background color.
+#define ft_ctx_bgcolor(ctx, clr_ptr) \
+ft_ctx_style(ctx, FT_IGNORE, NULL, clr_ptr)
 #define ft_bgcolor(clr_ptr) \
-ft_style(FT_IGNORE, NULL, clr_ptr)
+ft_ctx_bgcolor(FT_DEFAULT_CTX, clr_ptr)
 
 
 // Note that ft_vline(), ft_fillrect(), ft_clearrect() and ft_drawrect() ask the
@@ -493,19 +579,27 @@ ft_style(FT_IGNORE, NULL, clr_ptr)
 // Draws a horizontal line of length 'count' from left to right, starting at the
 // current cursor position. 'ch' is the character that should be used to draw
 // the line. No line is drawn if 'ch' is 0 or 'count' is <= 0.
-extern void ft_hline(unsigned int ch, int count);
+extern void ft_ctx_hline(ft_ctx_t _Nonnull ctx, unsigned int ch, int count);
+#define ft_hline(ch, count) \
+ft_ctx_hline(FT_DEFAULT_CTX, ch, count)
 
 // Similar to hline(), but draws a vertical line from top to bottom.
-extern void ft_vline(unsigned int ch, int count);
+extern void ft_ctx_vline(ft_ctx_t _Nonnull ctx, unsigned int ch, int count);
+#define ft_vline(ch, count) \
+ft_ctx_vline(FT_DEFAULT_CTX, ch, count)
 
 
 // Fills a rectangle with the character 'ch'. The top-left corner of the rectangle
 // is at the current cursor position, 'width' is the width and 'height' is the
 // height of the rectangle.
-extern void ft_fillrect(unsigned int ch, int width, int height);
+extern void ft_ctx_fillrect(ft_ctx_t _Nonnull ctx, unsigned int ch, int width, int height);
+#define ft_fillrect(ch, width, height) \
+ft_ctx_fillrect(FT_DEFAULT_CTX, ch, width, height)
 
 // Clears a rectangular area by filling it with the ' ' (space) character.
-extern void ft_clearrect(int width, int height);
+extern void ft_ctx_clearrect(ft_ctx_t _Nonnull ctx, int width, int height);
+#define ft_clearrect(width, height) \
+ft_ctx_clearrect(FT_DEFAULT_CTX, width, height)
 
 
 // Draw top and bottom edges with '-', left and right edges with '|' and all
@@ -525,8 +619,13 @@ extern const ft_rectstyle ft_rectstyle_plus;
 // given by the current cursor position, 'width' is its width and 'height' its
 // height. 'style' specifies the drawing style that should be used. Nothing is
 // drawn if 'width' or 'height' is less than 2.
-extern void ft_drawrect(const ft_rectstyle* _Nonnull style, int width, int height);
+extern void ft_ctx_drawrect(ft_ctx_t _Nonnull ctx, const ft_rectstyle* _Nonnull style, int width, int height);
+#define ft_drawrect(style, width, height) \
+ft_ctx_drawrect(FT_DEFAULT_CTX, style, width, height)
 
+
+// The following functions write to the default context. Use ft_ctx_out() and the stdio
+// functions to write to another context.
 
 // Writes 'nbytes' from 'buf' to the terminal and returns the number of bytes
 // actually written.

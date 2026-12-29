@@ -125,12 +125,12 @@ static char* _Nonnull __add_color(const ft_color_t* _Nonnull clr, bool isFg, cha
 }
 
 
-void ft_style(ft_textstyle_t style, const ft_color_t* _Nullable fg, const ft_color_t* _Nullable bg)
+void ft_ctx_style(ft_ctx_t _Nonnull self, ft_textstyle_t style, const ft_color_t* _Nullable fg, const ft_color_t* _Nullable bg)
 {
-    if (!__ft_hascap(FT_CAP_STYLE)) {
+    if (!__ft_hascap(self, FT_CAP_STYLE)) {
         style = FT_IGNORE;
     }
-    if (!__ft_hascap(FT_CAP_COLOR)) {
+    if (!__ft_hascap(self, FT_CAP_COLOR)) {
         fg = NULL;
         bg = NULL;
     }
@@ -140,7 +140,7 @@ void ft_style(ft_textstyle_t style, const ft_color_t* _Nullable fg, const ft_col
     }
 
     
-    char* p = __ft_outbuf;
+    char* p = self->outbuf;
 
     *p++ = '\033';
     *p++ = '[';
@@ -165,5 +165,5 @@ void ft_style(ft_textstyle_t style, const ft_color_t* _Nullable fg, const ft_col
     *p++ = 'm';
     *p = '\0';
 
-    fputs(__ft_outbuf, termout);
+    fputs(self->outbuf, self->out);
 }

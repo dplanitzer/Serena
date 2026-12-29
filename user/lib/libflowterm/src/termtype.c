@@ -13,6 +13,10 @@
     | FT_CAP_SAVE | FT_CAP_INSERT_MODE | FT_CAP_KEYPAD | FT_CAP_MOUSE | FT_CAP_REPORT)
 
 
+// Capabilities that need an input that is connected to the terminal
+#define CAPS_INPUT (FT_CAP_KEYPAD | FT_CAP_MOUSE | FT_CAP_REPORT)
+
+
 struct term_entry {
     const char* name;
     short       type;
@@ -32,28 +36,22 @@ static const struct term_entry g_term_table[] = {
 #define TERM_TABLE_COUNT    (sizeof(g_term_table) / sizeof(g_term_table[0]))
 
 
-int             __ft_term_type = _FT_TERM_NONE;
-unsigned int    __ft_term_caps;
-int             __ft_term_columns = 40;
-int             __ft_term_rows = 25;
-
-
-int ft_hascap(unsigned int caps)
+int ft_ctx_hascap(ft_ctx_t _Nonnull self, unsigned int caps)
 {
-    return (__ft_hascap(caps)) ? 1 : 0;
+    return (__ft_hascap(self, caps)) ? 1 : 0;
 }
 
-// Figures out what kind of terminal is connected to termout. Falls back to plain
-// text output if termout is not connected to a terminal or if we don't know the
+// Figures out what kind of terminal is connected to the output. Falls back to plain
+// text output if the output is not connected to a terminal or if we don't know the
 // terminal.
-void __ft_config_term(void)
+void __ft_config_term(ft_ctx_t _Nonnull self)
 {
-    const char* name = (__ft_isterm(termout)) ? getenv("TERM") : NULL;
+    const char* name = (__ft_isterm(self->out)) ? getenv("TERM") : NULL;
 
-    __ft_term_type = _FT_TERM_NONE;
-    __ft_term_caps = 0;
-    __ft_term_columns = 40;
-    __ft_term_rows = 25;
+    self->type = _FT_TERM_NONE;
+    self->caps = 0;
+    self->columns = 40;
+    self->rows = 25;
 
     if (name == NULL) {
         return;
@@ -63,11 +61,18 @@ void __ft_config_term(void)
         const struct term_entry* ep = &g_term_table[i];
 
         if (!strcmp(ep->name, name)) {
-            __ft_term_type = ep->type;
-            __ft_term_caps = ep->caps;
-            __ft_term_columns = ep->columns;
-            __ft_term_rows = ep->rows;
+            self->type = ep->type;
+            self->caps = ep->caps;
+            self->columns = ep->columns;
+            self->rows = ep->rows;
             break;
         }
+    }
+
+    // The terminal would send its replies and events to whoever reads from it if we aren't
+    // connected to its input. And we would wait for them in vain or swallow the input of the
+    // application, e.g. if the input is a file
+    if ((self->caps & CAPS_INPUT) != 0 && !__ft_isterm(self->in)) {
+        self->caps &= ~CAPS_INPUT;
     }
 }

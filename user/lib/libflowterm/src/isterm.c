@@ -13,7 +13,7 @@ bool __ft_isterm(FILE* _Nullable s)
     return (fd >= 0 && fd_type(fd) == FD_TYPE_TERMINAL) ? true : false;
 }
 
-int ft_isterm(void)
+int ft_ctx_isterm(ft_ctx_t _Nonnull self)
 {
-    return __ft_isterm(termout);
+    return __ft_isterm(self->out);
 }

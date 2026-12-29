@@ -6,11 +6,11 @@
 #include "__flowterm.h"
 
 
-void ft_keypadmode(int mode)
+void ft_ctx_keypadmode(ft_ctx_t _Nonnull self, int mode)
 {
     const char* esc_seq;
 
-    if (!__ft_hascap(FT_CAP_KEYPAD)) {
+    if (!__ft_hascap(self, FT_CAP_KEYPAD)) {
         return;
     }
 
@@ -29,6 +29,6 @@ void ft_keypadmode(int mode)
             return;
     }
 
-    fputs(esc_seq, termout);
-    fflush(termout);
+    fputs(esc_seq, self->out);
+    fflush(self->out);
 }

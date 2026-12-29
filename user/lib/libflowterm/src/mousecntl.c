@@ -5,15 +5,13 @@
 
 #include "__flowterm.h"
 
-static unsigned int g_mouse_cntl;
 
-
-unsigned int ft_mousecntl(unsigned int mask)
+unsigned int ft_ctx_mousecntl(ft_ctx_t _Nonnull self, unsigned int mask)
 {
-    const unsigned int old_mask = g_mouse_cntl;
+    const unsigned int old_mask = self->mouse_cntl;
     const char* esc_seq;
 
-    if (!__ft_hascap(FT_CAP_MOUSE)) {
+    if (!__ft_hascap(self, FT_CAP_MOUSE)) {
         return old_mask;
     }
 
@@ -31,9 +29,9 @@ unsigned int ft_mousecntl(unsigned int mask)
         esc_seq = "\033[?1003l\033[?1000l\033[?1006l";
     }
 
-    fputs(esc_seq, termout);
-    fflush(termout);
+    fputs(esc_seq, self->out);
+    fflush(self->out);
 
-    g_mouse_cntl = mask & (FT_ENABLED | FT_MOTION);
+    self->mouse_cntl = mask & (FT_ENABLED | FT_MOTION);
     return old_mask;
 }

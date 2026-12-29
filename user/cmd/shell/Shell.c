@@ -36,6 +36,7 @@ void Shell_MakeInteractive(ShellRef _Nonnull self)
     info.width = RL_SCREEN_WIDTH;
     info.max_history_count = 10;
     info.prompt = ">";
+    info.term = NULL;
 
     self->lineReader = rl_create(&info);
     self->vm->lineReader = self->lineReader;

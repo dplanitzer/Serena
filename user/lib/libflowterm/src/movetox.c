@@ -5,9 +5,9 @@
 
 #include "__flowterm.h"
 
-void ft_movetox(int x)
+void ft_ctx_movetox(ft_ctx_t _Nonnull self, int x)
 {
-    if (__ft_term_type == _FT_TERM_NONE) {
+    if (self->type == _FT_TERM_NONE) {
         return;
     }
     if (x <= 0) {
@@ -15,6 +15,6 @@ void ft_movetox(int x)
         return;
     }
 
-    putc('\r', termout);
-    ft_move(x - 1, 0);
+    putc('\r', self->out);
+    ft_ctx_move(self, x - 1, 0);
 }

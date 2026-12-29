@@ -61,9 +61,8 @@ void readline_test(int argc, char *argv[])
     assert_not_null(out);
 
     assert_ok(setenv("TERM", "vt100", 1));
-    assert_ok(ft_init(0));
-    assert_ok(ft_settermin(in));
-    assert_ok(ft_settermout(out));
+    ft_ctx_t term = ft_ctx_create(in, out);
+    assert_not_null(term);
 
     // The prompt is 3 columns wide which leaves 17 columns for the input
     memset(&info, 0, sizeof(info));
@@ -71,6 +70,7 @@ void readline_test(int argc, char *argv[])
     info.max_history_count = 8;
     info.width = RL_SCREEN_WIDTH;
     info.prompt = E_ACUTE "> ";
+    info.term = term;
     rl_t rl = rl_create(&info);
     assert_not_null(rl);
 
@@ -129,8 +129,7 @@ void readline_test(int argc, char *argv[])
 
 
     rl_destroy(rl);
-    assert_ok(ft_settermin(stdin));
-    assert_ok(ft_settermout(stdout));
+    ft_ctx_destroy(term);
     fclose(in);
     fclose(out);
 }

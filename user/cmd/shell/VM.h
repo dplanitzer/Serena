@@ -11,6 +11,7 @@
 #include "NameTable.h"
 #include "OpStack.h"
 #include "RunStack.h"
+#include <flowterm.h>
 #include <readline.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -82,7 +83,9 @@ typedef struct VM {
     Exception               exception;      // Only meaningful while an error is propagated
     const char* _Nullable   stackLimit;     // See stack_limit()
     FILE* _Nonnull _Weak    out;            // Commands write their output to this stream. It is stdout by default
+    ft_ctx_t _Nonnull _Weak term;           // Terminal context for 'out'. Ignores colors, etc. if 'out' isn't connected to a terminal
     FILE* _Nullable         captureOut;     // Memory stream that is reused to capture the output of builtin commands
+    ft_ctx_t _Nullable      captureTerm;    // Terminal context for 'captureOut'
 
     FunctionCallback _Nullable  functionCallback;   // The interpreter
     void* _Nullable _Weak       functionContext;
@@ -126,9 +129,9 @@ extern void VM_ClearException(VM* _Nonnull self);
 // For use by command handlers
 //
 // A command writes its output to 'vm->out' and never directly to stdout. The stream may
-// not be connected to the terminal. Use the output functions of libflowterm only for
-// things that make no sense without a terminal, e.g. colors, and only if 'vm->out' is
-// 'termout'.
+// not be connected to the terminal. Pass 'vm->term' to the functions of libflowterm. They
+// ignore things that make no sense without a terminal, e.g. colors. Only a command that
+// always talks to the user should use the default context.
 //
 // A command does not print its errors. They become an exception and the script may
 // handle or ignore it.

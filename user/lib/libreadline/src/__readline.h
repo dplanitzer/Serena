@@ -7,10 +7,13 @@
 #define __READLINE_H_
 
 #include <readline.h>
+#include <flowterm.h>
 #include <stdbool.h>
 #include <stdint.h>
 
 struct readline {
+
+    ft_ctx_t _Nonnull   term;
 
     // Prompt
     char* _Nullable prompt;

@@ -13,16 +13,14 @@
 //
 // We have to ask the terminal for the cursor position to find this out. Assumes that
 // the line doesn't touch the last column if the terminal isn't able to report it.
-int __ft_advance(int width)
+int __ft_advance(ft_ctx_t _Nonnull self, int width)
 {
     const int saved_err = errno;
     int x, y, w, h;
     int r = 1;
 
-    // Don't read the reply from something that isn't a terminal. We would swallow
-    // the input of the application.
-    if (__ft_hascap(FT_CAP_REPORT) && __ft_isterm(termin) && ft_curpos(&x, &y) == 0) {
-        ft_screensize(&w, &h);
+    if (__ft_hascap(self, FT_CAP_REPORT) && ft_ctx_curpos(self, &x, &y) == 0) {
+        ft_ctx_screensize(self, &w, &h);
 
         if (x + width - 1 == w) {
             r = 0;

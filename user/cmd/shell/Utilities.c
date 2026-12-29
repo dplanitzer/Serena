@@ -130,6 +130,7 @@ bool confirm_prompt(const char* _Nonnull prompt)
     info.width = RL_SCREEN_WIDTH;
     info.max_history_count = 0;
     info.prompt = text;
+    info.term = NULL;
 
     rl_t lineReader = rl_create(&info);
 

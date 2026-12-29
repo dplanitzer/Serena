@@ -5,16 +5,16 @@
 
 #include "__flowterm.h"
 
-void ft_save(void)
+void ft_ctx_save(ft_ctx_t _Nonnull self)
 {
-    if (__ft_hascap(FT_CAP_SAVE)) {
-        fputs((__ft_term_type == _FT_TERM_VT52) ? "\033j" : "\0337", termout);
+    if (__ft_hascap(self, FT_CAP_SAVE)) {
+        fputs((self->type == _FT_TERM_VT52) ? "\033j" : "\0337", self->out);
     }
 }
 
-void ft_restore(void)
+void ft_ctx_restore(ft_ctx_t _Nonnull self)
 {
-    if (__ft_hascap(FT_CAP_SAVE)) {
-        fputs((__ft_term_type == _FT_TERM_VT52) ? "\033k" : "\0338", termout);
+    if (__ft_hascap(self, FT_CAP_SAVE)) {
+        fputs((self->type == _FT_TERM_VT52) ? "\033k" : "\0338", self->out);
     }
 }

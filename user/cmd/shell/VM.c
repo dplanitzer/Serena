@@ -18,6 +18,14 @@
 #define MAX_CAPTURE_CAPACITY    4096
 
 
+// The place to which commands write their output
+typedef struct Output {
+    FILE* _Nonnull      out;
+    ft_ctx_t _Nonnull   term;
+} Output;
+
+
+static void VM_DestroyCapture(VM* _Nonnull self);
 static void VM_DeclareCommands(VM* _Nonnull self);
 static void VM_DeclareEnvironmentVariables(VM* _Nonnull self);
 
@@ -27,6 +35,7 @@ VM* _Nonnull VM_Create(void)
     VM* self = calloc(1, sizeof(VM));
 
     self->out = stdout;
+    self->term = FT_DEFAULT_CTX;
 
     self->nameTable = NameTable_Create();
     VM_DeclareCommands(self);
@@ -68,10 +77,7 @@ void VM_Destroy(VM* _Nullable self)
 
         VM_ClearException(self);
 
-        if (self->captureOut) {
-            fclose(self->captureOut);
-            self->captureOut = NULL;
-        }
+        VM_DestroyCapture(self);
 
         self->lineReader = NULL;
         free(self);
@@ -143,20 +149,44 @@ void VM_End(VM* _Nonnull self)
     OpStack_PopAll(self->opStack);
 }
 
-// Redirects the output of commands to memory. Returns the stream that has received the
-// output so far.
-static FILE* _Nonnull VM_BeginCapture(VM* _Nonnull self)
+static void VM_CreateCapture(VM* _Nonnull self)
 {
-    FILE* savedOut = self->out;
+    FILE_Memory mem;
+
+    memset(&mem, 0, sizeof(mem));
+    mem.maximumCapacity = SSIZE_MAX;
+    mem.options = _IOM_FREE_ON_CLOSE;
+    // Unlocked stream ('u') because no other vcpu uses it
+    self->captureOut = fopen_memory(&mem, "wu");
+
+    if (self->captureOut) {
+        self->captureTerm = ft_ctx_create(NULL, self->captureOut);
+        if (self->captureTerm == NULL) {
+            VM_DestroyCapture(self);
+        }
+    }
+}
+
+static void VM_DestroyCapture(VM* _Nonnull self)
+{
+    ft_ctx_destroy(self->captureTerm);
+    self->captureTerm = NULL;
+
+    if (self->captureOut) {
+        fclose(self->captureOut);
+        self->captureOut = NULL;
+    }
+}
+
+// Redirects the output of commands to memory. Stores the place that has received
+// the output so far in 'pOutSaved'.
+static void VM_BeginCapture(VM* _Nonnull self, Output* _Nonnull pOutSaved)
+{
+    pOutSaved->out = self->out;
+    pOutSaved->term = self->term;
 
     if (self->captureOut == NULL) {
-        FILE_Memory mem;
-
-        memset(&mem, 0, sizeof(mem));
-        mem.maximumCapacity = SSIZE_MAX;
-        mem.options = _IOM_FREE_ON_CLOSE;
-        // Unlocked stream ('u') because no other vcpu uses it
-        self->captureOut = fopen_memory(&mem, "wu");
+        VM_CreateCapture(self);
     }
     else {
         rewind(self->captureOut);
@@ -164,19 +194,19 @@ static FILE* _Nonnull VM_BeginCapture(VM* _Nonnull self)
 
     if (self->captureOut) {
         self->out = self->captureOut;
+        self->term = self->captureTerm;
     }
-
-    return savedOut;
 }
 
 // Turns the captured output into the result of 'f' if it doesn't have one yet. The output
 // is dropped if the command has failed.
-static void VM_EndCapture(VM* _Nonnull self, Frame* _Nonnull f, bool hasFailed, FILE* _Nonnull savedOut)
+static void VM_EndCapture(VM* _Nonnull self, Frame* _Nonnull f, bool hasFailed, const Output* _Nonnull saved)
 {
     FILE* fp = self->captureOut;
     FILE_MemoryQuery mq;
 
-    self->out = savedOut;
+    self->out = saved->out;
+    self->term = saved->term;
     if (fp == NULL) {
         return;
     }
@@ -191,14 +221,13 @@ static void VM_EndCapture(VM* _Nonnull self, Frame* _Nonnull f, bool hasFailed, 
             Frame_SetOutputResult(f, mq.base, len);
         }
         else {
-            fwrite(mq.base, 1, len, savedOut);
+            fwrite(mq.base, 1, len, saved->out);
         }
     }
 
     // Don't hold on to a lot of memory
     if (mq.capacity > MAX_CAPTURE_CAPACITY) {
-        fclose(fp);
-        self->captureOut = NULL;
+        VM_DestroyCapture(self);
     }
 }
 
@@ -208,7 +237,7 @@ int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal, bool isCaptur
     Frame f;
     CommandCallback cb = cmd_excom;
     struct Function* function = NULL;
-    FILE* savedOut = NULL;
+    Output saved;
     bool isReported = false;
     const size_t callerCount = OpStack_GetCount(self->opStack) - (argc + 1);
     Value* namep = OpStack_GetNth(self->opStack, argc);
@@ -238,7 +267,7 @@ int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal, bool isCaptur
     const bool isRedirected = (isCaptured && cb != cmd_excom && function == NULL) ? true : false;
 
     if (isRedirected) {
-        savedOut = VM_BeginCapture(self);
+        VM_BeginCapture(self, &saved);
     }
 
     self->currentFrame = &f;
@@ -246,7 +275,7 @@ int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal, bool isCaptur
     self->currentFrame = f.caller;
 
     if (isRedirected) {
-        VM_EndCapture(self, &f, (err != 0 || f.status != EXIT_SUCCESS) ? true : false, savedOut);
+        VM_EndCapture(self, &f, (err != 0 || f.status != EXIT_SUCCESS) ? true : false, &saved);
     }
 
     if (err == 0 && f.status != EXIT_SUCCESS) {

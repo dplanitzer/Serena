@@ -6,12 +6,12 @@
 #include "__flowterm.h"
 
 
-int ft_getchar(unsigned int flags)
+int ft_ctx_getchar(ft_ctx_t _Nonnull self, unsigned int flags)
 {
     ft_event_t evt;
 
     for (;;) {
-        if (ft_getevent(FT_ANY, flags, &evt) < 0) {
+        if (ft_ctx_getevent(self, FT_ANY, flags, &evt) < 0) {
             // No character available in non-blocking mode
             return (errno == EAGAIN) ? 0 : EOF;
         }
