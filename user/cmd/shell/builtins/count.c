@@ -12,9 +12,9 @@ typedef struct args {
 
 static ARG_DECL(params,
     ARG_VERSION("1.0"),
-    ARG_USAGE("count <array>"),
+    ARG_USAGE("count <array | dictionary>"),
 
-    ARG_REQUIRED_POSITIONAL_VALUE(value, "expected an array")
+    ARG_REQUIRED_POSITIONAL_VALUE(value, "expected an array or dictionary")
 );
 
 
@@ -26,11 +26,11 @@ int cmd_count(VM* _Nonnull vm, Frame* _Nonnull f)
         return 0;
     }
 
-    if (args.value->type == kValue_Array) {
+    if (args.value->type == kValue_Array || args.value->type == kValue_Dictionary) {
         Frame_SetIntegerResult(f, (int32_t)Value_GetCount(args.value));
     }
     else {
-        Frame_SetError(f, "expected an array");
+        Frame_SetError(f, "expected an array or dictionary");
     }
 
     return 0;

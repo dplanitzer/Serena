@@ -70,11 +70,13 @@ static void RCString_Release(RCString* _Nonnull self)
 
 
 ////////////////////////////////////////////////////////////////////////////////
-// Reference Counted Array
+// Reference Counted Array and Dictionary
 ////////////////////////////////////////////////////////////////////////////////
 
 // An array can not contain itself because it is copied before it is changed if there is
 // more than one reference to it.
+// A dictionary is an array that holds the keys and values: key 1, value 1, key 2, ... This
+// keeps the order of the keys and dictionaries are small enough for a linear search.
 typedef struct RCArray {
     int32_t retainCount;
     int     depth;          // Number of nested arrays including this one. May be too big after an element was replaced
@@ -96,7 +98,7 @@ static RCArray* _Nonnull RCArray_Create(size_t count)
 
 static int get_depth(const Value* _Nonnull vp)
 {
-    return (vp->type == kValue_Array) ? vp->u.rcArray->depth : 0;
+    return (vp->type == kValue_Array || vp->type == kValue_Dictionary) ? vp->u.rcArray->depth : 0;
 }
 
 static void RCArray_InitElements(RCArray* _Nonnull self, size_t idx, const Value* _Nullable values, size_t count)
@@ -108,6 +110,26 @@ static void RCArray_InitElements(RCArray* _Nonnull self, size_t idx, const Value
         vp->flags &= ~kValueFlag_Word;
         self->depth = __max(self->depth, get_depth(vp) + 1);
     }
+}
+
+// Returns the index of the key. The value follows the key. Returns the number of elements if
+// the dictionary doesn't have this key.
+static size_t RCArray_FindKey(const RCArray* _Nonnull self, const Value* _Nonnull key)
+{
+    const char* str = Value_GetCharacters(key);
+    const size_t len = Value_GetLength(key);
+    size_t i = 0;
+
+    while (i < self->count) {
+        const Value* vp = &self->values[i];
+
+        if (Value_GetLength(vp) == len && !memcmp(Value_GetCharacters(vp), str, len)) {
+            break;
+        }
+        i += 2;
+    }
+
+    return i;
 }
 
 static void RCArray_Release(RCArray* _Nonnull self)
@@ -173,7 +195,7 @@ static void json_put_string(JSONWriter* _Nonnull self, const char* _Nonnull str,
     json_put(self, "\"", 1);
 }
 
-// Writes a value that is not an array. This is a separate function so that the buffer
+// Writes a value that is not an array or dictionary. This is a separate function so that the buffer
 // doesn't take up stack space on every level of a nested array
 static void json_put_scalar(JSONWriter* _Nonnull self, const Value* _Nonnull vp)
 {
@@ -189,19 +211,21 @@ static void json_put_scalar(JSONWriter* _Nonnull self, const Value* _Nonnull vp)
 
 static void json_put_value(JSONWriter* _Nonnull self, const Value* _Nonnull vp)
 {
-    if (vp->type != kValue_Array) {
+    const bool isDict = (vp->type == kValue_Dictionary) ? true : false;
+
+    if (vp->type != kValue_Array && !isDict) {
         json_put_scalar(self, vp);
         return;
     }
 
-    json_put(self, "[", 1);
+    json_put(self, (isDict) ? "{" : "[", 1);
     for (size_t i = 0; i < vp->u.rcArray->count; i++) {
         if (i > 0) {
-            json_put(self, ", ", 2);
+            json_put(self, (isDict && (i & 1) == 1) ? ": " : ", ", 2);
         }
         json_put_value(self, &vp->u.rcArray->values[i]);
     }
-    json_put(self, "]", 1);
+    json_put(self, (isDict) ? "}" : "]", 1);
 }
 
 static size_t json_length(const Value* _Nonnull vp)
@@ -280,6 +304,43 @@ int Value_InitArray(Value* _Nonnull self, const Value* _Nullable values, size_t 
     return 0;
 }
 
+int Value_InitDictionary(Value* _Nonnull self, const Value* _Nullable values, size_t count)
+{
+    RCArray* dict = RCArray_Create(count);
+    int err = 0;
+
+    dict->count = 0;
+    for (size_t i = 0; i < count; i += 2) {
+        if (values[i].type != kValue_String) {
+            err = ETYPEMISMATCH;
+            break;
+        }
+
+        const size_t idx = RCArray_FindKey(dict, &values[i]);
+        if (idx < dict->count) {
+            Value_Deinit(&dict->values[idx + 1]);
+            RCArray_InitElements(dict, idx + 1, &values[i + 1], 1);
+        }
+        else {
+            RCArray_InitElements(dict, idx, &values[i], 2);
+            dict->count += 2;
+        }
+    }
+
+    if (err == 0 && dict->depth > MAX_ARRAY_DEPTH) {
+        err = ETOODEEP;
+    }
+    if (err != 0) {
+        RCArray_Release(dict);
+        return err;
+    }
+
+    self->type = kValue_Dictionary;
+    self->flags = 0;
+    self->u.rcArray = dict;
+    return 0;
+}
+
 void Value_InitCopy(Value* _Nonnull self, const Value* _Nonnull other)
 {
     *self = *other;
@@ -292,6 +353,7 @@ void Value_InitCopy(Value* _Nonnull self, const Value* _Nonnull other)
             break;
 
         case kValue_Array:
+        case kValue_Dictionary:
             self->u.rcArray->retainCount++;
             break;
 
@@ -312,6 +374,7 @@ void Value_Deinit(Value* _Nonnull self)
             break;
 
         case kValue_Array:
+        case kValue_Dictionary:
             RCArray_Release(self->u.rcArray);
             self->u.rcArray = NULL;
             break;
@@ -347,19 +410,33 @@ const char* _Nonnull Value_GetCharacters(const Value* _Nonnull self)
 
 size_t Value_GetCount(const Value* _Nonnull self)
 {
-    return (self->type == kValue_Array) ? self->u.rcArray->count : 0;
+    switch (self->type) {
+        case kValue_Array:      return self->u.rcArray->count;
+        case kValue_Dictionary: return self->u.rcArray->count / 2;
+        default:                return 0;
+    }
 }
 
 const Value* _Nonnull Value_GetElement(const Value* _Nonnull self, size_t idx)
 {
-    assert(idx < Value_GetCount(self));
+    assert(self->type == kValue_Array && idx < self->u.rcArray->count);
 
     return &self->u.rcArray->values[idx];
 }
 
 int Value_LookupElement(const Value* _Nonnull self, const Value* _Nonnull idx, const Value* _Nullable * _Nonnull pOutElement)
 {
+    static const Value gNull = {kValue_Void, 0};
+
     *pOutElement = NULL;
+
+    if (self->type == kValue_Dictionary && idx->type == kValue_String) {
+        const RCArray* dict = self->u.rcArray;
+        const size_t i = RCArray_FindKey(dict, idx);
+
+        *pOutElement = (i < dict->count) ? &dict->values[i + 1] : &gNull;
+        return 0;
+    }
 
     if (self->type != kValue_Array || idx->type != kValue_Integer) {
         return ETYPEMISMATCH;
@@ -404,7 +481,23 @@ int Value_SetElement(Value* _Nonnull self, const Value* _Nonnull indices, size_t
         }
 
         array->depth = __max(array->depth, (int)(nIndices - i) + get_depth(newElement));
-        vp = &array->values[indices[i].u.i32];
+
+        if (vp->type == kValue_Dictionary) {
+            const size_t idx = RCArray_FindKey(array, &indices[i]);
+
+            if (idx == array->count) {
+                // Add the key. The value is set below
+                array = realloc(array, sizeof(RCArray) + sizeof(Value) * (idx + 2));
+                RCArray_InitElements(array, idx, &indices[i], 1);
+                Value_InitVoid(&array->values[idx + 1]);
+                array->count += 2;
+                vp->u.rcArray = array;
+            }
+            vp = &array->values[idx + 1];
+        }
+        else {
+            vp = &array->values[indices[i].u.i32];
+        }
     }
 
     oldElement = *vp;
@@ -444,6 +537,24 @@ static bool Value_IsEqual(const Value* _Nonnull self, const Value* _Nonnull othe
             }
             for (size_t i = 0; i < lhs->count; i++) {
                 if (!Value_IsEqual(&lhs->values[i], &rhs->values[i])) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        case kValue_Dictionary: {
+            // The order of the keys doesn't matter
+            const RCArray* lhs = self->u.rcArray;
+            const RCArray* rhs = other->u.rcArray;
+
+            if (lhs->count != rhs->count) {
+                return false;
+            }
+            for (size_t i = 0; i < lhs->count; i += 2) {
+                const size_t idx = RCArray_FindKey(rhs, &lhs->values[i]);
+
+                if (idx == rhs->count || !Value_IsEqual(&lhs->values[i + 1], &rhs->values[idx + 1])) {
                     return false;
                 }
             }
@@ -580,7 +691,9 @@ int Value_BinaryOp(Value* _Nonnull lhs_r, const Value* _Nonnull rhs, BinaryOpera
 
 
         case TUPLE_3(kValue_Array, kValue_Array, kBinaryOp_Equals):
-        case TUPLE_3(kValue_Array, kValue_Array, kBinaryOp_NotEquals): {
+        case TUPLE_3(kValue_Array, kValue_Array, kBinaryOp_NotEquals):
+        case TUPLE_3(kValue_Dictionary, kValue_Dictionary, kBinaryOp_Equals):
+        case TUPLE_3(kValue_Dictionary, kValue_Dictionary, kBinaryOp_NotEquals): {
             const bool isEqual = Value_IsEqual(lhs_r, rhs);
 
             Value_Deinit(lhs_r);
@@ -868,7 +981,8 @@ size_t Value_GetMaxStringLength(const Value* _Nonnull self)
         case kValue_Bool:       return 5;   // 'true' or 'false'
         case kValue_Integer:    return __INT_MAX_BASE_10_DIGITS + 1;    // decimal digits plus sign
         case kValue_String:     return Value_GetLength(self);
-        case kValue_Array:      return json_length(self);
+        case kValue_Array:
+        case kValue_Dictionary: return json_length(self);
         default:                return 0;
     }
 }
@@ -913,7 +1027,8 @@ size_t Value_GetString(const Value* _Nonnull self, size_t bufSize, char* _Nonnul
             nchars = __min(Value_GetLength(self), bufSize - 1);
             break;
 
-        case kValue_Array: {
+        case kValue_Array:
+        case kValue_Dictionary: {
             Value json;
 
             Value_InitJSON(&json, self);
@@ -955,7 +1070,8 @@ void Value_Write(const Value* _Nonnull self, FILE* _Nonnull stream)
             fputs(Value_GetCharacters(self), stream);
             break;
 
-        case kValue_Array: {
+        case kValue_Array:
+        case kValue_Dictionary: {
             Value json;
 
             Value_InitJSON(&json, self);

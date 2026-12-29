@@ -478,6 +478,7 @@ static bool isIdentifierTerminator(char ch, LexerMode mode)
 
         case '[':
         case ']':
+        case ':':
         case ',':
             return (mode == kLexerMode_Literal) ? true : false;
 
@@ -775,7 +776,7 @@ static void Lexer_ConsumeToken_DefaultMode(Lexer* _Nonnull self)
                 return;
 
             default:
-                if (self->mode == kLexerMode_Literal && (ch == ']' || ch == ',')) {
+                if (self->mode == kLexerMode_Literal && (ch == ']' || ch == ':' || ch == ',')) {
                     self->sourceIndex++;
                     self->column++;
 
@@ -876,6 +877,7 @@ void Lexer_ConsumeToken(Lexer* _Nonnull self)
 {
     switch (self->mode) {
         case kLexerMode_Default:
+        case kLexerMode_Header:
         case kLexerMode_Literal:
             Lexer_ConsumeToken_DefaultMode(self);
             break;

@@ -55,6 +55,7 @@ Here are the semantic rules of the language:
   * String: a sequence of characters
   * Int: a 32bit signed integer value
   * Array: an ordered list of values. Assigning an array creates a copy. An array may contain other arrays, up to 16 levels
+  * Dictionary: a list of values that are identified by strings, the keys. Keeps the order of its keys. Behaves like an array otherwise
   * Void: the unit type which has exactly one value: `null`
   * Never: the uninhabited bottom type (has no value at all)
   * Note that the Void value can be assigned to a variable

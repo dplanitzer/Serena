@@ -198,7 +198,7 @@ static bool has_null_argument(const Frame* _Nonnull f)
 {
     for (size_t i = 0; i < f->argc; i++) {
         const Value* vp = &f->args[i];
-        const size_t n = Value_GetCount(vp);
+        const size_t n = (vp->type == kValue_Array) ? Value_GetCount(vp) : 0;
 
         if (is_null(vp)) {
             return true;
@@ -230,7 +230,7 @@ static void CommandLine_Add(CommandLine* _Nonnull self, const Value* _Nonnull vp
 }
 
 // Converts the arguments to strings. Every element of an array becomes an argument of its
-// own. An element that is an array itself is passed as JSON text.
+// own. A dictionary and an array inside of an array are passed as JSON text.
 static void CommandLine_Init(CommandLine* _Nonnull self, const Frame* _Nonnull f)
 {
     size_t count = 0;

@@ -61,15 +61,15 @@ Copies a file from its current location in the filesystem to a new location in t
 
 ## `count`
 
-Returns the number of elements of an array.
+Returns the number of elements of an array or the number of keys of a dictionary.
 
 ### Signature
 
-`count <array>`
+`count <value>`
 
 ### Parameters
 
-* `array`: an array
+* `value`: an array or a dictionary
 
 ## `cpu`
 

@@ -87,7 +87,7 @@ commandSecondaryFragment
     | SINGLE_BACKTICK_STRING
     | doubleBacktickString
     | literal
-    | (VAR_NAME | parenthesizedArithmeticExpression | arrayLiteral) indices
+    | (VAR_NAME | parenthesizedArithmeticExpression | arrayLiteral | dictionaryLiteral) indices
     ;
 
 pipeline
@@ -161,7 +161,7 @@ prefixUnaryExpression
 
 primaryExpression
     : literal
-    | (VAR_NAME | parenthesizedArithmeticExpression | arrayLiteral) indices
+    | (VAR_NAME | parenthesizedArithmeticExpression | arrayLiteral | dictionaryLiteral) indices
     | conditionalExpression
     | loopExpression
     | tryExpression
@@ -174,6 +174,14 @@ indices
 
 arrayLiteral
     : OPEN_BRACKET (arithmeticExpression (COMMA arithmeticExpression)* COMMA?)? CLOSE_BRACKET
+    ;
+
+dictionaryLiteral
+    : OPEN_BRACE (dictionaryEntry (COMMA dictionaryEntry)* COMMA?)? CLOSE_BRACE
+    ;
+
+dictionaryEntry
+    : arithmeticExpression COLON arithmeticExpression
     ;
 
 doExpression
@@ -269,3 +277,5 @@ escapedArithmeticExpression
 * The result of evaluating a variable reference or a sub-expression is merged without intervening whitespace with the result of surrounding rules/tokens, if:
   * A homogenous or heterogenous sequence of non-whitespace separated variable references and sub-expressions
   * heterogenous sequence of variable references, sub-expressions and IDENTIFIER tokens
+
+A `{` ends a command and starts a block if the command is part of the expression between `if`, `while` or `for` and the block. This does not apply to a command in parentheses, brackets or braces. Everywhere else, a `{` in the arguments of a command starts a dictionary.

@@ -151,6 +151,7 @@ typedef enum ArithmeticType {
     kArithmetic_Do,                 // DoArithmetic
     kArithmetic_For,                // ForArithmetic
     kArithmetic_Array,              // ArrayArithmetic
+    kArithmetic_Dictionary,         // ArrayArithmetic      (key 1, value 1, key 2, ...)
     kArithmetic_Index,              // BinaryArithmetic     (array, index)
 } ArithmeticType;
 
@@ -247,7 +248,7 @@ extern Arithmetic* _Nonnull Arithmetic_CreateTry(StackAllocatorRef _Nonnull pAll
 extern Arithmetic* _Nonnull Arithmetic_CreateTryOptional(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, Arithmetic* _Nullable expr, struct Block* _Nullable block);
 extern Arithmetic* _Nonnull Arithmetic_CreateDo(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, struct Block* _Nonnull block);
 extern Arithmetic* _Nonnull Arithmetic_CreateFor(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, VarRef* _Nonnull vref, Arithmetic* _Nonnull array, struct Block* _Nonnull body);
-extern Arithmetic* _Nonnull Arithmetic_CreateArray(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace);
+extern Arithmetic* _Nonnull Arithmetic_CreateArray(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, ArithmeticType type);
 extern void ArrayArithmetic_AddElement(ArrayArithmetic* _Nonnull self, StackAllocatorRef _Nonnull pAllocator, Arithmetic* _Nonnull expr);
 extern Arithmetic* _Nonnull Arithmetic_CreateCommand(StackAllocatorRef _Nonnull pAllocator);
 extern void CommandArithmetic_AddAtom(CommandArithmetic* _Nonnull self, Atom* _Nonnull atom);

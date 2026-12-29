@@ -467,6 +467,7 @@ static int Interpreter_For(InterpreterRef _Nonnull self, ForArithmetic* _Nonnull
     return Interpreter_EndLoop(self, &ls, err);
 }
 
+// Creates an array or a dictionary
 static int Interpreter_Array(InterpreterRef _Nonnull self, ArrayArithmetic* _Nonnull expr)
 {
     const size_t baseCount = OpStack_GetCount(self->vm->opStack);
@@ -485,7 +486,13 @@ static int Interpreter_Array(InterpreterRef _Nonnull self, ArrayArithmetic* _Non
         ep = ep->next;
     }
 
-    err = Value_InitArray(&array, (count > 0) ? OpStack_GetNth(self->vm->opStack, count - 1) : NULL, count);
+    const Value* values = (count > 0) ? OpStack_GetNth(self->vm->opStack, count - 1) : NULL;
+    if (expr->super.type == kArithmetic_Dictionary) {
+        err = Value_InitDictionary(&array, values, count);
+    }
+    else {
+        err = Value_InitArray(&array, values, count);
+    }
     if (err == 0) {
         OpStack_PopToCount(self->vm->opStack, baseCount);
         err = OpStack_Push(self->vm->opStack, &array);
@@ -672,6 +679,7 @@ static int Interpreter_ArithmeticExpression(InterpreterRef _Nonnull self, Arithm
             return Interpreter_Block(self, AS(expr, DoArithmetic)->block, isCaptured);
 
         case kArithmetic_Array:
+        case kArithmetic_Dictionary:
             return Interpreter_Array(self, AS(expr, ArrayArithmetic));
 
         case kArithmetic_Index:

@@ -1,6 +1,6 @@
 # Shell Virtual Machine and Language: Design and Implementation Plan
 
-**Status:** 2026-12-28. Phase 1 and the topics A, B and C are done and tested. Topic D: step 1 is implemented but not yet built and tested, step 2 is open.
+**Status:** 2026-12-28. Phase 1 and the topics A, B and C are done and tested. Topic D: step 1 is done and tested, step 2 is implemented but not yet built and tested.
 
 Phase 1 (internal organization) is designed in detail. Phase 2 (language) is a feasibility study with a recommended order. Each of its topics gets its own detailed design before work on it starts.
 
@@ -358,7 +358,7 @@ do { ... }
 ```
 
 * The literals look like JSON. The value of an element may be any expression. Keys are in quotes or an expression. Line breaks are allowed everywhere inside of a literal and so is a comma at the end. Numbers like `1.5` are an error until there is a floating-point type.
-* **`{` starts a block** where a keyword expects one: the body of a loop, of `if`, `else`, `try`, `catch` and `do`, and later of a function. It starts a dictionary everywhere else. There are no free-standing blocks. `do { }` is a block that is an expression.
+* **`{` starts a block** where a keyword expects one: the body of a loop, of `if`, `else`, `try`, `catch` and `do`, and later of a function. It starts a dictionary everywhere else. There are no free-standing blocks. `do { }` is a block that is an expression. `try? { }` is always a block. A dictionary needs parentheses there.
 * In the header of `if`, `while` and `for`, `{` ends a command and starts the block. Everywhere else `foo {"a": 1}` passes a dictionary. Use parentheses in a header: `if (foo {"a": 1}) == "x" {`.
 * A command argument that starts with `[` is an array. `file[1].txt` and "[1]" are text.
 * `[` directly behind a variable, a closing parenthesis or a literal is an index: `echo $a[0]`. It is text inside of a string. Use `"\($a[0])"` there.
@@ -369,8 +369,9 @@ do { ... }
 
 * Arrays and dictionaries are values. `$b = $a` makes a copy, which only costs something once one of them is changed (reference counting and copy-on-write). There can't be cycles, so no garbage collector is needed.
 * An index that is out of range is an error. A key that doesn't exist returns `null`.
-* A dictionary keeps the order of its keys.
-* `==` and `!=` compare the contents. `+` joins two arrays.
+* A dictionary keeps the order of its keys. A key is always a string. The last value wins if a literal contains a key more than once.
+* Assigning to a key that doesn't exist adds it. This only works for the last key: `$d["x"]["y"] = 1` is an error if there is no `x`.
+* `==` and `!=` compare the contents. The order of the keys doesn't matter. `+` joins two arrays.
 * The text of an array or dictionary is JSON.
 * The variable of a `for` loop is immutable and new in every iteration. The loop works on the array as it was at the beginning.
 * An array may have up to 16 levels because the code that releases, compares and prints it is recursive.
@@ -387,6 +388,7 @@ do { ... }
 
 ### Later
 
+* Open: how to remove a key from a dictionary and an element from an array, and how to tell a missing key from one whose value is `null`.
 * Loops over dictionaries: `for $key, $value in $dict { }`, `for $key in keys $dict { }` and `for $value in values $dict { }` with the builtins `keys` and `values`. Not `$dict.keys`, because this would collide with the access to a field.
 * **Splatting:** arrays and dictionaries behave differently as arguments of an external command. A cleaner model might be to always pass both as a single argument and to have an operator that expands an array, e.g. `*$array`. Decide this after all other goals are done and there is some experience with the current rules.
 

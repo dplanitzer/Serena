@@ -374,11 +374,11 @@ Arithmetic* _Nonnull Arithmetic_CreateFor(StackAllocatorRef _Nonnull pAllocator,
     return (Arithmetic*)self;
 }
 
-Arithmetic* _Nonnull Arithmetic_CreateArray(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace)
+Arithmetic* _Nonnull Arithmetic_CreateArray(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, ArithmeticType type)
 {
     ArrayArithmetic* self = StackAllocator_ClearAlloc(pAllocator, sizeof(ArrayArithmetic));
 
-    self->super.type = kArithmetic_Array;
+    self->super.type = type;
     self->super.hasLeadingWhitespace = hasLeadingWhitespace;
     return (Arithmetic*)self;
 }
@@ -530,6 +530,21 @@ void Arithmetic_Print(Arithmetic* _Nonnull self)
                 ep = ep->next;
             }
             putchar(']');
+            break;
+        }
+
+        case kArithmetic_Dictionary: {
+            ArrayElement* ep = AS(self, ArrayArithmetic)->elements;
+            putchar('{');
+            while (ep) {
+                Arithmetic_Print(ep->expr);
+                fputs(": ", stdout);
+                ep = ep->next;
+                Arithmetic_Print(ep->expr);
+                fputs((ep->next) ? ", " : "", stdout);
+                ep = ep->next;
+            }
+            putchar('}');
             break;
         }
 

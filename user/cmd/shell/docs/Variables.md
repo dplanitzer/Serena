@@ -47,6 +47,7 @@ The following types are supported:
 | Integer | 32bit integer values |
 | String  | Character strings |
 | Array   | An ordered list of values of any type |
+| Dictionary | A list of values of any type. Every value has a name, the key |
 | Void    | The type of the value `null`, which means "no value" |
 
 ## Literals
@@ -102,7 +103,31 @@ $c[0] = 100         # $a[0] is still 5
 
 Use the operator `+` to join two arrays, the `count` command to find out how many elements an array has and a [for loop](ControlFlow.md) to do something with every element.
 
-## Lifetime and scopes
+## Dictionaries
+
+A dictionary stores values under a name, which is called the key. It is written like an object in JSON. A key is a string or an expression that produces a string. The values follow the same rules as the elements of an array:
+
+```
+let $key = "size"
+var $d = {
+    "name": "foo",
+    $key: 1 + 4,
+    "tags": ["a", "b"],
+}
+```
+
+Write the key in brackets to access a value. The value of a key that doesn't exist is `null`. Assigning a value to such a key adds it to the dictionary:
+
+```
+echo $d["name"]
+echo $d["tags"][0]
+$d["owner"] = "bar"
+```
+
+A dictionary remembers the order in which the keys were added. Assigning a dictionary to another variable creates a copy, like with an array. The `count` command returns the number of keys.
+
+Note that `try? {` always starts a block. Put a dictionary in parentheses there.
+
 ## Lifetime and scopes
 
 The lifetime of a variable is limited to the scope in which it is declared. A variable begins life at the point of its declaration and it ceases to exist at the end of the scope in which it is declared.

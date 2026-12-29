@@ -49,7 +49,7 @@ You can freely combine commands and expressions by embedding an expression in a 
 
 The shell first evaluates all parenthesized expressions to calculate their values and it then converts those values to strings before it executes an external command. A variable or an expression that is an argument of its own must not be `null` if the command is an external command.
 
-An external command receives every element of an array as an argument of its own. An element that is an array itself is passed as JSON text. Use the `json` command to pass a whole array as a single argument:
+An external command receives every element of an array as an argument of its own. A dictionary is passed as a single argument with its JSON text, and so is an array inside of an array. Use the `json` command to pass a whole array as a single argument:
 
 ```
 let $files = ["a.txt", "b.txt"]
@@ -59,6 +59,16 @@ foo (json $files)       # same as: foo '["a.txt", "b.txt"]'
 ```
 
 An argument that starts with an opening bracket is an array. Brackets in other places, e.g. in `file[1].txt`, are ordinary characters.
+
+An argument that starts with an opening brace is a dictionary. However, the brace starts the block if the command belongs to the condition of an `if` or `while` or to the array of a `for`. Put the command in parentheses in this case:
+
+```
+foo {"size": 5}
+
+if (foo {"size": 5}) == "ok" {
+    echo "Done"
+}
+```
 
 Adjacent non-whitespace separated strings are automatically concatenated into a single contiguous string before command execution. This is even the case for variables and embedded expressions:
 

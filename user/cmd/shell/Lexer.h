@@ -22,6 +22,7 @@ typedef enum TokenId {
     kToken_Bar = '|',                   // -
     kToken_ClosingBrace = '}',          // -
     kToken_ClosingBracket = ']',        // - (literal mode only)
+    kToken_Colon = ':',                 // - (literal mode only)
     kToken_Comma = ',',                 // - (literal mode only)
     kToken_ClosingParenthesis = ')',    // -
     kToken_Conjunction = 256,           // -
@@ -82,7 +83,8 @@ typedef enum TokenId {
 
 typedef enum LexerMode {
     kLexerMode_Default,
-    kLexerMode_Literal,             // Inside of '[ ]'. Same as default mode, except that '[', ']' and ',' end a word and that newlines are whitespace
+    kLexerMode_Literal,             // Inside of an array, a dictionary or an index. Same as default mode, except that '[', ']', ':' and ',' end a word and that newlines are whitespace
+    kLexerMode_Header,              // Between if/while/for and the block. Same as default mode. Tells the parser that a '{' ends a command
     kLexerMode_DoubleQuote,
     kLexerMode_DoubleBacktick
 } LexerMode;

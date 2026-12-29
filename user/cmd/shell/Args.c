@@ -207,6 +207,9 @@ static ParseResult convert_to_string(ArgParser* _Nonnull self, const arg_param_t
     if (vp->type == kValue_Array) {
         return param_error(self, p, "expected a string instead of an array");
     }
+    if (vp->type == kValue_Dictionary) {
+        return param_error(self, p, "expected a string instead of a dictionary");
+    }
 
     Value_ToString(vp);
     return kParse_Ok;
@@ -457,8 +460,8 @@ static ParseResult parse_command(ArgParser* _Nonnull self, Value* _Nonnull vp)
     return kParse_Ok;
 }
 
-// Replaces every array with its elements. An element that is an array itself turns into
-// JSON text. The new list is made up of temporaries that belong to the frame. Returns
+// Replaces every array with its elements. An element that is an array or a
+// dictionary itself turns into JSON text. The new list is made up of temporaries that belong to the frame. Returns
 // false if there are too many values.
 static bool expand_arrays(ArgParser* _Nonnull self, arg_list_t* _Nonnull list)
 {
@@ -486,7 +489,7 @@ static bool expand_arrays(ArgParser* _Nonnull self, arg_list_t* _Nonnull list)
             }
 
             Value* ep = OpStack_GetTos(stack);
-            if (ep->type == kValue_Array) {
+            if (isArray && (ep->type == kValue_Array || ep->type == kValue_Dictionary)) {
                 Value_ToString(ep);
             }
             count++;

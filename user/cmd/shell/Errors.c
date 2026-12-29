@@ -10,7 +10,7 @@
 const char *shell_strerror(int err_no)
 {
     static const char* gErrorDescs[] = {
-        /*ENOTQUOTED*/      "Text inside of '[ ]' needs quotes and a command needs parentheses",
+        /*ENOTQUOTED*/      "Text inside of '[ ]' or '{ }' needs quotes and a command needs parentheses",
         /*EINDEX*/          "Index out of range",
         /*ECMDFAILED*/      "Command failed",
         /*ENOTCALL*/        "Missing space between command name and '('",

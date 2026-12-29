@@ -33,6 +33,7 @@ BAR:                '|';
 CLOSE_BRACE:        '}';
 CLOSE_BRACKET(literal_mode): ']';
 CLOSE_PARA:         ')';
+COLON(literal_mode): ':';
 COMMA(literal_mode): ',';
 CONJUNCTION:        '&&';
 DISJUNCTION:        '||';
@@ -93,4 +94,4 @@ IDENTIFIER
     ;
 ```
 
-The lexer is in literal mode inside of `[ ]`. This mode is the same as the default mode, except that the characters `[`, `]` and `,` end an identifier and that line breaks are ignored. In default mode, `[` is only a token of its own at the beginning of a word. The word `in` is an ordinary identifier that has a special meaning in a for loop only.
+The lexer is in literal mode inside of an array, a dictionary and an index. This mode is the same as the default mode, except that the characters `[`, `]`, `:` and `,` end an identifier and that line breaks are ignored. In default mode, `[` is only a token of its own at the beginning of a word. The word `in` is an ordinary identifier that has a special meaning in a for loop only.

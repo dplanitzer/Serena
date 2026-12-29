@@ -588,6 +588,77 @@ if exists $file {
 }
 
 
+# Dictionaries
+let $key = "size"
+var $dict = {
+    "name": "foo",      # a comment
+    $key: 1 + 4,
+    "tags": ["a", {"b": null}],
+}
+if (count $dict) != 3 || (count {}) != 0 || $dict["name"] != "foo" || $dict[$key] != 5 || $dict["tags"][1]["b"] != null || {"a": 7}["a"] != 7 {
+    echo "FAILED: dictionary elements"
+    $failed = $failed + 1
+}
+if $dict["none"] != null || (try? $dict[0]) != null || (try? ({1: 2})) != null || (try? $dict["none"]["x"]) != null {
+    echo "FAILED: missing or wrong key"
+    $failed = $failed + 1
+}
+if {"a": 1, "b": 2} != {"b": 2, "a": 1} || {"a": 1} == {"a": 2} || {"a": null} == {"b": null} || {} == {"a": 1} || {"a": 1, "a": 2} != {"a": 2} {
+    echo "FAILED: compare dictionaries"
+    $failed = $failed + 1
+}
+if "$dict" != "{\"name\": \"foo\", \"size\": 5, \"tags\": [\"a\", {\"b\": null}]}" || (json {}) != "{}" {
+    echo "FAILED: dictionary as text"
+    $failed = $failed + 1
+}
+var $dict2 = $dict
+$dict2["name"] = "bar"
+$dict2["new"] = 1
+$dict2["tags"][1]["b"] = {"c": 2}
+if $dict["name"] != "foo" || (count $dict) != 3 || $dict["tags"] != ["a", {"b": null}] {
+    echo "FAILED: a copy of a dictionary is independent"
+    $failed = $failed + 1
+}
+if (json $dict2) != "{\"name\": \"bar\", \"size\": 5, \"tags\": [\"a\", {\"b\": {\"c\": 2}}], \"new\": 1}" {
+    echo "FAILED: change a dictionary"
+    $failed = $failed + 1
+}
+try? { $dict2["none"]["x"] = 1 }
+if (count $dict2) != 4 {
+    echo "FAILED: assignment to a missing dictionary"
+    $failed = $failed + 1
+}
+
+# '{' starts a block or a dictionary
+if $dict == {} {
+    echo "FAILED: empty dictionary in a header"
+    $failed = $failed + 1
+}
+if (echo {"a": 1} x) != "{\"a\": 1} x" {
+    echo "FAILED: dictionary as an argument"
+    $failed = $failed + 1
+}
+if (try? echo {"a": 1}) != "{\"a\": 1}" || "\(json {"a": 1})" != "{\"a\": 1}" {
+    echo "FAILED: dictionary as an argument inside of another expression"
+    $failed = $failed + 1
+}
+var $isBlock = false
+if exists $noFile || exists . {
+    $isBlock = true
+}
+if !$isBlock || (if true { {"a": 1} }) != {"a": 1} || (do { {} }) != {} {
+    echo "FAILED: block"
+    $failed = $failed + 1
+}
+save "a" to $file
+if (try? shell -c "exit 0" {"a": null}) != "" || (try? { delete {"a": 1} }) != null {
+    echo "FAILED: dictionary as an argument of a command"
+    $failed = $failed + 1
+}
+
+
+# for and do
+
 # for and do
 var $forSum = 0
 for $x in $c {
@@ -647,7 +718,7 @@ while $i < 11 {
     $words = "$words$words"
     $i = $i + 1
 }
-echo "The next lines should be: Nested too deeply (2x), Stack overflow, foo: Unknown command, type: Type mismatch, Missing space between command name and '(', Text inside of '[ ]' needs quotes and a command needs parentheses, load: expected a string instead of an array"
+echo "The next lines should be: Nested too deeply (2x), Stack overflow, foo: Unknown command, type: Type mismatch, Missing space between command name and '(', Text inside of '[ ]' or '{ }' needs quotes and a command needs parentheses (2x), load: expected a string instead of an array, load: expected a string instead of a dictionary"
 save $chain to $file
 try? shell $file
 save $paras to $file
@@ -658,7 +729,9 @@ try? shell -c foo
 try? shell -c 'let $x = null; type $x'
 try? shell -c 'echo(1)'
 try? shell -c 'echo [foo]'
+try? shell -c '{ echo a }'
 try? shell -c 'load [1]'
+try? shell -c 'load {}'
 
 
 delete $file
