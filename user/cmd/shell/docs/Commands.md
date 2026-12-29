@@ -246,6 +246,8 @@ Checks whether the file or directory at path 'path' exists and returns true if t
 
 Exits the current shell with the exit code 'exit_code'. The exit code is passed to the program that invoked the shell. An exit code of 0 is assumed if no exit code is provided.
 
+Commands that are still running in the [background](BackgroundCommands.md) are stopped. You can not use `exit` in the background.
+
 If the current shell is the login shell then this command ends your session and logs you out. The shell asks you to confirm this first: enter `y` to log out or `n` to stay logged in. Any other shell exits right away. Use the `logout` command to log out from any shell.
 
 ### Signature
@@ -400,6 +402,74 @@ The user may press Ctrl-d to cancel the input. The command returns `null` in thi
 ### Parameters
 
 * `prompt`: a string
+
+## `job foreground`
+
+Brings a job to the foreground: gives it the terminal, lets it continue if it is paused and waits until it has ended. Ctrl-c stops the job and Ctrl-z pauses it again. The job has to be an external command or a pipe of external commands. This command fails if the job fails.
+
+### Signature
+
+`job foreground <number>`
+
+### Parameters
+
+* `number`: the number of the job
+
+## `job list`
+
+Prints the number, the state and the text of all jobs. A job is a [background command](BackgroundCommands.md) that was started at the prompt. The state is one of `running`, `paused`, `done`, `failed` and `stopped`. The `job` commands only work at the prompt.
+
+### Signature
+
+`job list`
+
+## `job pause`
+
+Pauses a job. The job has to be an external command or a pipe of external commands. Use `job resume` to let it continue.
+
+### Signature
+
+`job pause <number>`
+
+### Parameters
+
+* `number`: the number of the job
+
+## `job resume`
+
+Lets a paused job continue in the background.
+
+### Signature
+
+`job resume <number>`
+
+### Parameters
+
+* `number`: the number of the job
+
+## `job stop`
+
+Stops a job and waits until it has ended. An external command is asked to quit first. It is terminated if it is still running after 2 seconds.
+
+### Signature
+
+`job stop <number>`
+
+### Parameters
+
+* `number`: the number of the job
+
+## `job wait`
+
+Waits until a job has ended. Waits for all jobs that are not paused if there is no number. Ctrl-c stops the waiting and not the jobs. A job that fails doesn't cause this command to fail. The shell prints the error of the job before the next prompt.
+
+### Signature
+
+`job wait [number]`
+
+### Parameters
+
+* `number`: the number of the job
 
 ## `json`
 

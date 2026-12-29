@@ -180,6 +180,44 @@ RunStack* _Nonnull RunStack_Create(void)
     return self;
 }
 
+static Scope* _Nonnull Scope_CreateReadOnlyCopy(const Scope* _Nonnull other)
+{
+    Scope* self = Scope_Create();
+
+    // The capacity is always the same
+    for (size_t i = 0; i < other->hashtableCapacity; i++) {
+        for (const Variable* vp = other->hashtable[i]; vp; vp = vp->next) {
+            (void)Scope_DeclareVariable(self, vp->modifiers, vp->name, &vp->value);
+        }
+    }
+    self->level = other->level;
+    self->publicVariablesCount = other->publicVariablesCount;
+    self->isReadOnly = true;
+
+    return self;
+}
+
+RunStack* _Nonnull RunStack_CreateBackground(const RunStack* _Nonnull other)
+{
+    RunStack* self = calloc(1, sizeof(RunStack));
+    Scope** pp = &self->currentScope;
+
+    for (const Scope* scope = other->currentScope; scope; scope = scope->parent) {
+        *pp = Scope_CreateReadOnlyCopy(scope);
+
+        if (scope == other->globalScope) {
+            self->globalScope = *pp;
+        }
+        if (scope == other->scriptScope) {
+            self->scriptScope = *pp;
+        }
+        pp = &(*pp)->parent;
+    }
+
+    RunStack_PushScope(self);
+    return self;
+}
+
 void RunStack_Destroy(RunStack* _Nullable self)
 {
     if (self) {
@@ -405,6 +443,9 @@ int RunStack_GetMutableVariable(RunStack* _Nonnull self, const char* _Nullable s
     if ((vp->modifiers & kVarModifier_Mutable) == 0) {
         return EIMMUTABLE;
     }
+    if (scope->isReadOnly) {
+        return EBKGVAR;
+    }
     if (self->functionScope && scope->level < self->functionScope->level && (scopeName == NULL || *scopeName == '\0')) {
         return EOUTERVAR;
     }
@@ -438,6 +479,9 @@ int RunStack_DeclareVariable(RunStack* _Nonnull self, unsigned int modifiers, co
 
     if (scope == NULL) {
         return ENOSCOPE;
+    }
+    if (scope->isReadOnly) {
+        return EBKGVAR;
     }
 
     err = Scope_DeclareVariable(scope, modifiers, name, value);

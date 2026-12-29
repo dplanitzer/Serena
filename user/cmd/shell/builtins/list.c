@@ -27,6 +27,7 @@
 typedef struct list_ctx {
     FILE*       out;
     ft_ctx_t    term;
+    dir_t       wd;
 
     int     cur_year;
     int     cur_month;
@@ -63,7 +64,7 @@ static int format_inode(list_ctx_t* _Nonnull ctx, const char* _Nonnull path, con
 {
     fs_attr_t attr;
     
-    if (fs_attr(NULL, path, &attr) != 0) {
+    if (fs_attr(ctx->wd, path, &attr) != 0) {
         return -1;
     }
     
@@ -117,7 +118,7 @@ static int print_inode(list_ctx_t* _Nonnull ctx, const char* _Nonnull path, cons
     struct tm date;
     char tc;
 
-    if (fs_attr(NULL, path, &attr) != 0) {
+    if (fs_attr(ctx->wd, path, &attr) != 0) {
         return -1;
     }
     
@@ -212,7 +213,7 @@ static int iterate_dir(list_ctx_t* _Nonnull ctx, dir_t _Nonnull dir, const char*
 
 static int list_dir(list_ctx_t* _Nonnull ctx, const char* _Nonnull path)
 {
-    dir_t dir = fs_open_directory(NULL, path);
+    dir_t dir = fs_open_directory(ctx->wd, path);
     int r = -1;
 
     if (dir) {
@@ -244,7 +245,7 @@ static int list_path(list_ctx_t* _Nonnull ctx, const char* _Nonnull path)
 {
     fs_attr_t attr;
 
-    if (fs_attr(NULL, path, &attr) != 0) {
+    if (fs_attr(ctx->wd, path, &attr) != 0) {
         return -1;
     }
 
@@ -288,6 +289,7 @@ int cmd_list(VM* _Nonnull vm, Frame* _Nonnull f)
     ctx->print_all = args.isAll;
     ctx->out = vm->out;
     ctx->term = vm->term;
+    ctx->wd = vm->wd;
 
     for (size_t i = 0; i < count; i++) {
         const char* path = (args.paths.count > 0) ? Value_GetCharacters(&args.paths.values[i]) : ".";

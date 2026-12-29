@@ -1110,6 +1110,76 @@ try? shell -c 'let $input = 1'
 try? shell -c 'fun f($input: Int) { }'
 try? shell -c 'echo a | 5'
 
+# Background commands
+delete $in
+do {
+    do { while !(exists $in) { wait 20ms }; save "a" to $out }&
+    save "x" to $in
+}
+if (load $out) != "a" {
+    echo "FAILED: scope waits for a background command"
+    $failed = $failed + 1
+}
+var $bg = 1
+do {
+    do { wait 100ms; echo $bg > $out }&
+    $bg = 2
+}
+if (load $out) != "1\n" || (bgFunction) != 7 || (load $out) != "f\n" || (do { wait 1ms&; 6 }) != 6 {
+    echo "FAILED: variables of a background command"
+    $failed = $failed + 1
+}
+if (try { do { do { $bg = 5 }& } } catch { $message }) != "A background command can not change an outer variable" || $bg != 2 || (try { do { do { var $bg = 5; $bg = 6 }& }; "ok" } catch { $message }) != "ok" {
+    echo "FAILED: change of an outer variable in the background"
+    $failed = $failed + 1
+}
+if (try { do { do { wait 60 }&; shell -c "wait 60"&; do { wait 50ms; throw "oops" }& } } catch { $message }) != "oops" || (try { do { shell -c "exit 3"& } } catch { $status }) != 3 || (try { do { try? shell -c "exit 3"& }; "ok" } catch { $status }) != "ok" {
+    echo "FAILED: failure of a background command"
+    $failed = $failed + 1
+}
+if (for $x in [1] { do { shell -c "wait 60"&; wait 60&; break 5 } }) != 5 || (bgReturn) != 8 || (try { do { do { do { wait 60 }&; shell -c "wait 60" }&; throw "stop" } } catch { $message }) != "stop" {
+    echo "FAILED: stopping background commands"
+    $failed = $failed + 1
+}
+for $x in [1, 2, 3, 4, 5] {
+    wait 10ms&; wait 10ms&; wait 10ms&; wait 10ms&
+}
+do { echo a&; shell -c "echo b"&; shell -c "echo a" | type& } > $out
+if (load $out | lines | count) != 3 {
+    echo "FAILED: redirected block with background commands"
+    $failed = $failed + 1
+}
+let $cwd = (pwd)
+do {
+    do { wait 200ms; echo (pwd) > $out; shell -c "echo (pwd)" >> $out }&
+    pushcd /tmp
+}
+popcd
+if (load $out) != "$cwd\n$cwd\n" || (try { do { cd /tmp& } } catch { $message }) != "can not change the directory in the background" || (pwd) != $cwd {
+    echo "FAILED: directory of a background command"
+    $failed = $failed + 1
+}
+if (try { do { exit 1& } } catch { $message }) != "not possible in the background" || (try { echo a | bgInput } catch { $message }) != "A background command can not use the '\$input' of the function that has started it" || (try { do { type& }; "ok" } catch { $message }) != "ok" {
+    echo "FAILED: input of a background command"
+    $failed = $failed + 1
+}
+if (try { job wait } catch { $message }) != "only works at the prompt" || (try { do { job list& } } catch { $message }) != "not possible in the background" {
+    echo "FAILED: job in a script"
+    $failed = $failed + 1
+}
+
+fun bgFunction() { bgSave f&; 7 }
+fun bgSave($text: String) { wait 50ms; echo $text > $out }
+fun bgReturn() { shell -c "wait 60"&; return 8 }
+fun bgInput() { do { $input }& }
+
+echo "The next lines should be: Only a command, a pipe or a block can run in the background (3x), Syntax error"
+try? shell -c 'let $x = 1&'
+try? shell -c 'while true { break& }'
+try? shell -c '&'
+try? shell -c 'echo a& | type'
+
+
 delete $in $out
 
 

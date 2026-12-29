@@ -62,9 +62,13 @@
 #define ERAISED         -42     /* The exception is already filled in */
 #define ENOTELEMENTS    -43     /* Text instead of the elements of an array */
 #define EFILEINUSE      -44     /* A stream is still reading from the file that should be written */
+#define EASYNC          -45     /* '&' after something that isn't an expression with a value */
+#define ETOOMANYJOBS    -46     /* Limit for the number of background commands reached */
+#define EBKGVAR         -47     /* Background command assigns to a variable of the scope that has started it */
+#define EBKGINPUT       -48     /* $input inside of a background command */
 
 #define _EFIRST_SHELL   ESYNTAX
-#define _ELAST_SHELL    EFILEINUSE
+#define _ELAST_SHELL    EBKGINPUT
 
 extern const char *shell_strerror(int err_no);
 

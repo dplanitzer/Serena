@@ -119,7 +119,7 @@ static void shell_main(void* _Nullable arg)
         sh->vm->isLoginShell = opts.isLogin;
 
         if (opts.script == NULL) {
-            Foreground_Init();
+            Foreground_Init(&sh->vm->interrupt);
             Shell_MakeInteractive(sh);
 
             if (!opts.isLogin) {

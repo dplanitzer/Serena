@@ -10,6 +10,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <ext/atomic.h>
 
 typedef enum ValueType {
     kValue_Never = 0,           // Bottom type (uninhabited)
@@ -30,11 +31,13 @@ typedef enum ValueFlags {
 } ValueFlags;
 
 
+// The retain counts of strings, arrays and dictionaries are atomic because VMs on different
+// vcpus may share them. A stream always belongs to a single VM.
 typedef struct RCString {
-    int32_t retainCount;
-    size_t  capacity;       // Includes the trailing nul
-    size_t  length;         // Excludes the trailing nul
-    char    characters[1];
+    atomic_int  retainCount;
+    size_t      capacity;       // Includes the trailing nul
+    size_t      length;         // Excludes the trailing nul
+    char        characters[1];
 } RCString;
 
 

@@ -8,6 +8,7 @@
 
 #include "Errors.h"
 #include "EnvironCache.h"
+#include "Interrupt.h"
 #include "NameTable.h"
 #include "OpStack.h"
 #include "RunStack.h"
@@ -15,6 +16,7 @@
 #include <readline.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <serena/types.h>
 
 
 // What should happen to the output of a command
@@ -103,6 +105,10 @@ typedef struct VM {
     FILE* _Nullable         captureOut;     // Memory stream that is reused to capture the output of builtin commands
     ft_ctx_t _Nullable      captureTerm;    // Terminal context for 'captureOut'
 
+    Interrupt               interrupt;      // Tells the interpreter and the commands to stop
+    dir_t _Nullable         wd;             // Relative paths start here. NULL means the current directory of the process, which only the foreground VM may use and change
+    char* _Nullable         wdPath;         // Absolute path of 'wd'
+
     FunctionCallback _Nullable  functionCallback;   // The interpreter
     void* _Nullable _Weak       functionContext;
 
@@ -110,10 +116,21 @@ typedef struct VM {
     CDEntry* _Nullable      cdStackTos;
     bool                    isInteractive;
     bool                    isLoginShell;   // Shell was started with --login
+    bool                    isBackground;   // Runs a background command. The terminal and the process belong to the foreground VM
+    bool                    canDetach;      // The user may turn the external command that is called next into a job with Ctrl-Z
+    struct Stream* _Nullable    detachedStream; // The command that the user has stopped with Ctrl-Z. See CommandStream_Run()
+    bool                    hasOuterInput;  // The function that has started this background command is part of a pipe
+    int                     nullFd;         // Background VM: stdin of external commands. -1 if there is none
+    ft_ctx_t _Nullable      ownTerm;        // Background VM: a terminal context may only be used by a single vcpu
 } VM;
 
 
 extern VM* _Nonnull VM_Create(void);
+// Creates a VM for a background command. It inherits the directory, the output streams, the
+// functions and a read-only copy of the visible variables from 'parent'. Has to be called on
+// the vcpu that runs the parent. Returns an error if this isn't possible.
+extern int VM_CreateBackground(const VM* _Nonnull parent, VM* _Nullable * _Nonnull pOutSelf);
+
 extern void VM_Destroy(VM* _Nullable self);
 
 // Prepares the VM for the execution of a script. This has to be called on the vcpu that
@@ -144,6 +161,11 @@ extern int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal, Captur
 // malloc(). Always returns ERAISED.
 extern int VM_RaiseException(VM* _Nonnull self, const char* _Nullable command, char* _Nullable message, int status, bool isReported);
 
+// Reports the exception 'err' to the user. An external command that has failed already printed
+// a message. So this only points out where it happened in a script and stays quiet if the user
+// has entered the command at the prompt.
+extern void VM_PrintException(VM* _Nonnull self, int err, bool isInteractive);
+
 // Forgets about the current exception.
 extern void VM_ClearException(VM* _Nonnull self);
 
@@ -155,6 +177,9 @@ extern void VM_ClearException(VM* _Nonnull self);
 // not be connected to the terminal. Pass 'vm->term' to the functions of libflowterm. They
 // ignore things that make no sense without a terminal, e.g. colors. Only a command that
 // always talks to the user should use the default context.
+//
+// A command passes 'vm->wd' to all functions that expect a path. It checks 'vm->interrupt' if
+// it does something that may take a long time.
 //
 // A command does not print its errors. They become an exception and the script may
 // handle or ignore it.
@@ -177,6 +202,10 @@ extern void Frame_SetOutputResult(Frame* _Nonnull self, const char* _Nonnull str
 // failed if there are both or if there is none. The error message is 'missingHelp' if there is
 // none.
 extern const Value* _Nullable Frame_GetSource(Frame* _Nonnull self, const Value* _Nullable arg, const char* _Nonnull missingHelp);
+
+// Returns true if this is not a background VM. Marks the command as failed and returns false
+// otherwise. Use this if a command only makes sense in the foreground.
+extern bool Frame_CheckForeground(Frame* _Nonnull self, const VM* _Nonnull vm);
 
 // Marks the command as failed and sets the error message. The message should not include
 // the name of the command. It is added to the existing message if there is already one.

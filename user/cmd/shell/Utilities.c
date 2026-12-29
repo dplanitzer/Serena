@@ -69,11 +69,33 @@ const char* char_to_ascii(char ch, char buf[3])
     return buf;
 }
 
-int read_contents_of_file(const char* _Nonnull path, char* _Nullable * _Nonnull pOutText, size_t* _Nullable pOutLength)
+FILE* _Nullable open_file(dir_t _Nullable wd, const char* _Nonnull path, const char* _Nonnull mode)
+{
+    if (wd == NULL) {
+        return fopen(path, mode);
+    }
+
+    const int fd = (*mode == 'r') ? fs_open(wd, path, O_RDONLY)
+        : fs_create_file(wd, path, O_WRONLY | ((*mode == 'a') ? O_APPEND : O_TRUNC), 0666);
+    if (fd < 0) {
+        return NULL;
+    }
+
+    FILE* fp = fdopen(fd, mode);
+    if (fp == NULL) {
+        const int err = errno;
+
+        (void)fd_close(fd);
+        errno = err;
+    }
+    return fp;
+}
+
+int read_contents_of_file(dir_t _Nullable wd, const char* _Nonnull path, char* _Nullable * _Nonnull pOutText, size_t* _Nullable pOutLength)
 {
     fs_attr_t attr;
     
-    const int fd = fs_open(NULL, path, O_RDONLY);
+    const int fd = fs_open(wd, path, O_RDONLY);
     if (fd < 0) {
         return EOF;
     }
@@ -112,7 +134,7 @@ int read_contents_of_file(const char* _Nonnull path, char* _Nullable * _Nonnull 
     return r;
 }
 
-bool confirm_prompt(const char* _Nonnull prompt)
+bool confirm_prompt(Interrupt* _Nonnull interrupt, const char* _Nonnull prompt)
 {
     static const char suffix[] = " (y/n) ";
     rl_create_info_t info;
@@ -151,7 +173,7 @@ bool confirm_prompt(const char* _Nonnull prompt)
                 break;
 
             case RL_STATUS_CANCELLED:
-                Foreground_Interrupt();
+                Interrupt_Raise(interrupt);
                 isDone = true;
                 break;
 

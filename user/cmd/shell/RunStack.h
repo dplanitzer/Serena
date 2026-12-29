@@ -30,6 +30,7 @@ typedef struct Scope {
     size_t                  hashtableCapacity;
     int                     level;                      // Scope level. The first level (global scope) is 0, next inner scope is 1, etc...
     int                     publicVariablesCount;       // Number of public variable definitions in this scope
+    bool                    isReadOnly;                 // Copy of a scope for a background command
 } Scope;
 
 
@@ -56,6 +57,9 @@ typedef int (*RunStackIterator)(void* _Nullable context, const Variable* _Nonnul
 
 
 extern RunStack* _Nonnull RunStack_Create(void);
+// Creates a stack for a background command: read-only copies of all scopes that are currently
+// visible and an empty scope on top of them.
+extern RunStack* _Nonnull RunStack_CreateBackground(const RunStack* _Nonnull other);
 extern void RunStack_Destroy(RunStack* _Nullable self);
 
 extern void RunStack_PushScope(RunStack* _Nonnull self);

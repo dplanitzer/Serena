@@ -40,7 +40,7 @@ static RCString* _Nonnull RCString_CreateWithCapacity(size_t capacity)
 {
     RCString* self = malloc(sizeof(RCString) + capacity);
 
-    self->retainCount = 1;
+    atomic_init(&self->retainCount, 1);
     self->capacity = capacity;
     self->length = 0;
 
@@ -58,13 +58,12 @@ static void RCString_SetCharacters(RCString* _Nonnull self, const char* _Nonnull
 
 static void RCString_Retain(RCString* _Nonnull self)
 {
-    self->retainCount++;
+    (void)atomic_int_fetch_add(&self->retainCount, 1);
 }
 
 static void RCString_Release(RCString* _Nonnull self)
 {
-    self->retainCount--;
-    if (self->retainCount == 0) {
+    if (atomic_int_fetch_sub(&self->retainCount, 1) == 1) {
         free(self);
     }
 }
@@ -79,10 +78,10 @@ static void RCString_Release(RCString* _Nonnull self)
 // A dictionary is an array that holds the keys and values: key 1, value 1, key 2, ... This
 // keeps the order of the keys and dictionaries are small enough for a linear search.
 typedef struct RCArray {
-    int32_t retainCount;
-    int     depth;          // Number of nested arrays including this one. May be too big after an element was replaced
-    size_t  count;
-    Value   values[1];
+    atomic_int  retainCount;
+    int         depth;          // Number of nested arrays including this one. May be too big after an element was replaced
+    size_t      count;
+    Value       values[1];
 } RCArray;
 
 
@@ -90,7 +89,7 @@ static RCArray* _Nonnull RCArray_Create(size_t count)
 {
     RCArray* self = malloc(sizeof(RCArray) + sizeof(Value) * count);
 
-    self->retainCount = 1;
+    atomic_init(&self->retainCount, 1);
     self->depth = 1;
     self->count = count;
 
@@ -135,8 +134,7 @@ static size_t RCArray_FindKey(const RCArray* _Nonnull self, const Value* _Nonnul
 
 static void RCArray_Release(RCArray* _Nonnull self)
 {
-    self->retainCount--;
-    if (self->retainCount == 0) {
+    if (atomic_int_fetch_sub(&self->retainCount, 1) == 1) {
         for (size_t i = 0; i < self->count; i++) {
             Value_Deinit(&self->values[i]);
         }
@@ -355,7 +353,7 @@ void Value_InitCopy(Value* _Nonnull self, const Value* _Nonnull other)
 
         case kValue_Array:
         case kValue_Dictionary:
-            self->u.rcArray->retainCount++;
+            (void)atomic_int_fetch_add(&self->u.rcArray->retainCount, 1);
             break;
 
         case kValue_Stream:
@@ -480,7 +478,7 @@ int Value_SetElement(Value* _Nonnull self, const Value* _Nonnull indices, size_t
     for (size_t i = 0; i < nIndices; i++) {
         RCArray* array = vp->u.rcArray;
 
-        if (array->retainCount > 1) {
+        if (atomic_int_load(&array->retainCount) > 1) {
             // Someone else uses this array too. Continue with our own copy
             RCArray* copy = RCArray_Create(array->count);
 

@@ -103,6 +103,7 @@ typedef struct Token {
     int         column;                 // column & line at the start of the token
     int         line;
     int         length;                 // token length in terms of characters
+    int         sourceIndex;            // start of the token in the source. Only valid for tokens outside of a string
     bool        hasLeadingWhitespace;
     bool        isIncomplete;           // identifier, escape sequence, backtick string, single quote string: true if token is incomplete; false otherwise
 } Token;

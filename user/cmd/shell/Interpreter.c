@@ -5,8 +5,9 @@
 
 #include "Interpreter.h"
 #include "Args.h"
+#include "CommandStream.h"
 #include "Errors.h"
-#include "Foreground.h"
+#include "Job.h"
 #include "Redirector.h"
 #include "Stream.h"
 #include "Utilities.h"
@@ -53,6 +54,15 @@
 //   of a 'try' is never a stream, since the errors of a stream show up after the expression
 //   that has created it is done.
 //
+// - Background commands:
+//   'expr&' runs on another vcpu with a VM and an interpreter of its own. See Job.h. It
+//   belongs to the innermost scope: a 'do' block, the body of a function, an expression with
+//   a redirection, another background command, a script or the prompt. A scope waits at its
+//   end for its background commands and it stops them if it is left early. If one of them
+//   fails then the scope raises the exception. It looks for a failure after every expression,
+//   except inside of a 'try': the 'try' would sometimes catch the exception and sometimes
+//   not. The scope of the prompt doesn't end before the shell exits.
+//
 
 typedef struct LoopState {
     size_t      baseCount;          // Size of the op-stack before the loop
@@ -79,17 +89,48 @@ InterpreterRef _Nonnull Interpreter_Create(VM* _Nonnull vm)
     self->vm = vm;
     vm->functionCallback = Interpreter_CallFunction;
     vm->functionContext = self;
+
+    self->promptScope = malloc(sizeof(JobScope));
+    JobScope_Init(self->promptScope, NULL);
+    self->promptScope->isPrompt = true;
+    self->jobScope = self->promptScope;
+
     return self;
 }
 
 void Interpreter_Destroy(InterpreterRef _Nullable self)
 {
     if (self) {
+        JobScope_StopAll(self->promptScope, self->vm);
+        free(self->promptScope);
+        self->promptScope = NULL;
+
         self->vm->functionCallback = NULL;
         self->vm->functionContext = NULL;
         self->vm = NULL;
         free(self);
     }
+}
+
+static void Interpreter_BeginScope(InterpreterRef _Nonnull self, JobScope* _Nonnull scope)
+{
+    JobScope_Init(scope, self->jobScope);
+    self->jobScope = scope;
+}
+
+// 'err' is the error with which the scope is left. Returns the error that should be passed on.
+static int Interpreter_EndScope(InterpreterRef _Nonnull self, JobScope* _Nonnull scope, int err)
+{
+    self->jobScope = scope->parent;
+
+    if (scope->jobs) {
+        if (err == 0) {
+            err = JobScope_Wait(scope, self->vm);
+        }
+        JobScope_StopAll(scope, self->vm);
+    }
+
+    return err;
 }
 
 // Pushes the value of $input: what the active function receives from the command to its left
@@ -98,6 +139,9 @@ static int Interpreter_PushInput(InterpreterRef _Nonnull self, CaptureMode captu
 {
     Frame* f = self->vm->currentFrame;
 
+    if (f == NULL && self->vm->hasOuterInput) {
+        return EBKGINPUT;
+    }
     if (f == NULL || f->input == NULL) {
         return OpStack_PushVoid(self->vm->opStack);
     }
@@ -244,6 +288,7 @@ static int Interpreter_Command(InterpreterRef _Nonnull self, CommandArithmetic* 
         nWords++;
     }
 
+    self->vm->canDetach = (cmd == self->detachable) ? true : false;
     return VM_Call(self->vm, nWords - 1, isForcedExternal, capture, input);
 }
 
@@ -345,6 +390,10 @@ static int Interpreter_Redirect(InterpreterRef _Nonnull self, RedirectArithmetic
 
     if (err == 0) {
         const CaptureMode exprCapture = (isOutput) ? kCapture_None : capture;
+        JobScope scope;
+
+        // The files have to stay open until the background commands are done
+        Interpreter_BeginScope(self, &scope);
 
         if (expr->expr->type == kArithmetic_Command) {
             err = Interpreter_Command(self, AS(expr->expr, CommandArithmetic), exprCapture, input);
@@ -352,6 +401,7 @@ static int Interpreter_Redirect(InterpreterRef _Nonnull self, RedirectArithmetic
         else {
             err = Interpreter_ArithmeticExpression(self, expr->expr, exprCapture);
         }
+        err = Interpreter_EndScope(self, &scope, err);
     }
     if (err == 0 && isOutput) {
         // Everything has gone to the file
@@ -591,7 +641,7 @@ static int Interpreter_While(InterpreterRef _Nonnull self, WhileArithmetic* _Non
     Interpreter_BeginLoop(self, &ls, capture);
     while (err == 0 && !ls.isDone) {
         // The loop body may be empty
-        if (Foreground_IsInterrupted()) {
+        if (Interrupt_IsRaised(&self->vm->interrupt)) {
             err = EINTERRUPTED;
             break;
         }
@@ -636,7 +686,7 @@ static int Interpreter_For(InterpreterRef _Nonnull self, ForArithmetic* _Nonnull
 
     Interpreter_BeginLoop(self, &ls, capture);
     while (err == 0 && !ls.isDone) {
-        if (Foreground_IsInterrupted()) {
+        if (Interrupt_IsRaised(&self->vm->interrupt)) {
             err = EINTERRUPTED;
             break;
         }
@@ -791,13 +841,15 @@ static int Interpreter_Try(InterpreterRef _Nonnull self, TryArithmetic* _Nonnull
     // We wouldn't see the errors of a stream. This includes one that is returned with 'return'
     capture = without_stream(capture);
     self->functionCapture = without_stream(self->functionCapture);
+    self->jobScope->tryCount++;
     const int err = (expr->block) ? Interpreter_Block(self, expr->block, capture) : Interpreter_ArithmeticExpression(self, expr->expr, capture);
+    self->jobScope->tryCount--;
     self->functionCapture = savedFunctionCapture;
 
     if (!is_exception(err)) {
         return err;
     }
-    if (Foreground_IsInterrupted()) {
+    if (Interrupt_IsRaised(&self->vm->interrupt)) {
         // The command has probably failed because of the Ctrl-C
         return EINTERRUPTED;
     }
@@ -864,6 +916,15 @@ static int Interpreter_Pipeline(InterpreterRef _Nonnull self, BinaryArithmetic* 
     return err;
 }
 
+static int Interpreter_Do(InterpreterRef _Nonnull self, DoArithmetic* _Nonnull expr, CaptureMode capture)
+{
+    JobScope scope;
+
+    Interpreter_BeginScope(self, &scope);
+    const int err = Interpreter_Block(self, expr->block, capture);
+    return Interpreter_EndScope(self, &scope, err);
+}
+
 static int Interpreter_ArithmeticExpression(InterpreterRef _Nonnull self, Arithmetic* _Nonnull expr, CaptureMode capture)
 {
     // Every recursion goes through here. Note that a long chain of operators like
@@ -927,7 +988,7 @@ static int Interpreter_ArithmeticExpression(InterpreterRef _Nonnull self, Arithm
             return Interpreter_For(self, AS(expr, ForArithmetic), capture);
 
         case kArithmetic_Do:
-            return Interpreter_Block(self, AS(expr, DoArithmetic)->block, capture);
+            return Interpreter_Do(self, AS(expr, DoArithmetic), capture);
 
         case kArithmetic_Redirect:
             return Interpreter_Redirect(self, AS(expr, RedirectArithmetic), capture, NULL);
@@ -1151,6 +1212,7 @@ static int Interpreter_CallFunction(void* _Nonnull context, Frame* _Nonnull f, F
     const Interpreter savedState = *self;
     FunctionArg args[MAX_FUNCTION_PARAMS];
     FunctionMark mark;
+    JobScope scope;
     int err = 0;
 
     for (size_t i = 0; i < function->paramCount; i++) {
@@ -1170,8 +1232,10 @@ static int Interpreter_CallFunction(void* _Nonnull context, Frame* _Nonnull f, F
     self->loopCapture = kCapture_None;
     self->functionCapture = f->capture;
     self->isInFunction = true;
+    self->script = function->script;
 
     RunStack_BeginFunction(runStack, &mark);
+    Interpreter_BeginScope(self, &scope);
     for (size_t i = 0; i < function->paramCount && err == 0; i++) {
         err = Interpreter_DeclareParameter(self, f, &function->params[i], &args[i]);
     }
@@ -1179,6 +1243,7 @@ static int Interpreter_CallFunction(void* _Nonnull context, Frame* _Nonnull f, F
     if (err == 0) {
         err = Interpreter_ExpressionList(self, &function->body->exprs, false, f->capture);
     }
+    err = Interpreter_EndScope(self, &scope, err);
     if (err == 0 || err == ERETURN) {
         Frame_SetResult(f, OpStack_GetTos(self->vm->opStack));
         err = 0;
@@ -1224,6 +1289,22 @@ static int Interpreter_Expression(InterpreterRef _Nonnull self, Expression* _Non
     }
 }
 
+// Starts a background command. Its value is Void.
+static int Interpreter_BackgroundExpression(InterpreterRef _Nonnull self, Expression* _Nonnull expr)
+{
+    const int err = JobScope_StartJob(self->jobScope, self->vm, self->script, expr);
+
+    return (err == 0) ? OpStack_PushVoid(self->vm->opStack) : err;
+}
+
+// Raises the exception of a background command of the current scope if one has failed.
+static int Interpreter_CheckBackground(InterpreterRef _Nonnull self)
+{
+    JobScope* scope = self->jobScope;
+
+    return (scope->jobs && scope->tryCount == 0 && !scope->isPrompt) ? JobScope_TakeFailure(scope, self->vm) : 0;
+}
+
 // Prints the value on top of the op-stack
 static void Interpreter_PrintResult(InterpreterRef _Nonnull self)
 {
@@ -1266,8 +1347,16 @@ static int Interpreter_ExpressionList(InterpreterRef _Nonnull self, ExpressionLi
     if (expr) {
         while (expr) {
             // Only the value of the last expression is passed on
-            err = Interpreter_Expression(self, expr, (expr->next == NULL) ? capture : kCapture_None);
-            if ((err == 0 || is_exception(err)) && Foreground_IsInterrupted()) {
+            if (expr->isAsync) {
+                err = Interpreter_BackgroundExpression(self, expr);
+            }
+            else {
+                err = Interpreter_Expression(self, expr, (expr->next == NULL) ? capture : kCapture_None);
+            }
+            if (err == 0) {
+                err = Interpreter_CheckBackground(self);
+            }
+            if ((err == 0 || is_exception(err)) && Interrupt_IsRaised(&self->vm->interrupt)) {
                 err = EINTERRUPTED;
             }
             if (err != 0) {
@@ -1329,11 +1418,61 @@ static int Interpreter_DeclareFunctions(InterpreterRef _Nonnull self, Script* _N
     return 0;
 }
 
+// Returns the command for which the shell waits if the whole script is a single command or pipe.
+// We are not able to leave the middle of anything else.
+static CommandArithmetic* _Nullable get_detachable_command(const Script* _Nonnull script)
+{
+    Expression* expr = script->exprs.exprs;
+
+    if (expr == NULL || expr->next || expr->isAsync || expr->type != kExpression_ArithmeticExpression) {
+        return NULL;
+    }
+
+    Arithmetic* arith = AS(expr, ArithmeticExpression)->expr;
+    for (;;) {
+        switch (arith->type) {
+            case kArithmetic_Command:
+                return AS(arith, CommandArithmetic);
+
+            case kArithmetic_Pipeline:
+                arith = AS(arith, BinaryArithmetic)->rhs;
+                break;
+
+            case kArithmetic_Redirect:
+                arith = AS(arith, RedirectArithmetic)->expr;
+                break;
+
+            default:
+                return NULL;
+        }
+    }
+}
+
+// Turns the command that the user has stopped with Ctrl-Z into a job.
+static int Interpreter_AdoptDetachedCommand(InterpreterRef _Nonnull self, Script* _Nonnull script)
+{
+    Stream* stream = self->vm->detachedStream;
+    bool isDetached;
+
+    self->vm->detachedStream = NULL;
+    int err = JobScope_AdoptCommand(self->promptScope, self->vm, script, script->exprs.exprs, stream);
+    if (err != 0) {
+        // Better than to lose the command
+        fiprintf(stderr, "Error: can not pause the command: %s.\n", shell_strerror(err));
+        CommandStream_Continue(stream);
+        err = CommandStream_Run(stream, false, &isDetached);
+        Stream_Release(stream);
+    }
+
+    return err;
+}
+
 int Interpreter_Execute(InterpreterRef _Nonnull self, Script* _Nonnull script, ExecuteOptions options)
 {
     int err = 0;
     const bool bPushScope = (options & kExecute_PushScope) == kExecute_PushScope;
     const bool bInteractive = (options & kExecute_Interactive) == kExecute_Interactive;
+    JobScope scope;
 
     //Script_Print(script);
     //putchar('\n');
@@ -1341,20 +1480,130 @@ int Interpreter_Execute(InterpreterRef _Nonnull self, Script* _Nonnull script, E
     VM_Begin(self->vm, bInteractive);
     if (bPushScope) {
         RunStack_PushScriptScope(self->vm->runStack);
+        Interpreter_BeginScope(self, &scope);
     }
+    self->script = script;
+    self->detachable = (bInteractive) ? get_detachable_command(script) : NULL;
 
     err = Interpreter_DeclareFunctions(self, script);
     if (err == 0) {
         err = Interpreter_ExpressionList(self, &script->exprs, bInteractive, kCapture_None);
+    }
+    if (self->vm->detachedStream) {
+        const int adoptErr = Interpreter_AdoptDetachedCommand(self, script);
+
+        err = (err == 0) ? adoptErr : err;
     }
     if (err == 0 && script->exprs.lastExpr) {
         Interpreter_WillIgnoreResult(self, script->exprs.lastExpr);
     }
 
     if (bPushScope) {
+        err = Interpreter_EndScope(self, &scope, err);
         RunStack_PopScope(self->vm->runStack);
+    }
+    self->script = NULL;
+    self->detachable = NULL;
+
+    VM_End(self->vm);
+    return err;
+}
+
+int Interpreter_ExecuteBackground(InterpreterRef _Nonnull self, Script* _Nonnull script, struct Expression* _Nonnull expr)
+{
+    JobScope scope;
+
+    VM_Begin(self->vm, self->vm->isInteractive);
+    self->script = script;
+
+    Interpreter_BeginScope(self, &scope);
+    int err = Interpreter_ArithmeticExpression(self, AS(expr, ArithmeticExpression)->expr, kCapture_None);
+    err = Interpreter_EndScope(self, &scope, err);
+
+    if ((err == 0 || is_exception(err)) && Interrupt_IsRaised(&self->vm->interrupt)) {
+        err = EINTERRUPTED;
+    }
+    if (err == 0) {
+        Interpreter_WillIgnoreResult(self, expr);
+    }
+    else if (is_exception(err) && self->vm->exception.line == 0) {
+        self->vm->exception.line = expr->line;
     }
 
     VM_End(self->vm);
     return err;
+}
+
+static bool Interpreter_IsExternalName(InterpreterRef _Nonnull self, const Atom* _Nonnull firstAtom)
+{
+    const Atom* atom = firstAtom;
+    size_t len = 0;
+
+    do {
+        switch (atom->type) {
+            case kAtom_BacktickString:
+                return true;
+
+            case kAtom_SingleQuoteString:
+            case kAtom_Identifier:
+            case kAtom_Integer:
+                len += Atom_GetStringLength(atom);
+                break;
+
+            default:
+                return false;
+        }
+        atom = atom->next;
+    } while (atom && !atom->hasLeadingWhitespace);
+
+    char* name = malloc(len + 1);
+    *name = '\0';
+    for (const Atom* ap = firstAtom; ap != atom; ap = ap->next) {
+        strcat(name, Atom_GetString(ap));
+    }
+    const bool r = (NameTable_GetName(self->vm->nameTable, name) == NULL) ? true : false;
+    free(name);
+
+    return r;
+}
+
+bool Interpreter_IsExternalCommand(InterpreterRef _Nonnull self, const struct Expression* _Nonnull expr)
+{
+    if (expr->type != kExpression_ArithmeticExpression) {
+        return false;
+    }
+
+    const Arithmetic* arith = AS(expr, ArithmeticExpression)->expr;
+    for (;;) {
+        // The left side of a pipe may be another pipe. The right side is always a command
+        const Arithmetic* cmd = (arith->type == kArithmetic_Pipeline) ? AS(arith, BinaryArithmetic)->rhs : arith;
+
+        if (cmd->type == kArithmetic_Redirect) {
+            cmd = AS(cmd, RedirectArithmetic)->expr;
+        }
+        if (cmd->type == kArithmetic_Pipeline && cmd != arith) {
+            // The output of a whole pipe is redirected
+            arith = cmd;
+            continue;
+        }
+        if (cmd->type != kArithmetic_Command || !Interpreter_IsExternalName(self, AS(cmd, CommandArithmetic)->atoms)) {
+            return false;
+        }
+        if (arith->type != kArithmetic_Pipeline) {
+            return true;
+        }
+        arith = AS(arith, BinaryArithmetic)->lhs;
+    }
+}
+
+void Interpreter_ReportJobs(InterpreterRef _Nonnull self)
+{
+    JobScope_ReportEnded(self->promptScope);
+}
+
+void Interpreter_StopBackground(InterpreterRef _Nonnull self)
+{
+    for (JobScope* scope = self->jobScope; scope; scope = scope->parent) {
+        JobScope_StopAll(scope, self->vm);
+    }
 }

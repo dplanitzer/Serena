@@ -36,12 +36,12 @@ static void do_logout(VM* _Nonnull vm, Frame* _Nonnull f)
 
 int cmd_logout(VM* _Nonnull vm, Frame* _Nonnull f)
 {
-    if (!Frame_ParseArgs(vm, f, params, NULL)) {
+    if (!Frame_ParseArgs(vm, f, params, NULL) || !Frame_CheckForeground(f, vm)) {
         return 0;
     }
 
     // A script can not answer the question
-    if (!vm->isInteractive || confirm_prompt("Are you sure you want to logout?")) {
+    if (!vm->isInteractive || confirm_prompt(&vm->interrupt, "Are you sure you want to logout?")) {
         do_logout(vm, f);
     }
 

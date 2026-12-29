@@ -4,7 +4,6 @@
 //
 
 #include "FileStream.h"
-#include "Foreground.h"
 #include "VM.h"
 #include <errno.h>
 #include <stdlib.h>
@@ -51,7 +50,7 @@ static int FileStream_Next(Stream* _Nonnull stream, Value* _Nonnull pOutPiece)
     FileStream* self = (FileStream*)stream;
     char* msg = NULL;
 
-    if (Foreground_IsInterrupted()) {
+    if (Interrupt_IsRaised(&self->vm->interrupt)) {
         (void)FileStream_Close(stream, false);
         return EINTERRUPTED;
     }
@@ -90,7 +89,7 @@ static const StreamClass gFileStreamClass = {
 int FileStream_Create(struct VM* _Nonnull vm, const char* _Nonnull name, const char* _Nonnull path, Stream* _Nullable * _Nonnull pOutStream)
 {
     fs_attr_t attr;
-    const int fd = fs_open(NULL, path, O_RDONLY);
+    const int fd = fs_open(vm->wd, path, O_RDONLY);
 
     *pOutStream = NULL;
     if (fd < 0) {
@@ -123,7 +122,7 @@ bool FileStream_IsReading(const struct VM* _Nonnull vm, const char* _Nonnull pat
 {
     fs_attr_t attr;
 
-    if (vm->fileStreams == NULL || fs_attr(NULL, path, &attr) != 0) {
+    if (vm->fileStreams == NULL || fs_attr(vm->wd, path, &attr) != 0) {
         return false;
     }
 

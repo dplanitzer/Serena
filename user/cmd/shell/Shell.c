@@ -57,35 +57,6 @@ void Shell_Destroy(ShellRef _Nullable self)
     }
 }
 
-// Reports an error that no one has caught. An external command that has failed already
-// printed a message. So we only point out where this happened in a script and stay quiet
-// if the user has entered the command at the prompt.
-static void _Shell_PrintError(ShellRef _Nonnull self, int err, bool isInteractive)
-{
-    const Exception* ex = &self->vm->exception;
-
-    if (ex->isReported && isInteractive) {
-        return;
-    }
-
-    fflush(self->vm->out);
-    fputs("Error: ", stderr);
-
-    if (!isInteractive && ex->line > 0) {
-        fiprintf(stderr, "line %d: ", ex->line);
-    }
-    if (ex->command) {
-        const char* sp = strrchr(ex->command, '/');
-
-        fiprintf(stderr, (ex->isReported) ? "%s failed.\n" : "%s: ", (sp) ? sp + 1 : ex->command);
-    }
-    if (ex->isReported) {
-        return;
-    }
-
-    fiprintf(stderr, "%s.\n", (ex->message) ? ex->message : shell_strerror(err));
-}
-
 // Returns the exit status of a script that was stopped by the error 'err'.
 static int _Shell_GetExitStatus(ShellRef _Nonnull self, int err)
 {
@@ -106,6 +77,7 @@ static int _Shell_ExecuteString(ShellRef _Nonnull self, const char* _Nonnull str
     Script_Reset(script);
     VM_ClearException(self->vm);
 
+    self->parser->keepsSource = isInteractive;
     err = Parser_Parse(self->parser, str, script);
     if (err == 0) {
         err = Interpreter_Execute(self->interpreter, script, options);
@@ -123,7 +95,7 @@ static int _Shell_ExecuteString(ShellRef _Nonnull self, const char* _Nonnull str
         }
     }
     else if (err != 0) {
-        _Shell_PrintError(self, err, isInteractive);
+        VM_PrintException(self->vm, err, isInteractive);
     }
 
     return err;
@@ -176,6 +148,7 @@ int Shell_Run(ShellRef _Nonnull self)
 
     while (true) {
         _Shell_BeginPromptLine();
+        Interpreter_ReportJobs(self->interpreter);
         const char* line = rl_readline(self->lineReader);
 
         putchar('\n');
@@ -213,7 +186,7 @@ int Shell_RunContentsOfFile(ShellRef _Nonnull self, const char* _Nonnull path)
 {
     char* text = NULL;
 
-    if (read_contents_of_file(path, &text, NULL) != 0) {
+    if (read_contents_of_file(NULL, path, &text, NULL) != 0) {
         fiprintf(stderr, "Error: %s: %s.\n", path, shell_strerror(errno));
         return EXIT_FAILURE;
     }

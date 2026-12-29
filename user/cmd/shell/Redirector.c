@@ -6,6 +6,7 @@
 #include "Redirector.h"
 #include "FileStream.h"
 #include "Script.h"
+#include "Utilities.h"
 #include <errno.h>
 #include <string.h>
 
@@ -26,8 +27,8 @@ int Redirector_Redirect(Redirector* _Nonnull self, VM* _Nonnull vm, unsigned int
         return EFILEINUSE;
     }
 
-    // Unlocked stream ('u') because no other vcpu uses it
-    FILE* fp = fopen(path, (streams == kStream_In) ? "ru" : (isAppend) ? "au" : "wu");
+    // Background commands may write to the same file. So the stream has to be a locked one
+    FILE* fp = open_file(vm->wd, path, (streams == kStream_In) ? "r" : (isAppend) ? "a" : "w");
 
     if (fp == NULL) {
         return errno;

@@ -2032,6 +2032,36 @@ static int Parser_FunctionDeclaration(Parser* _Nonnull self)
     return err;
 }
 
+#define MAX_EXPRESSION_TEXT 60
+
+// Returns the source code between 'start' and 'end'. Only returns the beginning of the first
+// line followed by '...' if there is more.
+static const char* _Nonnull Parser_CopySource(Parser* _Nonnull self, int start, int end)
+{
+    const char* src = &self->lexer.source[start];
+    size_t len = (size_t)(end - start);
+    size_t n = 0;
+
+    while (len > 0 && isspace((unsigned char)src[len - 1])) {
+        len--;
+    }
+    while (n < len && n < MAX_EXPRESSION_TEXT && src[n] != '\n' && src[n] != '\r') {
+        n++;
+    }
+    if (n < len) {
+        // Don't cut an UTF-8 sequence in half
+        while (n > 0 && ((unsigned char)src[n] & 0xc0) == 0x80) {
+            n--;
+        }
+    }
+
+    char* text = StackAllocator_Alloc(self->allocator, n + 4);
+    memcpy(text, src, n);
+    strcpy(&text[n], (n < len) ? "..." : "");
+
+    return text;
+}
+
 //
 // expression
 //     : (varDeclExpression
@@ -2054,6 +2084,7 @@ static int Parser_Expression(Parser* _Nonnull self, bool isNested, Expression* _
     int err = 0;
     const Token* t = Lexer_GetToken(&self->lexer);
     const int line = t->line;
+    const int start = t->sourceIndex;
     Expression* expr = NULL;
 
     switch (t->id) {
@@ -2143,9 +2174,18 @@ static int Parser_Expression(Parser* _Nonnull self, bool isNested, Expression* _
     expr->line = line;
 
     // Required terminator
+    const int end = Lexer_GetToken(&self->lexer)->sourceIndex;
     err = Parser_Terminator(self, isNested, &expr->isAsync);
     if (err != 0) {
         goto catch;
+    }
+    if (expr->isAsync && expr->type != kExpression_ArithmeticExpression) {
+        // Its effect would get lost
+        err = EASYNC;
+        goto catch;
+    }
+    if (expr->isAsync || self->keepsSource) {
+        expr->text = Parser_CopySource(self, start, end);
     }
 
     *pOutExpr = expr;

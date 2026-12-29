@@ -26,6 +26,11 @@ static ARG_DECL(params,
 
 static void do_pushcd(VM* _Nonnull vm, const char* path, Frame* _Nonnull f)
 {
+    if (vm->wd) {
+        Frame_SetError(f, "can not change the directory in the background");
+        return;
+    }
+
     char* buf = malloc(PATH_MAX);
     
     if (proc_cwd(buf, PATH_MAX) != 0) {

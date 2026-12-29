@@ -48,7 +48,7 @@ static void do_input(VM* _Nonnull vm, Frame* _Nonnull f, const char* _Nonnull pr
 
         case RL_STATUS_CANCELLED:
             Frame_SetCStringResult(f, line);
-            Foreground_Interrupt();
+            Interrupt_Raise(&vm->interrupt);
             break;
 
         default:
@@ -69,7 +69,7 @@ int cmd_input(VM* _Nonnull vm, Frame* _Nonnull f)
 {
     args_t args = {""};
 
-    if (Frame_ParseArgs(vm, f, params, &args)) {
+    if (Frame_ParseArgs(vm, f, params, &args) && Frame_CheckForeground(f, vm)) {
         do_input(vm, f, args.prompt);
     }
 

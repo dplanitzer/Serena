@@ -275,3 +275,16 @@ int NameTable_DeclareFunction(NameTable* _Nonnull self, Script* _Nonnull script,
     Name_SetFunction(np, script, function);
     return 0;
 }
+
+void NameTable_CopyFunctions(NameTable* _Nonnull self, const NameTable* _Nonnull other)
+{
+    for (const Namespace* ns = other->currentNamespace; ns; ns = ns->parent) {
+        for (size_t i = 0; i < ns->hashtableCapacity; i++) {
+            for (const Name* np = ns->hashtable[i]; np; np = np->next) {
+                if (np->function) {
+                    (void)NameTable_DeclareFunction(self, np->script, np->function);
+                }
+            }
+        }
+    }
+}

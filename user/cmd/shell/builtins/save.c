@@ -56,7 +56,7 @@ static int do_save(VM* _Nonnull vm, const args_t* _Nonnull args, const Value* _N
         return 0;
     }
 
-    FILE* fp = fopen(path, mode);
+    FILE* fp = open_file(vm->wd, path, mode);
     if (fp == NULL) {
         Frame_SetErrno(f, path, errno);
         return 0;

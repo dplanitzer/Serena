@@ -303,6 +303,7 @@ typedef struct Expression {
     bool                            isAsync;    // '&' -> true and ';' | '\n' -> false
     bool                            didWarn;    // The user was told that the result is ignored
     int                             line;       // Line in which the expression starts
+    const char* _Nullable           text;       // Beginning of the source code. NULL if this isn't a background command. See Parser.keepsSource
 } Expression;
 
 typedef struct ArithmeticExpression {
@@ -389,6 +390,8 @@ typedef union FunctionArg {
 #define kFlag_Missing   0xff
 
 
+struct Script;
+
 // A function belongs to a script. It is not part of the expressions of the script because
 // it is declared before the script runs.
 typedef struct Function {
@@ -400,6 +403,7 @@ typedef struct Function {
     Block* _Nonnull                     body;
     int                                 line;
     bool                                usesInput;  // The body or a default value refers to $input
+    struct Script* _Nonnull _Weak       script;     // Owner of the function. Set by Script_AddFunction()
 } Function;
 
 extern Function* _Nonnull Function_Create(StackAllocatorRef _Nonnull pAllocator, const char* _Nonnull name, const FunctionParam* _Nonnull params, size_t paramCount, Block* _Nonnull body, int line, bool usesInput);
@@ -407,7 +411,7 @@ extern Function* _Nonnull Function_Create(StackAllocatorRef _Nonnull pAllocator,
 
 
 typedef struct Script {
-    int32_t                     retainCount;
+    atomic_int                  retainCount;    // A background command may use the script too
     ExpressionList              exprs;
     Function* _Nullable         functions;
     Function* _Nullable         lastFunction;
@@ -425,7 +429,7 @@ extern void Script_Release(Script* _Nullable self);
 
 // Returns true if someone other than the owner needs the script. Do not reset it in this
 // case.
-#define Script_IsShared(__self) (((__self)->retainCount > 1) ? true : false)
+#define Script_IsShared(__self) ((atomic_int_load(&(__self)->retainCount) > 1) ? true : false)
 
 extern void Script_Reset(Script* _Nonnull self);
 extern void Script_AddFunction(Script* _Nonnull self, Function* _Nonnull function);

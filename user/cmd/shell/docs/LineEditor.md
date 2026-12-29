@@ -47,9 +47,10 @@ These keys work while a command is running:
 |Keys to Press | Description                                                    |
 |--------------|----------------------------------------------------------------|
 | Ctrl-d       | Tell the command that its input has ended                      |
+| Ctrl-z       | Pause the command and turn it into a [job](BackgroundCommands.md) |
 | Ctrl-s       | Pause the output                                               |
 | Ctrl-q       | Resume the output                                              |
 
 The output stays paused if the command terminates in the meantime. Press Ctrl-q to see the rest of the output and the prompt.
 
-Note that the terminal implements these keys. A command may change them or turn them off while it is running. The shell does not support Ctrl-z (stop a command) yet.
+Note that the terminal implements these keys. A command may change them or turn them off while it is running. Ctrl-z only works if the whole line is an external command or a pipe of external commands.

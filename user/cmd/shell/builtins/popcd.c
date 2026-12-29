@@ -18,6 +18,11 @@ static ARG_DECL(params,
 
 static void do_popcd(VM* _Nonnull vm, Frame* _Nonnull f)
 {
+    if (vm->wd) {
+        Frame_SetError(f, "can not change the directory in the background");
+        return;
+    }
+
     if (vm->cdStackTos) {
         if (proc_setcwd(vm->cdStackTos->path) != 0) {
             // Leave the entry on the stack so that the user can try again

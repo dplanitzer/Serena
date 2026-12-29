@@ -58,7 +58,7 @@ int cmd_file(VM* _Nonnull vm, Frame* _Nonnull f)
         return 0;
     }
 
-    if (fs_attr(NULL, args.path, &attr) != 0) {
+    if (fs_attr(vm->wd, args.path, &attr) != 0) {
         Frame_SetErrno(f, args.path, errno);
         return 0;
     }

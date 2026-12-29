@@ -10,5 +10,5 @@
 serena_add_command(shell
     PACKAGES . builtins
     INCLUDES .
-    LINK libflowterm libreadline
+    LINK libflowterm libreadline libdispatch
 )
