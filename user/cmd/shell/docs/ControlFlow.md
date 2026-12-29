@@ -160,4 +160,12 @@ try? {
 }
 ```
 
+Use `throw` to raise an exception yourself. The text becomes the `$message`. `$command` is the name of the [function](Functions.md) that has executed the `throw`, or `null` if it wasn't inside of a function:
+
+```
+if !(exists $path) {
+    throw "$path is missing"
+}
+```
+
 Pressing Ctrl-C always ends the script. It can not be caught or ignored.

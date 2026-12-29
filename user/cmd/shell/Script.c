@@ -669,10 +669,11 @@ void Expression_Print(Expression* _Nonnull self)
         }
         
         case kExpression_Break:
-        case kExpression_Return: {
+        case kExpression_Return:
+        case kExpression_Throw: {
             BreakExpression* be = AS(self, BreakExpression);
 
-            fputs((self->type == kExpression_Break) ? "break " : "return ", stdout);
+            fputs((self->type == kExpression_Break) ? "break " : (self->type == kExpression_Return) ? "return " : "throw ", stdout);
             if (be->expr) {
                 Arithmetic_Print(be->expr);
             } else {

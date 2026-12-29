@@ -266,6 +266,7 @@ typedef enum ExpressionType {
     kExpression_VarDecl,                // VarDeclExpression
     kExpression_Break,                  // BreakExpression
     kExpression_Return,                 // BreakExpression
+    kExpression_Throw,                  // BreakExpression
     kExpression_Continue,               // ContinueExpression
 } ExpressionType;
 
@@ -345,22 +346,30 @@ extern void Block_Print(Block* _Nonnull self);
 typedef struct FunctionParam {
     const char* _Nullable   label;      // Name of the option. NULL if the parameter is positional
     const char* _Nonnull    name;       // Name of the variable without the '$'
-    ValueType               type;
+    ValueType               type;       // Type of an element if this is the parameter with the remaining arguments
+    bool                    isVarArg;   // Takes the remaining arguments
+    Arithmetic* _Nullable   defaultExpr;
 } FunctionParam;
 
-// Receives the value of a parameter from the argument parser
+// Receives the value of a parameter from the argument parser. It doesn't touch the variable
+// if the argument is missing.
 typedef union FunctionArg {
     const Value* _Nullable  value;
     bool                    flag;       // Option of type Bool
+    uint8_t                 flagState;  // Set this to kFlag_Missing first to find out whether 'flag' was set
 } FunctionArg;
+
+#define kFlag_Missing   0xff
+
 
 // A function belongs to a script. It is not part of the expressions of the script because
 // it is declared before the script runs.
 typedef struct Function {
     struct Function* _Nullable          next;
     const char* _Nonnull                name;
-    const struct arg_param* _Nonnull    params;     // The first 'paramCount' entries are the parameters. The parser stores the value of parameter 'i' in a FunctionArg[i]
+    const FunctionParam* _Nonnull       params;
     size_t                              paramCount;
+    const struct arg_param* _Nonnull    argParams;  // Table for the argument parser. Its first 'paramCount' entries are the parameters. The value of parameter 'i' is stored in a FunctionArg[i]
     Block* _Nonnull                     body;
     int                                 line;
 } Function;

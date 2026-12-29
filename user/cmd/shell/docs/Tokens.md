@@ -21,6 +21,7 @@ LET:        'let';
 NULL:       'null';
 PUBLIC:     'public';
 RETURN:     'return';
+THROW:      'throw';
 TRUE:       'true';
 TRY:        'try';
 TRY_OPTIONAL: 'try?';

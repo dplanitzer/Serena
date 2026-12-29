@@ -635,6 +635,18 @@ Prints information about all active processes in the system.
 
 `status`
 
+## `throw`
+
+Raises an exception. The script ends if no `try` handles it.
+
+### Signature
+
+`throw <message>`
+
+### Parameters
+
+* `message`: a string that describes the error
+
 ## `type`
 
 Prints the contents of the file 'path' to the console. Pass the switch '--hex' to print the file contents as a series of hexadecimal numbers.

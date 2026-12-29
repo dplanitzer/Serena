@@ -466,6 +466,7 @@ catch:
 //     | WHILE
 //     | PUBLIC
 //     | RETURN
+//     | THROW
 //     | TRUE
 //     | ASSIGNMENT
 //     | PERCENT
@@ -573,6 +574,7 @@ static int Parser_CommandSecondaryFragment(Parser* _Nonnull self, Atom* _Nullabl
         case kToken_Null:
         case kToken_Public:
         case kToken_Return:
+        case kToken_Throw:
         case kToken_True:
         case kToken_Try:
         case kToken_TryOptional:
@@ -1587,16 +1589,15 @@ catch:
 //
 // breakExpression
 //     : (BREAK | RETURN) arithmeticExpression?
+//     | THROW arithmeticExpression
 //     ;
 static int Parser_BreakExpression(Parser* _Nonnull self, ExpressionType type, Expression* _Nullable * _Nonnull pOutExpr)
 {
     int err = 0;
     Arithmetic* arithExpr = NULL;
 
-    err = match((type == kExpression_Break) ? kToken_Break : kToken_Return);
-    if (err != 0) {
-        goto catch;
-    }
+    // Skip 'break', 'return' or 'throw'
+    consume();
 
     switch (Lexer_GetToken(&self->lexer)->id) {
         case kToken_Newline:
@@ -1605,6 +1606,10 @@ static int Parser_BreakExpression(Parser* _Nonnull self, ExpressionType type, Ex
         case kToken_ClosingBrace:
         case kToken_Eof:
             // There is no arithmetic expression
+            if (type == kExpression_Throw) {
+                err = ESYNTAX;
+                goto catch;
+            }
             break;
 
         default:
@@ -1714,7 +1719,7 @@ static int Parser_DashedName(Parser* _Nonnull self, const char* _Nullable * _Non
     return 0;
 }
 
-static ValueType get_type_for_name(const char* _Nonnull name)
+static ValueType get_type_for_name(const char* _Nonnull name, size_t len)
 {
     static const struct {
         const char* _Nonnull    name;
@@ -1728,7 +1733,7 @@ static ValueType get_type_for_name(const char* _Nonnull name)
     };
 
     for (size_t i = 0; i < sizeof(gTypes) / sizeof(gTypes[0]); i++) {
-        if (!strcmp(gTypes[i].name, name)) {
+        if (strlen(gTypes[i].name) == len && !memcmp(gTypes[i].name, name, len)) {
             return gTypes[i].type;
         }
     }
@@ -1738,7 +1743,8 @@ static ValueType get_type_for_name(const char* _Nonnull name)
 
 //
 // parameter
-//     : dashedName? VAR_NAME COLON IDENTIFIER
+//     : dashedName? VAR_NAME COLON IDENTIFIER (ASSIGNMENT arithmeticExpression)?
+//     | VAR_NAME COLON IDENTIFIER '...'
 //     ;
 //
 static int Parser_FunctionParameter(Parser* _Nonnull self, FunctionParam* _Nonnull param)
@@ -1746,7 +1752,7 @@ static int Parser_FunctionParameter(Parser* _Nonnull self, FunctionParam* _Nonnu
     int err;
     VarRef* vref;
 
-    param->label = NULL;
+    memset(param, 0, sizeof(FunctionParam));
     if (!peek(kToken_VariableName)) {
         err = Parser_DashedName(self, &param->label);
         if (err != 0) {
@@ -1771,11 +1777,40 @@ static int Parser_FunctionParameter(Parser* _Nonnull self, FunctionParam* _Nonnu
     if (!peek(kToken_Identifier)) {
         return ESYNTAX;
     }
-    param->type = get_type_for_name(Lexer_GetToken(&self->lexer)->u.string);
+
+    // The dots are part of the identifier
+    const Token* t = Lexer_GetToken(&self->lexer);
+    size_t len = t->length;
+
+    if (len > 3 && !memcmp(&t->u.string[len - 3], "...", 3)) {
+        param->isVarArg = true;
+        len -= 3;
+    }
+    param->type = get_type_for_name(t->u.string, len);
     if (param->type == kValue_Never) {
         return EUNKNOWNTYPE;
     }
     consume();
+
+    if (param->isVarArg) {
+        // An option takes a single value
+        return (param->label) ? ESYNTAX : 0;
+    }
+
+    if (peek(kToken_Assignment)) {
+        consume();
+        err = Parser_ArithmeticExpression(self, &param->defaultExpr);
+        if (err != 0) {
+            return err;
+        }
+
+        // The type of all other expressions is checked when the function is called
+        const Arithmetic* ep = param->defaultExpr;
+        if ((ep->type == kArithmetic_Literal && AS(ep, LiteralArithmetic)->value.type != param->type)
+            || (ep->type == kArithmetic_CompoundString && param->type != kValue_String)) {
+            return ETYPEMISMATCH;
+        }
+    }
 
     return 0;
 }
@@ -1789,6 +1824,7 @@ static int Parser_FunctionDeclaration(Parser* _Nonnull self)
 {
     FunctionParam params[MAX_FUNCTION_PARAMS];
     size_t count = 0;
+    bool hasOptional = false;
     const char* name;
     Block* body;
     const int line = Lexer_GetToken(&self->lexer)->line;
@@ -1803,6 +1839,9 @@ static int Parser_FunctionDeclaration(Parser* _Nonnull self)
         if (count == MAX_FUNCTION_PARAMS) {
             return ETOOMANYPARAMS;
         }
+        if (count > 0 && params[count - 1].isVarArg) {
+            return ENOTLASTPARAM;
+        }
 
         FunctionParam* p = &params[count];
         err = Parser_FunctionParameter(self, p);
@@ -1816,6 +1855,15 @@ static int Parser_FunctionDeclaration(Parser* _Nonnull self)
             }
             if (p->label && params[i].label && !strcmp(params[i].label, p->label)) {
                 return ESYNTAX;
+            }
+        }
+        if (p->label == NULL) {
+            // It wouldn't be obvious which parameter gets the argument
+            if (p->defaultExpr) {
+                hasOptional = true;
+            }
+            else if (hasOptional && !p->isVarArg) {
+                return EPARAMORDER;
             }
         }
         count++;
@@ -1892,6 +1940,13 @@ static int Parser_Expression(Parser* _Nonnull self, bool isNested, Expression* _
 
         case kToken_Return:
             err = Parser_BreakExpression(self, kExpression_Return, &expr);
+            if (err != 0) {
+                goto catch;
+            }
+            break;
+
+        case kToken_Throw:
+            err = Parser_BreakExpression(self, kExpression_Throw, &expr);
             if (err != 0) {
                 goto catch;
             }

@@ -158,7 +158,7 @@ static ParseResult param_error(const ArgParser* _Nonnull self, const arg_param_t
     else if (p->short_label != '\0') {
         Frame_SetError(self->frame, "option '-%c': %s", p->short_label, msg);
     }
-    else if (p->type == kArg_Typed) {
+    else if (p->type == kArg_Typed || p->type == kArg_TypedVarArg) {
         Frame_SetError(self->frame, "parameter '$%s': %s", p->text, msg);
     }
     else {
@@ -246,7 +246,8 @@ static ParseResult set_enum(ArgParser* _Nonnull self, const arg_param_t* _Nonnul
     return param_error(self, p, "unknown value");
 }
 
-static ParseResult set_typed_value(ArgParser* _Nonnull self, const arg_param_t* _Nonnull p, Value* _Nonnull vp)
+// Converts the value to the type of the parameter in place
+static ParseResult convert_to_type(ArgParser* _Nonnull self, const arg_param_t* _Nonnull p, Value* _Nonnull vp)
 {
     ParseResult r = kParse_Ok;
     int val;
@@ -286,6 +287,13 @@ static ParseResult set_typed_value(ArgParser* _Nonnull self, const arg_param_t* 
             abort();
             break;
     }
+
+    return r;
+}
+
+static ParseResult set_typed_value(ArgParser* _Nonnull self, const arg_param_t* _Nonnull p, Value* _Nonnull vp)
+{
+    const ParseResult r = convert_to_type(self, p, vp);
 
     if (r == kParse_Ok) {
         *var_ptr(self, const Value*, p) = vp;
@@ -525,9 +533,9 @@ static ParseResult parse_command(ArgParser* _Nonnull self, Value* _Nonnull vp)
 }
 
 // Replaces every array with its elements. An element that is an array or a
-// dictionary itself turns into JSON text. The new list is made up of temporaries that belong to the frame. Returns
-// false if there are too many values.
-static bool expand_arrays(ArgParser* _Nonnull self, arg_list_t* _Nonnull list)
+// dictionary itself turns into JSON text if 'isText' is true. The new list is made up of
+// temporaries that belong to the frame. Returns false if there are too many values.
+static bool expand_arrays(ArgParser* _Nonnull self, arg_list_t* _Nonnull list, bool isText)
 {
     OpStack* stack = self->vm->opStack;
     bool hasArray = false;
@@ -553,7 +561,7 @@ static bool expand_arrays(ArgParser* _Nonnull self, arg_list_t* _Nonnull list)
             }
 
             Value* ep = OpStack_GetTos(stack);
-            if (isArray && (ep->type == kValue_Array || ep->type == kValue_Dictionary)) {
+            if (isText && isArray && (ep->type == kValue_Array || ep->type == kValue_Dictionary)) {
                 Value_ToString(ep);
             }
             count++;
@@ -565,10 +573,43 @@ static bool expand_arrays(ArgParser* _Nonnull self, arg_list_t* _Nonnull list)
     return true;
 }
 
+// Converts the values to the type of the parameter and stores them as an array.
+static ParseResult set_typed_vararg(ArgParser* _Nonnull self, const arg_param_t* _Nonnull p, arg_list_t* _Nonnull list)
+{
+    OpStack* stack = self->vm->opStack;
+    Value array;
+
+    if (p->id != kValue_Array && !expand_arrays(self, list, false)) {
+        return param_error(self, p, shell_strerror(ESTACKOVERFLOW));
+    }
+
+    for (size_t i = 0; i < list->count; i++) {
+        const ParseResult r = convert_to_type(self, p, &list->values[i]);
+
+        if (r != kParse_Ok) {
+            return r;
+        }
+    }
+
+    int err = Value_InitArray(&array, list->values, list->count);
+    if (err == 0) {
+        // The array is a temporary that belongs to the frame
+        err = OpStack_Push(stack, &array);
+        Value_Deinit(&array);
+    }
+    if (err != 0) {
+        return param_error(self, p, shell_strerror(err));
+    }
+
+    *var_ptr(self, const Value*, p) = OpStack_GetTos(stack);
+    return kParse_Ok;
+}
+
 // Takes all arguments beginning with the one at 'firstIdx'.
 static ParseResult set_vararg(ArgParser* _Nonnull self, const arg_param_t* _Nonnull p, size_t firstIdx)
 {
-    arg_list_t* list = var_ptr(self, arg_list_t, p);
+    arg_list_t typedList;
+    arg_list_t* list = (p->type == kArg_TypedVarArg) ? &typedList : var_ptr(self, arg_list_t, p);
     Value* args = self->frame->args;
     size_t endIdx = self->frame->argc;
 
@@ -590,8 +631,12 @@ static ParseResult set_vararg(ArgParser* _Nonnull self, const arg_param_t* _Nonn
     list->count = endIdx - firstIdx;
     self->argIdx = self->frame->argc;
 
+    if (p->type == kArg_TypedVarArg) {
+        return set_typed_vararg(self, p, list);
+    }
+
     if ((p->flags & kArgFlag_Strings) != 0) {
-        if (!expand_arrays(self, list)) {
+        if (!expand_arrays(self, list, true)) {
             return param_error(self, p, shell_strerror(ESTACKOVERFLOW));
         }
 
@@ -616,6 +661,7 @@ static bool can_take_positional_argument(const arg_param_t* _Nonnull p)
         case kArg_Value:
         case kArg_VarArg:
         case kArg_Typed:
+        case kArg_TypedVarArg:
             return is_positional(p);
 
         default:
@@ -638,7 +684,7 @@ static ParseResult parse_positional_argument(ArgParser* _Nonnull self)
         self->appeared |= (uint32_t)1 << self->posIdx;
         self->posIdx++;
 
-        if (p->type == kArg_VarArg) {
+        if (p->type == kArg_VarArg || p->type == kArg_TypedVarArg) {
             return set_vararg(self, p, idx);
         }
         return set_value(self, p, vp);

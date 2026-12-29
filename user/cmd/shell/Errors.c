@@ -10,6 +10,9 @@
 const char *shell_strerror(int err_no)
 {
     static const char* gErrorDescs[] = {
+        /*ETHROWN*/         "Exception",
+        /*ENOTLASTPARAM*/   "The parameter with the remaining arguments has to be the last one",
+        /*EPARAMORDER*/     "A required parameter can not follow an optional one",
         /*ETOOMANYPARAMS*/  "Too many parameters",
         /*EOUTERVAR*/       "A function has to use '$script:' or '$global:' to change an outer variable",
         /*EUNKNOWNTYPE*/    "Unknown type",
@@ -19,7 +22,7 @@ const char *shell_strerror(int err_no)
         /*EREDEFFUN*/       "Function redefinition",
         /*ENOTFUN*/         "Not inside a function",
         /*ERETURN*/         "Return",
-        /*ENOTQUOTED*/      "Text inside of '[ ]' or '{ }' needs quotes and a command needs parentheses",
+        /*ENOTQUOTED*/      "Text needs quotes and a command needs parentheses here",
         /*EINDEX*/          "Index out of range",
         /*ECMDFAILED*/      "Command failed",
         /*ENOTCALL*/        "Missing space between command name and '('",

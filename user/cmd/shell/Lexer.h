@@ -69,6 +69,7 @@ typedef enum TokenId {
     kToken_For = 284,                   // u.string
     kToken_Fun = 285,                   // u.string
     kToken_Return = 286,                // u.string
+    kToken_Throw = 287,                 // u.string
     
     
     // DQ, DBT Mode

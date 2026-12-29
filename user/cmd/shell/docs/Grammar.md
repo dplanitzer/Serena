@@ -40,6 +40,7 @@ assignableExpression
 
 breakExpression
     : (BREAK | RETURN) arithmeticExpression?
+    | THROW arithmeticExpression
     ;
 
 functionDeclaration
@@ -47,7 +48,8 @@ functionDeclaration
     ;
 
 parameter
-    : dashedName? VAR_NAME COLON IDENTIFIER
+    : dashedName? VAR_NAME COLON IDENTIFIER (ASSIGNMENT arithmeticExpression)?
+    | VAR_NAME COLON IDENTIFIER '...'
     ;
 
 dashedName
@@ -85,6 +87,7 @@ commandSecondaryFragment
     | WHILE
     | PUBLIC
     | RETURN
+    | THROW
     | TRUE
     | ASSIGNMENT
     | PERCENT

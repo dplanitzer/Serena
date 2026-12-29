@@ -39,6 +39,7 @@ static const Keyword gKeywords[] = {
     { "null",       kToken_Null },
     { "public",     kToken_Public },
     { "return",     kToken_Return },
+    { "throw",      kToken_Throw },
     { "true",       kToken_True },
     { "try",        kToken_Try },
     { "try?",       kToken_TryOptional },

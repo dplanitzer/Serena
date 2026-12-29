@@ -716,7 +716,7 @@ while $i < 11 {
     $words = "$words$words"
     $i = $i + 1
 }
-echo "The next lines should be: Nested too deeply (2x), Stack overflow, foo: Unknown command, type: Type mismatch, Missing space between command name and '(', Text inside of '[ ]' or '{ }' needs quotes and a command needs parentheses (2x), load: expected a string instead of an array, load: expected a string instead of a dictionary"
+echo "The next lines should be: Nested too deeply (2x), Stack overflow, foo: Unknown command, type: Type mismatch, Missing space between command name and '(', Text needs quotes and a command needs parentheses here (2x), load: expected a string instead of an array, load: expected a string instead of a dictionary"
 save $chain to $file
 try? shell $file
 save $paras to $file
@@ -784,6 +784,50 @@ if (try { failing } catch { $command }) != "load" || (try? { badParameter 1; 5 }
     echo "FAILED: exception in a function"
     $failed = $failed + 1
 }
+if (withDefaults) != "10 10 a false" || (withDefaults 1) != "1 1 a false" || (withDefaults 1 --text b 2 --verbose) != "1 2 b true" || (loud) != true || (loud --no-loud) != false {
+    echo "FAILED: default values"
+    $failed = $failed + 1
+}
+if (try { badDefault } catch { "$command: $message" }) != "badDefault: parameter '\$n': the default value has the wrong type" || (badDefault 5) != 5 {
+    echo "FAILED: default value with the wrong type"
+    $failed = $failed + 1
+}
+if (collect 1) != "1 []" || (collect 1 a 007 -x) != "1 [\"a\", \"007\", \"-x\"]" || (collect 1 ["a", "b"] c) != "1 [\"a\", \"b\", \"c\"]" || (collect 1 -- -x) != "1 [\"-x\"]" {
+    echo "FAILED: remaining arguments"
+    $failed = $failed + 1
+}
+if (sumAll 1 2 007) != 10 || (sumAll) != 0 || (try? sumAll 1 a) != null || (try? collect 1 [["a"]]) != null || (countArrays [1] [2, 3]) != 2 {
+    echo "FAILED: types of the remaining arguments"
+    $failed = $failed + 1
+}
+if (try { check -1 } catch { "$command $status: $message" }) != "check 1: -1 is negative" || (check 1) != "ok" || (try { throw "a" } catch { "$command $message" }) != "null a" {
+    echo "FAILED: throw"
+    $failed = $failed + 1
+}
+if (try? { throw "a" }) != null || (try { throw 5 } catch { $message }) != "Type mismatch" || (try { try { check -1 } catch { throw "again" } } catch { $message }) != "again" {
+    echo "FAILED: throw inside of a try"
+    $failed = $failed + 1
+}
+
+fun withDefaults($a: Int = 5 + 5, $b: Int = $a, text $text: String = "a", verbose $isVerbose: Bool) {
+    "$a $b $text $isVerbose"
+}
+fun loud(loud $isLoud: Bool = true) { $isLoud }
+fun badDefault($n: Int = (echo a)) { $n }
+fun collect($n: Int, $strs: String...) { "$n $strs" }
+fun countArrays($arrays: Array...) { count $arrays }
+
+fun sumAll($values: Int...) {
+    sumOf $values
+}
+
+fun check($n: Int) {
+    if $n < 0 {
+        throw "$n is negative"
+    }
+    "ok"
+}
+
 
 fun addTwo($a: Int, $b: Int) {
     $a + $b
@@ -843,7 +887,7 @@ fun badBreak() { break }
 fun failing() { load $noFile }
 fun badParameter($x: Int) { $x = 2 }
 
-echo "The next lines should be: Nested too deeply, cd: There is a builtin command with this name, f: Function redefinition, A function can not be declared inside of a block, A parameter needs a type, Unknown type, Not inside a function"
+echo "The next lines should be: Nested too deeply, cd: There is a builtin command with this name, f: Function redefinition, A function can not be declared inside of a block, A parameter needs a type, Unknown type, Not inside a function, A required parameter can not follow an optional one, The parameter with the remaining arguments has to be the last one, Type mismatch, line 2: f: oops"
 try? shell -c 'fun f() { f }; f'
 try? shell -c 'fun cd() { }'
 try? shell -c 'fun f() { }; fun f() { }'
@@ -851,8 +895,12 @@ try? shell -c 'if true { fun f() { } }'
 try? shell -c 'fun f($a) { }'
 try? shell -c 'fun f($a: Foo) { }'
 try? shell -c 'return 1'
-echo "The next lines should be the help page of the function 'f' with the options --help and --to"
-shell -c 'fun f(to $x: Int, $y: String) { }; f --help'
+try? shell -c 'fun f($a: Int = 1, $b: Int) { }'
+try? shell -c 'fun f($a: Int..., $b: Int) { }'
+try? shell -c 'fun f($a: Int = "a") { }'
+try? shell -c "f\nfun f() { throw 'oops' }"
+echo "The next lines should be the help page of the function 'f' with the options --help, --to and --by"
+shell -c 'fun f(to $x: Int, by $z: Int = 1, $y: String...) { }; f --help'
 
 
 delete $file

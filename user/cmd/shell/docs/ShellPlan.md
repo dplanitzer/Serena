@@ -1,6 +1,6 @@
 # Shell Virtual Machine and Language: Design and Implementation Plan
 
-**Status:** 2026-12-28. Phase 1 and the topics A, B, C and D are done and tested. Topic E (functions): step 1 is implemented but not yet built and tested, step 2 is open.
+**Status:** 2026-12-28. Phase 1 and the topics A, B, C and D are done and tested. Topic E (functions): step 1 is done and tested, step 2 is implemented but not yet built and tested.
 
 Phase 1 (internal organization) is designed in detail. Phase 2 (language) is a feasibility study with a recommended order. Each of its topics gets its own detailed design before work on it starts.
 
@@ -405,7 +405,8 @@ resize --to 5 --verbose a.txt b.txt
 * A function is called like a command. The argument parser handles the arguments, including `--help`.
 * A name in front of the `$` makes the parameter an option: `to $size` is `--to`. A name with a single character is a short option (`-n`). Names may contain dashes. All other parameters are positional.
 * **Every parameter needs a type:** `Int`, `Bool`, `String`, `Array` or `Dictionary`. The rules for the conversion of words are the same as for builtin commands. An option of type Bool is a switch, which is false by default.
-* A parameter with a default value (`$n: Int = 10`) is optional. All other ones are required. `$files: String...` takes the remaining arguments and has to be the last parameter.
+* A parameter with a default value (`$n: Int = 10`) is optional. All other ones are required. The value is an expression that is evaluated when the function is called. It may use the parameters in front of it. A required positional parameter can not follow an optional one.
+* `$files: String...` takes the remaining arguments and has to be the last parameter. The variable is an array. An argument that is an array is replaced with its elements, except if the type is `Array`. Like with builtin commands, options have to come before the first remaining argument.
 * Parameters are immutable. A function may have up to 16.
 * Functions can only be declared at the top level of a script or the prompt. So there are no closures. A script declares all of its functions before it starts. The order doesn't matter.
 * The prompt replaces an existing function. Declaring a function twice in a script is an error and so is the name of a builtin command. A function hides an external command, which is still reachable with backticks.
@@ -413,7 +414,7 @@ resize --to 5 --verbose a.txt b.txt
 ### Result and Errors
 
 * The body works like any other block: its result is the value of the last expression and only the output of this expression is captured. `return <expression>` leaves the function early.
-* `throw "message"` raises an exception. `$command` is the name of the function.
+* `throw "message"` raises an exception. `$command` is the name of the function or `null` outside of a function. `$status` is 1.
 * `break` and `continue` don't leave a function.
 
 ### Variables

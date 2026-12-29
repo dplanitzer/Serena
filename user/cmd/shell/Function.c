@@ -20,19 +20,24 @@ static const char* _Nonnull get_type_name(ValueType type)
     }
 }
 
+static bool is_required(const FunctionParam* _Nonnull p)
+{
+    return (p->defaultExpr == NULL && !p->isVarArg) ? true : false;
+}
+
 static bool is_switch(const FunctionParam* _Nonnull p)
 {
     return (p->label && p->type == kValue_Bool) ? true : false;
 }
 
-// Creates the usage text. E.g. 'resize --to <size> [--verbose] <file>'
+// Creates the usage text. E.g. 'resize --to <size> [--verbose] [<files> ...]'
 static const char* _Nonnull create_usage(StackAllocatorRef _Nonnull pAllocator, const char* _Nonnull name, const FunctionParam* _Nonnull params, size_t paramCount)
 {
     size_t len = strlen(name);
 
     for (size_t i = 0; i < paramCount; i++) {
-        // Space, brackets, dashes, space, angle brackets
-        len += ((params[i].label) ? strlen(params[i].label) : 0) + strlen(params[i].name) + 8;
+        // Space, brackets, dashes, space, angle brackets, dots
+        len += ((params[i].label) ? strlen(params[i].label) : 0) + strlen(params[i].name) + 12;
     }
 
     char* str = StackAllocator_ClearAlloc(pAllocator, len + 1);
@@ -40,19 +45,20 @@ static const char* _Nonnull create_usage(StackAllocatorRef _Nonnull pAllocator, 
     strcpy(str, name);
     for (size_t i = 0; i < paramCount; i++) {
         const FunctionParam* p = &params[i];
+        const bool isOptional = (is_switch(p) || !is_required(p)) ? true : false;
 
-        strcat(str, " ");
+        strcat(str, (isOptional) ? " [" : " ");
         if (p->label) {
-            strcat(str, (is_switch(p)) ? "[" : "");
             strcat(str, (p->label[1] == '\0') ? "-" : "--");
             strcat(str, p->label);
-            strcat(str, (is_switch(p)) ? "]" : " ");
+            strcat(str, (is_switch(p)) ? "" : " ");
         }
         if (!is_switch(p)) {
             strcat(str, "<");
             strcat(str, p->name);
-            strcat(str, ">");
+            strcat(str, (p->isVarArg) ? "> ..." : ">");
         }
+        strcat(str, (isOptional) ? "]" : "");
     }
 
     return str;
@@ -71,8 +77,8 @@ static const arg_param_t* _Nonnull create_param_table(StackAllocatorRef _Nonnull
             tp->type = kArg_Bool;
         }
         else {
-            tp->type = kArg_Typed;
-            tp->flags = kArgFlag_Required;
+            tp->type = (p->isVarArg) ? kArg_TypedVarArg : kArg_Typed;
+            tp->flags = (is_required(p)) ? kArgFlag_Required : 0;
         }
 
         if (p->label && p->label[1] == '\0') {
@@ -99,10 +105,17 @@ static const arg_param_t* _Nonnull create_param_table(StackAllocatorRef _Nonnull
 Function* _Nonnull Function_Create(StackAllocatorRef _Nonnull pAllocator, const char* _Nonnull name, const FunctionParam* _Nonnull params, size_t paramCount, Block* _Nonnull body, int line)
 {
     Function* self = StackAllocator_ClearAlloc(pAllocator, sizeof(Function));
+    FunctionParam* ownParams = NULL;
+
+    if (paramCount > 0) {
+        ownParams = StackAllocator_ClearAlloc(pAllocator, sizeof(FunctionParam) * paramCount);
+        memcpy(ownParams, params, sizeof(FunctionParam) * paramCount);
+    }
 
     self->name = name;
-    self->params = create_param_table(pAllocator, name, params, paramCount);
+    self->params = ownParams;
     self->paramCount = paramCount;
+    self->argParams = create_param_table(pAllocator, name, params, paramCount);
     self->body = body;
     self->line = line;
 

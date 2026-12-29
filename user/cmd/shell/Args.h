@@ -73,6 +73,7 @@ enum {
     kArg_Value,         // const Value*
     kArg_VarArg,        // arg_list_t
     kArg_Typed,         // const Value* (a value of the type 'id', see ValueType)
+    kArg_TypedVarArg,   // const Value* (an array with values of the type 'id')
     kArg_Command,       // int (id of the command)
     kArg_Version,
     kArg_Usage,
@@ -93,7 +94,7 @@ typedef struct arg_param {
     uint16_t                                offset;         // Offset of the variable in args_t
     const char* _Nullable                   long_label;     // Name of the command if this is a command
     const char* _Nullable                   help;           // Error message if this is a required positional parameter that is missing
-    const char* _Nullable                   text;           // Name of the variable if this is a kArg_Typed
+    const char* _Nullable                   text;           // Name of the variable if this is a kArg_Typed or kArg_TypedVarArg
     const char* const _Nullable * _Nullable enum_strings;   // NULL terminated
 } arg_param_t;
 

@@ -828,6 +828,72 @@ static int Interpreter_ReturnExpression(InterpreterRef _Nonnull self, BreakExpre
     return (err == 0) ? ERETURN : err;
 }
 
+// Raises an exception that is described by a string. It looks like the current function has
+// failed.
+static int Interpreter_ThrowExpression(InterpreterRef _Nonnull self, BreakExpression* _Nonnull expr)
+{
+    const int err = Interpreter_ArithmeticExpression(self, expr->expr, true);
+
+    if (err != 0) {
+        return err;
+    }
+
+    const Value* vp = OpStack_GetTos(self->vm->opStack);
+    if (vp->type != kValue_String) {
+        return ETYPEMISMATCH;
+    }
+
+    const Frame* f = self->vm->currentFrame;
+    Exception* ex = &self->vm->exception;
+
+    VM_ClearException(self->vm);
+    ex->command = (f) ? strdup(f->name) : NULL;
+    ex->message = strdup(Value_GetCharacters(vp));
+    ex->status = EXIT_FAILURE;
+
+    return ETHROWN;
+}
+
+static int Interpreter_DeclareParameter(InterpreterRef _Nonnull self, Frame* _Nonnull f, const FunctionParam* _Nonnull p, const FunctionArg* _Nonnull arg)
+{
+    RunStack* runStack = self->vm->runStack;
+    Value val;
+
+    if (p->label && p->type == kValue_Bool) {
+        if (arg->flagState != kFlag_Missing || p->defaultExpr == NULL) {
+            Value_InitBool(&val, (arg->flagState != kFlag_Missing) ? arg->flag : false);
+            return RunStack_DeclareVariable(runStack, 0, NULL, p->name, &val);
+        }
+    }
+    else if (arg->value) {
+        return RunStack_DeclareVariable(runStack, 0, NULL, p->name, arg->value);
+    }
+
+    if (p->isVarArg) {
+        int err = Value_InitArray(&val, NULL, 0);
+
+        if (err == 0) {
+            err = RunStack_DeclareVariable(runStack, 0, NULL, p->name, &val);
+            Value_Deinit(&val);
+        }
+        return err;
+    }
+
+    // The expression may use the parameters in front of this one. Its value remains on the
+    // op-stack until the function returns
+    const int err = Interpreter_ArithmeticExpression(self, p->defaultExpr, true);
+    if (err != 0) {
+        return err;
+    }
+
+    const Value* vp = OpStack_GetTos(self->vm->opStack);
+    if (vp->type != p->type) {
+        Frame_SetError(f, "parameter '$%s': the default value has the wrong type", p->name);
+        return ECMDFAILED;
+    }
+    return RunStack_DeclareVariable(runStack, 0, NULL, p->name, vp);
+}
+
 // Runs a function. It has its own scope, which holds the parameters and local variables.
 static int Interpreter_CallFunction(void* _Nonnull context, Frame* _Nonnull f, Function* _Nonnull function)
 {
@@ -838,24 +904,16 @@ static int Interpreter_CallFunction(void* _Nonnull context, Frame* _Nonnull f, F
     FunctionMark mark;
     int err = 0;
 
-    memset(args, 0, sizeof(args));
-    if (!Frame_ParseArgs(self->vm, f, function->params, args)) {
-        return 0;
+    for (size_t i = 0; i < function->paramCount; i++) {
+        const FunctionParam* p = &function->params[i];
+
+        args[i].value = NULL;
+        if (p->label && p->type == kValue_Bool) {
+            args[i].flagState = kFlag_Missing;
+        }
     }
-
-    RunStack_BeginFunction(runStack, &mark);
-    for (size_t i = 0; i < function->paramCount && err == 0; i++) {
-        const arg_param_t* p = &function->params[i];
-
-        if (p->type == kArg_Bool) {
-            Value val;
-
-            Value_InitBool(&val, args[i].flag);
-            err = RunStack_DeclareVariable(runStack, 0, NULL, p->text, &val);
-        }
-        else {
-            err = RunStack_DeclareVariable(runStack, 0, NULL, p->text, args[i].value);
-        }
+    if (!Frame_ParseArgs(self->vm, f, function->argParams, args)) {
+        return 0;
     }
 
     // The loops of the caller are none of our business
@@ -863,6 +921,11 @@ static int Interpreter_CallFunction(void* _Nonnull context, Frame* _Nonnull f, F
     self->isLoopCaptured = false;
     self->isFunctionCaptured = f->isCaptured;
     self->isInFunction = true;
+
+    RunStack_BeginFunction(runStack, &mark);
+    for (size_t i = 0; i < function->paramCount && err == 0; i++) {
+        err = Interpreter_DeclareParameter(self, f, &function->params[i], &args[i]);
+    }
 
     if (err == 0) {
         err = Interpreter_ExpressionList(self, &function->body->exprs, false, f->isCaptured);
@@ -872,8 +935,8 @@ static int Interpreter_CallFunction(void* _Nonnull context, Frame* _Nonnull f, F
         err = 0;
     }
 
-    *self = savedState;
     RunStack_EndFunction(runStack, &mark);
+    *self = savedState;
 
     return err;
 }
@@ -903,6 +966,9 @@ static int Interpreter_Expression(InterpreterRef _Nonnull self, Expression* _Non
 
         case kExpression_Return:
             return Interpreter_ReturnExpression(self, AS(expr, BreakExpression));
+
+        case kExpression_Throw:
+            return Interpreter_ThrowExpression(self, AS(expr, BreakExpression));
 
         default:
             return ENOTIMPL;

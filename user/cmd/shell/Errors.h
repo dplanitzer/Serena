@@ -50,9 +50,12 @@
 #define EUNKNOWNTYPE    -30     /* Unknown name of a type */
 #define EOUTERVAR       -31     /* A function assigns to an outer variable without naming the scope */
 #define ETOOMANYPARAMS  -32     /* A function declares too many parameters */
+#define EPARAMORDER     -33     /* A required positional parameter follows an optional one */
+#define ENOTLASTPARAM   -34     /* A parameter follows the one that takes the remaining arguments */
+#define ETHROWN         -35     /* The script has executed a 'throw' */
 
 #define _EFIRST_SHELL   ESYNTAX
-#define _ELAST_SHELL    ETOOMANYPARAMS
+#define _ELAST_SHELL    ETHROWN
 
 extern const char *shell_strerror(int err_no);
 
