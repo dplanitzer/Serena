@@ -5,7 +5,6 @@
 
 #include "Foreground.h"
 #include <string.h>
-#include <serena/clock.h>
 #include <serena/evm.h>
 #include <serena/fd.h>
 #include <serena/proc_event.h>
@@ -14,8 +13,7 @@
 
 
 static bool     gIsEnabled;
-static bool     gIsInterrupted;
-static int      gMonitor = -1;      // Receives PROC_EVT_INTERRUPT and PROC_EVT_QUIT
+static Interrupt* _Weak gInterrupt; // Receives PROC_EVT_INTERRUPT and PROC_EVT_QUIT
 static pid_t    gShellGroup;
 static pid_t    gCommandGroup;      // Group of the external command in the foreground. 0 if it is the shell
 static tty_hotkey_t gHotKeys[TTY_HOTKEY_COUNT];
@@ -37,24 +35,7 @@ static bool register_events(void)
     chg[1].type = EVM_SRC_PROC;
     chg[1].id = PROC_EVT_QUIT;
 
-    return (evm_cntl(gMonitor, chg, 2) == 2) ? true : false;
-}
-
-// Returns true if an interrupt has arrived before the time 'dur' is over. This consumes
-// the interrupt. So the caller has to remember it in 'gIsInterrupted'.
-static bool wait_for_interrupt(const nanotime_t* _Nonnull dur)
-{
-    evm_event_t evts[2];
-
-    return (evm_wait(gMonitor, evts, 2, 0, NULL, 0, dur) > 0) ? true : false;
-}
-
-static void discard_interrupt(void)
-{
-    while (wait_for_interrupt(&NANOTIME_ZERO)) {
-    }
-
-    gIsInterrupted = false;
+    return (evm_cntl(gInterrupt->monitor, chg, 2) == 2) ? true : false;
 }
 
 
@@ -77,7 +58,7 @@ static void restore_hotkeys(void)
 }
 
 
-void Foreground_Init(void)
+void Foreground_Init(Interrupt* _Nonnull interrupt)
 {
     proc_basic_info_t info;
 
@@ -87,13 +68,12 @@ void Foreground_Init(void)
         return;
     }
 
-    gMonitor = evm_create(0);
-    if (gMonitor == -1) {
+    if (Interrupt_CreateMonitor(interrupt) != 0) {
         return;
     }
+    gInterrupt = interrupt;
     if (!register_events()) {
-        (void)fd_close(gMonitor);
-        gMonitor = -1;
+        Interrupt_DestroyMonitor(interrupt);
         return;
     }
 
@@ -124,7 +104,7 @@ void Foreground_Begin(void)
     if (gIsEnabled) {
         // An interrupt that was sent just before the previous line ended may have
         // arrived late
-        discard_interrupt();
+        Interrupt_Clear(gInterrupt);
         gCommandGroup = 0;
         (void)tty_setforeground(FD_STDIN, gShellGroup);
     }
@@ -134,7 +114,7 @@ void Foreground_End(void)
 {
     if (gIsEnabled) {
         (void)tty_setforeground(FD_STDIN, 0);
-        discard_interrupt();
+        Interrupt_Clear(gInterrupt);
     }
 }
 
@@ -146,7 +126,7 @@ pid_t Foreground_BeginCommand(pid_t pgrp)
         gCommandGroup = pgrp;
         (void)tty_setforeground(FD_STDIN, pgrp);
 
-        if (Foreground_IsInterrupted()) {
+        if (Interrupt_IsRaised(gInterrupt)) {
             (void)proc_sendevent(PROC_TARGET_GROUP, pgrp, PROC_EVT_INTERRUPT);
         }
     }
@@ -183,29 +163,5 @@ void Foreground_Resume(void)
 {
     if (gIsEnabled) {
         (void)tty_setforeground(FD_STDIN, (gCommandGroup != 0) ? gCommandGroup : gShellGroup);
-    }
-}
-
-
-bool Foreground_IsInterrupted(void)
-{
-    if (!gIsInterrupted && gIsEnabled) {
-        gIsInterrupted = wait_for_interrupt(&NANOTIME_ZERO);
-    }
-    return gIsInterrupted;
-}
-
-void Foreground_Interrupt(void)
-{
-    gIsInterrupted = true;
-}
-
-void Foreground_Sleep(const nanotime_t* _Nonnull dur)
-{
-    if (!gIsEnabled) {
-        (void)clock_sleep(CLOCK_MONOTONIC, 0, dur);
-    }
-    else if (!gIsInterrupted && wait_for_interrupt(dur)) {
-        Foreground_Interrupt();
     }
 }

@@ -23,6 +23,11 @@ int cmd_pwd(VM* _Nonnull vm, Frame* _Nonnull f)
         return 0;
     }
 
+    if (vm->wdPath) {
+        Frame_SetCStringResult(f, vm->wdPath);
+        return 0;
+    }
+
     char* buf = malloc(PATH_MAX);
 
     if (proc_cwd(buf, PATH_MAX) == 0) {

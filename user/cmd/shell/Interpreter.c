@@ -6,7 +6,6 @@
 #include "Interpreter.h"
 #include "Args.h"
 #include "Errors.h"
-#include "Foreground.h"
 #include "Redirector.h"
 #include "Stream.h"
 #include "Utilities.h"
@@ -591,7 +590,7 @@ static int Interpreter_While(InterpreterRef _Nonnull self, WhileArithmetic* _Non
     Interpreter_BeginLoop(self, &ls, capture);
     while (err == 0 && !ls.isDone) {
         // The loop body may be empty
-        if (Foreground_IsInterrupted()) {
+        if (Interrupt_IsRaised(&self->vm->interrupt)) {
             err = EINTERRUPTED;
             break;
         }
@@ -636,7 +635,7 @@ static int Interpreter_For(InterpreterRef _Nonnull self, ForArithmetic* _Nonnull
 
     Interpreter_BeginLoop(self, &ls, capture);
     while (err == 0 && !ls.isDone) {
-        if (Foreground_IsInterrupted()) {
+        if (Interrupt_IsRaised(&self->vm->interrupt)) {
             err = EINTERRUPTED;
             break;
         }
@@ -797,7 +796,7 @@ static int Interpreter_Try(InterpreterRef _Nonnull self, TryArithmetic* _Nonnull
     if (!is_exception(err)) {
         return err;
     }
-    if (Foreground_IsInterrupted()) {
+    if (Interrupt_IsRaised(&self->vm->interrupt)) {
         // The command has probably failed because of the Ctrl-C
         return EINTERRUPTED;
     }
@@ -1267,7 +1266,7 @@ static int Interpreter_ExpressionList(InterpreterRef _Nonnull self, ExpressionLi
         while (expr) {
             // Only the value of the last expression is passed on
             err = Interpreter_Expression(self, expr, (expr->next == NULL) ? capture : kCapture_None);
-            if ((err == 0 || is_exception(err)) && Foreground_IsInterrupted()) {
+            if ((err == 0 || is_exception(err)) && Interrupt_IsRaised(&self->vm->interrupt)) {
                 err = EINTERRUPTED;
             }
             if (err != 0) {

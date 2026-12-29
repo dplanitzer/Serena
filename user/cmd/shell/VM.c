@@ -14,6 +14,7 @@
 #include <string.h>
 #include <ext/limits.h>
 #include <ext/stdio.h>
+#include <serena/dir.h>
 #include <serena/fd.h>
 #include <serena/process.h>
 
@@ -42,6 +43,7 @@ VM* _Nonnull VM_Create(void)
     self->inFd = FD_STDIN;
     self->outFd = FD_STDOUT;
     self->errFd = FD_STDERR;
+    Interrupt_Init(&self->interrupt);
 
     self->nameTable = NameTable_Create();
     VM_DeclareCommands(self);
@@ -84,6 +86,12 @@ void VM_Destroy(VM* _Nullable self)
         VM_ClearException(self);
 
         VM_DestroyCapture(self);
+        Interrupt_Deinit(&self->interrupt);
+
+        dir_close(self->wd);
+        self->wd = NULL;
+        free(self->wdPath);
+        self->wdPath = NULL;
 
         self->lineReader = NULL;
         free(self);

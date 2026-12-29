@@ -7,21 +7,29 @@
 #define Utilities_h
 
 #include "Errors.h"
+#include "Interrupt.h"
 #include <_noreturn.h>
 #include <stdbool.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <ext/math.h>
+#include <serena/types.h>
 
 // Prints an error message of the form "cmd: message" to stderr. 'cmd' may be a path. Only
 // the last component is printed in this case. Commands use Frame_SetError() instead.
 extern void command_error(const char* _Nonnull cmd, const char* _Nonnull format, ...);
 extern void print_error(const char* _Nonnull cmd, const char* _Nullable path, int err);
 extern const char* char_to_ascii(char ch, char buf[3]);
-extern int read_contents_of_file(const char* _Nonnull path, char* _Nullable * _Nonnull pOutText, size_t* _Nullable pOutLength);
+
+// Same as fopen(), but a relative path starts at the directory 'wd'. NULL means the current
+// directory of the process.
+extern FILE* _Nullable open_file(dir_t _Nullable wd, const char* _Nonnull path, const char* _Nonnull mode);
+
+extern int read_contents_of_file(dir_t _Nullable wd, const char* _Nonnull path, char* _Nullable * _Nonnull pOutText, size_t* _Nullable pOutLength);
 
 // Shows 'prompt' followed by "(y/n)" and waits until the user has entered y/Y or n/N.
-// Returns true if the answer is yes. Ctrl-C and Ctrl-D mean no.
-extern bool confirm_prompt(const char* _Nonnull prompt);
+// Returns true if the answer is yes. Ctrl-C and Ctrl-D mean no. Ctrl-C raises 'interrupt' too.
+extern bool confirm_prompt(Interrupt* _Nonnull interrupt, const char* _Nonnull prompt);
 
 // Sends the process event 'event' to the leader of our session. This is systemd in the
 // session of a user. Returns 0 on success and -1 with errno set on failure.

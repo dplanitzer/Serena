@@ -213,7 +213,7 @@ int Shell_RunContentsOfFile(ShellRef _Nonnull self, const char* _Nonnull path)
 {
     char* text = NULL;
 
-    if (read_contents_of_file(path, &text, NULL) != 0) {
+    if (read_contents_of_file(NULL, path, &text, NULL) != 0) {
         fiprintf(stderr, "Error: %s: %s.\n", path, shell_strerror(errno));
         return EXIT_FAILURE;
     }

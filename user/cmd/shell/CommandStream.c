@@ -180,7 +180,7 @@ static int CommandStream_CheckState(CommandStream* _Nonnull self, const proc_chi
 
         if (ps->reason == PROC_REASON_EVENT && (ps->u.event == PROC_EVT_INTERRUPT || ps->u.event == PROC_EVT_QUIT)) {
             // The other commands and the shell should stop too
-            Foreground_Interrupt();
+            Interrupt_Raise(&self->vm->interrupt);
             return EINTERRUPTED;
         }
         if (!canRaise) {
@@ -417,6 +417,9 @@ static int CommandStream_Spawn(CommandStream* _Nonnull self, const char* _Nonnul
             proc_spawn_actions_share_fd(&actions, vm->outFd, FD_STDOUT);
         }
         proc_spawn_actions_share_fd(&actions, vm->errFd, FD_STDERR);
+        if (vm->wdPath) {
+            proc_spawn_actions_setcwd(&actions, vm->wdPath);
+        }
 
         proc_spawnattr_init(&sa);
         proc_spawnattr_setobserved(&sa, true);

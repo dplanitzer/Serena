@@ -6,9 +6,9 @@
 #ifndef Foreground_h
 #define Foreground_h
 
+#include "Interrupt.h"
 #include <_cmndef.h>
 #include <stdbool.h>
-#include <ext/nanotime.h>
 #include <serena/types.h>
 
 
@@ -30,8 +30,9 @@
 
 
 // Enables foreground control if the terminal supports it. Only an interactive
-// shell should call this.
-extern void Foreground_Init(void);
+// shell should call this. Ctrl-C and Ctrl-\ raise 'interrupt' from now on, which belongs to
+// the VM that executes the lines. It has to stay valid as long as the shell is running.
+extern void Foreground_Init(Interrupt* _Nonnull interrupt);
 
 // True if external commands should run in a process group of their own.
 extern bool Foreground_IsEnabled(void);
@@ -57,16 +58,5 @@ extern void Foreground_RestoreHotKeys(void);
 // line is executing. Resume makes the shell the foreground process group again.
 extern void Foreground_Suspend(void);
 extern void Foreground_Resume(void);
-
-
-// True if the execution of the current line should stop because the user has
-// pressed Ctrl-C.
-extern bool Foreground_IsInterrupted(void);
-
-// Acts as if the user had pressed Ctrl-C.
-extern void Foreground_Interrupt(void);
-
-// Sleeps for the duration 'dur'. Ctrl-C ends the sleep early.
-extern void Foreground_Sleep(const nanotime_t* _Nonnull dur);
 
 #endif  /* Foreground_h */

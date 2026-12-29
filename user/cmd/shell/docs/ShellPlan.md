@@ -1,6 +1,6 @@
 # Shell Virtual Machine and Language: Design and Implementation Plan
 
-**Status:** 2026-12-29. Phase 1 and the topics A to E are done and tested. libflowterm contexts: done and tested. Topic F: redirection is done and tested. Pipes: step 2 (streams) is done and tested. Step 3 (lazy builtins) is implemented but not yet built and tested.
+**Status:** 2026-12-29. Phase 1 and the topics A to E are done and tested. libflowterm contexts: done and tested. Topic F: redirection is done and tested. Pipes, streams and lazy builtins are done and tested. Topic G: designed and agreed. Step 1 is implemented but not yet built and tested.
 
 Phase 1 (internal organization) is designed in detail. Phase 2 (language) is a feasibility study with a recommended order. Each of its topics gets its own detailed design before work on it starts.
 
@@ -204,7 +204,7 @@ A background expression in phase 2 gets a VM and an interpreter of its own and r
 * A VM and an interpreter are ordinary objects. There may be more than one.
 * Commands have no mutable static variables. The argument structure takes care of the parameters. `list` and `proc` have static work buffers in addition to that.
 * Commands get everything they need from the VM: output stream, variables, foreground state. They don't use `stdout` directly.
-* Two VMs do not share values. Values are copied when a VM is created, so that reference counts don't have to be atomic.
+* Two VMs do not share values. Values are copied when a VM is created, so that reference counts don't have to be atomic. (Changed by topic G: the reference counts are atomic now and VMs do share values.)
 
 ## Rules for Every Step
 
@@ -550,25 +550,57 @@ In `do { a; b }&` the `&` applies to the block as a whole. The block is one unit
 * `try? a` drops the error of `a` and moves on to the next expression.
 * The result of the block is available once the whole block is done, and not earlier.
 
-### Implementation
+### Design (agreed 2026-12-29)
 
-* The interpreter looks at the AST of the expression in front of the `&` first.
-* **A single external command or a pipe of external commands:** `excom` spawns them and doesn't wait.
-* **Everything else:** the whole expression becomes a work item for a concurrent dispatch queue. E.g. a pipe that mixes builtins and external commands, or a block. A block needs an interpreter even if it has no builtins, since something has to run its commands one after the other. The work item has its own VM and interpreter. External commands are still processes.
-* A pipe is atomic. `(<cmd1> | <cmd2>)&` is valid, `<cmd1>& | <cmd2>` is a syntax error. A pipe without `&` runs synchronously.
-* All external commands of a job belong to one process group. The event monitor tells the shell when they change state. Kernel and tty support process groups, stop and continue.
+#### Rules of the Language
 
-### Open Questions
+* **Scopes** are: a `do` block, the body of a function, a background expression, a script and the prompt. The scope of the prompt ends when the shell exits. The blocks of `if`, `while`, `for` and `try` are not scopes: a command that is started there belongs to the scope around them. So `for $f in $files { convert $f& }` runs the commands at the same time. `launch` in Kotlin works the same way: it belongs to the `coroutineScope` and not to the loop.
+* A `try` doesn't catch the failure of a command that was started with `&` inside of it, because the scope finds out about it later. Use `try { do { a&; b& } } catch { ... }`.
+* `&` applies to the whole expression in front of it: `try? a&` is `(try? a)&` and `a && b&` is `(a && b)&`. `&` separates expressions like `;`, so `a& b` is valid. It isn't valid inside of parentheses.
+* **Variables:** a background expression sees the variables as they were when it was started. It may declare its own variables. Changing an outer variable is an error. The change would silently get lost otherwise.
+* **Failures:** if a background expression throws, its scope stops the other commands that were started in it and throws the exception itself. The scope looks for a failure between two expressions and at its end. It doesn't interrupt the expression that is currently running. `try? a&` is the way to ignore a failure. The prompt only prints the error.
+* **Leaving a scope early** (exception, `break`, `continue`, `return`, `exit`, Ctrl-C) stops the commands that are still running in it. Only a scope that reaches its end waits.
+* **Stopping** a command: external commands receive `PROC_EVT_QUIT` and are terminated by force if they are still there after 2 seconds. A builtin or a block stops at the next point at which it looks for an interrupt.
+* **Results:** the value of `a&` is Void. The value of the expression itself is dropped, with the same warning as for other ignored results. Handles (`async`/`await`) come later.
+* **Input:** a background command reads from `/dev/null`. It would steal the key presses of the prompt otherwise. `input` is an error. A command with `<` or in a pipe is not affected.
+* **Output** goes to the terminal right away, even while the user is typing. Use a redirection if this is a problem.
+* **Directory:** a background expression keeps the directory in which it was started. `cd`, `pushcd` and `popcd` are errors in the background.
 
-* The workers of libdispatch have a 4KB stack. `dispatch_attr_t` needs a stack size.
-* The current directory belongs to the process. A `cd` in the background would change it for the whole shell. Proposed: every VM has its own directory and passes it to `proc_spawn()`.
-* Which variables does a background expression see? Proposed: a copy of the visible ones. Changes to them are lost.
-* What happens to running commands when their scope doesn't end normally? Proposed: a scope that reaches its end waits. A scope that is left by an exception, by Ctrl-C or by `exit` terminates them first. Leaving an interactive shell counts as `exit`.
-* Who receives an exception that leaves a background expression? Proposed: the enclosing scope, like in Kotlin. It terminates the other commands of the scope and throws the exception itself. The scope of an interactive shell only prints the error.
-* Is every block a scope? Proposed: yes. This means that `while ... { a& }` waits at the end of every iteration and `if ... { a& }` at the end of the `if`.
-* How does a scope return the results of several commands? This may need a variant of `&` that returns a handle, like `async` in Kotlin.
-* The AST has to stay alive until the job is done (same problem as with functions).
-* A builtin can't be stopped with Ctrl-Z and has to look for an interrupt itself.
+#### Jobs at the Prompt
+
+* A job is one background expression that was started at the prompt. The shell prints its number when it starts and a line when it is done or has failed. The second line appears before the next prompt.
+* One new command with subcommands, like `file` and `proc`:
+  * `job list`: number, state and text of all jobs
+  * `job wait [number]`: waits for one job or for all of them. Ctrl-C stops the waiting and not the jobs
+  * `job stop <number>`
+  * `job pause <number>`, `job resume <number>`: external commands only
+* `exit` stops all jobs.
+* Ctrl-Z comes last. It turns a foreground command into a paused job. This only works if the whole line is an external command or a pipe of external commands: the shell can't leave the middle of a block or a script. Ctrl-Z does nothing in all other cases.
+
+#### Implementation
+
+* **Everything is a work item first.** Every background expression gets its own VM and interpreter and runs on a vcpu of a concurrent dispatch queue, even a single external command. This is one code path instead of two. Spawning a single external command without a vcpu saves memory and is an optimization that may follow later.
+* **Job:** retain count, state, reference to the script (keeps the AST alive), the expression, the VM, the exception and an interrupt object. A scope has a list of its jobs. The creator hands everything over before the job is submitted and reads the result after it is done.
+* **Limit of 16 jobs per shell.** `&` waits until one of the jobs of its own scope is done if the limit is reached. This is what a loop over 100 files needs. It is an error if the scope has no job to wait for. A job never waits in the dispatch queue: a block that waits for its own background commands occupies a worker, so nested blocks would deadlock if there were no free worker.
+* **Shared values instead of copies.** This changes the rule in "Reentrancy". The literals in the AST are reference counted values, so two vcpus that run the same script share them in any case. The retain counts of strings, arrays, dictionaries and scripts become atomic. Copying the variables then only means retaining them, and copy-on-write takes care of the rest. Streams always belong to a single VM.
+* **Function table:** the new VM gets its own table with the functions that exist at that point.
+* **Interrupts** move from global variables to an object per VM: a flag and an event monitor that wakes up `wait`. See `Interrupt.h`. The object of the foreground VM receives Ctrl-C, the one of a job is triggered by `job stop` or by the scope. Only the foreground VM may touch the foreground group of the terminal.
+* **Directory:** the VM of a job has an open directory and its path. File functions take the directory as their `wd` argument and `proc_spawn()` gets a `setcwd` action. `fopen()` has no such argument, so `save` and redirections have to open the file with `fs_open()`/`fs_create_file()` and `fdopen()`. The foreground VM keeps using the directory of the process.
+* **Process groups:** the external commands of a job never are in the group of the shell if the shell is interactive. In a script they stay in the group of the script, so that Ctrl-C reaches all of them. The shell then has to stop them one by one and not by group.
+* **libdispatch:** `dispatch_attr_t` needs a stack size. The default of the kernel is too small for the interpreter.
+
+#### Steps
+
+1. **Preparation**, no visible change: atomic retain counts, interrupt object per VM, directory per VM, stack size in libdispatch.
+2. **`&` and scopes:** jobs, waiting, failures, stopping. Works in scripts and at the prompt.
+3. **`job`** and the messages at the prompt.
+4. **Pause, resume and Ctrl-Z.**
+
+### Decisions
+
+* The scopes are the ones listed above. The older proposal was that every block is a scope, but `for ... { a& }` would then run one command after the other.
+* `&` does not return a handle for now.
+* There is a single command `job` with subcommands instead of `fg`, `bg` and `kill`.
 
 ## H. Objects and JSON
 

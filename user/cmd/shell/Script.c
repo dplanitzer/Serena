@@ -828,7 +828,7 @@ Script* _Nonnull Script_Create(void)
 {
     Script* self = calloc(1, sizeof(Script));
 
-    self->retainCount = 1;
+    atomic_init(&self->retainCount, 1);
     self->allocator = StackAllocator_Create(512, 4096);
     self->constantsPool = ConstantsPool_Create();
     ExpressionList_Init(&self->exprs);
@@ -864,12 +864,12 @@ void Script_AddFunction(Script* _Nonnull self, Function* _Nonnull function)
 
 void Script_Retain(Script* _Nonnull self)
 {
-    self->retainCount++;
+    (void)atomic_int_fetch_add(&self->retainCount, 1);
 }
 
 void Script_Release(Script* _Nullable self)
 {
-    if (self && --self->retainCount == 0) {
+    if (self && atomic_int_fetch_sub(&self->retainCount, 1) == 1) {
         StackAllocator_Destroy(self->allocator);
         self->allocator = NULL;
 

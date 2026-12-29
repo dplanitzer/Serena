@@ -46,7 +46,7 @@ int cmd_load(VM* _Nonnull vm, Frame* _Nonnull f)
         return 0;
     }
 
-    if (read_contents_of_file(args.path, &text, &len) == 0) {
+    if (read_contents_of_file(vm->wd, args.path, &text, &len) == 0) {
         Frame_SetStringResult(f, text, len);
         free(text);
     }

@@ -4,7 +4,6 @@
 //
 
 #include "Args.h"
-#include "Foreground.h"
 #include "Utilities.h"
 #include <ctype.h>
 #include <errno.h>
@@ -107,7 +106,7 @@ int cmd_wait(VM* _Nonnull vm, Frame* _Nonnull f)
         nanotime_t dur;
 
         nanotime_from_ms(&dur, ms);
-        Foreground_Sleep(&dur);
+        Interrupt_Sleep(&vm->interrupt, &dur);
     }
     else if (ms == kParse_BadUnit) {
         Frame_SetError(f, "unknown time unit '%s'", unit);

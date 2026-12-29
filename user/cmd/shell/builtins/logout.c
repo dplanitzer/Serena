@@ -41,7 +41,7 @@ int cmd_logout(VM* _Nonnull vm, Frame* _Nonnull f)
     }
 
     // A script can not answer the question
-    if (!vm->isInteractive || confirm_prompt("Are you sure you want to logout?")) {
+    if (!vm->isInteractive || confirm_prompt(&vm->interrupt, "Are you sure you want to logout?")) {
         do_logout(vm, f);
     }
 

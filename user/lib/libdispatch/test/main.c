@@ -22,6 +22,7 @@ extern void terminate_test(int argc, char *argv[]);
 extern void await_invalid_test(int argc, char *argv[]);
 extern void cancel_signal_test(int argc, char *argv[]);
 extern void create_invalid_test(int argc, char *argv[]);
+extern void stack_size_test(int argc, char *argv[]);
 extern void suspend_test(int argc, char *argv[]);
 extern void terminate_repeating_test(int argc, char *argv[]);
 
@@ -58,6 +59,7 @@ static const test_t gTests[] = {
     {"await_invalid", await_invalid_test, false},
     {"cancel_signal", cancel_signal_test, false},
     {"create_invalid", create_invalid_test, false},
+    {"stack_size", stack_size_test, false},
     {"suspend", suspend_test, false},
     {"term_repeating", terminate_repeating_test, false},
 

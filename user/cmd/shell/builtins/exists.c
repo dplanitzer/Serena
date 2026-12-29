@@ -24,7 +24,7 @@ int cmd_exists(VM* _Nonnull vm, Frame* _Nonnull f)
     args_t args = {0};
 
     if (Frame_ParseArgs(vm, f, params, &args)) {
-        Frame_SetBoolResult(f, (fs_access(NULL, args.path, F_OK) == 0) ? true : false);
+        Frame_SetBoolResult(f, (fs_access(vm->wd, args.path, F_OK) == 0) ? true : false);
     }
 
     return 0;

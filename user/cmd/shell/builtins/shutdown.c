@@ -43,7 +43,7 @@ int cmd_shutdown(VM* _Nonnull vm, Frame* _Nonnull f)
     }
 
     // A script can not answer the question
-    if (!vm->isInteractive || confirm_prompt("Are you sure you want to shut down the computer?")) {
+    if (!vm->isInteractive || confirm_prompt(&vm->interrupt, "Are you sure you want to shut down the computer?")) {
         do_shutdown(vm, f);
     }
 

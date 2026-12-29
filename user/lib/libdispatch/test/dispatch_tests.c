@@ -13,6 +13,7 @@
 #include <ext/nanotime.h>
 #include <serena/clock.h>
 #include <serena/signal.h>
+#include <serena/vcpu.h>
 #include "asserts.h"
 
 static dispatch_t gDispatcher;
@@ -435,5 +436,38 @@ void await_invalid_test(int argc, char *argv[])
     assert_ok(dispatch_item_await(dq, &item));
     assert_int_eq(DISPATCH_STATE_FINISHED, item.state);
 
+    _terminate_and_destroy(dq);
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// MARK: dq_stack_size_test
+
+#define STACK_SIZE  (32 * 1024)
+
+static int OnGetStackSize(void* _Nullable ign)
+{
+    vcpu_stack_info_t info;
+
+    return (vcpu_info(vcpu_self(), VCPU_INFO_STACK, &info) == 0) ? (int)info.size : -1;
+}
+
+// Every worker of a dispatcher gets a stack of the requested size. 0 means default size.
+void stack_size_test(int argc, char *argv[])
+{
+    dispatch_attr_t attr = DISPATCH_ATTR_INIT_ELASTIC_CONCURRENT_UTILITY(2);
+    dispatch_t dq = dispatch_create(&attr);
+    assert_not_null(dq);
+
+    const int dflt_size = dispatch_sync(dq, OnGetStackSize, NULL);
+    assert_true(dflt_size > 0 && dflt_size < STACK_SIZE);
+    _terminate_and_destroy(dq);
+
+
+    attr.stackSize = STACK_SIZE;
+    dq = dispatch_create(&attr);
+    assert_not_null(dq);
+
+    assert_true(dispatch_sync(dq, OnGetStackSize, NULL) >= STACK_SIZE);
     _terminate_and_destroy(dq);
 }

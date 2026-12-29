@@ -8,6 +8,7 @@
 
 #include "Errors.h"
 #include "EnvironCache.h"
+#include "Interrupt.h"
 #include "NameTable.h"
 #include "OpStack.h"
 #include "RunStack.h"
@@ -15,6 +16,7 @@
 #include <readline.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <serena/types.h>
 
 
 // What should happen to the output of a command
@@ -103,6 +105,10 @@ typedef struct VM {
     FILE* _Nullable         captureOut;     // Memory stream that is reused to capture the output of builtin commands
     ft_ctx_t _Nullable      captureTerm;    // Terminal context for 'captureOut'
 
+    Interrupt               interrupt;      // Tells the interpreter and the commands to stop
+    dir_t _Nullable         wd;             // Relative paths start here. NULL means the current directory of the process, which only the foreground VM may use and change
+    char* _Nullable         wdPath;         // Absolute path of 'wd'
+
     FunctionCallback _Nullable  functionCallback;   // The interpreter
     void* _Nullable _Weak       functionContext;
 
@@ -155,6 +161,9 @@ extern void VM_ClearException(VM* _Nonnull self);
 // not be connected to the terminal. Pass 'vm->term' to the functions of libflowterm. They
 // ignore things that make no sense without a terminal, e.g. colors. Only a command that
 // always talks to the user should use the default context.
+//
+// A command passes 'vm->wd' to all functions that expect a path. It checks 'vm->interrupt' if
+// it does something that may take a long time.
 //
 // A command does not print its errors. They become an exception and the script may
 // handle or ignore it.

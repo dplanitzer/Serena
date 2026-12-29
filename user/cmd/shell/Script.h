@@ -407,7 +407,7 @@ extern Function* _Nonnull Function_Create(StackAllocatorRef _Nonnull pAllocator,
 
 
 typedef struct Script {
-    int32_t                     retainCount;
+    atomic_int                  retainCount;    // A background command may use the script too
     ExpressionList              exprs;
     Function* _Nullable         functions;
     Function* _Nullable         lastFunction;
@@ -425,7 +425,7 @@ extern void Script_Release(Script* _Nullable self);
 
 // Returns true if someone other than the owner needs the script. Do not reset it in this
 // case.
-#define Script_IsShared(__self) (((__self)->retainCount > 1) ? true : false)
+#define Script_IsShared(__self) ((atomic_int_load(&(__self)->retainCount) > 1) ? true : false)
 
 extern void Script_Reset(Script* _Nonnull self);
 extern void Script_AddFunction(Script* _Nonnull self, Function* _Nonnull function);
