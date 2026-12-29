@@ -7,6 +7,8 @@
 #include "Args.h"
 #include "Errors.h"
 #include "Foreground.h"
+#include "Redirector.h"
+#include "Stream.h"
 #include "Utilities.h"
 #include <stdbool.h>
 #include <stdio.h>
@@ -39,25 +41,32 @@
 //   Void. A script warns the user if a value that is not Void is ignored.
 //
 // - Captured values:
-//   The parameter 'isCaptured' tells an expression whether its value is needed. The
+//   The parameter 'capture' tells an expression whether its value is needed. The
 //   output of a command turns into its value in this case. Otherwise it goes to the
 //   terminal. The value of a statement is not needed. Neither is the value of an
 //   expression in a block, except for the last one if the value of the block is needed.
 //
+// - Streams:
+//   The left side of a pipe is evaluated with kCapture_Stream. Its value may be a stream,
+//   which is then read by the command on the right side while it is running. The value may
+//   only be a stream if this mode was requested. The value of a loop and everything inside
+//   of a 'try' is never a stream, since the errors of a stream show up after the expression
+//   that has created it is done.
+//
 
 typedef struct LoopState {
-    size_t  baseCount;          // Size of the op-stack before the loop
-    bool    hasValue;           // The result of the previous iteration is on the op-stack
-    bool    isDone;             // The loop body has executed a break
-    bool    isCaptured;
-    bool    wasLoopCaptured;
+    size_t      baseCount;          // Size of the op-stack before the loop
+    bool        hasValue;           // The result of the previous iteration is on the op-stack
+    bool        isDone;             // The loop body has executed a break
+    CaptureMode capture;
+    CaptureMode savedLoopCapture;
 } LoopState;
 
 
 static int Interpreter_CompoundString(InterpreterRef _Nonnull self, CompoundString* _Nonnull str);
-static int Interpreter_ArithmeticExpression(InterpreterRef _Nonnull self, Arithmetic* _Nonnull expr, bool isCaptured);
-static inline int Interpreter_Block(InterpreterRef _Nonnull self, Block* _Nonnull block, bool isCaptured);
-static int Interpreter_ExpressionList(InterpreterRef _Nonnull self, ExpressionList* _Nonnull exprList, bool bPrintResults, bool isCaptured);
+static int Interpreter_ArithmeticExpression(InterpreterRef _Nonnull self, Arithmetic* _Nonnull expr, CaptureMode capture);
+static inline int Interpreter_Block(InterpreterRef _Nonnull self, Block* _Nonnull block, CaptureMode capture);
+static int Interpreter_ExpressionList(InterpreterRef _Nonnull self, ExpressionList* _Nonnull exprList, bool bPrintResults, CaptureMode capture);
 static int Interpreter_CallFunction(void* _Nonnull context, Frame* _Nonnull f, Function* _Nonnull function);
 
 
@@ -83,8 +92,48 @@ void Interpreter_Destroy(InterpreterRef _Nullable self)
     }
 }
 
-static int Interpreter_PushVariable(InterpreterRef _Nonnull self, VarRef* _Nonnull vref)
+// Pushes the value of $input: what the active function receives from the command to its left
+// in a pipe. It is null if there is no such command.
+static int Interpreter_PushInput(InterpreterRef _Nonnull self, CaptureMode capture)
 {
+    Frame* f = self->vm->currentFrame;
+
+    if (f == NULL || f->input == NULL) {
+        return OpStack_PushVoid(self->vm->opStack);
+    }
+
+    if (f->input->type == kValue_Stream) {
+        if (f->isInputTaken) {
+            return EINPUTUSED;
+        }
+
+        if (capture == kCapture_Stream) {
+            f->isInputTaken = true;
+        }
+        else {
+            Value val;
+            const int err = Stream_Collect(f->input->u.stream, &val);
+
+            if (err != 0) {
+                f->isInputTaken = true;
+                return err;
+            }
+
+            // The function may use it more than once
+            Value_Deinit(f->input);
+            *f->input = val;
+        }
+    }
+
+    return OpStack_Push(self->vm->opStack, f->input);
+}
+
+static int Interpreter_PushVariable(InterpreterRef _Nonnull self, VarRef* _Nonnull vref, CaptureMode capture)
+{
+    if (vref->isInput) {
+        return Interpreter_PushInput(self, capture);
+    }
+
     Variable* varp = RunStack_GetVariable(self->vm->runStack, vref->scope, vref->name);
     
     if (varp) {
@@ -120,10 +169,10 @@ static int Interpreter_CommandFragment(InterpreterRef _Nonnull self, Atom* _Nonn
             return Interpreter_CompoundString(self, atom->u.qstring);
 
         case kAtom_VariableReference:
-            return Interpreter_PushVariable(self, atom->u.vref);
+            return Interpreter_PushVariable(self, atom->u.vref, kCapture_Value);
 
         case kAtom_ArithmeticExpression:
-            return Interpreter_ArithmeticExpression(self, atom->u.expr, true);
+            return Interpreter_ArithmeticExpression(self, atom->u.expr, kCapture_Value);
 
         default:
             return ENOTIMPL;
@@ -142,7 +191,9 @@ static bool is_unquoted_text(const Atom* _Nonnull atom)
 // - unquoted text turns into an integer, bool or null if this doesn't change the text. E.g.
 //   'echo 007' still prints 007
 // - everything else is a string
-static int Interpreter_Command(InterpreterRef _Nonnull self, CommandArithmetic* _Nonnull cmd, bool isCaptured)
+//
+// 'input' is the value of the left side if the command is part of a pipe.
+static int Interpreter_Command(InterpreterRef _Nonnull self, CommandArithmetic* _Nonnull cmd, CaptureMode capture, Value* _Nullable input)
 {
     int err = 0;
     Atom* atom = cmd->atoms;
@@ -193,7 +244,128 @@ static int Interpreter_Command(InterpreterRef _Nonnull self, CommandArithmetic* 
         nWords++;
     }
 
-    return VM_Call(self->vm, nWords - 1, isForcedExternal, isCaptured);
+    return VM_Call(self->vm, nWords - 1, isForcedExternal, capture, input);
+}
+
+// Pushes the path of the file as a string.
+static int Interpreter_RedirectionPath(InterpreterRef _Nonnull self, const Redirection* _Nonnull redir)
+{
+    size_t nAtoms = 0;
+
+    for (Atom* atom = redir->atoms; atom; atom = atom->next) {
+        const int err = Interpreter_CommandFragment(self, atom);
+
+        if (err != 0) {
+            return err;
+        }
+        nAtoms++;
+    }
+
+    if (nAtoms > 1) {
+        return Interpreter_ConcatValues(self, nAtoms);
+    }
+
+    // Don't write to a file named 'null' if a variable is null
+    Value* vp = OpStack_GetTos(self->vm->opStack);
+    if (vp->type == kValue_Void || vp->type == kValue_Array || vp->type == kValue_Dictionary) {
+        return ETYPEMISMATCH;
+    }
+    Value_ToString(vp);
+
+    return 0;
+}
+
+// Raises an exception that tells the user which file is the problem.
+static int Interpreter_RaiseFileError(InterpreterRef _Nonnull self, const char* _Nullable path, int err)
+{
+    Exception* ex = &self->vm->exception;
+    char* msg = NULL;
+
+    (void)asiprintf(&msg, "%s: %s", (path) ? path : "redirection", shell_strerror(err));
+
+    VM_ClearException(self->vm);
+    ex->message = msg;
+    ex->status = EXIT_FAILURE;
+
+    return err;
+}
+
+// Writes the value of a command or block whose output is redirected. It would get lost
+// otherwise. Doesn't add a newline to text that already ends with one. So 'load a > b'
+// creates an exact copy.
+static void Interpreter_WriteRedirectedValue(InterpreterRef _Nonnull self)
+{
+    const Value* vp = OpStack_GetTos(self->vm->opStack);
+    FILE* out = self->vm->out;
+
+    if (vp->type == kValue_Void || vp->type == kValue_Never) {
+        return;
+    }
+
+    Value_Write(vp, out);
+    if (vp->type == kValue_String) {
+        const size_t len = Value_GetLength(vp);
+
+        if (len > 0 && Value_GetCharacters(vp)[len - 1] == '\n') {
+            return;
+        }
+    }
+    fputc('\n', out);
+}
+
+static int Interpreter_Redirect(InterpreterRef _Nonnull self, RedirectArithmetic* _Nonnull expr, CaptureMode capture, Value* _Nullable input)
+{
+    OpStack* opStack = self->vm->opStack;
+    const size_t baseCount = OpStack_GetCount(opStack);
+    const bool isOutput = ((expr->streams & kStream_Out) != 0) ? true : false;
+    Redirector redirector;
+    size_t count = 0;
+    int err = 0;
+
+    // Do this first because a path may be the output of a command
+    for (const Redirection* rp = expr->redirs; rp; rp = rp->next) {
+        err = Interpreter_RedirectionPath(self, rp);
+        if (err != 0) {
+            return err;
+        }
+        count++;
+    }
+
+    Redirector_Begin(&redirector, self->vm);
+    for (const Redirection* rp = expr->redirs; rp; rp = rp->next) {
+        const char* path = Value_GetCharacters(OpStack_GetNth(opStack, --count));
+
+        err = Redirector_Redirect(&redirector, self->vm, rp->streams, rp->isAppend, path);
+        if (err != 0) {
+            Interpreter_RaiseFileError(self, path, err);
+            break;
+        }
+    }
+    OpStack_PopToCount(opStack, baseCount);
+
+    if (err == 0) {
+        const CaptureMode exprCapture = (isOutput) ? kCapture_None : capture;
+
+        if (expr->expr->type == kArithmetic_Command) {
+            err = Interpreter_Command(self, AS(expr->expr, CommandArithmetic), exprCapture, input);
+        }
+        else {
+            err = Interpreter_ArithmeticExpression(self, expr->expr, exprCapture);
+        }
+    }
+    if (err == 0 && isOutput) {
+        // Everything has gone to the file
+        Interpreter_WriteRedirectedValue(self);
+        OpStack_Pop(opStack);
+        err = OpStack_PushVoid(opStack);
+    }
+
+    const int closeErr = Redirector_End(&redirector, self->vm);
+    if (err == 0 && closeErr != 0) {
+        err = Interpreter_RaiseFileError(self, NULL, closeErr);
+    }
+
+    return err;
 }
 
 static int Interpreter_CompoundString(InterpreterRef _Nonnull self, CompoundString* _Nonnull str)
@@ -210,11 +382,11 @@ static int Interpreter_CompoundString(InterpreterRef _Nonnull self, CompoundStri
                 break;
 
             case kSegment_ArithmeticExpression:
-                err = Interpreter_ArithmeticExpression(self, AS(seg, ArithmeticSegment)->expr, true);
+                err = Interpreter_ArithmeticExpression(self, AS(seg, ArithmeticSegment)->expr, kCapture_Value);
                 break;
 
             case kSegment_VarRef:
-                err = Interpreter_PushVariable(self, AS(seg, VarRefSegment)->vref);
+                err = Interpreter_PushVariable(self, AS(seg, VarRefSegment)->vref, kCapture_Value);
                 break;
 
             default:
@@ -232,7 +404,7 @@ static int Interpreter_CompoundString(InterpreterRef _Nonnull self, CompoundStri
 static int Interpreter_BoolExpression(InterpreterRef _Nonnull self, Arithmetic* _Nonnull expr, Value* _Nullable * _Nonnull pOutValue)
 {
     // The output of a command is never a Bool. So show it to the user
-    int err = Interpreter_ArithmeticExpression(self, expr, false);
+    int err = Interpreter_ArithmeticExpression(self, expr, kCapture_None);
     
     if (err == 0) {
         Value* vp = OpStack_GetTos(self->vm->opStack);
@@ -289,9 +461,9 @@ static int Interpreter_BinaryOp(InterpreterRef _Nonnull self, Arithmetic* _Nonnu
 {
     int err = 0;
 
-    err = Interpreter_ArithmeticExpression(self, AS(expr, BinaryArithmetic)->lhs, true);
+    err = Interpreter_ArithmeticExpression(self, AS(expr, BinaryArithmetic)->lhs, kCapture_Value);
     if (err == 0) {
-        err = Interpreter_ArithmeticExpression(self, AS(expr, BinaryArithmetic)->rhs, true);
+        err = Interpreter_ArithmeticExpression(self, AS(expr, BinaryArithmetic)->rhs, kCapture_Value);
         if (err == 0) {
             err = Value_BinaryOp(OpStack_GetNth(self->vm->opStack, 1), OpStack_GetTos(self->vm->opStack), expr->type - kArithmetic_Equals);
             OpStack_Pop(self->vm->opStack);
@@ -304,14 +476,14 @@ static int Interpreter_UnaryOp(InterpreterRef _Nonnull self, Arithmetic* _Nonnul
 {
     int err = 0;
 
-    err = Interpreter_ArithmeticExpression(self, AS(expr, UnaryArithmetic)->expr, true);
+    err = Interpreter_ArithmeticExpression(self, AS(expr, UnaryArithmetic)->expr, kCapture_Value);
     if (err == 0) {
         err = Value_UnaryOp(OpStack_GetTos(self->vm->opStack), expr->type - kArithmetic_Negative);
     }
     return err;
 }
 
-static int Interpreter_IfThen(InterpreterRef _Nonnull self, IfArithmetic* _Nonnull expr, bool isCaptured)
+static int Interpreter_IfThen(InterpreterRef _Nonnull self, IfArithmetic* _Nonnull expr, CaptureMode capture)
 {
     int err = 0;
     Value* cond_r;
@@ -324,12 +496,12 @@ static int Interpreter_IfThen(InterpreterRef _Nonnull self, IfArithmetic* _Nonnu
 
         if (isTrue) {
             // Execute the then block
-            err = Interpreter_Block(self, expr->thenBlock, isCaptured);
+            err = Interpreter_Block(self, expr->thenBlock, capture);
         }
         else {
             // Execute the else block if it exists and push Void otherwise
             if (expr->elseBlock) {
-                err = Interpreter_Block(self, expr->elseBlock, isCaptured);
+                err = Interpreter_Block(self, expr->elseBlock, capture);
             }
             else {
                 err = OpStack_PushVoid(self->vm->opStack);
@@ -339,22 +511,27 @@ static int Interpreter_IfThen(InterpreterRef _Nonnull self, IfArithmetic* _Nonnu
     return err;
 }
 
-static void Interpreter_BeginLoop(InterpreterRef _Nonnull self, LoopState* _Nonnull ls, bool isCaptured)
+static CaptureMode without_stream(CaptureMode capture)
+{
+    return (capture == kCapture_Stream) ? kCapture_Value : capture;
+}
+
+static void Interpreter_BeginLoop(InterpreterRef _Nonnull self, LoopState* _Nonnull ls, CaptureMode capture)
 {
     ls->baseCount = OpStack_GetCount(self->vm->opStack);
     ls->hasValue = false;
     ls->isDone = false;
-    ls->isCaptured = isCaptured;
-    ls->wasLoopCaptured = self->isLoopCaptured;
+    ls->capture = without_stream(capture);
+    ls->savedLoopCapture = self->loopCapture;
 
     self->loopNestingCount++;
-    self->isLoopCaptured = isCaptured;
+    self->loopCapture = ls->capture;
 }
 
 static int Interpreter_EndLoop(InterpreterRef _Nonnull self, const LoopState* _Nonnull ls, int err)
 {
     self->loopNestingCount--;
-    self->isLoopCaptured = ls->wasLoopCaptured;
+    self->loopCapture = ls->savedLoopCapture;
 
     if (err == 0 && !ls->hasValue) {
         // The result of a loop that has never executed its loop body is Void
@@ -377,7 +554,7 @@ static int Interpreter_LoopBody(InterpreterRef _Nonnull self, LoopState* _Nonnul
     // Note that 'break' and 'continue' may leave operands of expressions that
     // were only partially evaluated on the op-stack. E.g.
     // 1 + if $x { continue } else { 2 }
-    int err = Interpreter_Block(self, body, ls->isCaptured);
+    int err = Interpreter_Block(self, body, ls->capture);
 
     if (err == 0) {
         ls->hasValue = true;
@@ -405,13 +582,13 @@ static int Interpreter_LoopBody(InterpreterRef _Nonnull self, LoopState* _Nonnul
     return err;
 }
 
-static int Interpreter_While(InterpreterRef _Nonnull self, WhileArithmetic* _Nonnull expr, bool isCaptured)
+static int Interpreter_While(InterpreterRef _Nonnull self, WhileArithmetic* _Nonnull expr, CaptureMode capture)
 {
     int err = 0;
     LoopState ls;
     Value* cond_r;
 
-    Interpreter_BeginLoop(self, &ls, isCaptured);
+    Interpreter_BeginLoop(self, &ls, capture);
     while (err == 0 && !ls.isDone) {
         // The loop body may be empty
         if (Foreground_IsInterrupted()) {
@@ -437,40 +614,50 @@ static int Interpreter_While(InterpreterRef _Nonnull self, WhileArithmetic* _Non
     return Interpreter_EndLoop(self, &ls, err);
 }
 
-static int Interpreter_For(InterpreterRef _Nonnull self, ForArithmetic* _Nonnull expr, bool isCaptured)
+static int Interpreter_For(InterpreterRef _Nonnull self, ForArithmetic* _Nonnull expr, CaptureMode capture)
 {
     LoopState ls;
-    Value array;
-    int err = Interpreter_ArithmeticExpression(self, expr->array, true);
+    ElementReader reader;
+    Value element;
+    // A pipe is read while the loop is running
+    int err = Interpreter_ArithmeticExpression(self, expr->array, kCapture_Stream);
 
     if (err != 0) {
         return err;
     }
 
-    // Our copy doesn't change if the loop body assigns to the variable that holds the array
-    Value_InitCopy(&array, OpStack_GetTos(self->vm->opStack));
+    // The reader has its own copy, which doesn't change if the loop body assigns to the
+    // variable that holds the array
+    err = ElementReader_Init(&reader, OpStack_GetTos(self->vm->opStack));
     OpStack_Pop(self->vm->opStack);
-    if (array.type != kValue_Array) {
-        Value_Deinit(&array);
-        return ETYPEMISMATCH;
+    if (err != 0) {
+        return err;
     }
 
-    const size_t count = Value_GetCount(&array);
-
-    Interpreter_BeginLoop(self, &ls, isCaptured);
-    for (size_t i = 0; i < count && err == 0 && !ls.isDone; i++) {
+    Interpreter_BeginLoop(self, &ls, capture);
+    while (err == 0 && !ls.isDone) {
         if (Foreground_IsInterrupted()) {
             err = EINTERRUPTED;
             break;
         }
 
+        err = ElementReader_Next(&reader, &element);
+        if (err != 0 || element.type == kValue_Never) {
+            break;
+        }
+
         // Every iteration gets a new variable
         RunStack_PushScope(self->vm->runStack);
-        (void)RunStack_DeclareVariable(self->vm->runStack, 0, NULL, expr->vref->name, Value_GetElement(&array, i));
+        (void)RunStack_DeclareVariable(self->vm->runStack, 0, NULL, expr->vref->name, &element);
+        Value_Deinit(&element);
         err = Interpreter_LoopBody(self, &ls, expr->body);
         RunStack_PopScope(self->vm->runStack);
     }
-    Value_Deinit(&array);
+    if (err == 0) {
+        // Nobody reads the rest after a 'break'
+        err = ElementReader_Close(&reader, true);
+    }
+    ElementReader_Deinit(&reader);
 
     return Interpreter_EndLoop(self, &ls, err);
 }
@@ -485,7 +672,7 @@ static int Interpreter_Array(InterpreterRef _Nonnull self, ArrayArithmetic* _Non
     int err;
 
     while (ep) {
-        err = Interpreter_ArithmeticExpression(self, ep->expr, true);
+        err = Interpreter_ArithmeticExpression(self, ep->expr, kCapture_Value);
         if (err != 0) {
             return err;
         }
@@ -512,10 +699,10 @@ static int Interpreter_Array(InterpreterRef _Nonnull self, ArrayArithmetic* _Non
 
 static int Interpreter_Index(InterpreterRef _Nonnull self, BinaryArithmetic* _Nonnull expr)
 {
-    int err = Interpreter_ArithmeticExpression(self, expr->lhs, true);
+    int err = Interpreter_ArithmeticExpression(self, expr->lhs, kCapture_Value);
 
     if (err == 0) {
-        err = Interpreter_ArithmeticExpression(self, expr->rhs, true);
+        err = Interpreter_ArithmeticExpression(self, expr->rhs, kCapture_Value);
     }
     if (err == 0) {
         Value* array = OpStack_GetNth(self->vm->opStack, 1);
@@ -573,7 +760,7 @@ static void Interpreter_DeclareCatchVariable(InterpreterRef _Nonnull self, const
 // $command     name of the command that has failed; null if it wasn't a command
 // $status      exit status of the command; 1 if it wasn't a command
 // $message     description of the error
-static int Interpreter_Catch(InterpreterRef _Nonnull self, int err, Block* _Nonnull block, bool isCaptured)
+static int Interpreter_Catch(InterpreterRef _Nonnull self, int err, Block* _Nonnull block, CaptureMode capture)
 {
     const Exception* ex = &self->vm->exception;
     Value status;
@@ -588,18 +775,24 @@ static int Interpreter_Catch(InterpreterRef _Nonnull self, int err, Block* _Nonn
     (void)RunStack_DeclareVariable(self->vm->runStack, 0, NULL, "status", &status);
 
     VM_ClearException(self->vm);
-    err = Interpreter_Block(self, block, isCaptured);
+    err = Interpreter_Block(self, block, capture);
 
     RunStack_PopScope(self->vm->runStack);
 
     return err;
 }
 
-static int Interpreter_Try(InterpreterRef _Nonnull self, TryArithmetic* _Nonnull expr, bool isCaptured)
+static int Interpreter_Try(InterpreterRef _Nonnull self, TryArithmetic* _Nonnull expr, CaptureMode capture)
 {
     const bool isOptional = (expr->super.type == kArithmetic_TryOptional) ? true : false;
     const size_t baseCount = OpStack_GetCount(self->vm->opStack);
-    const int err = (expr->block) ? Interpreter_Block(self, expr->block, isCaptured) : Interpreter_ArithmeticExpression(self, expr->expr, isCaptured);
+    const CaptureMode savedFunctionCapture = self->functionCapture;
+
+    // We wouldn't see the errors of a stream. This includes one that is returned with 'return'
+    capture = without_stream(capture);
+    self->functionCapture = without_stream(self->functionCapture);
+    const int err = (expr->block) ? Interpreter_Block(self, expr->block, capture) : Interpreter_ArithmeticExpression(self, expr->expr, capture);
+    self->functionCapture = savedFunctionCapture;
 
     if (!is_exception(err)) {
         return err;
@@ -620,11 +813,58 @@ static int Interpreter_Try(InterpreterRef _Nonnull self, TryArithmetic* _Nonnull
         return OpStack_PushVoid(self->vm->opStack);
     }
     else {
-        return Interpreter_Catch(self, err, expr->catchBlock, isCaptured);
+        return Interpreter_Catch(self, err, expr->catchBlock, capture);
     }
 }
 
-static int Interpreter_ArithmeticExpression(InterpreterRef _Nonnull self, Arithmetic* _Nonnull expr, bool isCaptured)
+// Executes a pipe. 'a | b | c' is '(a | b) | c'. The left side is started first. The right
+// side then pulls the data out of it. An external command on the left side is running from
+// the start.
+static int Interpreter_Pipeline(InterpreterRef _Nonnull self, BinaryArithmetic* _Nonnull expr, CaptureMode capture)
+{
+    OpStack* opStack = self->vm->opStack;
+    const size_t baseCount = OpStack_GetCount(opStack);
+    Value result;
+
+    int err = Interpreter_ArithmeticExpression(self, expr->lhs, kCapture_Stream);
+    if (err != 0) {
+        return err;
+    }
+
+    Value* input = OpStack_GetTos(opStack);
+    if (expr->rhs->type == kArithmetic_Redirect) {
+        err = Interpreter_Redirect(self, AS(expr->rhs, RedirectArithmetic), capture, input);
+    }
+    else {
+        err = Interpreter_Command(self, AS(expr->rhs, CommandArithmetic), capture, input);
+    }
+
+    Value_InitVoid(&result);
+    if (err == 0) {
+        Value_InitCopy(&result, OpStack_GetTos(opStack));
+    }
+    OpStack_PopToCount(opStack, baseCount + 1);
+
+    // Nobody reads the rest of the input, unless the result is a stream that still needs it
+    if (input->type == kValue_Stream && !Stream_IsShared(input->u.stream)) {
+        const int inputErr = Stream_Close(input->u.stream, (err != EINTERRUPTED) ? true : false);
+
+        // The leftmost failure is most likely the reason for the other ones
+        if (inputErr != 0 && err != EINTERRUPTED) {
+            err = inputErr;
+        }
+    }
+    OpStack_Pop(opStack);
+
+    if (err == 0) {
+        err = OpStack_Push(opStack, &result);
+    }
+    Value_Deinit(&result);
+
+    return err;
+}
+
+static int Interpreter_ArithmeticExpression(InterpreterRef _Nonnull self, Arithmetic* _Nonnull expr, CaptureMode capture)
 {
     // Every recursion goes through here. Note that a long chain of operators like
     // 1 + 1 + 1... is nested too: ((1 + 1) + 1)...
@@ -634,7 +874,7 @@ static int Interpreter_ArithmeticExpression(InterpreterRef _Nonnull self, Arithm
 
     switch (expr->type) {
         case kArithmetic_Pipeline:
-            return ENOTIMPL;
+            return Interpreter_Pipeline(self, AS(expr, BinaryArithmetic), capture);
 
         case kArithmetic_Disjunction:
             return Interpreter_Disjunction(self, expr);
@@ -656,8 +896,10 @@ static int Interpreter_ArithmeticExpression(InterpreterRef _Nonnull self, Arithm
             return Interpreter_BinaryOp(self, expr);
 
         case kArithmetic_Parenthesized:
+            return Interpreter_ArithmeticExpression(self, AS(expr, UnaryArithmetic)->expr, (capture == kCapture_Stream) ? kCapture_Stream : kCapture_Value);
+
         case kArithmetic_Positive:
-            return Interpreter_ArithmeticExpression(self, AS(expr, UnaryArithmetic)->expr, true);
+            return Interpreter_ArithmeticExpression(self, AS(expr, UnaryArithmetic)->expr, kCapture_Value);
 
         case kArithmetic_Negative:
         case kArithmetic_Not:
@@ -670,22 +912,25 @@ static int Interpreter_ArithmeticExpression(InterpreterRef _Nonnull self, Arithm
             return Interpreter_CompoundString(self, AS(expr, CompoundStringArithmetic)->string);
 
         case kArithmetic_VarRef:
-            return Interpreter_PushVariable(self, AS(expr, VarRefArithmetic)->vref);
+            return Interpreter_PushVariable(self, AS(expr, VarRefArithmetic)->vref, capture);
             
         case kArithmetic_Command:
-            return Interpreter_Command(self, AS(expr, CommandArithmetic), isCaptured);
+            return Interpreter_Command(self, AS(expr, CommandArithmetic), capture, NULL);
 
         case kArithmetic_If:
-            return Interpreter_IfThen(self, AS(expr, IfArithmetic), isCaptured);
+            return Interpreter_IfThen(self, AS(expr, IfArithmetic), capture);
 
         case kArithmetic_While:
-            return Interpreter_While(self, AS(expr, WhileArithmetic), isCaptured);
+            return Interpreter_While(self, AS(expr, WhileArithmetic), capture);
 
         case kArithmetic_For:
-            return Interpreter_For(self, AS(expr, ForArithmetic), isCaptured);
+            return Interpreter_For(self, AS(expr, ForArithmetic), capture);
 
         case kArithmetic_Do:
-            return Interpreter_Block(self, AS(expr, DoArithmetic)->block, isCaptured);
+            return Interpreter_Block(self, AS(expr, DoArithmetic)->block, capture);
+
+        case kArithmetic_Redirect:
+            return Interpreter_Redirect(self, AS(expr, RedirectArithmetic), capture, NULL);
 
         case kArithmetic_Array:
         case kArithmetic_Dictionary:
@@ -696,7 +941,7 @@ static int Interpreter_ArithmeticExpression(InterpreterRef _Nonnull self, Arithm
 
         case kArithmetic_Try:
         case kArithmetic_TryOptional:
-            return Interpreter_Try(self, AS(expr, TryArithmetic), isCaptured);
+            return Interpreter_Try(self, AS(expr, TryArithmetic), capture);
 
         default:
             return ENOTIMPL;
@@ -721,7 +966,7 @@ static int Interpreter_PushIndices(InterpreterRef _Nonnull self, Arithmetic* _No
             int err = Interpreter_PushIndices(self, AS(lvalue, BinaryArithmetic)->lhs, pOutVarRef, pOutCount);
 
             if (err == 0) {
-                err = Interpreter_ArithmeticExpression(self, AS(lvalue, BinaryArithmetic)->rhs, true);
+                err = Interpreter_ArithmeticExpression(self, AS(lvalue, BinaryArithmetic)->rhs, kCapture_Value);
                 (*pOutCount)++;
             }
             return err;
@@ -746,13 +991,17 @@ static int Interpreter_Assignment(InterpreterRef _Nonnull self, AssignmentExpres
         return err;
     }
 
+    if (lvref->isInput) {
+        return ERESERVED;
+    }
+
     Variable* lvar;
     err = RunStack_GetMutableVariable(self->vm->runStack, lvref->scope, lvref->name, &lvar);
     if (err != 0) {
         return err;
     }
 
-    err = Interpreter_ArithmeticExpression(self, stmt->rvalue, true);
+    err = Interpreter_ArithmeticExpression(self, stmt->rvalue, kCapture_Value);
     if (err != 0) {
         return err;
     }
@@ -783,7 +1032,7 @@ static int Interpreter_VarDeclExpression(InterpreterRef _Nonnull self, VarDeclEx
 {
     int err = 0;
     
-    err = Interpreter_ArithmeticExpression(self, decl->expr, true);
+    err = Interpreter_ArithmeticExpression(self, decl->expr, kCapture_Value);
     if (err == 0) {
         const Value* vp = OpStack_GetTos(self->vm->opStack);
 
@@ -808,7 +1057,7 @@ static int Interpreter_BreakExpression(InterpreterRef _Nonnull self, BreakExpres
     }
 
     if (expr->expr) {
-        err = Interpreter_ArithmeticExpression(self, AS(expr->expr, Arithmetic), self->isLoopCaptured);
+        err = Interpreter_ArithmeticExpression(self, AS(expr->expr, Arithmetic), self->loopCapture);
     }
     else {
         err = OpStack_PushVoid(self->vm->opStack);
@@ -823,7 +1072,7 @@ static int Interpreter_ReturnExpression(InterpreterRef _Nonnull self, BreakExpre
         return ENOTFUN;
     }
 
-    const int err = (expr->expr) ? Interpreter_ArithmeticExpression(self, expr->expr, self->isFunctionCaptured) : OpStack_PushVoid(self->vm->opStack);
+    const int err = (expr->expr) ? Interpreter_ArithmeticExpression(self, expr->expr, self->functionCapture) : OpStack_PushVoid(self->vm->opStack);
 
     return (err == 0) ? ERETURN : err;
 }
@@ -832,7 +1081,7 @@ static int Interpreter_ReturnExpression(InterpreterRef _Nonnull self, BreakExpre
 // failed.
 static int Interpreter_ThrowExpression(InterpreterRef _Nonnull self, BreakExpression* _Nonnull expr)
 {
-    const int err = Interpreter_ArithmeticExpression(self, expr->expr, true);
+    const int err = Interpreter_ArithmeticExpression(self, expr->expr, kCapture_Value);
 
     if (err != 0) {
         return err;
@@ -881,7 +1130,7 @@ static int Interpreter_DeclareParameter(InterpreterRef _Nonnull self, Frame* _No
 
     // The expression may use the parameters in front of this one. Its value remains on the
     // op-stack until the function returns
-    const int err = Interpreter_ArithmeticExpression(self, p->defaultExpr, true);
+    const int err = Interpreter_ArithmeticExpression(self, p->defaultExpr, kCapture_Value);
     if (err != 0) {
         return err;
     }
@@ -918,8 +1167,8 @@ static int Interpreter_CallFunction(void* _Nonnull context, Frame* _Nonnull f, F
 
     // The loops of the caller are none of our business
     self->loopNestingCount = 0;
-    self->isLoopCaptured = false;
-    self->isFunctionCaptured = f->isCaptured;
+    self->loopCapture = kCapture_None;
+    self->functionCapture = f->capture;
     self->isInFunction = true;
 
     RunStack_BeginFunction(runStack, &mark);
@@ -928,7 +1177,7 @@ static int Interpreter_CallFunction(void* _Nonnull context, Frame* _Nonnull f, F
     }
 
     if (err == 0) {
-        err = Interpreter_ExpressionList(self, &function->body->exprs, false, f->isCaptured);
+        err = Interpreter_ExpressionList(self, &function->body->exprs, false, f->capture);
     }
     if (err == 0 || err == ERETURN) {
         Frame_SetResult(f, OpStack_GetTos(self->vm->opStack));
@@ -941,14 +1190,14 @@ static int Interpreter_CallFunction(void* _Nonnull context, Frame* _Nonnull f, F
     return err;
 }
 
-static int Interpreter_Expression(InterpreterRef _Nonnull self, Expression* _Nonnull expr, bool isCaptured)
+static int Interpreter_Expression(InterpreterRef _Nonnull self, Expression* _Nonnull expr, CaptureMode capture)
 {
     switch (expr->type) {
         case kExpression_Null:
             return OpStack_PushVoid(self->vm->opStack);
 
         case kExpression_ArithmeticExpression:
-            return Interpreter_ArithmeticExpression(self, AS(expr, ArithmeticExpression)->expr, isCaptured);
+            return Interpreter_ArithmeticExpression(self, AS(expr, ArithmeticExpression)->expr, capture);
 
         case kExpression_Assignment:
             return Interpreter_Assignment(self, AS(expr, AssignmentExpression));
@@ -1009,7 +1258,7 @@ static void Interpreter_WillIgnoreResult(InterpreterRef _Nonnull self, Expressio
     }
 }
 
-static int Interpreter_ExpressionList(InterpreterRef _Nonnull self, ExpressionList* _Nonnull exprList, bool bPrintResults, bool isCaptured)
+static int Interpreter_ExpressionList(InterpreterRef _Nonnull self, ExpressionList* _Nonnull exprList, bool bPrintResults, CaptureMode capture)
 {
     int err = 0;
     Expression* expr = exprList->exprs;
@@ -1017,7 +1266,7 @@ static int Interpreter_ExpressionList(InterpreterRef _Nonnull self, ExpressionLi
     if (expr) {
         while (expr) {
             // Only the value of the last expression is passed on
-            err = Interpreter_Expression(self, expr, (expr->next == NULL) ? isCaptured : false);
+            err = Interpreter_Expression(self, expr, (expr->next == NULL) ? capture : kCapture_None);
             if ((err == 0 || is_exception(err)) && Foreground_IsInterrupted()) {
                 err = EINTERRUPTED;
             }
@@ -1049,12 +1298,12 @@ static int Interpreter_ExpressionList(InterpreterRef _Nonnull self, ExpressionLi
     return err;
 }
 
-static inline int Interpreter_Block(InterpreterRef _Nonnull self, Block* _Nonnull block, bool isCaptured)
+static inline int Interpreter_Block(InterpreterRef _Nonnull self, Block* _Nonnull block, CaptureMode capture)
 {
     int err = 0;
 
     RunStack_PushScope(self->vm->runStack);
-    err = Interpreter_ExpressionList(self, &block->exprs, false, isCaptured);
+    err = Interpreter_ExpressionList(self, &block->exprs, false, capture);
     RunStack_PopScope(self->vm->runStack);
 
     return err;
@@ -1096,7 +1345,7 @@ int Interpreter_Execute(InterpreterRef _Nonnull self, Script* _Nonnull script, E
 
     err = Interpreter_DeclareFunctions(self, script);
     if (err == 0) {
-        err = Interpreter_ExpressionList(self, &script->exprs, bInteractive, false);
+        err = Interpreter_ExpressionList(self, &script->exprs, bInteractive, kCapture_None);
     }
     if (err == 0 && script->exprs.lastExpr) {
         Interpreter_WillIgnoreResult(self, script->exprs.lastExpr);

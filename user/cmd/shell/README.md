@@ -16,6 +16,8 @@ See the chapters below for more information about various shell topics.
 * [Variables](docs/Variables.md)
 * [Control Flow](docs/ControlFlow.md)
 * [Functions](docs/Functions.md)
+* [Redirection](docs/Redirection.md)
+* [Pipes](docs/Pipes.md)
 * [Scripts](docs/Scripts.md)
 
 ## Commands

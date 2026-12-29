@@ -57,7 +57,11 @@ dashedName
     ;
 
 command
-    : commandPrimaryFragment commandSecondaryFragment*
+    : commandPrimaryFragment commandSecondaryFragment* redirection*
+    ;
+
+redirection
+    : (LESS | ('err' | 'all')? GREATER GREATER?) commandSecondaryFragment+
     ;
 
 commandPrimaryFragment
@@ -99,8 +103,6 @@ commandSecondaryFragment
     | NOEQ
     | LEEQ
     | GREQ
-    | LESS
-    | GREATER
     | VAR_NAME
     | SINGLE_BACKTICK_STRING
     | doubleBacktickString
@@ -108,14 +110,9 @@ commandSecondaryFragment
     | (VAR_NAME | parenthesizedArithmeticExpression | arrayLiteral | dictionaryLiteral) indices
     ;
 
-pipeline
-    : disjunction BAR command (BAR command)*
-    ;
-
 arithmeticExpression
     : tryOptionalExpression
     | disjunction
-    | pipeline
     ;
 
 tryOptionalExpression
@@ -127,7 +124,11 @@ disjunction
     ;
 
 conjunction
-    : logicalOperand (CONJUNCTION logicalOperand)*
+    : pipeline (CONJUNCTION pipeline)*
+    ;
+
+pipeline
+    : logicalOperand (BAR command)*
     ;
 
 logicalOperand
@@ -203,7 +204,7 @@ dictionaryEntry
     ;
 
 doExpression
-    : DO block
+    : DO block redirection*
     ;
 
 forExpression

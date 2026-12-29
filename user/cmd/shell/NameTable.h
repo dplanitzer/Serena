@@ -23,6 +23,7 @@ typedef int (*CommandCallback)(struct VM* _Nonnull vm, struct Frame* _Nonnull f)
 typedef struct Name {
     struct Name* _Nullable      next;       // Next name in hash chain
     CommandCallback _Nullable   cb;         // Builtin command. NULL if this is a function
+    bool                        readsInput; // The builtin command reads the input of a pipe
     struct Function* _Nullable  function;   // Belongs to 'script'
     struct Script* _Nullable    script;     // Retained
     char                        name[1];
@@ -65,7 +66,8 @@ extern Name* _Nullable NameTable_GetName(NameTable* _Nonnull self, const char* _
 // 'pOutDone' is initialized to false when the iterator is called.
 extern int NameTable_Iterate(NameTable* _Nonnull self, NameTableIterator _Nonnull cb, void* _Nullable context);
 
-extern int NameTable_DeclareName(NameTable* _Nonnull self, const char* _Nonnull name, CommandCallback _Nonnull cb);
+// 'readsInput' says whether the command reads the input of a pipe.
+extern int NameTable_DeclareName(NameTable* _Nonnull self, const char* _Nonnull name, CommandCallback _Nonnull cb, bool readsInput);
 
 // Declares a function of the script 'script' and keeps the script alive for as long as the
 // function exists. Replaces a function that belongs to another script. Returns EREDEFFUN if

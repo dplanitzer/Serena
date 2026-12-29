@@ -20,6 +20,7 @@ typedef enum ValueType {
     kValue_String,
     kValue_Array,
     kValue_Dictionary,
+    kValue_Stream,              // Only exists inside of a pipe. See Stream.h
 } ValueType;
 
 
@@ -38,6 +39,7 @@ typedef struct RCString {
 
 
 struct RCArray;
+struct Stream;
 
 // Arrays and dictionaries can not be nested deeper than this. Code that works on the elements
 // is recursive and has to get by with the stack space that is left for it
@@ -52,6 +54,7 @@ typedef union ValueData {
     }                   noCopyString;
     RCString* _Nonnull  rcString;
     struct RCArray* _Nonnull    rcArray;    // Array and dictionary
+    struct Stream* _Nonnull     stream;
     bool                b;
     int32_t             i32;
 } ValueData;
@@ -86,6 +89,12 @@ typedef struct Value {
 
 #define Value_InitEmptyString(__self) \
     Value_InitCString(__self, "", kValueFlag_NoCopy)
+
+// Takes ownership of the stream.
+#define Value_InitStream(__self, __stream) \
+    (__self)->type = kValue_Stream; \
+    (__self)->flags = 0; \
+    (__self)->u.stream = (__stream)
 
 extern void Value_InitCString(Value* _Nonnull self, const char* str, ValueFlags flags);
 extern void Value_InitString(Value* _Nonnull self, const char* buf, size_t nbytes, ValueFlags flags);

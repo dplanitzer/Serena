@@ -10,6 +10,15 @@
 const char *shell_strerror(int err_no)
 {
     static const char* gErrorDescs[] = {
+        /*EFILEINUSE*/      "'load' is still reading from this file",
+        /*ENOTELEMENTS*/    "Expected an array. Use 'lines' to split text into lines",
+        /*ERAISED*/         "Exception",
+        /*EINPUTUSED*/      "The input has already been read",
+        /*ERESERVED*/       "'$input' is always the input of a pipe",
+        /*EREDIRPIPE*/      "Only the last command in a pipe can redirect its output and only the first one its input",
+        /*EREDIRTWICE*/     "Input or output is redirected more than once",
+        /*EREDIRNOTLAST*/   "A redirection has to follow the last argument",
+        /*EREDIRCOND*/      "Put the command in parentheses to compare or redirect its output here",
         /*ETHROWN*/         "Exception",
         /*ENOTLASTPARAM*/   "The parameter with the remaining arguments has to be the last one",
         /*EPARAMORDER*/     "A required parameter can not follow an optional one",

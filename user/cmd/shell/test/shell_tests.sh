@@ -907,6 +907,212 @@ echo "The next lines should be the help page of the function 'f' with the option
 shell -c 'fun f(to $x: Int, by $z: Int = 1, $y: String...) { }; f --help'
 
 
+# Redirection
+let $in = "/tmp/shell_tests_in.tmp"
+let $out = "/tmp/shell_tests_out.tmp"
+let $noDir = "/tmp/does_not_exist/file"
+echo hello > $out
+echo world>>$out
+if (load $out) != "hello\nworld\n" {
+    echo "FAILED: output of a builtin command"
+    $failed = $failed + 1
+}
+shell -c "echo a" > $out
+shell -c "echo b" >> $out
+echo c >> $out
+if (load $out) != "a\nb\nc\n" {
+    echo "FAILED: output of an external command"
+    $failed = $failed + 1
+}
+save "x\ny" to $in
+load $in > $out
+if (load $out) != "x\ny\n" {
+    echo "FAILED: value of a command"
+    $failed = $failed + 1
+}
+load $out > $in
+if (load $in) != "x\ny\n" || (echo a > $out) != null || (load $out) != "a\n" {
+    echo "FAILED: value of a redirected command"
+    $failed = $failed + 1
+}
+do {
+    echo a
+    shell -c "echo b"
+    echo c
+    echo d > $in
+    let $captured = (echo e)
+    5 + 1
+} > $out
+if (load $out) != "a\nb\nc\n6\n" || (load $in) != "d\n" {
+    echo "FAILED: redirected block"
+    $failed = $failed + 1
+}
+redirected > $out
+if (load $out) != "one\ntwo\n3\n" {
+    echo "FAILED: redirected function"
+    $failed = $failed + 1
+}
+try? shell -c "echo out; load $noDir" > $out err> $in
+if (load $out) != "out\n" || (load $in) == "" {
+    echo "FAILED: error output"
+    $failed = $failed + 1
+}
+let $errValue = (shell -c "echo out" err> $out)
+if $errValue != "out" || (load $out) != "" {
+    echo "FAILED: value of a command with redirected error output"
+    $failed = $failed + 1
+}
+try? shell -c "echo out; load $noDir" all> $out
+let $all = (load $out)
+echo more all>> $out
+if (load $out) != "$all\(echo more)\n" || $all == "out\n" {
+    echo "FAILED: output and error output"
+    $failed = $failed + 1
+}
+save "typed\n" to $in
+shell -c "save (input \"\") to $file" < $in > $out
+if (load $file) != "typed" {
+    echo "FAILED: input"
+    $failed = $failed + 1
+}
+if (try { echo a > $noDir } catch { "$command $status" }) != "null 1" || (try? echo a > (null)) != null || (try? echo a > [1]) != null {
+    echo "FAILED: file that can not be opened"
+    $failed = $failed + 1
+}
+echo a > "/tmp/"shell_tests"_out".tmp
+if (load $out) != "a\n" || (echo "a > b" 'c' err all "err>" 1 >= 2) != "a > b c err all err> 1 >= 2" || !((count [1, 2]) > 1) {
+    echo "FAILED: path of a redirection and text"
+    $failed = $failed + 1
+}
+if (do { 5 }) > 3 {} else {
+    echo "FAILED: comparison with a block"
+    $failed = $failed + 1
+}
+if (try { do { echo a; throw "x" } > $out } catch { $message }) != "x" || (load $out) != "a\n" || (echo back) != "back" {
+    echo "FAILED: exception in a redirected block"
+    $failed = $failed + 1
+}
+
+fun redirected() {
+    echo one
+    shell -c "echo two"
+    3
+}
+
+echo "The next lines should be: Put the command in parentheses to compare or redirect its output here (2x), A redirection has to follow the last argument, Input or output is redirected more than once (2x), Syntax error (3x), /tmp/does_not_exist/file: ..."
+try? shell -c 'if count [1] > 0 { }'
+try? shell -c 'if count [1] >= 0 { }'
+try? shell -c 'echo > /tmp/a b'
+try? shell -c 'echo > /tmp/a > /tmp/b'
+try? shell -c 'echo err> /tmp/a all> /tmp/b'
+try? shell -c 'echo >'
+try? shell -c 'echo >>= a'
+try? shell -c 'echo > > a'
+try? shell -c "echo > $noDir"
+
+# Pipes
+let $big = (shell -c 'var $k = 0; while $k < 500 { echo 0123456789; $k = $k + 1 }')
+if (echo hello | type) != "hello" || (shell -c "echo a; echo b" | type) != "a\nb" || ([1, "x"] | type) != "1\nx" || (null | type) != "" || (1 + 2 | type) != "3" || (echo -n x | type --raw) != "x" || ("x\n\n" | type --raw) != "x\n" {
+    echo "FAILED: input of an external command"
+    $failed = $failed + 1
+}
+if ($big | type | type) != $big || (shell -c "echo a" | type | type | type) != "a" || ($big | passOn | type) != $big || ($big | type | passOn | readAll) != $big {
+    echo "FAILED: long pipe"
+    $failed = $failed + 1
+}
+if echo a | inputIs a && !(echo a | inputIs b) && (shell -c "echo b" | inputIs b || false) {} else {
+    echo "FAILED: precedence of a pipe"
+    $failed = $failed + 1
+}
+if (readAll) != null || (echo a | readTwice) != "aa" || ([1, 2] | readAll) != [1, 2] || (try { echo a | readAgain } catch { $message }) != "The input has already been read" {
+    echo "FAILED: variable with the input"
+    $failed = $failed + 1
+}
+if (try { shell -c "echo a; exit 3" | type } catch { "$command $status" }) != "shell 3" || (try { echo a | shell -c "exit 4" } catch { "$command $status" }) != "shell 4" || (try { shell -c "exit 5" | readAll } catch { $status }) != 5 || (try { shell -c "exit 6" | tryRead } catch { $status }) != "caught" {
+    echo "FAILED: failure in a pipe"
+    $failed = $failed + 1
+}
+if (try { echo a | pwd } catch { "$command: $message" }) != "pwd: does not read the input of the pipe" || (try? echo a | redirected) != null || (try? shell -c "echo a" | doesNotExist) != null {
+    echo "FAILED: command that does not read its input"
+    $failed = $failed + 1
+}
+save $big to $file
+if (type $file | ignoreInput) != "done" || (type $file | type | ignoreInput) != "done" {
+    echo "FAILED: input that is not read to the end"
+    $failed = $failed + 1
+}
+echo a | type > $out
+if (load $out) != "a\n" || (echo b | passOn > $out) != null || (load $out) != "b\n" {
+    echo "FAILED: redirected pipe"
+    $failed = $failed + 1
+}
+
+# Lazy builtins
+if (lines "a\nb\n") != ["a", "b"] || (lines "a\n\nb") != ["a", "", "b"] || (lines "") != [] || (lines "\n") != [""] || (shell -c "echo a; echo b" | lines) != ["a", "b"] || (json [1, "x"] | lines) != ["[1, \"x\"]"] {
+    echo "FAILED: lines"
+    $failed = $failed + 1
+}
+if (first 2 [1, 2, 3]) != [1, 2] || (first 5 [1]) != [1] || (first 0 [1]) != [] || ([1, [2], null] | first 3) != [1, [2], null] || ($big | type | lines | first 1) != ["0123456789"] {
+    echo "FAILED: first"
+    $failed = $failed + 1
+}
+if ($big | lines | count) != 500 || (type $file | lines | count) != 500 || ([1, 2] | count) != 2 || ({"a": 1} | count) != 1 {
+    echo "FAILED: count with a pipe"
+    $failed = $failed + 1
+}
+save "a\nb\n\n" to $in
+load $in | save to $out
+if (load $out) != "a\nb\n\n" || (load $in | readAll) != "a\nb\n\n" || (load $in | lines) != ["a", "b", ""] || (load $in | type --raw) != "a\nb\n" {
+    echo "FAILED: load with a pipe"
+    $failed = $failed + 1
+}
+[1, "x"] | save to $out
+echo b | save --append to $out
+if (load $out) != "1\nx\nb\n" || (try? echo a | save b to $out) != null || (try? echo a | save b $out) != null || (try? load $out | save to $out) != null || (try? load $out | type > $out) != null || (load $out) != "1\nx\nb\n" {
+    echo "FAILED: save with a pipe"
+    $failed = $failed + 1
+}
+var $lineCount = 0
+var $lastLine = null
+for $line in (load $file | lines) {
+    $lineCount = $lineCount + 1
+    if $lineCount == 3 { break }
+}
+for $line in (shell -c "echo a; echo b" | lines) {
+    $lastLine = (echo $line | type)
+}
+if $lineCount != 3 || $lastLine != "b" || (load $in | linesOf) != "ab" || (for $x in ([1, 2, 3] | first 2) { $x }) != 2 {
+    echo "FAILED: for loop with a pipe"
+    $failed = $failed + 1
+}
+if (try { shell -c "echo a; exit 3" | lines | count } catch { $status }) != 3 || (try { for $x in (shell -c "echo a; exit 4" | lines) { $x } } catch { $status }) != 4 || (try { load /tmp/does_not_exist | lines | count } catch { $command }) != "load" {
+    echo "FAILED: failure in front of a lazy command"
+    $failed = $failed + 1
+}
+if (try? echo a | count) != null || (try? lines [1]) != null || (try? lines) != null || (try? count) != null || (try? first 1 "a") != null || (try? first -1 [1]) != null || (try? [1] | first 1 [2]) != null || (try? for $x in (echo a) { $x }) != null {
+    echo "FAILED: wrong input of a lazy command"
+    $failed = $failed + 1
+}
+
+fun readAll() { $input }
+fun linesOf() { var $all = ""; for $x in ($input | lines) { $all = "$all$x" }; $all }
+fun readTwice() { let $first = $input; "$first$input" }
+fun readAgain() { let $text = ($input | type); $input | type }
+fun tryRead() { try { $input } catch { "caught" } }
+fun passOn() { $input | type }
+fun inputIs($text: String) { $input == $text }
+fun ignoreInput() { if false { $input }; "done" }
+
+echo "The next lines should be: Only the last command in a pipe can redirect its output and only the first one its input (2x), '\$input' is always the input of a pipe (2x), Syntax error"
+try? shell -c 'echo a > /tmp/a | type'
+try? shell -c 'echo a | type < /tmp/a'
+try? shell -c 'let $input = 1'
+try? shell -c 'fun f($input: Int) { }'
+try? shell -c 'echo a | 5'
+
+delete $in $out
+
+
 delete $file
 
 if $failed > 0 {

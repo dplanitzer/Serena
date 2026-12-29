@@ -4,6 +4,8 @@
 //
 
 #include "VM.h"
+#include "Script.h"
+#include "Stream.h"
 #include "Utilities.h"
 #include "builtins/Builtins.h"
 #include <assert.h>
@@ -12,6 +14,7 @@
 #include <string.h>
 #include <ext/limits.h>
 #include <ext/stdio.h>
+#include <serena/fd.h>
 #include <serena/process.h>
 
 // The memory stream for captured output is not reused if it is bigger than this
@@ -36,6 +39,9 @@ VM* _Nonnull VM_Create(void)
 
     self->out = stdout;
     self->term = FT_DEFAULT_CTX;
+    self->inFd = FD_STDIN;
+    self->outFd = FD_STDOUT;
+    self->errFd = FD_STDERR;
 
     self->nameTable = NameTable_Create();
     VM_DeclareCommands(self);
@@ -86,29 +92,31 @@ void VM_Destroy(VM* _Nullable self)
 
 static void VM_DeclareCommands(VM* _Nonnull self)
 {
-    NameTable_DeclareName(self->nameTable, "cd", cmd_cd);
-    NameTable_DeclareName(self->nameTable, "cls", cmd_cls);
-    NameTable_DeclareName(self->nameTable, "count", cmd_count);
-    NameTable_DeclareName(self->nameTable, "echo", cmd_echo);
-    NameTable_DeclareName(self->nameTable, "exists", cmd_exists);
-    NameTable_DeclareName(self->nameTable, "exit", cmd_exit);
-    NameTable_DeclareName(self->nameTable, "file", cmd_file);
-    NameTable_DeclareName(self->nameTable, "history", cmd_history);
-    NameTable_DeclareName(self->nameTable, "id", cmd_id);
-    NameTable_DeclareName(self->nameTable, "input", cmd_input);
-    NameTable_DeclareName(self->nameTable, "json", cmd_json);
-    NameTable_DeclareName(self->nameTable, "list", cmd_list);
-    NameTable_DeclareName(self->nameTable, "load", cmd_load);
-    NameTable_DeclareName(self->nameTable, "logout", cmd_logout);
-    NameTable_DeclareName(self->nameTable, "popcd", cmd_popcd);
-    NameTable_DeclareName(self->nameTable, "proc", cmd_proc);
-    NameTable_DeclareName(self->nameTable, "pushcd", cmd_pushcd);
-    NameTable_DeclareName(self->nameTable, "pwd", cmd_pwd);
-    NameTable_DeclareName(self->nameTable, "save", cmd_save);
-    NameTable_DeclareName(self->nameTable, "shutdown", cmd_shutdown);
-    NameTable_DeclareName(self->nameTable, "uptime", cmd_uptime);
-    NameTable_DeclareName(self->nameTable, "vars", cmd_vars);
-    NameTable_DeclareName(self->nameTable, "wait", cmd_wait);
+    NameTable_DeclareName(self->nameTable, "cd", cmd_cd, false);
+    NameTable_DeclareName(self->nameTable, "cls", cmd_cls, false);
+    NameTable_DeclareName(self->nameTable, "count", cmd_count, true);
+    NameTable_DeclareName(self->nameTable, "echo", cmd_echo, false);
+    NameTable_DeclareName(self->nameTable, "exists", cmd_exists, false);
+    NameTable_DeclareName(self->nameTable, "exit", cmd_exit, false);
+    NameTable_DeclareName(self->nameTable, "file", cmd_file, false);
+    NameTable_DeclareName(self->nameTable, "first", cmd_first, true);
+    NameTable_DeclareName(self->nameTable, "history", cmd_history, false);
+    NameTable_DeclareName(self->nameTable, "id", cmd_id, false);
+    NameTable_DeclareName(self->nameTable, "input", cmd_input, false);
+    NameTable_DeclareName(self->nameTable, "json", cmd_json, false);
+    NameTable_DeclareName(self->nameTable, "lines", cmd_lines, true);
+    NameTable_DeclareName(self->nameTable, "list", cmd_list, false);
+    NameTable_DeclareName(self->nameTable, "load", cmd_load, false);
+    NameTable_DeclareName(self->nameTable, "logout", cmd_logout, false);
+    NameTable_DeclareName(self->nameTable, "popcd", cmd_popcd, false);
+    NameTable_DeclareName(self->nameTable, "proc", cmd_proc, false);
+    NameTable_DeclareName(self->nameTable, "pushcd", cmd_pushcd, false);
+    NameTable_DeclareName(self->nameTable, "pwd", cmd_pwd, false);
+    NameTable_DeclareName(self->nameTable, "save", cmd_save, true);
+    NameTable_DeclareName(self->nameTable, "shutdown", cmd_shutdown, false);
+    NameTable_DeclareName(self->nameTable, "uptime", cmd_uptime, false);
+    NameTable_DeclareName(self->nameTable, "vars", cmd_vars, false);
+    NameTable_DeclareName(self->nameTable, "wait", cmd_wait, false);
 }
 
 static void VM_DeclareEnvironmentVariables(VM* _Nonnull self)
@@ -217,7 +225,10 @@ static void VM_EndCapture(VM* _Nonnull self, Frame* _Nonnull f, bool hasFailed, 
     filemem(fp, &mq);
 
     if (!hasFailed && len > 0) {
-        if (f->result.type == kValue_Void) {
+        if (f->result.type == kValue_Void && f->capture == kCapture_Stream) {
+            Value_InitStream(&f->result, TextStream_Create(mq.base, len));
+        }
+        else if (f->result.type == kValue_Void) {
             Frame_SetOutputResult(f, mq.base, len);
         }
         else {
@@ -231,14 +242,14 @@ static void VM_EndCapture(VM* _Nonnull self, Frame* _Nonnull f, bool hasFailed, 
     }
 }
 
-int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal, bool isCaptured)
+int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal, CaptureMode capture, Value* _Nullable input)
 {
     int err;
     Frame f;
     CommandCallback cb = cmd_excom;
     struct Function* function = NULL;
+    bool readsInput = true;
     Output saved;
-    bool isReported = false;
     const size_t callerCount = OpStack_GetCount(self->opStack) - (argc + 1);
     Value* namep = OpStack_GetNth(self->opStack, argc);
 
@@ -248,7 +259,9 @@ int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal, bool isCaptur
     f.name = Value_GetCharacters(namep);
     f.args = namep + 1;
     f.argc = argc;
-    f.isCaptured = isCaptured;
+    f.capture = capture;
+    f.input = input;
+    f.isInputTaken = false;
     Value_InitVoid(&f.result);
     f.status = EXIT_SUCCESS;
     f.message = NULL;
@@ -259,19 +272,30 @@ int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal, bool isCaptur
         if (np) {
             cb = np->cb;
             function = np->function;
+            readsInput = (function) ? function->usesInput : np->readsInput;
         }
     }
 
     // An external command captures its output itself. A function works like a block: only
     // the output of its last expression is captured
-    const bool isRedirected = (isCaptured && cb != cmd_excom && function == NULL) ? true : false;
+    const bool isRedirected = (capture != kCapture_None && cb != cmd_excom && function == NULL) ? true : false;
 
     if (isRedirected) {
         VM_BeginCapture(self, &saved);
     }
 
     self->currentFrame = &f;
-    err = (function) ? self->functionCallback(self->functionContext, &f, function) : cb(self, &f);
+    if (input && !readsInput) {
+        // The data would silently get lost
+        Frame_SetError(&f, "does not read the input of the pipe");
+        err = 0;
+    }
+    else if (function) {
+        err = self->functionCallback(self->functionContext, &f, function);
+    }
+    else {
+        err = cb(self, &f);
+    }
     self->currentFrame = f.caller;
 
     if (isRedirected) {
@@ -279,22 +303,23 @@ int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal, bool isCaptur
     }
 
     if (err == 0 && f.status != EXIT_SUCCESS) {
-        if (f.message == NULL) {
-            // Only external commands do this. They print their errors themselves
-            isReported = true;
-            Frame_SetError(&f, "failed with exit status %d", f.status);
-        }
         err = ECMDFAILED;
     }
+    if (err == 0 && f.result.type == kValue_Stream && capture != kCapture_Stream) {
+        Value result;
 
-    // An error in the body of a function already describes what has failed. The status of the
-    // frame is only set if the arguments are wrong
-    if (err != 0 && (function == NULL || f.status != EXIT_SUCCESS)) {
-        VM_ClearException(self);
-        self->exception.command = strdup(f.name);
-        self->exception.message = f.message;
-        self->exception.status = (f.status != EXIT_SUCCESS) ? f.status : EXIT_FAILURE;
-        self->exception.isReported = isReported;
+        err = Stream_Collect(f.result.u.stream, &result);
+        if (err == 0) {
+            Value_Deinit(&f.result);
+            f.result = result;
+        }
+    }
+
+    // An external command fills in the exception itself. An error in the body of a function
+    // already describes what has failed. The status of the frame is only set if the arguments
+    // are wrong or if the function doesn't read its input
+    if (err != 0 && err != ERAISED && (function == NULL || f.status != EXIT_SUCCESS)) {
+        (void)VM_RaiseException(self, f.name, f.message, (f.status != EXIT_SUCCESS) ? f.status : EXIT_FAILURE, false);
     }
 
     OpStack_PopToCount(self->opStack, callerCount);
@@ -305,6 +330,19 @@ int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal, bool isCaptur
     Value_Deinit(&f.result);
 
     return err;
+}
+
+int VM_RaiseException(VM* _Nonnull self, const char* _Nullable command, char* _Nullable message, int status, bool isReported)
+{
+    char* newCommand = (command) ? strdup(command) : NULL;
+
+    VM_ClearException(self);
+    self->exception.command = newCommand;
+    self->exception.message = message;
+    self->exception.status = status;
+    self->exception.isReported = isReported;
+
+    return ERAISED;
 }
 
 void VM_ClearException(VM* _Nonnull self)
@@ -363,6 +401,20 @@ void Frame_SetOutputResult(Frame* _Nonnull self, const char* _Nonnull str, size_
     }
 
     Frame_SetStringResult(self, str, len);
+}
+
+const Value* _Nullable Frame_GetSource(Frame* _Nonnull self, const Value* _Nullable arg, const char* _Nonnull missingHelp)
+{
+    if (arg && self->input) {
+        Frame_SetError(self, "expected either an argument or the input of a pipe");
+        return NULL;
+    }
+    if (arg == NULL && self->input == NULL) {
+        Frame_SetError(self, "%s", missingHelp);
+        return NULL;
+    }
+
+    return (arg) ? arg : self->input;
 }
 
 void Frame_SetError(Frame* _Nonnull self, const char* _Nonnull format, ...)

@@ -23,6 +23,7 @@ struct Arithmetic;
 typedef struct VarRef {
     char* _Nonnull  scope;
     char* _Nonnull  name;
+    bool            isInput;    // This is $input
 } VarRef;
 
 extern VarRef* _Nonnull VarRef_Create(StackAllocatorRef _Nonnull pAllocator, const char* str);
@@ -154,6 +155,7 @@ typedef enum ArithmeticType {
     kArithmetic_Array,              // ArrayArithmetic
     kArithmetic_Dictionary,         // ArrayArithmetic      (key 1, value 1, key 2, ...)
     kArithmetic_Index,              // BinaryArithmetic     (array, index)
+    kArithmetic_Redirect,           // RedirectArithmetic
 } ArithmeticType;
 
 typedef struct Arithmetic {
@@ -219,6 +221,28 @@ typedef struct DoArithmetic {
     struct Block* _Nonnull  block;
 } DoArithmetic;
 
+// Standard streams that are redirected
+#define kStream_In  1
+#define kStream_Out 2
+#define kStream_Err 4
+
+typedef struct Redirection {
+    struct Redirection* _Nullable   next;
+    Atom* _Nonnull                  atoms;      // Path of the file
+    Atom* _Nonnull                  lastAtom;
+    uint8_t                         streams;    // kStream_XXX
+    bool                            isAppend;
+} Redirection;
+
+// 'expr' is a CommandArithmetic or a DoArithmetic
+typedef struct RedirectArithmetic {
+    Arithmetic                  super;
+    Arithmetic* _Nonnull        expr;
+    Redirection* _Nullable      redirs;
+    Redirection* _Nullable      lastRedir;
+    uint8_t                     streams;    // All streams that are redirected
+} RedirectArithmetic;
+
 typedef struct ForArithmetic {
     Arithmetic              super;
     VarRef* _Nonnull        vref;
@@ -248,6 +272,9 @@ extern Arithmetic* _Nonnull Arithmetic_CreateWhile(StackAllocatorRef _Nonnull pA
 extern Arithmetic* _Nonnull Arithmetic_CreateTry(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, struct Block* _Nonnull block, struct Block* _Nullable catchBlock);
 extern Arithmetic* _Nonnull Arithmetic_CreateTryOptional(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, Arithmetic* _Nullable expr, struct Block* _Nullable block);
 extern Arithmetic* _Nonnull Arithmetic_CreateDo(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, struct Block* _Nonnull block);
+extern Arithmetic* _Nonnull Arithmetic_CreateRedirect(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, Arithmetic* _Nonnull expr);
+extern Redirection* _Nonnull RedirectArithmetic_AddRedirection(RedirectArithmetic* _Nonnull self, StackAllocatorRef _Nonnull pAllocator, uint8_t streams, bool isAppend);
+extern void Redirection_AddAtom(Redirection* _Nonnull self, Atom* _Nonnull atom);
 extern Arithmetic* _Nonnull Arithmetic_CreateFor(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, VarRef* _Nonnull vref, Arithmetic* _Nonnull array, struct Block* _Nonnull body);
 extern Arithmetic* _Nonnull Arithmetic_CreateArray(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, ArithmeticType type);
 extern void ArrayArithmetic_AddElement(ArrayArithmetic* _Nonnull self, StackAllocatorRef _Nonnull pAllocator, Arithmetic* _Nonnull expr);
@@ -372,9 +399,10 @@ typedef struct Function {
     const struct arg_param* _Nonnull    argParams;  // Table for the argument parser. Its first 'paramCount' entries are the parameters. The value of parameter 'i' is stored in a FunctionArg[i]
     Block* _Nonnull                     body;
     int                                 line;
+    bool                                usesInput;  // The body or a default value refers to $input
 } Function;
 
-extern Function* _Nonnull Function_Create(StackAllocatorRef _Nonnull pAllocator, const char* _Nonnull name, const FunctionParam* _Nonnull params, size_t paramCount, Block* _Nonnull body, int line);
+extern Function* _Nonnull Function_Create(StackAllocatorRef _Nonnull pAllocator, const char* _Nonnull name, const FunctionParam* _Nonnull params, size_t paramCount, Block* _Nonnull body, int line, bool usesInput);
 
 
 

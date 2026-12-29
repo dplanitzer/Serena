@@ -17,6 +17,7 @@ typedef struct Parser {
     ConstantsPool* _Nullable /*Weak*/       constantsPool;
     StackAllocatorRef _Nullable /*Weak*/    allocator;
     const char* _Nullable                   stackLimit;     // See stack_limit()
+    bool                                    usesInput;      // Set when $input appears
 } Parser;
 
 

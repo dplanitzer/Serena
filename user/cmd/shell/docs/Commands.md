@@ -61,11 +61,11 @@ Copies a file from its current location in the filesystem to a new location in t
 
 ## `count`
 
-Returns the number of elements of an array or the number of keys of a dictionary.
+Returns the number of elements of an array or the number of keys of a dictionary. Counts the input of the [pipe](Pipes.md) if there is no value.
 
 ### Signature
 
-`count <value>`
+`count [value]`
 
 ### Parameters
 
@@ -328,6 +328,19 @@ Returns the user id of the filesystem object at path 'path'.
 
 * `path`: a path to a file or directory
 
+## `first`
+
+Returns the first elements of an array. Takes them from the input of the [pipe](Pipes.md) if there is no array. It doesn't read more of the input than it needs.
+
+### Signature
+
+`first <count> [array]`
+
+### Parameters
+
+* `count`: the number of elements. The result has fewer elements if the array is shorter
+* `array`: an array
+
 ## `for`
 
 Executes its loop body once for every element of an array. The result is the value of the last expression in the loop body or the value that is passed to `break`.
@@ -428,6 +441,18 @@ Loads and returns the contents of a text file.
 ### Parameters
 
 * `path`: path to a text file
+
+## `lines`
+
+Splits text into an array of lines. The lines do not include the newline. Splits the input of the [pipe](Pipes.md) if there is no text.
+
+### Signature
+
+`lines [text]`
+
+### Parameters
+
+* `text`: the text
 
 ## `list`
 
@@ -601,11 +626,11 @@ Leaves a [function](Functions.md). The value of the expression is the result of 
 
 ## `save`
 
-Writes the provided data to a new file at location 'path'. Any existing data is by default overridden. The provided data is appended to the end of an existing file if the '--append' switch is provided.
+Writes the provided data to a new file at location 'path'. Any existing data is by default overridden. The provided data is appended to the end of an existing file if the '--append' switch is provided. Saves the input of the [pipe](Pipes.md) if there is no data. Every element of an array is written on a line of its own in this case.
 
 ### Signature
 
-`save [-a | --append] [-r | --raw] <data> to <path>`
+`save [-a | --append] [-r | --raw] [data] to <path>`
 
 ### Switches
 
@@ -649,11 +674,11 @@ Raises an exception. The script ends if no `try` handles it.
 
 ## `type`
 
-Prints the contents of the file 'path' to the console. Pass the switch '--hex' to print the file contents as a series of hexadecimal numbers.
+Prints the contents of the file 'path' to the console. Prints its input if there is no path and the command is used in a [pipe](Pipes.md). Pass the switch '--hex' to print the file contents as a series of hexadecimal numbers.
 
 ### Signature
 
-`type [--hex] <path>`
+`type [--hex] [path]`
 
 ### Switches
 

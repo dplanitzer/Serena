@@ -370,6 +370,9 @@ static int Parser_VarReference(Parser* _Nonnull self, VarRef* _Nullable * _Nonnu
     }
 
     *pOutVarRef = VarRef_Create(self->allocator, t->u.string);
+    if ((*pOutVarRef)->isInput) {
+        self->usesInput = true;
+    }
     consume();
     return 0;
 
@@ -478,8 +481,6 @@ catch:
 //     | NOEQ
 //     | LEEQ
 //     | GREQ
-//     | LESS
-//     | GREATER
 //     | VAR_NAME
 //     | SINGLE_BACKTICK_STRING
 //     | doubleBacktickString
@@ -498,8 +499,6 @@ static int Parser_CommandSecondaryFragment(Parser* _Nonnull self, Atom* _Nullabl
         case kToken_Assignment:
         case kToken_Asterisk:
         case kToken_Bang:
-        case kToken_Greater:
-        case kToken_Less:
         case kToken_Minus:
         case kToken_Percent:
         case kToken_Plus:
@@ -672,9 +671,113 @@ catch:
     return err;
 }
 
+// Returns true if a redirection starts at the current token. 'err' and 'all' are only
+// special if they are a word of their own that is directly followed by a '>'.
+static bool Parser_IsRedirection(Parser* _Nonnull self)
+{
+    const Token* t = Lexer_GetToken(&self->lexer);
+
+    switch (t->id) {
+        case kToken_Less:
+        case kToken_Greater:
+            return true;
+
+        case kToken_Identifier:
+            return (t->hasLeadingWhitespace && (!strcmp(t->u.string, "err") || !strcmp(t->u.string, "all"))
+                && Lexer_IsFollowedByGreater(&self->lexer)) ? true : false;
+
+        default:
+            return false;
+    }
+}
+
+//
+// redirection
+//     : (LESS | ('err' | 'all')? GREATER GREATER?) commandSecondaryFragment+
+//     ;
+static int Parser_Redirection(Parser* _Nonnull self, RedirectArithmetic* _Nonnull expr)
+{
+    const Token* t = Lexer_GetToken(&self->lexer);
+    uint8_t streams = kStream_Out;
+    bool isAppend = false;
+
+    if (t->id == kToken_Less) {
+        streams = kStream_In;
+    }
+    else if (t->id == kToken_Identifier) {
+        streams = (t->u.string[0] == 'e') ? kStream_Err : (kStream_Out | kStream_Err);
+        consume();
+    }
+    consume();
+
+    if (streams != kStream_In && peek(kToken_Greater) && !Lexer_GetToken(&self->lexer)->hasLeadingWhitespace) {
+        isAppend = true;
+        consume();
+    }
+
+    if ((expr->streams & streams) != 0) {
+        return EREDIRTWICE;
+    }
+    if (peek(kToken_GreaterEqual) || peek(kToken_LessEqual)) {
+        return ESYNTAX;
+    }
+
+
+    // The path is a single word
+    Redirection* rp = RedirectArithmetic_AddRedirection(expr, self->allocator, streams, isAppend);
+    do {
+        Atom* atom;
+        const int err = Parser_CommandSecondaryFragment(self, &atom);
+
+        if (err != 0) {
+            return err;
+        }
+        if (atom == NULL) {
+            break;
+        }
+        Redirection_AddAtom(rp, atom);
+    } while (!Lexer_GetToken(&self->lexer)->hasLeadingWhitespace);
+
+    return (rp->atoms) ? 0 : ESYNTAX;
+}
+
+// Parses the redirections that follow a command or a do block, if there are any.
+static int Parser_Redirections(Parser* _Nonnull self, Arithmetic* _Nonnull * _Nonnull pInOutExpr)
+{
+    Atom* atom;
+
+    if (!Parser_IsRedirection(self)) {
+        return 0;
+    }
+    if (Lexer_GetMode(&self->lexer) == kLexerMode_Header) {
+        // This is most likely supposed to be a comparison. E.g. 'if count $a > 10 {'
+        return EREDIRCOND;
+    }
+
+    Arithmetic* expr = Arithmetic_CreateRedirect(self->allocator, (*pInOutExpr)->hasLeadingWhitespace, *pInOutExpr);
+    while (Parser_IsRedirection(self)) {
+        const int err = Parser_Redirection(self, AS(expr, RedirectArithmetic));
+
+        if (err != 0) {
+            return err;
+        }
+    }
+
+    const int err = Parser_CommandSecondaryFragment(self, &atom);
+    if (err != 0) {
+        return err;
+    }
+    if (atom) {
+        return EREDIRNOTLAST;
+    }
+
+    *pInOutExpr = expr;
+    return 0;
+}
+
 //
 // command
-//     : commandPrimaryFragment commandSecondaryFragment*
+//     : commandPrimaryFragment commandSecondaryFragment* redirection*
 //     ;
 static int Parser_Command(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutCmd)
 {
@@ -713,6 +816,14 @@ static int Parser_Command(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnul
             goto catch;
         }
 
+        if (Parser_IsRedirection(self)) {
+            break;
+        }
+        if (Lexer_GetMode(&self->lexer) == kLexerMode_Header && (t->id == kToken_GreaterEqual || t->id == kToken_LessEqual)) {
+            err = EREDIRCOND;
+            goto catch;
+        }
+
         err = Parser_CommandSecondaryFragment(self, &atom);
         if (err != 0) {
             goto catch;
@@ -723,6 +834,11 @@ static int Parser_Command(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnul
 
         CommandArithmetic_AddAtom(cmd, atom);
         atom = NULL;
+    }
+
+    err = Parser_Redirections(self, &expr);
+    if (err != 0) {
+        goto catch;
     }
 
     *pOutCmd = expr;
@@ -937,6 +1053,10 @@ static int Parser_ForExpression(Parser* _Nonnull self, Arithmetic* _Nullable * _
     if (err != 0) {
         goto catch;
     }
+    if (vref->isInput) {
+        err = ERESERVED;
+        goto catch;
+    }
     // The variable is always local to the loop. 'in' is only special in this place
     if (vref->scope[0] != '\0' || !peek(kToken_Identifier) || strcmp(Lexer_GetToken(&self->lexer)->u.string, "in")) {
         err = ESYNTAX;
@@ -963,7 +1083,7 @@ catch:
 
 //
 // doExpression
-//     : DO block
+//     : DO block redirection*
 //     ;
 static int Parser_DoExpression(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
 {
@@ -975,7 +1095,13 @@ static int Parser_DoExpression(Parser* _Nonnull self, Arithmetic* _Nullable * _N
         err = Parser_Block(self, &block);
     }
 
-    *pOutExpr = (err == 0) ? Arithmetic_CreateDo(self->allocator, hasLeadingWhitespace, block) : NULL;
+    if (err == 0) {
+        *pOutExpr = Arithmetic_CreateDo(self->allocator, hasLeadingWhitespace, block);
+        err = Parser_Redirections(self, pOutExpr);
+    }
+    if (err != 0) {
+        *pOutExpr = NULL;
+    }
     return err;
 }
 
@@ -1407,8 +1533,48 @@ static int Parser_LogicalOperand(Parser* _Nonnull self, Arithmetic* _Nullable * 
 }
 
 //
+// pipeline
+//     : logicalOperand (BAR command)*
+//     ;
+static int Parser_Pipeline(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
+{
+    Arithmetic* lhs = NULL;
+    Arithmetic* rhs = NULL;
+
+    // The first part may be a mathematical expression or a command
+    int err = Parser_LogicalOperand(self, &lhs);
+    const Arithmetic* prev = lhs;
+
+    while (err == 0 && peek(kToken_Bar)) {
+        const bool hasLeadingWhitespace = Lexer_GetToken(&self->lexer)->hasLeadingWhitespace;
+
+        if (prev->type == kArithmetic_Redirect && (AS(prev, RedirectArithmetic)->streams & kStream_Out) != 0) {
+            err = EREDIRPIPE;
+            break;
+        }
+        if (Lexer_GetMode(&self->lexer) == kLexerMode_Literal) {
+            err = ENOTQUOTED;
+            break;
+        }
+
+        consume();
+        err = Parser_Command(self, &rhs);
+        if (err == 0 && rhs->type == kArithmetic_Redirect && (AS(rhs, RedirectArithmetic)->streams & kStream_In) != 0) {
+            err = EREDIRPIPE;
+        }
+        if (err == 0) {
+            lhs = Arithmetic_CreateBinary(self->allocator, hasLeadingWhitespace, kArithmetic_Pipeline, lhs, rhs);
+            prev = rhs;
+        }
+    }
+
+    *pOutExpr = (err == 0) ? lhs : NULL;
+    return err;
+}
+
+//
 // conjunction
-//     : logicalOperand (CONJUNCTION logicalOperand)*
+//     : pipeline (CONJUNCTION pipeline)*
 //     ;
 static int Parser_Conjunction(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
 {
@@ -1417,7 +1583,7 @@ static int Parser_Conjunction(Parser* _Nonnull self, Arithmetic* _Nullable * _No
     Arithmetic* lhs = NULL;
     Arithmetic* rhs = NULL;
 
-    err = Parser_LogicalOperand(self, &lhs);
+    err = Parser_Pipeline(self, &lhs);
     if (err != 0) {
         goto catch;
     }
@@ -1426,7 +1592,7 @@ static int Parser_Conjunction(Parser* _Nonnull self, Arithmetic* _Nullable * _No
         const bool hasLeadingWhitespace = Lexer_GetToken(&self->lexer)->hasLeadingWhitespace;
 
         consume();
-        err = Parser_LogicalOperand(self, &rhs);
+        err = Parser_Pipeline(self, &rhs);
         if (err != 0) {
             goto catch;
         }
@@ -1483,20 +1649,15 @@ catch:
 //
 // arithmeticExpression
 //     : tryOptionalExpression
-//     | disjunction (BAR command)*
+//     | disjunction
 //     ;
 static int Parser_ArithmeticExpression(Parser* _Nonnull self, Arithmetic* _Nullable * _Nonnull pOutExpr)
 {
-    int err = 0;
-    Arithmetic* expr = NULL;
-    Arithmetic* lhs = NULL;
-    Arithmetic* rhs = NULL;
-
     // Everything that can be nested goes through here: parentheses, blocks and
     // expressions inside of strings
     if (is_stack_low(self->stackLimit)) {
-        err = ETOODEEP;
-        goto catch;
+        *pOutExpr = NULL;
+        return ETOODEEP;
     }
 
     // 'try?' applies to everything that follows. E.g. to the whole pipeline
@@ -1504,32 +1665,7 @@ static int Parser_ArithmeticExpression(Parser* _Nonnull self, Arithmetic* _Nulla
         return Parser_TryOptionalExpression(self, pOutExpr);
     }
 
-    // The first component may be a mathematical expression or a command
-    err = Parser_Disjunction(self, &lhs);
-    if (err != 0) {
-        goto catch;
-    }
-
-    // The rest is the tail of a pipeline if the rest exists 
-    while (peek(kToken_Bar)) {
-        const bool hasLeadingWhitespace = Lexer_GetToken(&self->lexer)->hasLeadingWhitespace;
-
-        consume();
-        err = Parser_Command(self, &rhs);
-        if (err != 0) {
-            goto catch;
-        }
-        expr = Arithmetic_CreateBinary(self->allocator, hasLeadingWhitespace, kArithmetic_Pipeline, lhs, rhs);
-        lhs = expr;
-        expr = NULL;
-    }
-
-    *pOutExpr = lhs;
-    return 0;
-
-catch:
-    *pOutExpr = NULL;
-    return err;
+    return Parser_Disjunction(self, pOutExpr);
 }
 
 //
@@ -1568,6 +1704,10 @@ static int Parser_VarDeclExpression(Parser* _Nonnull self, Expression* _Nullable
     }
     vref = VarRef_Create(self->allocator, t->u.string);
     consume();
+    if (vref->isInput) {
+        err = ERESERVED;
+        goto catch;
+    }
 
     err = match(kToken_Assignment);
     if (err != 0) {
@@ -1767,6 +1907,9 @@ static int Parser_FunctionParameter(Parser* _Nonnull self, FunctionParam* _Nonnu
     if (vref->scope[0] != '\0') {
         return ESYNTAX;
     }
+    if (vref->isInput) {
+        return ERESERVED;
+    }
     param->name = vref->name;
 
     if (!peek(kToken_Colon)) {
@@ -1829,6 +1972,8 @@ static int Parser_FunctionDeclaration(Parser* _Nonnull self)
     Block* body;
     const int line = Lexer_GetToken(&self->lexer)->line;
 
+    self->usesInput = false;
+
     consume();
     int err = Parser_DashedName(self, &name);
     if (err == 0) {
@@ -1881,7 +2026,7 @@ static int Parser_FunctionDeclaration(Parser* _Nonnull self)
         err = Parser_Block(self, &body);
     }
     if (err == 0) {
-        Script_AddFunction(self->script, Function_Create(self->allocator, name, params, count, body, line));
+        Script_AddFunction(self->script, Function_Create(self->allocator, name, params, count, body, line, self->usesInput));
     }
 
     return err;

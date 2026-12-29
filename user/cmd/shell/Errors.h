@@ -53,9 +53,18 @@
 #define EPARAMORDER     -33     /* A required positional parameter follows an optional one */
 #define ENOTLASTPARAM   -34     /* A parameter follows the one that takes the remaining arguments */
 #define ETHROWN         -35     /* The script has executed a 'throw' */
+#define EREDIRCOND      -36     /* '<' or '>' behind a command in a condition */
+#define EREDIRNOTLAST   -37     /* Argument behind a redirection */
+#define EREDIRTWICE     -38     /* Same stream is redirected more than once */
+#define EREDIRPIPE      -39     /* A command in a pipe redirects a stream that is connected to another command */
+#define ERESERVED       -40     /* Declaration of $input */
+#define EINPUTUSED      -41     /* $input is a stream that was already read */
+#define ERAISED         -42     /* The exception is already filled in */
+#define ENOTELEMENTS    -43     /* Text instead of the elements of an array */
+#define EFILEINUSE      -44     /* A stream is still reading from the file that should be written */
 
 #define _EFIRST_SHELL   ESYNTAX
-#define _ELAST_SHELL    ETHROWN
+#define _ELAST_SHELL    EFILEINUSE
 
 extern const char *shell_strerror(int err_no);
 

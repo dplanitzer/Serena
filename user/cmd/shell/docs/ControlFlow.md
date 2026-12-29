@@ -97,6 +97,8 @@ for $name in ["foo", "bar"] {
 
 The variable only exists inside of the loop and it can't be changed. The loop goes through the elements that the array had when the loop started. So it is fine to change the array in the loop body.
 
+The elements may also come from a [pipe](Pipes.md): `for $line in (load a.txt | lines) { ... }`. The loop reads one line after the other and doesn't need to keep the whole file in memory.
+
 `break`, `continue` and the result value work the same way as in a while loop.
 
 ## Do Blocks
