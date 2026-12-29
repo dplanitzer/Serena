@@ -26,6 +26,7 @@ typedef struct CommandGroup {
     int32_t retainCount;
     pid_t   pgrp;
     int     waitCount;      // > 0 if the shell waits for a command
+    bool    isBackground;   // Never becomes the foreground group of the terminal
     pid_t   previous;       // Foreground group before the shell has started to wait
 } CommandGroup;
 
@@ -36,6 +37,7 @@ typedef struct CommandStream {
     char* _Nonnull          name;
     CommandGroup* _Nullable group;          // NULL if the command is in the group of the shell or if it is done
     pid_t                   pid;
+    InterruptProcess        process;
     int                     inFd;           // We write the input to this pipe. -1 if there is no (more) input
     int                     outFd;          // We read the output from this pipe. -1 if there is no (more) output
     int                     monitor;        // Waits for both pipes. -1 if there is only one pipe
@@ -51,12 +53,13 @@ typedef struct CommandStream {
 // Process Group
 ////////////////////////////////////////////////////////////////////////////////
 
-static CommandGroup* _Nonnull CommandGroup_Create(pid_t pgrp)
+static CommandGroup* _Nonnull CommandGroup_Create(pid_t pgrp, bool isBackground)
 {
     CommandGroup* self = malloc(sizeof(CommandGroup));
 
     self->retainCount = 1;
     self->pgrp = pgrp;
+    self->isBackground = isBackground;
     self->waitCount = 0;
     self->previous = 0;
     return self;
@@ -75,14 +78,14 @@ static void CommandGroup_Release(CommandGroup* _Nullable self)
 // Interrupts the commands if the user has pressed Ctrl-C in the meantime.
 static void CommandGroup_BeginWait(CommandGroup* _Nullable self)
 {
-    if (self && self->waitCount++ == 0) {
+    if (self && !self->isBackground && self->waitCount++ == 0) {
         self->previous = Foreground_BeginCommand(self->pgrp);
     }
 }
 
 static void CommandGroup_EndWait(CommandGroup* _Nullable self)
 {
-    if (self && --self->waitCount == 0) {
+    if (self && !self->isBackground && --self->waitCount == 0) {
         Foreground_EndCommand(self->pgrp, self->previous);
     }
 }
@@ -175,8 +178,10 @@ static int CommandStream_CheckState(CommandStream* _Nonnull self, const proc_chi
     }
     else {
         // The command had no chance to clean up the terminal (colors, cursor,
-        // non-blocking input, etc)
-        ft_reset();
+        // non-blocking input, etc). A background command must not touch it
+        if (!self->vm->isBackground) {
+            ft_reset();
+        }
 
         if (ps->reason == PROC_REASON_EVENT && (ps->u.event == PROC_EVT_INTERRUPT || ps->u.event == PROC_EVT_QUIT)) {
             // The other commands and the shell should stop too
@@ -230,7 +235,8 @@ static int CommandStream_Finish(CommandStream* _Nonnull self, bool canRaise)
     }
 
     err = (proc_waitchild(PROC_STATE_TERMINATED, PROC_CHILD_PID, self->pid, 0, &ps) == 0) ? 0 : errno;
-    if (self->group && self->group->retainCount == 1) {
+    Interrupt_RemoveProcess(&self->vm->interrupt, &self->process);
+    if (self->group && !self->group->isBackground && self->group->retainCount == 1) {
         // Do this before the hot keys start to apply to us
         Foreground_RestoreHotKeys();
     }
@@ -378,6 +384,10 @@ static int CommandStream_Spawn(CommandStream* _Nonnull self, const char* _Nonnul
     int stdinFd = vm->inFd;
     int err = 0;
 
+    if (vm->isBackground && Interrupt_WasRaised(&self->vm->interrupt)) {
+        return EINTERRUPTED;
+    }
+
     if (source && source->inFd == -1) {
         // Nobody would write the input of 'source' if we wouldn't read its output
         stdinFd = source->outFd;
@@ -450,12 +460,13 @@ static int CommandStream_Spawn(CommandStream* _Nonnull self, const char* _Nonnul
     }
 
     self->pid = sres.pid;
+    Interrupt_AddProcess(&self->vm->interrupt, &self->process, sres.pid);
     if (group) {
         group->retainCount++;
         self->group = group;
     }
     else if (Foreground_IsEnabled()) {
-        self->group = CommandGroup_Create(sres.pid);
+        self->group = CommandGroup_Create(sres.pid, vm->isBackground);
     }
 
     return 0;

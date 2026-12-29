@@ -389,6 +389,8 @@ typedef union FunctionArg {
 #define kFlag_Missing   0xff
 
 
+struct Script;
+
 // A function belongs to a script. It is not part of the expressions of the script because
 // it is declared before the script runs.
 typedef struct Function {
@@ -400,6 +402,7 @@ typedef struct Function {
     Block* _Nonnull                     body;
     int                                 line;
     bool                                usesInput;  // The body or a default value refers to $input
+    struct Script* _Nonnull _Weak       script;     // Owner of the function. Set by Script_AddFunction()
 } Function;
 
 extern Function* _Nonnull Function_Create(StackAllocatorRef _Nonnull pAllocator, const char* _Nonnull name, const FunctionParam* _Nonnull params, size_t paramCount, Block* _Nonnull body, int line, bool usesInput);

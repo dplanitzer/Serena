@@ -2147,6 +2147,11 @@ static int Parser_Expression(Parser* _Nonnull self, bool isNested, Expression* _
     if (err != 0) {
         goto catch;
     }
+    if (expr->isAsync && expr->type != kExpression_ArithmeticExpression) {
+        // Its effect would get lost
+        err = EASYNC;
+        goto catch;
+    }
 
     *pOutExpr = expr;
     return 0;

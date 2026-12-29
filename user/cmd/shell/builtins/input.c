@@ -69,7 +69,7 @@ int cmd_input(VM* _Nonnull vm, Frame* _Nonnull f)
 {
     args_t args = {""};
 
-    if (Frame_ParseArgs(vm, f, params, &args)) {
+    if (Frame_ParseArgs(vm, f, params, &args) && Frame_CheckForeground(f, vm)) {
         do_input(vm, f, args.prompt);
     }
 

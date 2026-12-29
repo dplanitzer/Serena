@@ -75,4 +75,7 @@ extern int NameTable_DeclareName(NameTable* _Nonnull self, const char* _Nonnull 
 // the name of a builtin command. Do not call this while a function is running.
 extern int NameTable_DeclareFunction(NameTable* _Nonnull self, struct Script* _Nonnull script, struct Function* _Nonnull function);
 
+// Declares all functions of the table 'other'. They have to be new to this table.
+extern void NameTable_CopyFunctions(NameTable* _Nonnull self, const NameTable* _Nonnull other);
+
 #endif  /* NameTable_h */

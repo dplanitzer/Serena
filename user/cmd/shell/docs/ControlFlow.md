@@ -112,6 +112,8 @@ let $size = do {
 }
 ```
 
+A `do` block waits at its end for the [background commands](BackgroundCommands.md) that were started in it.
+
 ## Errors
 
 A command that returns an exit status other than 0 has failed. This raises an exception which ends the script unless you handle it. The same is true for errors in an expression, e.g. a division by zero. The shell prints an exception that no one has handled together with the line number. External commands print their error message themselves. So the shell only adds a short line like `Error: line 3: copy failed.` in a script and nothing at the prompt.

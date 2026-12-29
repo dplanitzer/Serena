@@ -7,22 +7,33 @@
 #include <serena/clock.h>
 #include <serena/evm.h>
 #include <serena/fd.h>
+#include <serena/proc_event.h>
+#include <serena/process.h>
+
+// A VM checks for itself why it was woken up. So it doesn't matter if the queue overflows
+#define WAKEUP_CAPACITY 4
 
 
 void Interrupt_Init(Interrupt* _Nonnull self)
 {
     self->monitor = -1;
-    self->isRaised = false;
+    self->hasProcEvents = false;
+    self->processes = NULL;
+    atomic_init(&self->level, kInterrupt_None);
+    (void)mtx_init(&self->mutex, mtx_plain);
 }
 
 void Interrupt_Deinit(Interrupt* _Nonnull self)
 {
     Interrupt_DestroyMonitor(self);
+    mtx_destroy(&self->mutex);
 }
 
 int Interrupt_CreateMonitor(Interrupt* _Nonnull self)
 {
-    self->monitor = evm_create(0);
+    if (self->monitor == -1) {
+        self->monitor = evm_create(WAKEUP_CAPACITY);
+    }
     return (self->monitor != -1) ? 0 : -1;
 }
 
@@ -31,47 +42,131 @@ void Interrupt_DestroyMonitor(Interrupt* _Nonnull self)
     if (self->monitor != -1) {
         (void)fd_close(self->monitor);
         self->monitor = -1;
+        self->hasProcEvents = false;
     }
 }
 
-// Returns true if an event has arrived before the time 'dur' is over. This consumes the
-// event. So the caller has to remember it in 'isRaised'.
-static bool wait_for_event(Interrupt* _Nonnull self, const nanotime_t* _Nonnull dur)
+// Returns false on a timeout. This consumes the events.
+static bool pick_up_events(Interrupt* _Nonnull self, int flags, const nanotime_t* _Nullable wtp)
 {
-    evm_event_t evts[2];
+    evm_event_t evts[WAKEUP_CAPACITY];
+    const int n = evm_wait(self->monitor, evts, WAKEUP_CAPACITY, 0, NULL, flags, wtp);
 
-    return (evm_wait(self->monitor, evts, 2, 0, NULL, 0, dur) > 0) ? true : false;
+    for (int i = 0; i < n; i++) {
+        if (evts[i].type == EVM_SRC_PROC) {
+            Interrupt_Raise(self);
+        }
+    }
+    return (n > 0) ? true : false;
+}
+
+bool Interrupt_WasRaised(Interrupt* _Nonnull self)
+{
+    return (atomic_int_load(&self->level) != kInterrupt_None) ? true : false;
 }
 
 bool Interrupt_IsRaised(Interrupt* _Nonnull self)
 {
-    if (!self->isRaised && self->monitor != -1) {
-        self->isRaised = wait_for_event(self, &NANOTIME_ZERO);
+    if (self->hasProcEvents && !Interrupt_WasRaised(self)) {
+        (void)pick_up_events(self, 0, &NANOTIME_ZERO);
     }
-    return self->isRaised;
+    return Interrupt_WasRaised(self);
 }
 
 void Interrupt_Raise(Interrupt* _Nonnull self)
 {
-    self->isRaised = true;
+    int expected = kInterrupt_None;
+
+    (void)atomic_int_compare_exchange_strong(&self->level, &expected, kInterrupt_Raised);
 }
 
 void Interrupt_Clear(Interrupt* _Nonnull self)
 {
     if (self->monitor != -1) {
-        while (wait_for_event(self, &NANOTIME_ZERO)) {
+        while (pick_up_events(self, 0, &NANOTIME_ZERO)) {
         }
     }
 
-    self->isRaised = false;
+    atomic_int_store(&self->level, kInterrupt_None);
+}
+
+bool Interrupt_Wait(Interrupt* _Nonnull self, const nanotime_t* _Nullable deadline)
+{
+    return pick_up_events(self, TIMER_ABSTIME, deadline);
 }
 
 void Interrupt_Sleep(Interrupt* _Nonnull self, const nanotime_t* _Nonnull dur)
 {
+    nanotime_t now, deadline;
+
     if (self->monitor == -1) {
         (void)clock_sleep(CLOCK_MONOTONIC, 0, dur);
+        return;
     }
-    else if (!self->isRaised && wait_for_event(self, dur)) {
-        self->isRaised = true;
+
+    (void)clock_time(CLOCK_MONOTONIC, &now);
+    nanotime_add(&deadline, &now, dur);
+    while (!Interrupt_WasRaised(self) && Interrupt_Wait(self, &deadline)) {
+        // A background command may have woken us up
     }
+}
+
+
+static void stop_process(pid_t pid, int level)
+{
+    // The process may already be gone
+    if (level == kInterrupt_Forced) {
+        (void)proc_terminate(pid);
+    }
+    else {
+        (void)proc_sendevent(PROC_TARGET_PROCESS, pid, PROC_EVT_QUIT);
+    }
+}
+
+void Interrupt_AddProcess(Interrupt* _Nonnull self, InterruptProcess* _Nonnull proc, pid_t pid)
+{
+    (void)mtx_lock(&self->mutex);
+    proc->pid = pid;
+    proc->next = self->processes;
+    self->processes = proc;
+
+    const int level = atomic_int_load(&self->level);
+    if (level != kInterrupt_None) {
+        stop_process(pid, level);
+    }
+    (void)mtx_unlock(&self->mutex);
+}
+
+void Interrupt_RemoveProcess(Interrupt* _Nonnull self, InterruptProcess* _Nonnull proc)
+{
+    (void)mtx_lock(&self->mutex);
+    InterruptProcess** pp = &self->processes;
+
+    while (*pp && *pp != proc) {
+        pp = &(*pp)->next;
+    }
+    if (*pp) {
+        *pp = proc->next;
+    }
+    (void)mtx_unlock(&self->mutex);
+}
+
+void Interrupt_Stop(Interrupt* _Nonnull self, bool isForced)
+{
+    const int level = (isForced) ? kInterrupt_Forced : kInterrupt_Raised;
+
+    (void)mtx_lock(&self->mutex);
+    atomic_int_store(&self->level, level);
+    for (const InterruptProcess* proc = self->processes; proc; proc = proc->next) {
+        stop_process(proc->pid, level);
+    }
+    (void)mtx_unlock(&self->mutex);
+
+    Interrupt_WakeUp(self->monitor);
+}
+
+void Interrupt_WakeUp(int monitor)
+{
+    // It doesn't need another wake up if the queue is full
+    (void)evm_post(monitor, 0, 0, 0);
 }

@@ -1,6 +1,6 @@
 # Shell Virtual Machine and Language: Design and Implementation Plan
 
-**Status:** 2026-12-29. Phase 1 and the topics A to E are done and tested. libflowterm contexts: done and tested. Topic F: redirection is done and tested. Pipes, streams and lazy builtins are done and tested. Topic G: designed and agreed. Step 1 is implemented but not yet built and tested.
+**Status:** 2026-12-29. Phase 1 and the topics A to E are done and tested. libflowterm contexts: done and tested. Topic F: redirection is done and tested. Pipes, streams and lazy builtins are done and tested. Topic G: designed and agreed. Step 1 is done and tested. Step 2 is implemented but not yet built and tested.
 
 Phase 1 (internal organization) is designed in detail. Phase 2 (language) is a feasibility study with a recommended order. Each of its topics gets its own detailed design before work on it starts.
 
@@ -565,6 +565,17 @@ In `do { a; b }&` the `&` applies to the block as a whole. The block is one unit
 * **Input:** a background command reads from `/dev/null`. It would steal the key presses of the prompt otherwise. `input` is an error. A command with `<` or in a pipe is not affected.
 * **Output** goes to the terminal right away, even while the user is typing. Use a redirection if this is a problem.
 * **Directory:** a background expression keeps the directory in which it was started. `cd`, `pushcd` and `popcd` are errors in the background.
+
+Details that were decided during the implementation:
+
+* An expression with a redirection is a scope too: `for $f in $files { convert $f& } > log.txt`. The file has to stay open until the commands are done.
+* The scope doesn't look for failures while it executes a `try`. The `try` would sometimes catch the exception and sometimes not, depending on the timing.
+* `exit`, `logout` and `shutdown` are errors in the background.
+* `$input` is an error in the background if the function that has started the command is part of a pipe. The input is a stream that belongs to the VM of the function.
+* A background command reads from `/dev/null` even if it is started inside of a block with a `<`. Several commands would steal the input from each other otherwise.
+* Only a command, a pipe, a block or another expression with a value can be followed by `&`. Declarations, assignments, `break`, `continue`, `return` and `throw` can't.
+
+Open: if there isn't enough memory for one more vcpu then a job may have to wait in the dispatch queue after all.
 
 #### Jobs at the Prompt
 

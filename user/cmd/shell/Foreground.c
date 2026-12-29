@@ -76,6 +76,7 @@ void Foreground_Init(Interrupt* _Nonnull interrupt)
         Interrupt_DestroyMonitor(interrupt);
         return;
     }
+    interrupt->hasProcEvents = true;
 
     gShellGroup = info.pgrp;
 

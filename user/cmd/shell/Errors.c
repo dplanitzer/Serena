@@ -10,6 +10,10 @@
 const char *shell_strerror(int err_no)
 {
     static const char* gErrorDescs[] = {
+        /*EBKGINPUT*/       "A background command can not use the '$input' of the function that has started it",
+        /*EBKGVAR*/         "A background command can not change an outer variable",
+        /*ETOOMANYJOBS*/    "Too many background commands",
+        /*EASYNC*/          "Only a command, a pipe or a block can run in the background",
         /*EFILEINUSE*/      "'load' is still reading from this file",
         /*ENOTELEMENTS*/    "Expected an array. Use 'lines' to split text into lines",
         /*ERAISED*/         "Exception",

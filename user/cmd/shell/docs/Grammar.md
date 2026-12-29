@@ -279,6 +279,7 @@ escapedArithmeticExpression
 * Infix operators must either exhibit whitespace on both sides or on neither side
 * The last expression in a script file is accepted even if there is no '\n', ';' or '&' terminator
 * The last expression inside a block is accepted even if there is no '\n', ';' or '&' terminator
+* Only an arithmeticExpression may be terminated by '&'. It has to consist of at least one token
 * The 'break' and 'continue' keywords may only appear inside of a loop body
 * A character sequence enclosed by single or double backticks indicates that the character sequence names an external command
 * A command name is the longest sequence of a commandPrimaryFragment followed by 0 or more command SecondaryFragment instances which are not separated by whitespace

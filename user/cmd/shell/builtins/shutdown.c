@@ -38,7 +38,7 @@ static void do_shutdown(VM* _Nonnull vm, Frame* _Nonnull f)
 
 int cmd_shutdown(VM* _Nonnull vm, Frame* _Nonnull f)
 {
-    if (!Frame_ParseArgs(vm, f, params, NULL)) {
+    if (!Frame_ParseArgs(vm, f, params, NULL) || !Frame_CheckForeground(f, vm)) {
         return 0;
     }
 

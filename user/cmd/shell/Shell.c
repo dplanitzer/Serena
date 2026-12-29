@@ -129,6 +129,19 @@ static int _Shell_ExecuteString(ShellRef _Nonnull self, const char* _Nonnull str
     return err;
 }
 
+// Reports the background commands that have failed since the last prompt.
+static void _Shell_PrintBackgroundErrors(ShellRef _Nonnull self)
+{
+    int err;
+
+    while ((err = Interpreter_TakePromptFailure(self->interpreter)) != 0) {
+        if (err != EINTERRUPTED) {
+            _Shell_PrintError(self, err, true);
+        }
+        VM_ClearException(self->vm);
+    }
+}
+
 // Moves the cursor to the first column of an empty line. Stays in the current line
 // if the last command has finished its output with a newline. Otherwise marks the
 // end of the output with an inverse '%' and moves on to the next line.
@@ -175,6 +188,7 @@ int Shell_Run(ShellRef _Nonnull self)
     Script* script = Script_Create();
 
     while (true) {
+        _Shell_PrintBackgroundErrors(self);
         _Shell_BeginPromptLine();
         const char* line = rl_readline(self->lineReader);
 

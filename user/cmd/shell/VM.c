@@ -9,6 +9,8 @@
 #include "Utilities.h"
 #include "builtins/Builtins.h"
 #include <assert.h>
+#include <errno.h>
+#include <limits.h>
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,6 +18,7 @@
 #include <ext/stdio.h>
 #include <serena/dir.h>
 #include <serena/fd.h>
+#include <serena/file.h>
 #include <serena/process.h>
 
 // The memory stream for captured output is not reused if it is bigger than this
@@ -34,7 +37,8 @@ static void VM_DeclareCommands(VM* _Nonnull self);
 static void VM_DeclareEnvironmentVariables(VM* _Nonnull self);
 
 
-VM* _Nonnull VM_Create(void)
+// Creates a VM without any variables.
+static VM* _Nonnull VM_CreateCommon(void)
 {
     VM* self = calloc(1, sizeof(VM));
 
@@ -43,6 +47,7 @@ VM* _Nonnull VM_Create(void)
     self->inFd = FD_STDIN;
     self->outFd = FD_STDOUT;
     self->errFd = FD_STDERR;
+    self->nullFd = -1;
     Interrupt_Init(&self->interrupt);
 
     self->nameTable = NameTable_Create();
@@ -50,12 +55,81 @@ VM* _Nonnull VM_Create(void)
 
     self->opStack = OpStack_Create();
 
+    return self;
+}
+
+VM* _Nonnull VM_Create(void)
+{
+    VM* self = VM_CreateCommon();
+
     self->runStack = RunStack_Create();
     VM_DeclareEnvironmentVariables(self);
 
     self->environCache = EnvironCache_Create(self->runStack);
 
     return self;
+}
+
+static int VM_OpenDirectory(VM* _Nonnull self, const char* _Nullable path)
+{
+    char* buf = NULL;
+
+    if (path == NULL) {
+        buf = malloc(PATH_MAX);
+        if (proc_cwd(buf, PATH_MAX) != 0) {
+            const int err = errno;
+
+            free(buf);
+            return err;
+        }
+        path = buf;
+    }
+
+    self->wdPath = strdup(path);
+    self->wd = fs_open_directory(NULL, path);
+    const int err = (self->wd) ? 0 : errno;
+    free(buf);
+
+    return err;
+}
+
+int VM_CreateBackground(const VM* _Nonnull parent, VM* _Nullable * _Nonnull pOutSelf)
+{
+    VM* self = VM_CreateCommon();
+
+    self->isBackground = true;
+    self->isInteractive = parent->isInteractive;
+    self->hasOuterInput = (parent->currentFrame) ? (parent->currentFrame->input != NULL) : parent->hasOuterInput;
+    self->out = parent->out;
+    self->outFd = parent->outFd;
+    self->errFd = parent->errFd;
+
+    NameTable_CopyFunctions(self->nameTable, parent->nameTable);
+    self->runStack = RunStack_CreateBackground(parent->runStack);
+    self->environCache = EnvironCache_Create(self->runStack);
+
+    int err = VM_OpenDirectory(self, parent->wdPath);
+    if (err == 0) {
+        // Nobody should steal the key presses of the foreground command
+        self->nullFd = fs_open(NULL, "/dev/null", O_RDONLY);
+        self->inFd = self->nullFd;
+        err = (self->nullFd >= 0) ? 0 : errno;
+    }
+    if (err == 0) {
+        self->ownTerm = ft_ctx_create(NULL, self->out);
+        self->term = self->ownTerm;
+        err = (self->ownTerm) ? 0 : errno;
+    }
+    if (err == 0 && Interrupt_CreateMonitor(&self->interrupt) != 0) {
+        err = errno;
+    }
+
+    if (err != 0) {
+        VM_Destroy(self);
+        self = NULL;
+    }
+    *pOutSelf = self;
+    return err;
 }
 
 void VM_Destroy(VM* _Nullable self)
@@ -87,6 +161,13 @@ void VM_Destroy(VM* _Nullable self)
 
         VM_DestroyCapture(self);
         Interrupt_Deinit(&self->interrupt);
+
+        ft_ctx_destroy(self->ownTerm);
+        self->ownTerm = NULL;
+        if (self->nullFd >= 0) {
+            (void)fd_close(self->nullFd);
+            self->nullFd = -1;
+        }
 
         dir_close(self->wd);
         self->wd = NULL;
@@ -409,6 +490,15 @@ void Frame_SetOutputResult(Frame* _Nonnull self, const char* _Nonnull str, size_
     }
 
     Frame_SetStringResult(self, str, len);
+}
+
+bool Frame_CheckForeground(Frame* _Nonnull self, const VM* _Nonnull vm)
+{
+    if (vm->isBackground) {
+        Frame_SetError(self, "not possible in the background");
+        return false;
+    }
+    return true;
 }
 
 const Value* _Nullable Frame_GetSource(Frame* _Nonnull self, const Value* _Nullable arg, const char* _Nonnull missingHelp)

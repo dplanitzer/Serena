@@ -116,10 +116,19 @@ typedef struct VM {
     CDEntry* _Nullable      cdStackTos;
     bool                    isInteractive;
     bool                    isLoginShell;   // Shell was started with --login
+    bool                    isBackground;   // Runs a background command. The terminal and the process belong to the foreground VM
+    bool                    hasOuterInput;  // The function that has started this background command is part of a pipe
+    int                     nullFd;         // Background VM: stdin of external commands. -1 if there is none
+    ft_ctx_t _Nullable      ownTerm;        // Background VM: a terminal context may only be used by a single vcpu
 } VM;
 
 
 extern VM* _Nonnull VM_Create(void);
+// Creates a VM for a background command. It inherits the directory, the output streams, the
+// functions and a read-only copy of the visible variables from 'parent'. Has to be called on
+// the vcpu that runs the parent. Returns an error if this isn't possible.
+extern int VM_CreateBackground(const VM* _Nonnull parent, VM* _Nullable * _Nonnull pOutSelf);
+
 extern void VM_Destroy(VM* _Nullable self);
 
 // Prepares the VM for the execution of a script. This has to be called on the vcpu that
@@ -186,6 +195,10 @@ extern void Frame_SetOutputResult(Frame* _Nonnull self, const char* _Nonnull str
 // failed if there are both or if there is none. The error message is 'missingHelp' if there is
 // none.
 extern const Value* _Nullable Frame_GetSource(Frame* _Nonnull self, const Value* _Nullable arg, const char* _Nonnull missingHelp);
+
+// Returns true if this is not a background VM. Marks the command as failed and returns false
+// otherwise. Use this if a command only makes sense in the foreground.
+extern bool Frame_CheckForeground(Frame* _Nonnull self, const VM* _Nonnull vm);
 
 // Marks the command as failed and sets the error message. The message should not include
 // the name of the command. It is added to the existing message if there is already one.

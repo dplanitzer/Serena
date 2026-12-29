@@ -853,6 +853,7 @@ void Script_Reset(Script* _Nonnull self)
 
 void Script_AddFunction(Script* _Nonnull self, Function* _Nonnull function)
 {
+    function->script = self;
     if (self->lastFunction) {
         self->lastFunction->next = function;
     }

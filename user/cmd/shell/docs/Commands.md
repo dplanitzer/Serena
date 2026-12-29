@@ -246,6 +246,8 @@ Checks whether the file or directory at path 'path' exists and returns true if t
 
 Exits the current shell with the exit code 'exit_code'. The exit code is passed to the program that invoked the shell. An exit code of 0 is assumed if no exit code is provided.
 
+Commands that are still running in the [background](BackgroundCommands.md) are stopped. You can not use `exit` in the background.
+
 If the current shell is the login shell then this command ends your session and logs you out. The shell asks you to confirm this first: enter `y` to log out or `n` to stay logged in. Any other shell exits right away. Use the `logout` command to log out from any shell.
 
 ### Signature
