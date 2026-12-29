@@ -1,6 +1,6 @@
 # Shell Virtual Machine and Language: Design and Implementation Plan
 
-**Status:** 2026-12-28. Phase 1 is done and tested. Phase 2: the design of topic A is written and waits for approval.
+**Status:** 2026-12-28. Phase 1 and the topics A, B, C and D are done and tested. Topic E (functions): step 1 is done and tested, step 2 is implemented but not yet built and tested.
 
 Phase 1 (internal organization) is designed in detail. Phase 2 (language) is a feasibility study with a recommended order. Each of its topics gets its own detailed design before work on it starts.
 
@@ -19,7 +19,7 @@ Compatibility with bash, zsh or ksh is not a goal.
 |---|---|---|
 | VM, stack frames, typed arguments | Yes | The user stack of the shell is only 4KB (see Constraints) |
 | Own argument parser | Yes | Has to tell the option `-n` from the string "-n" (see Words) |
-| No `$` in front of variables | Yes, with one restriction | An argument like `bar` in `echo bar` is ambiguous (see Phase 2) |
+| No `$` in front of variables | Dropped | Names of variables and commands would be ambiguous (see topic A) |
 | Exceptions | Yes | Errors already propagate and the VM knows how to unwind the stack |
 | Value capture | Yes | Exceptions |
 | Arrays, dictionaries | Yes | Same reference counting and copy-on-write as strings |
@@ -120,7 +120,7 @@ A **word** is an argument that starts with unquoted text. The interpreter marks 
 | `hello` | String "hello" | yes |
 | `7`, `-5` | Integer | yes |
 | `007`, `2024-01-05`, `99999999999` | String | yes |
-| `true`, `nil` | Bool, Void | yes |
+| `true`, `null` | Bool, Void | yes |
 | `-n`, `--size=5` | String | yes |
 | `"-n"`, `'-n'` | String | no |
 | `$x`, `(1 + 2)` | type of the expression | no |
@@ -129,7 +129,7 @@ A **word** is an argument that starts with unquoted text. The interpreter marks 
 
 * A literal turns into an Integer, Bool or Void only if converting it back gives exactly the same text. So nothing is ever lost on the way to an external command.
 * **Only a word can be an option.** `delete $file` is safe even if `$file` is "-r". This removes a classic problem of Unix shells.
-* A parameter of type String accepts every word as its text, but a Void that is not a word is an error. `delete $x` fails if `$x` is `nil` instead of deleting a file named "nil".
+* A parameter of type String accepts every word as its text, but a Void that is not a word is an error. `delete $x` fails if `$x` is `null` instead of deleting a file named "null".
 * Everything in the argv of the shell process itself is a word.
 
 `excom` accepts all types except a Void that is not a word. It can not pass the distinction between a word and other strings on to an external command, since argv has only strings.
@@ -181,7 +181,7 @@ int cmd_echo(VM* _Nonnull vm, Frame* _Nonnull f)
 * **No static variables.** Static parameters have to be reset by hand, which is easy to forget (`echo` does not reset its list of strings today). They also break as soon as a handler can call another handler, e.g. a sort command that calls a comparison function.
 * **Types:** Bool, Integer and Enum are stored as C values. Strings are stored as `const char*`, values of any type as `const Value*` and variable arguments as `arg_list_t`.
 * **Conversions** happen in place in the argument slot or in a temporary of the frame. The frame owns the memory, so the handler never frees anything.
-* **Conversion rules:** a word is converted to the type of the parameter if its text allows it. Other values have to have the right type already, except that an Integer or Bool is accepted for a String. nil is not accepted for a String, unless it is a word.
+* **Conversion rules:** a word is converted to the type of the parameter if its text allows it. Other values have to have the right type already, except that an Integer or Bool is accepted for a String. null is not accepted for a String, unless it is a word.
 * **Labels:** only a word can be a label. `-5` is a number and never a label.
 * **`--label=value`** arrives as a single word. The parser splits it.
 * **Supported:** required, optional, positional and variable arguments, subcommands (`file size`), clustered options, `--`, and generated help.
@@ -271,7 +271,7 @@ A background expression in phase 2 gets a VM and an interpreter of its own and r
 
 | Topic | Why here |
 |---|---|
-| A. Variables without `$`, call syntax | Everything that follows adds syntax |
+| A. Names and operators | Everything that follows adds syntax |
 | B. Exceptions | Capture, functions and pipes need a way to report failure |
 | C. Capture of external commands | First user of exceptions |
 | D. Arrays and dictionaries | Needed for objects and variable arguments |
@@ -281,100 +281,164 @@ A background expression in phase 2 gets a VM and an interpreter of its own and r
 | G. Background and job control | A job is a whole expression, including pipes |
 | H. Objects and JSON | Builtins return data instead of text |
 
-## A. Variables Without `$` and Call Syntax
+## A. Names and Operators
 
-There is a real conflict here. In `copy a b` the words are strings. In `echo bar` inside of `fun foo(bar: Int)` the word is meant to be a variable. Looking up the variable first and falling back to a string is not an option: declaring a variable named `a` would then change what `copy a b` does. So the syntax alone has to decide, without looking at which variables or commands exist.
+### Variables Keep the `$`
 
-### Two Forms
+The `$` makes sure that the names of variables, commands and functions can never be confused. Without it, the meaning of `x * 2` or `let y = x -1` would depend on whitespace, on the position in the line or on which variables exist.
 
-| Form | Arguments are | Example |
-|---|---|---|
-| Command | words | `copy a b`, `echo $bar`, `echo (bar + 1)` |
-| Call | expressions | `copy("a", dst)`, `echo(bar)`, `ext(foo: 1, b: 3, x)` |
+There is also no Swift style call syntax. Its purpose was to have a place where a name means a variable. `foo --bar 1 $x` does the same and `(max $a $b) + 1` works inside of an expression.
 
-`name(` without whitespace is a call. `name (` is a command with an argument in parentheses. Both forms push the same frame. The handler can't tell the difference.
+### Rules
 
-`$name` always means the variable. It is required in words and strings and optional everywhere else.
+* **`&&` and `||` end a command.** The right side may be a command too: `if exists $a && exists $b {`. Both sides have to be a Bool. All other operators are still text in a command, so that `echo * 2` works. It has to be `(file size $f) + 1`.
+* **`name(` is an error.** `echo(1)` used to run a command named `echo1`.
+* **Scope prefixes:** only `global` and `script` are scopes. In `"$host:80"` the `:80` is text.
 
-### Start of a Line
+### Decided for Later Topics
 
-| Text | Meaning |
-|---|---|
-| `name = ...` | assignment |
-| `name(...)` | call |
-| `name ...` | command |
-
-A line that starts with a name is never a calculation, because `echo * 2` and `x * 2` look the same. This matters for the last line of a block, which is the value of the block: it has to be `$x * 2` or `(x * 2)`. `return x * 2` (topic E) and `break x * 2` don't have this problem.
-
-### Inside of an Expression
-
-This is the right side of `=`, the condition of an `if` or `while`, everything in parentheses, `\(...)` in a string, an argument of a call and the value of `break`. What follows the name decides:
-
-| What follows the name | Meaning | Example |
-|---|---|---|
-| `(` without whitespace | call | `let n = max(a, b)` |
-| end of the expression: newline, `;`, `&`, `)`, `,`, `{`, `}`, `\|` | variable | `let y = x`, `if done {` |
-| `==`, `!=`, `<=`, `>=`, `&&`, `\|\|` | variable | `if x == y {` |
-| `+`, `-`, `*`, `/`, `%`, `<`, `>` with whitespace on both sides or on neither side | variable | `let y = x + 1`, `while i<10 {` |
-| anything else | command | `let e = exists $file`, `let x = foo -n 5` |
-
-* Whitespace around operators already works like this according to the grammar ("Infix operators must either exhibit whitespace on both sides or on neither side").
-* **A command without arguments needs parentheses:** `let dir = pwd()`. `let dir = pwd` reads a variable. The error message for an undefined variable points this out if there is a command with this name.
-* `x -1` is a command `x` with the argument `-1`.
-* A command whose name is not a plain name has to be put in backticks here, e.g. `` `foo-bar` `` and `` `foo.sh` ``. `foo-bar` is a subtraction. `foo.bar` is an error for now and is reserved for the fields of objects. Names that start with `/` or `.` are always commands.
-* `global:x` and `script:x` still need the `$`. `x: 1` is a label.
-* A command after a `|` is always a command.
-
-### Labels in Calls
-
-A label becomes an option, so that the argument parser and external commands understand it:
-
-| Call | Frame |
-|---|---|
-| `foo(bar: 1)` | word `--bar`, Integer 1 |
-| `foo(b: 1)` | word `-b`, Integer 1 |
-| `foo(bar: true)` | word `--bar` |
-| `foo(bar: false)` | word `--no-bar` |
-
-An argument without a label is never an option, no matter what it contains: `list("--all")` lists a directory named `--all`. This does not work for external commands, since they only see strings.
-
-Newlines are allowed after the `(` and after a `,`.
-
-### Compatibility
-
-Scripts with `$` continue to work. The exceptions are a command without arguments inside of an expression (`let $d = pwd`, `(pwd)`) and a line of the form `name = ...`.
-
-### Implementation
-
-1. **Names in expressions.** An identifier may contain `,`, `:` and `.` today, because it is made for words. The lexer gets a function that scans a plain name (letters, digits, `_`) from the start of the current token and tells what follows it. The parser uses it to choose between variable, call and command. Declarations and assignments accept a name without `$`.
-2. **Calls.** New AST node with a name and a list of expressions with optional labels. The interpreter pushes the arguments and uses `VM_Call()`.
-3. **Error messages, docs, demos and tests.** The grammar changes in `Grammar.md`, `Semantic.md` (which says that `foo + 1` is always a command) and `Variables.md`.
+* **Redirection (F):** a `>` or `<` that belongs to a command inside of a condition is an error, unless the command is in parentheses. So `if file size $f > 10 {` doesn't write to a file named `10`. The comparison is `if (file size $f) > 10 {`.
+* **Objects (H):** fields are only accessible in expressions. `$file.txt` in a word or string is still the value of `$file` followed by `.txt`. It has to be `($obj.size)` or `\($obj.size)` there.
+* **Functions (E):** parameters are declared with a `$`: `fun foo(bar $bar: Int, $hicks: String)`. The name without the `$` is the option.
+* `fun`, `return`, `try` and `catch` become keywords. A command with such a name needs backticks. They are still fine as arguments.
+* Open: should the scope prefixes be removed? With them, a function deep down in a call tree can change a global variable, which may be surprising. On the other hand a script can use them to update the environment of the shell on purpose.
+* Open (F): `$a && b | c` is `($a && b) | c` today. A pipe should probably bind tighter than `&&`.
 
 ## B. Exceptions
 
-* A nonzero exit status throws. The error has the command name, the status and a message.
-* `try { } catch { }` is an expression, like `if` and `while`.
-* The interpreter records the stack depth, scope and frame at the `try` and returns to them. This is what `while` already does for `break` and `continue`.
-* This changes behavior: a failing command ends a script today only on paper (see `Semantic.md`).
-* `try? <expression>` drops the error and moves on. Open: its result if there was an error (proposed: `nil`).
-* An uncaught error should show the line number. Tokens have it, the AST doesn't yet.
+### Rules
+
+* A command that returns an exit status != 0 throws. So does every error in an expression.
+* `try { } catch { }` is an expression. The catch block gets the variables `$command` (`null` if it wasn't a command), `$status` and `$message`. They may turn into an object later.
+* `try { }` without a `catch` does not handle the exception. It goes up to the next `catch`.
+* `try? <expression>` and `try? { }` ignore the exception. The result is `null`. The rest of the block is skipped.
+* `try?` applies to everything that follows, e.g. to a whole pipeline. It can't be an operand: it has to be `1 + (try? foo)`.
+* A script and every line at the prompt run in an implicit `try` whose `catch` prints the error.
+* Ctrl-C can't be caught.
+* `break` and `continue` work across a `try`.
+
+### Implementation
+
+* An exception is an error code that is returned up the call chain. The details are in `vm->exception`. `Interpreter_Try()` restores the op-stack; scopes and frames restore themselves.
+* Commands don't print their errors. They call `Frame_SetError()` or `Frame_SetErrno()`. An external command prints its own message, so we only know its exit status. If no one catches the exception, a script only adds the short line `Error: line 3: copy failed.` and the prompt adds nothing. The full error is printed in both cases if the command wasn't found, has crashed or was terminated.
+* An error that no one has caught is printed to stderr in one place: `Error: line 5: load: foo: No such file`. The prompt leaves out the line. The exit status of the script is the one of the failed command.
+
+### Later
+
+* **Backtrace:** shows the name of the script, the line numbers and the functions that the exception has passed through, plus the command that has caused it. A variable that is global to the shell but not an environment variable turns it on and off. Every level would add an entry to the exception on its way up. Do this after functions (E).
+* A syntax error should show its line too.
 
 ## C. Capture
 
-* The interpreter knows from the syntax whether a value is needed: `let x = cmd()`, `(cmd arg)` and pipes capture, a command on a line of its own does not.
-* `excom` connects stdout to a pipe and reads until the end. stdin and stderr stay on the terminal.
-* A single trailing newline is removed.
+### Rules
+
+* The syntax decides whether the output is captured: `let $x = cmd`, `$x = cmd`, `(cmd)` and `"\(cmd)"` capture, a command on a line of its own does not. In a block, only the last command is captured, and only if someone needs the value of the block.
+* The output is always a string, even if it looks like a number. A single newline at the end is removed.
+* The output is thrown away if the command fails.
+* A builtin command that has a result (`pwd`, `exists`) returns it. Otherwise its output is the result, so `let $x = echo hello` works. It is `null` if there is no output.
+* stdin and stderr stay on the terminal.
+* A command that is an operand of `&&` or `||` or the condition of an `if` or `while` isn't captured, unless it is in parentheses. Its output could never be a Bool.
+
+### Implementation
+
+* `Interpreter_XXX(..., isCaptured)` passes the information down to `VM_Call()`.
+* `excom` passes the write end of a pipe to the command as its stdout and reads until the end. Then it waits for the command.
+* `VM_Call()` points `vm->out` to a memory stream while a builtin command runs. The VM keeps the stream for the next time if it is small.
 
 ## D. Arrays and Dictionaries
 
-* They have value semantics with reference counting and copy-on-write. There can't be cycles, so no garbage collector is needed.
-* Open: literal syntax, how `excom` passes an array on (proposed: one argument per element) and whether dictionaries keep their order (proposed: yes).
+### Syntax
+
+```
+let $a = [1, "two", (pwd)]
+let $d = {"name": "foo", "size": 5}
+$a[0] = 5
+for $f in $files { ... }
+do { ... }
+```
+
+* The literals look like JSON. The value of an element may be any expression. Keys are in quotes or an expression. Line breaks are allowed everywhere inside of a literal and so is a comma at the end. Numbers like `1.5` are an error until there is a floating-point type.
+* **`{` starts a block** where a keyword expects one: the body of a loop, of `if`, `else`, `try`, `catch` and `do`, and later of a function. It starts a dictionary everywhere else. There are no free-standing blocks. `do { }` is a block that is an expression. `try? { }` is always a block. A dictionary needs parentheses there.
+* In the header of `if`, `while` and `for`, `{` ends a command and starts the block. Everywhere else `foo {"a": 1}` passes a dictionary. Use parentheses in a header: `if (foo {"a": 1}) == "x" {`.
+* A command argument that starts with `[` is an array. `file[1].txt` and "[1]" are text.
+* `[` directly behind a variable, a closing parenthesis or a literal is an index: `echo $a[0]`. It is text inside of a string. Use `"\($a[0])"` there.
+* Unquoted text in a literal is an error, like in JSON. A command needs parentheses: `[(pwd), "bar"]`.
+* `null` is the only word for "no value". The former `nil` is gone.
+
+### Semantics
+
+* Arrays and dictionaries are values. `$b = $a` makes a copy, which only costs something once one of them is changed (reference counting and copy-on-write). There can't be cycles, so no garbage collector is needed.
+* An index that is out of range is an error. A key that doesn't exist returns `null`.
+* A dictionary keeps the order of its keys. A key is always a string. The last value wins if a literal contains a key more than once.
+* Assigning to a key that doesn't exist adds it. This only works for the last key: `$d["x"]["y"] = 1` is an error if there is no `x`.
+* `==` and `!=` compare the contents. The order of the keys doesn't matter. `+` joins two arrays.
+* The text of an array or dictionary is JSON.
+* The variable of a `for` loop is immutable and new in every iteration. The loop works on the array as it was at the beginning.
+* An array may have up to 16 levels because the code that releases, compares and prints it is recursive.
+
+### Arguments
+
+* A builtin command receives the value as it is. A command that takes a list of strings (e.g. `delete`) replaces an array with its elements.
+* An external command receives every element of an array as an argument of its own, and a dictionary as a single argument with its JSON text. An array inside of an array is JSON text too. `json $a` returns the JSON text of a whole array.
+
+### Steps
+
+1. Arrays, `for`, `do`, `null`, and the commands `count` and `json`.
+2. Dictionaries.
+
+### Later
+
+* Open: how to remove a key from a dictionary and an element from an array, and how to tell a missing key from one whose value is `null`.
+* Loops over dictionaries: `for $key, $value in $dict { }`, `for $key in keys $dict { }` and `for $value in values $dict { }` with the builtins `keys` and `values`. Not `$dict.keys`, because this would collide with the access to a field.
+* **Splatting:** arrays and dictionaries behave differently as arguments of an external command. A cleaner model might be to always pass both as a single argument and to have an operator that expands an array, e.g. `*$array`. Decide this after all other goals are done and there is some experience with the current rules.
 
 ## E. Functions
 
-* A function keeps the script that contains it alive. The AST and the constants pool are reset for every line today.
-* A function sees its own variables and the global ones, not those of its caller.
-* `fun foo(bar bar: Int, hicks: String)` can be mapped directly to a declaration for the argument parser: `foo --bar 1 "hello"` or `foo(bar: 1, "hello")`.
+```
+fun resize(to $size: Int, verbose $isVerbose: Bool, $files: String...) { ... }
+
+resize --to 5 --verbose a.txt b.txt
+```
+
+### Declaration and Call
+
+* A function is called like a command. The argument parser handles the arguments, including `--help`.
+* A name in front of the `$` makes the parameter an option: `to $size` is `--to`. A name with a single character is a short option (`-n`). Names may contain dashes. All other parameters are positional.
+* **Every parameter needs a type:** `Int`, `Bool`, `String`, `Array` or `Dictionary`. The rules for the conversion of words are the same as for builtin commands. An option of type Bool is a switch, which is false by default.
+* A parameter with a default value (`$n: Int = 10`) is optional. All other ones are required. The value is an expression that is evaluated when the function is called. It may use the parameters in front of it. A required positional parameter can not follow an optional one.
+* `$files: String...` takes the remaining arguments and has to be the last parameter. The variable is an array. An argument that is an array is replaced with its elements, except if the type is `Array`. Like with builtin commands, options have to come before the first remaining argument.
+* Parameters are immutable. A function may have up to 16.
+* Functions can only be declared at the top level of a script or the prompt. So there are no closures. A script declares all of its functions before it starts. The order doesn't matter.
+* The prompt replaces an existing function. Declaring a function twice in a script is an error and so is the name of a builtin command. A function hides an external command, which is still reachable with backticks.
+
+### Result and Errors
+
+* The body works like any other block: its result is the value of the last expression and only the output of this expression is captured. `return <expression>` leaves the function early.
+* `throw "message"` raises an exception. `$command` is the name of the function or `null` outside of a function. `$status` is 1.
+* `break` and `continue` don't leave a function.
+
+### Variables
+
+* A function has its own scope. It sees its own variables, those of the script and the global ones, but not those of its caller. The caller doesn't see those of the function.
+* It may read all variables that it sees. It has to name the scope to change a variable outside of the function: `$script:x = 1` or `$global:x = 1`. A plain `$x = 1` is an error.
+* `script` is the top level of a script. Its variables go away when the script is done. There is no script scope at the prompt. `global` is the scope of the shell with the environment variables. The scope `local` is gone.
+
+### Implementation
+
+* The parser turns the parameters into a table for the argument parser, once per declaration.
+* The name table holds a reference to the script of a function, because the AST and the constants belong to the script. The prompt creates a new script object after a line that has declared a function.
+* `VM_Call()` creates the frame and calls the interpreter for the body. The interpreter registers itself with the VM.
+* The size of the stack limits recursion. Too many levels are an error. The stack can become bigger once there is virtual memory.
+
+### Steps
+
+1. Declarations, calls, `return` and the rules for variables.
+2. Default values, remaining arguments and `throw`.
+
+### Later
+
+* **Parameters without a type.** The language needs a way to find out the type of a value first, so that a function can work with it safely.
+* **`import`:** makes the functions of a script available in another script or at the prompt.
 
 ## libflowterm Contexts
 
@@ -401,7 +465,7 @@ extern void ft_ctx_reset(ft_ctx_t _Nonnull ctx);
 * A pipe is executed as a whole and not command by command. Neighboring external commands are connected directly, so that the data does not go through the shell and `ext | ext` works with endless output.
 * An external command between two builtins needs to be fed and drained at the same time. Otherwise both sides block once 1KB is buffered. The event monitor handles this in a single vcpu.
 * `>` and `<` are allowed as argument text today, e.g. `echo 5 > 3`. They become redirections in commands and stay comparisons in expressions.
-* Open: `let x = (sort < names)` is a comparison according to the rules of topic A, since `sort` has no arguments.
+* A redirection in a condition needs parentheses around the command (see topic A).
 
 ## G. Background and Job Control
 
@@ -410,7 +474,7 @@ extern void ft_ctx_reset(ft_ctx_t _Nonnull ctx);
 The model is similar to Kotlin's coroutines and not to the one of Unix shells: a concurrent command never outlives the scope that started it.
 
 * `cmd&` starts `cmd` and moves on to the next expression right away. It is shorthand for a theoretical builtin `launch cmd`.
-* The enclosing scope waits at its end until everything that was started in it is done, and picks up the results. `{ a&; b& }` runs both commands at the same time and is done when both are done.
+* The enclosing scope waits at its end until everything that was started in it is done, and picks up the results. `do { a&; b& }` runs both commands at the same time and is done when both are done.
 * A script and an interactive shell work exactly the same way. Both are a scope. The scope of an interactive shell closes when the shell exits. It then takes care of the commands that are still running.
 * There are no orphaned processes. A process that should live longer will be spawned as a daemon in the future and then becomes a child of the `systemd` that manages the session.
 
@@ -418,7 +482,7 @@ The model is similar to Kotlin's coroutines and not to the one of Unix shells: a
 
 ### Blocks
 
-In `{ a; b }&` the `&` applies to the block as a whole. The block is one unit that runs in the background. Inside of it, everything works like in any other block:
+In `do { a; b }&` the `&` applies to the block as a whole. The block is one unit that runs in the background. Inside of it, everything works like in any other block:
 
 * The expressions run one after the other. `;` is just a separator, like in Kotlin or Swift. It says nothing about errors, unlike in bash.
 * If `a` throws then `b` doesn't run. The background processing of the block ends when the exception leaves the block.

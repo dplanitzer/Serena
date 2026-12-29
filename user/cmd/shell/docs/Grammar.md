@@ -18,6 +18,7 @@ expression
         | assignmentExpression
         | arithmeticExpression
         | breakExpression
+        | functionDeclaration
         | CONTINUE)? terminator
     ;
 
@@ -38,7 +39,21 @@ assignableExpression
     ;
 
 breakExpression
-    : BREAK arithmeticExpression?
+    : (BREAK | RETURN) arithmeticExpression?
+    | THROW arithmeticExpression
+    ;
+
+functionDeclaration
+    : FUN dashedName OPEN_PARA (parameter (COMMA parameter)* COMMA?)? CLOSE_PARA block
+    ;
+
+parameter
+    : dashedName? VAR_NAME COLON IDENTIFIER (ASSIGNMENT arithmeticExpression)?
+    | VAR_NAME COLON IDENTIFIER '...'
+    ;
+
+dashedName
+    : IDENTIFIER (MINUS IDENTIFIER)*
     ;
 
 command
@@ -55,20 +70,26 @@ commandPrimaryFragment
 commandSecondaryFragment
     : IDENTIFIER
     | BREAK
+    | CATCH
     | CONTINUE
+    | DO
     | ELSE
     | FALSE
+    | FOR
+    | FUN
     | IF
     | INTERNAL
     | LET
-    | NIL
+    | NULL
+    | TRY
+    | TRY_OPTIONAL
     | VAR
     | WHILE
     | PUBLIC
+    | RETURN
+    | THROW
     | TRUE
     | ASSIGNMENT
-    | CONJUNCTION
-    | DISJUNCTION
     | PERCENT
     | PLUS
     | MINUS
@@ -84,17 +105,21 @@ commandSecondaryFragment
     | SINGLE_BACKTICK_STRING
     | doubleBacktickString
     | literal
-    | parenthesizedArithmeticExpression
+    | (VAR_NAME | parenthesizedArithmeticExpression | arrayLiteral | dictionaryLiteral) indices
     ;
 
 pipeline
-    : (disjunction | command) BAR command (BAR command)*
+    : disjunction BAR command (BAR command)*
     ;
 
 arithmeticExpression
-    : disjunction
-    | command
+    : tryOptionalExpression
+    | disjunction
     | pipeline
+    ;
+
+tryOptionalExpression
+    : TRY_OPTIONAL (block | arithmeticExpression)
     ;
 
 disjunction
@@ -102,7 +127,12 @@ disjunction
     ;
 
 conjunction
-    : comparison (CONJUNCTION comparison)*
+    : logicalOperand (CONJUNCTION logicalOperand)*
+    ;
+
+logicalOperand
+    : comparison
+    | command
     ;
 
 comparison
@@ -149,10 +179,35 @@ prefixUnaryExpression
 
 primaryExpression
     : literal
-    | VAR_NAME
-    | parenthesizedArithmeticExpression
+    | (VAR_NAME | parenthesizedArithmeticExpression | arrayLiteral | dictionaryLiteral) indices
     | conditionalExpression
     | loopExpression
+    | tryExpression
+    | doExpression
+    ;
+
+indices
+    : (OPEN_BRACKET arithmeticExpression CLOSE_BRACKET)*
+    ;
+
+arrayLiteral
+    : OPEN_BRACKET (arithmeticExpression (COMMA arithmeticExpression)* COMMA?)? CLOSE_BRACKET
+    ;
+
+dictionaryLiteral
+    : OPEN_BRACE (dictionaryEntry (COMMA dictionaryEntry)* COMMA?)? CLOSE_BRACE
+    ;
+
+dictionaryEntry
+    : arithmeticExpression COLON arithmeticExpression
+    ;
+
+doExpression
+    : DO block
+    ;
+
+forExpression
+    : FOR VAR_NAME 'in' arithmeticExpression block
     ;
 
 parenthesizedArithmeticExpression
@@ -169,10 +224,15 @@ ifExpression
 
 loopExpression
     : whileExpression
+    | forExpression
     ;
 
 whileExpression
     : WHILE arithmeticExpression block
+    ;
+
+tryExpression
+    : TRY block (NL* CATCH block)?
     ;
 
 block
@@ -181,7 +241,7 @@ block
 
 literal
     : FALSE
-    | NIL
+    | NULL
     | TRUE
     | INTEGER
     | SINGLE_QUOTED_STRING
@@ -221,6 +281,8 @@ escapedArithmeticExpression
 * The 'break' and 'continue' keywords may only appear inside of a loop body
 * A character sequence enclosed by single or double backticks indicates that the character sequence names an external command
 * A command name is the longest sequence of a commandPrimaryFragment followed by 0 or more command SecondaryFragment instances which are not separated by whitespace
+* There must be whitespace between a command name and an opening parenthesis. `foo(1)` is an error
+* The operators '&&' and '||' end a command. All other operators in a command are plain text and become part of the command parameters
 * A single command parameter is the longest sequence of commandSecondaryFragment instances which are not separated by whitespace
 * a string that is enclosed in single or double backticks and that appears as part of a command name forces the resolution of the command name to an external command. Thus none of the internal commands are considered in this case
 * a string that is enclosed in single or double backticks and that appears as part of a command parameter is treated as a plain string with no special semantics
@@ -233,3 +295,5 @@ escapedArithmeticExpression
 * The result of evaluating a variable reference or a sub-expression is merged without intervening whitespace with the result of surrounding rules/tokens, if:
   * A homogenous or heterogenous sequence of non-whitespace separated variable references and sub-expressions
   * heterogenous sequence of variable references, sub-expressions and IDENTIFIER tokens
+
+A `{` ends a command and starts a block if the command is part of the expression between `if`, `while` or `for` and the block. This does not apply to a command in parentheses, brackets or braces. Everywhere else, a `{` in the arguments of a command starts a dictionary.

@@ -27,8 +27,7 @@ int cmd_cd(VM* _Nonnull vm, Frame* _Nonnull f)
     args_t args = {0};
 
     if (Frame_ParseArgs(vm, f, params, &args) && proc_setcwd(args.path) != 0) {
-        print_error(f->name, args.path, errno);
-        f->status = EXIT_FAILURE;
+        Frame_SetErrno(f, args.path, errno);
     }
 
     return 0;

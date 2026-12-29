@@ -4,7 +4,7 @@
 
 Ends a loop and optionally causes the loop to return the result of the provided expression. A loop is an expression and thus a loop returns a result. The break command may be used to end a loop prematurely and to cause it to return the value of the expression that is passed to the break command.
 
-The break command evaluates to `nil` if no expression is provided.
+The break command evaluates to `null` if no expression is provided.
 
 Note that a break command may only appear inside of a loop body.
 
@@ -58,6 +58,18 @@ Copies a file from its current location in the filesystem to a new location in t
 
 * `src_path`: relative or absolute path to the file to copy
 * `dst_path`: relative or absolute path to the file to the destination directory where the file should be copied to. May optionally include the filename of the new file
+
+## `count`
+
+Returns the number of elements of an array or the number of keys of a dictionary.
+
+### Signature
+
+`count <value>`
+
+### Parameters
+
+* `value`: an array or a dictionary
 
 ## `cpu`
 
@@ -189,6 +201,18 @@ Unmounts a filesystem. This command ensures that all cached data is first writte
 
 Unmounts the filesystem mounted at the directory `/Volumes/FD1`. All data that is stored in the disk cache and hasn't been written to the disk yet is automatically written to the disk before the filesystem is unmounted. Once unmounted the contents of the filesystem is no longer accessible until it is mounted again.
 
+## `do`
+
+Executes a block. The result is the value of the last expression in the block.
+
+### Signature
+
+`do <block>`
+
+### Parameters
+
+* `block`: the block to execute
+
 ## `echo`
 
 Prints the given list of strings separated by single space characters to standard out. The list of strings is followed by a single newline character. Note that all strings following a '--' parameter are printed verbatim and not interpreted as an option even if they start with '-' or '--' characters. A string in quotes and a number like -5 are never interpreted as an option.
@@ -304,6 +328,20 @@ Returns the user id of the filesystem object at path 'path'.
 
 * `path`: a path to a file or directory
 
+## `for`
+
+Executes its loop body once for every element of an array. The result is the value of the last expression in the loop body or the value that is passed to `break`.
+
+### Signature
+
+`for <variable> in <array> <body>`
+
+### Parameters
+
+* `variable`: the name of the variable that holds the element
+* `array`: an array
+* `body`: the loop body
+
 ## `history`
 
 Prints the contents of the shell history to standard out. Each history entry is printed as a separate line. The entries are printed in the order of newest to oldest.
@@ -340,7 +378,7 @@ Note that an if command is an expression. This means that the result of the if e
 
 Prints the prompt 'prompt' if provided and then allows the user to enter a line of text. Then returns the text that the user has entered.
 
-The user may press Ctrl-d to cancel the input. The command returns `nil` in this case and the script continues with the next command. Ctrl-c cancels the input and stops the script.
+The user may press Ctrl-d to cancel the input. The command returns `null` in this case and the script continues with the next command. Ctrl-c cancels the input and stops the script.
 
 ### Signature
 
@@ -349,6 +387,18 @@ The user may press Ctrl-d to cancel the input. The command returns `nil` in this
 ### Parameters
 
 * `prompt`: a string
+
+## `json`
+
+Returns the JSON text of a value. Use this to pass an array to an external command as a single argument.
+
+### Signature
+
+`json <value>`
+
+### Parameters
+
+* `value`: a value of any type
 
 ## `let`
 
@@ -541,6 +591,14 @@ If a string is provided as the last argument to the shell then this string is in
 
 * `string`: either the name of a script file or a string that should be interpreted as a command to execute
 
+## `return`
+
+Leaves a [function](Functions.md). The value of the expression is the result of the function. The result is `null` if there is no expression.
+
+### Signature
+
+`return [expression]`
+
 ## `save`
 
 Writes the provided data to a new file at location 'path'. Any existing data is by default overridden. The provided data is appended to the end of an existing file if the '--append' switch is provided.
@@ -576,6 +634,18 @@ Prints information about all active processes in the system.
 ### Signature
 
 `status`
+
+## `throw`
+
+Raises an exception. The script ends if no `try` handles it.
+
+### Signature
+
+`throw <message>`
+
+### Parameters
+
+* `message`: a string that describes the error
 
 ## `type`
 

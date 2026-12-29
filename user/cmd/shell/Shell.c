@@ -56,20 +56,58 @@ void Shell_Destroy(ShellRef _Nullable self)
     }
 }
 
+// Reports an error that no one has caught. An external command that has failed already
+// printed a message. So we only point out where this happened in a script and stay quiet
+// if the user has entered the command at the prompt.
+static void _Shell_PrintError(ShellRef _Nonnull self, int err, bool isInteractive)
+{
+    const Exception* ex = &self->vm->exception;
+
+    if (ex->isReported && isInteractive) {
+        return;
+    }
+
+    fflush(self->vm->out);
+    fputs("Error: ", stderr);
+
+    if (!isInteractive && ex->line > 0) {
+        fiprintf(stderr, "line %d: ", ex->line);
+    }
+    if (ex->command) {
+        const char* sp = strrchr(ex->command, '/');
+
+        fiprintf(stderr, (ex->isReported) ? "%s failed.\n" : "%s: ", (sp) ? sp + 1 : ex->command);
+    }
+    if (ex->isReported) {
+        return;
+    }
+
+    fiprintf(stderr, "%s.\n", (ex->message) ? ex->message : shell_strerror(err));
+}
+
+// Returns the exit status of a script that was stopped by the error 'err'.
+static int _Shell_GetExitStatus(ShellRef _Nonnull self, int err)
+{
+    if (err == 0) {
+        return EXIT_SUCCESS;
+    }
+
+    return (self->vm->exception.status != 0) ? self->vm->exception.status : EXIT_FAILURE;
+}
+
 // Parses and executes 'str'. Errors are reported to the user. Returns the error
 // that stopped the execution, or 0.
 static int _Shell_ExecuteString(ShellRef _Nonnull self, const char* _Nonnull str, Script* _Nonnull script, bool isInteractive)
 {
     int err = 0;
-    const char* failedCommand = NULL;
     const ExecuteOptions options = (isInteractive) ? kExecute_Interactive : kExecute_PushScope;
 
     Script_Reset(script);
+    VM_ClearException(self->vm);
 
     err = Parser_Parse(self->parser, str, script);
     if (err == 0) {
         err = Interpreter_Execute(self->interpreter, script, options);
-        failedCommand = self->vm->failedCommand;
     }
 
     if (err == EINTERRUPTED) {
@@ -83,11 +121,8 @@ static int _Shell_ExecuteString(ShellRef _Nonnull self, const char* _Nonnull str
             putchar('\n');
         }
     }
-    else if (err != 0 && failedCommand) {
-        iprintf("Error: %s: %s.\n", failedCommand, shell_strerror(err));
-    }
     else if (err != 0) {
-        iprintf("Error: %s.\n", shell_strerror(err));
+        _Shell_PrintError(self, err, isInteractive);
     }
 
     return err;
@@ -151,9 +186,15 @@ int Shell_Run(ShellRef _Nonnull self)
         Foreground_Begin();
         _Shell_ExecuteString(self, line, script, true);    // No script scope in interactive mode
         Foreground_End();
+
+        if (Script_IsShared(script)) {
+            // The line has declared a function that needs the script
+            Script_Release(script);
+            script = Script_Create();
+        }
     }
 
-    Script_Destroy(script);
+    Script_Release(script);
     errno = EIO;
     return -1;
 }
@@ -163,8 +204,8 @@ int Shell_RunContentsOfString(ShellRef _Nonnull self, const char* _Nonnull str)
     Script* script = Script_Create();
     const int err = _Shell_ExecuteString(self, str, script, false);
 
-    Script_Destroy(script);
-    return (err == 0) ? 0 : -1;
+    Script_Release(script);
+    return _Shell_GetExitStatus(self, err);
 }
 
 int Shell_RunContentsOfFile(ShellRef _Nonnull self, const char* _Nonnull path)
@@ -172,14 +213,14 @@ int Shell_RunContentsOfFile(ShellRef _Nonnull self, const char* _Nonnull path)
     char* text = NULL;
 
     if (read_contents_of_file(path, &text, NULL) != 0) {
-        iprintf("Error: %s: %s.\n", path, shell_strerror(errno));
-        return -1;
+        fiprintf(stderr, "Error: %s: %s.\n", path, shell_strerror(errno));
+        return EXIT_FAILURE;
     }
 
     Script* script = Script_Create();
     const int err = _Shell_ExecuteString(self, text, script, false);
 
     free(text);
-    Script_Destroy(script);
-    return (err == 0) ? 0 : -1;
+    Script_Release(script);
+    return _Shell_GetExitStatus(self, err);
 }

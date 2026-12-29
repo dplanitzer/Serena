@@ -21,6 +21,9 @@ typedef enum TokenId {
     kToken_Bang = '!',                  // -
     kToken_Bar = '|',                   // -
     kToken_ClosingBrace = '}',          // -
+    kToken_ClosingBracket = ']',        // - (literal mode only)
+    kToken_Colon = ':',                 // - (literal mode only)
+    kToken_Comma = ',',                 // - (literal mode only)
     kToken_ClosingParenthesis = ')',    // -
     kToken_Conjunction = 256,           // -
     kToken_Disjunction = 257,           // - 
@@ -35,6 +38,7 @@ typedef enum TokenId {
     kToken_Newline = '\n',              // -
     kToken_NotEqual = 262,              // -
     kToken_OpeningBrace = '{',          // -
+    kToken_OpeningBracket = '[',        // -
     kToken_OpeningParenthesis = '(',    // -
     kToken_Plus = '+',                  // -
     kToken_Semicolon = ';',             // -
@@ -57,7 +61,15 @@ typedef enum TokenId {
     kToken_True = 276,                  // u.string
     kToken_Break = 277,                 // u.string
     kToken_Continue = 278,              // u.string
-    kToken_Nil = 279,                   // u.string
+    kToken_Null = 279,                  // u.string
+    kToken_Try = 280,                   // u.string
+    kToken_TryOptional = 281,           // u.string 'try?'
+    kToken_Catch = 282,                 // u.string
+    kToken_Do = 283,                    // u.string
+    kToken_For = 284,                   // u.string
+    kToken_Fun = 285,                   // u.string
+    kToken_Return = 286,                // u.string
+    kToken_Throw = 287,                 // u.string
     
     
     // DQ, DBT Mode
@@ -74,6 +86,8 @@ typedef enum TokenId {
 
 typedef enum LexerMode {
     kLexerMode_Default,
+    kLexerMode_Literal,             // Inside of an array, a dictionary, an index or the parameters of a function. Same as default mode, except that '[', ']', ':' and ',' end a word and that newlines are whitespace
+    kLexerMode_Header,              // Between if/while/for and the block. Same as default mode. Tells the parser that a '{' ends a command
     kLexerMode_DoubleQuote,
     kLexerMode_DoubleBacktick
 } LexerMode;

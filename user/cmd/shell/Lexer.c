@@ -23,17 +23,26 @@ typedef struct Keyword {
     TokenId                 id;
 } Keyword;
 
+// Sorted by keyword
 static const Keyword gKeywords[] = {
     { "break",      kToken_Break },
+    { "catch",      kToken_Catch },
     { "continue",   kToken_Continue },
+    { "do",         kToken_Do },
     { "else",       kToken_Else },
     { "false",      kToken_False },
+    { "for",        kToken_For },
+    { "fun",        kToken_Fun },
     { "if",         kToken_If },
     { "internal",   kToken_Internal },
     { "let",        kToken_Let },
-    { "nil",        kToken_Nil },
+    { "null",       kToken_Null },
     { "public",     kToken_Public },
+    { "return",     kToken_Return },
+    { "throw",      kToken_Throw },
     { "true",       kToken_True },
+    { "try",        kToken_Try },
+    { "try?",       kToken_TryOptional },
     { "var",        kToken_Var },
     { "while",      kToken_While },
 };
@@ -334,9 +343,17 @@ static void Lexer_ScanStringSegment(Lexer* _Nonnull self)
     Lexer_AddCharToTextBuffer(self, '\0');
 }
 
+static bool is_scope_name(const char* _Nonnull str, size_t len)
+{
+    return (len == 6 && (!memcmp(str, "global", 6) || !memcmp(str, "script", 6))) ? true : false;
+}
+
 // Tries scanning a variable name of the form:
-// '$' (('_' | [a-z] | [A-Z] | [0-9])* ':')? ('_' | [a-z] | [A-Z] | [0-9])+
+// '$' (('global' | 'script') ':')? ('_' | [a-z] | [A-Z] | [0-9])+
 // 
+// A ':' that doesn't follow the name of a scope isn't part of the variable name. E.g.
+// "$name: " or "$host:80".
+//
 // Expects that the current input position is at the '$' character.
 static bool Lexer_TryScanVariableName(Lexer* _Nonnull self)
 {
@@ -363,15 +380,9 @@ static bool Lexer_TryScanVariableName(Lexer* _Nonnull self)
         Lexer_AddCharToTextBuffer(self, ch);
     }
 
-    if (self->source[self->sourceIndex] == ':') {
-        const char ch = self->source[self->sourceIndex + 1];
+    const char nextCh = (self->source[self->sourceIndex] == ':') ? self->source[self->sourceIndex + 1] : '\0';
 
-        if (nameLen > 0 && !isalnum((unsigned char)ch) && ch != '_') {
-            // The ':' isn't part of the variable name. E.g. "$name: "
-            Lexer_AddCharToTextBuffer(self, '\0');
-            return true;
-        }
-
+    if ((isalnum((unsigned char)nextCh) || nextCh == '_') && is_scope_name(self->textBuffer, nameLen)) {
         self->sourceIndex++;
         self->column++;
         Lexer_AddCharToTextBuffer(self, ':');
@@ -441,7 +452,7 @@ static bool Lexer_ScanEscapedCharacter(Lexer* _Nonnull self)
 
 // Returns true if the given character should terminate the construction of an
 // identifier character; false otherwise.
-static bool isIdentifierTerminator(char ch)
+static bool isIdentifierTerminator(char ch, LexerMode mode)
 {
     switch (ch) {
         case '\0':
@@ -466,6 +477,12 @@ static bool isIdentifierTerminator(char ch)
         case '=':
         case '!':
             return true;
+
+        case '[':
+        case ']':
+        case ':':
+        case ',':
+            return (mode == kLexerMode_Literal) ? true : false;
 
         default:
             return (isspace((unsigned char)ch)) ? true : false;
@@ -493,7 +510,7 @@ static bool Lexer_ScanIdentifier(Lexer* _Nonnull self)
     while (true) {
         const char ch = self->source[self->sourceIndex];
 
-        if (isIdentifierTerminator(ch)) {
+        if (isIdentifierTerminator(ch, self->mode)) {
             break;
         }
 
@@ -627,6 +644,9 @@ static void Lexer_ConsumeToken_DefaultMode(Lexer* _Nonnull self)
                 self->column = 1;
                 self->line++;
 
+                if (self->mode == kLexerMode_Literal) {
+                    break;
+                }
                 self->t.id = kToken_Newline;
                 self->t.length = (ch == '\n') ? 1 : 2;
                 return;
@@ -642,6 +662,7 @@ static void Lexer_ConsumeToken_DefaultMode(Lexer* _Nonnull self)
             case '%':
             case '"':
             case ';':
+            case '[':
                 self->sourceIndex++;
                 self->column++;
 
@@ -757,6 +778,14 @@ static void Lexer_ConsumeToken_DefaultMode(Lexer* _Nonnull self)
                 return;
 
             default:
+                if (self->mode == kLexerMode_Literal && (ch == ']' || ch == ':' || ch == ',')) {
+                    self->sourceIndex++;
+                    self->column++;
+
+                    self->t.id = ch;
+                    return;
+                }
+
                 if (ch == '$') {
                     if (Lexer_TryScanVariableName(self)) {
                         self->t.id = kToken_VariableName;
@@ -850,6 +879,8 @@ void Lexer_ConsumeToken(Lexer* _Nonnull self)
 {
     switch (self->mode) {
         case kLexerMode_Default:
+        case kLexerMode_Header:
+        case kLexerMode_Literal:
             Lexer_ConsumeToken_DefaultMode(self);
             break;
 

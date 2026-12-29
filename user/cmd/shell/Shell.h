@@ -37,12 +37,12 @@ extern void Shell_Destroy(ShellRef _Nullable self);
 extern int Shell_Run(ShellRef _Nonnull self);
 
 // Interprets the given string as a command or series of commands. Errors are
-// reported to the user. Returns 0 on success and -1 if an error occurred.
+// reported to the user. Returns the exit status.
 extern int Shell_RunContentsOfString(ShellRef _Nonnull self, const char* _Nonnull str);
 
 // Interprets the contents of the given file as a shell script and runs the commands
 // in that script, line by line. Errors, including a failure to read the file,
-// are reported to the user. Returns 0 on success and -1 if an error occurred.
+// are reported to the user. Returns the exit status.
 extern int Shell_RunContentsOfFile(ShellRef _Nonnull self, const char* _Nonnull path);
 
 #endif  /* Shell_h */

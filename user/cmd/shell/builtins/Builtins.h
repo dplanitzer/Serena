@@ -22,6 +22,7 @@ struct VM;
 
 extern int cmd_cd(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
 extern int cmd_cls(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
+extern int cmd_count(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
 extern int cmd_echo(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
 extern int cmd_excom(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
 extern int cmd_exists(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
@@ -30,6 +31,7 @@ extern int cmd_file(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
 extern int cmd_history(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
 extern int cmd_id(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
 extern int cmd_input(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
+extern int cmd_json(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
 extern int cmd_list(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
 extern int cmd_load(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
 extern int cmd_logout(struct VM* _Nonnull vm, struct Frame* _Nonnull f);

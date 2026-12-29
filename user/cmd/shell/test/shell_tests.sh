@@ -42,6 +42,46 @@ if "$script:x" != "5" {
     echo "FAILED: variable name with a scope"
     $failed = $failed + 1
 }
+let $local = 1
+if "$local:x" != "1:x" || (try? $global:x) != null {
+    echo "FAILED: scopes"
+    $failed = $failed + 1
+}
+if "$x:80" != "5:80" {
+    echo "FAILED: colon that doesn't belong to the variable name"
+    $failed = $failed + 1
+}
+
+
+# '&&' and '||' end a command and the right side may be a command too
+let $noFile = "/tmp/does_not_exist"
+save "a" to $file
+if exists $file && exists $noFile {
+    echo "FAILED: conjunction of commands"
+    $failed = $failed + 1
+}
+var $isOk = exists $noFile || exists $file
+if !$isOk {
+    echo "FAILED: disjunction of commands"
+    $failed = $failed + 1
+}
+$isOk = false
+if (file size $file) == 1 && exists $file && $x == 5 {
+    $isOk = true
+}
+if !$isOk {
+    echo "FAILED: conjunction of a comparison and a command"
+    $failed = $failed + 1
+}
+if exists $noFile && null {
+    echo "FAILED: right side of a conjunction is not needed"
+    $failed = $failed + 1
+}
+save "a&&b" to $file
+if (load $file) != "a&&b" {
+    echo "FAILED: quoted conjunction"
+    $failed = $failed + 1
+}
 
 
 # 'continue' and 'break'
@@ -66,7 +106,7 @@ let $last = while $i < 3 {
     }
     $i
 }
-if $last != nil {
+if $last != null {
     echo "FAILED: continue in the last iteration: $last"
     $failed = $failed + 1
 }
@@ -122,7 +162,7 @@ if $branch != "else" {
 
 let $noElse = if $x == 1 { "then" }
 
-if $noElse != nil {
+if $noElse != null {
     echo "FAILED: if without an else"
     $failed = $failed + 1
 }
@@ -203,7 +243,7 @@ if (load $file) != "type" {
 }
 
 
-# Unquoted text keeps its spelling, no matter whether it turns into a number, bool or nil
+# Unquoted text keeps its spelling, no matter whether it turns into a number, bool or null
 save 0 to $file
 if (load $file) != "0" {
     echo "FAILED: zero as an argument"
@@ -244,9 +284,9 @@ if (load $file) != "true" {
     echo "FAILED: true as an argument"
     $failed = $failed + 1
 }
-save nil to $file
-if (load $file) != "nil" {
-    echo "FAILED: nil as an argument"
+save null to $file
+if (load $file) != "null" {
+    echo "FAILED: null as an argument"
     $failed = $failed + 1
 }
 save (2 > 1) to $file
@@ -302,29 +342,357 @@ if (pwd) != $oldDir {
     echo "FAILED: popcd"
     $failed = $failed + 1
 }
-echo "The next lines should be: exists: expected a path, exists: superfluous argument 'b', save: unknown option '-x', load: expected a string instead of nil, file: unknown command 'foo'"
-shell -c "exists"
-shell -c "exists a b"
-shell -c "save -x a to b"
-shell -c "load (nil)"
-shell -c "file foo a"
-echo "The next lines should be: proc: expected an integer, wait: unknown time unit 'x', wait: invalid duration '-5', popcd: empty stack, list: expected a string instead of nil, id: superfluous argument 'foo', exit: expected an integer"
-shell -c "proc uid abc"
-shell -c "wait 5x"
-shell -c "wait -5"
-shell -c "popcd"
-shell -c "list (nil)"
-shell -c "id foo"
-shell -c "exit abc; echo 'FAILED: exit does not exit'"
-echo -s "The next line should be: " "-n a -n 007 -5 true nil"
-echo "-n" a -n 007 -5 true nil
+echo "The next lines should be: exists: expected a path, exists: superfluous argument 'b', save: unknown option '-x', load: expected a string instead of null, file: unknown command 'foo'"
+try? shell -c "exists"
+try? shell -c "exists a b"
+try? shell -c "save -x a to b"
+try? shell -c "load (null)"
+try? shell -c "file foo a"
+echo "The next lines should be: proc: expected an integer, wait: unknown time unit 'x', wait: invalid duration '-5', popcd: empty stack, list: expected a string instead of null, id: superfluous argument 'foo', exit: expected an integer"
+try? shell -c "proc uid abc"
+try? shell -c "wait 5x"
+try? shell -c "wait -5"
+try? shell -c "popcd"
+try? shell -c "list (null)"
+try? shell -c "id foo"
+try? shell -c "exit abc; echo 'FAILED: exit does not exit'"
+echo -s "The next line should be: " "-n a -n 007 -5 true null"
+echo "-n" a -n 007 -5 true null
 
 
 
 # A script warns about results that are ignored, but only once per expression
 echo "The next two lines should be: Warning: line 1, Warning: line 5"
-save "1 + 2\nvar \$i = 0\nwhile \$i < 3 {\n    \$i = \$i + 1\n    \$i; nil\n}\n" to $file
+save "1 + 2\nvar \$i = 0\nwhile \$i < 3 {\n    \$i = \$i + 1\n    \$i; null\n}\n" to $file
 shell $file
+
+
+# Exceptions
+var $log = ""
+try {
+    $log = "$log 1"
+    load $noFile
+    $log = "$log 2"
+}
+catch {
+    $log = "$log $command $status"
+    if $message == "" {
+        $log = "$log no message"
+    }
+}
+if $log != " 1 load 1" {
+    echo "FAILED: try-catch:$log"
+    $failed = $failed + 1
+}
+if (try { 1 } catch { 2 }) != 1 || (try { load $noFile } catch { 2 }) != 2 {
+    echo "FAILED: result of try-catch"
+    $failed = $failed + 1
+}
+if (try { 1 / 0 } catch { $command }) != null || (try { 1 / 0 } catch { $message }) != "Division by zero" {
+    echo "FAILED: exception that is not from a command"
+    $failed = $failed + 1
+}
+if (try { try { load $noFile } } catch { "outer" }) != "outer" {
+    echo "FAILED: try without a catch"
+    $failed = $failed + 1
+}
+if (try { try { load $noFile } catch { cd $noFile } } catch { $command }) != "cd" {
+    echo "FAILED: exception inside of a catch"
+    $failed = $failed + 1
+}
+if (try { shell -c "exit 7" } catch { "$command $status" }) != "shell 7" {
+    echo "FAILED: exit status of an external command"
+    $failed = $failed + 1
+}
+if (try { let $status = 3; load $noFile } catch { let $status = 4; $status }) != 4 {
+    echo "FAILED: catch variables can be shadowed"
+    $failed = $failed + 1
+}
+if (try? load $noFile) != null || (try? 5) != 5 || (try? { load $noFile; 5 }) != null {
+    echo "FAILED: try?"
+    $failed = $failed + 1
+}
+$log = ""
+try? {
+    $log = "$log 1"
+    cd $noFile
+    $log = "$log 2"
+}
+if $log != " 1" {
+    echo "FAILED: try? with a block:$log"
+    $failed = $failed + 1
+}
+$log = ""
+$i = 0
+while $i < 4 {
+    $i = $i + 1
+    $log = "$log$i"
+    let $n = 1 + try {
+        if $i == 1 {
+            continue
+        }
+        if $i == 3 {
+            break
+        }
+        1 + (load $noFile)
+    }
+    catch {
+        1
+    }
+    $log = "$log=$n,"
+}
+if $log != "12=2,3" {
+    echo "FAILED: break and continue inside of a try: $log"
+    $failed = $failed + 1
+}
+if "\(try? load $noFile)" != "null" {
+    echo "FAILED: try? inside of a string"
+    $failed = $failed + 1
+}
+echo -s "The next line should be: " "try catch"
+echo try catch
+echo "The next line should be: Error: line 2: load: /tmp/does_not_exist: ..."
+save "try? load $noFile\nload $noFile\necho 'FAILED: exception does not end the script'\n" to $file
+if (try { shell $file } catch { $status }) != 1 {
+    echo "FAILED: exit status of a failed script"
+    $failed = $failed + 1
+}
+
+
+echo "The next two lines should be: an error message from delete, Error: line 2: delete failed"
+try? shell -c "null\ndelete $noFile"
+
+
+# Captured output
+if (shell -c "echo hello") != "hello" || "<\(shell -c 'echo hello')>" != "<hello>" {
+    echo "FAILED: output of an external command"
+    $failed = $failed + 1
+}
+let $number = shell -c "echo 42"
+if $number != "42" {
+    echo "FAILED: captured output is a string"
+    $failed = $failed + 1
+}
+if (shell -c "echo a; echo ''") != "a\n" || (shell -c "null") != "" {
+    echo "FAILED: newline at the end of the output"
+    $failed = $failed + 1
+}
+save (shell -c 'var $k = 0; while $k < 500 { echo 0123456789; $k = $k + 1 }') to $file
+if (file size $file) != 5499 {
+    echo "FAILED: output that is bigger than a pipe"
+    $failed = $failed + 1
+}
+if (try? shell -c "echo wrong; exit 3") != null || (try { shell -c "echo wrong; exit 3" } catch { $status }) != 3 {
+    echo "FAILED: output of a command that has failed"
+    $failed = $failed + 1
+}
+if (echo abc def) != "abc def" || (echo x) != "x" || (echo "") != "" || (pwd) != $oldDir {
+    echo "FAILED: output of a builtin command"
+    $failed = $failed + 1
+}
+if (cd .) != null {
+    echo "FAILED: builtin command without any output"
+    $failed = $failed + 1
+}
+let $brk = while true { break shell -c "echo b" }
+if $brk != "b" {
+    echo "FAILED: output of a command that belongs to a break"
+    $failed = $failed + 1
+}
+echo "The next two lines should be: one, two"
+let $lastOut = if true {
+    shell -c "echo one"
+    echo two
+    shell -c "echo three"
+}
+if $lastOut != "three" {
+    echo "FAILED: only the last command of a block is captured"
+    $failed = $failed + 1
+}
+
+
+# Arrays
+let $arr = [1, "two", true, null, [3, 4]]
+var $c = [
+    1,      # a comment
+    1 + 1,
+    (count [1, 2, 3]),
+]
+if (count $arr) != 5 || (count []) != 0 || (count $c) != 3 {
+    echo "FAILED: number of array elements"
+    $failed = $failed + 1
+}
+if $arr[0] != 1 || $arr[1] != "two" || $arr[3] != null || $arr[4][1] != 4 || $c[$c[0]] != 2 || [5, 6][1] != 6 {
+    echo "FAILED: array elements"
+    $failed = $failed + 1
+}
+if $c != [1, 2, 3] || [1, "2"] == [1, 2] || [1] == [1, 2] || [1] + [[2], 3] != [1, [2], 3] || [] == null {
+    echo "FAILED: array operators"
+    $failed = $failed + 1
+}
+var $copy = $c
+$copy[1] = "x"
+if $c != [1, 2, 3] || $copy != [1, "x", 3] {
+    echo "FAILED: a copy of an array is independent"
+    $failed = $failed + 1
+}
+$copy = [[1, 2], $c]
+$copy[1][2] = $copy
+if $copy != [[1, 2], [1, 2, [[1, 2], [1, 2, 3]]]] || $c != [1, 2, 3] {
+    echo "FAILED: change an element of a nested array"
+    $failed = $failed + 1
+}
+if (try { $c[3] } catch { $message }) != "Index out of range" || (try? $c[-1]) != null || (try? $c["a"]) != null || (try? $failed[0]) != null {
+    echo "FAILED: wrong index"
+    $failed = $failed + 1
+}
+try? { $c[3] = 4 }
+try? { $arr[0] = 2 }
+if $c != [1, 2, 3] || $arr[0] != 1 {
+    echo "FAILED: assignments that must not work"
+    $failed = $failed + 1
+}
+var $deepArray = []
+try? {
+    while true {
+        $deepArray = [$deepArray]
+    }
+}
+if (count $deepArray) != 1 {
+    echo "FAILED: array that is nested too deeply"
+    $failed = $failed + 1
+}
+
+# Arrays and commands
+if (echo $c) != "[1, 2, 3]" || (echo $c[0] [1, "a b"] x) != "1 [1, \"a b\"] x" || "\($c[1]) $c[1]" != "2 [1, 2, 3][1]" {
+    echo "FAILED: array as text"
+    $failed = $failed + 1
+}
+if (echo file[1].txt a[ "[1]" 5[a]) != "file[1].txt a[ [1] 5[a]" {
+    echo "FAILED: brackets that are just text"
+    $failed = $failed + 1
+}
+if (json $arr) != "[1, \"two\", true, null, [3, 4]]" || (json "a\n\"") != "\"a\\n\\\"\"" {
+    echo "FAILED: json"
+    $failed = $failed + 1
+}
+let $cmdArgs = ["-c", "echo a b"]
+if (shell $cmdArgs) != "a b" || (try? shell -c "exit 0" [null]) != null {
+    echo "FAILED: array as arguments of an external command"
+    $failed = $failed + 1
+}
+save "a" to $file
+delete [$file]
+if exists $file {
+    echo "FAILED: array as arguments of a builtin command"
+    $failed = $failed + 1
+}
+
+
+# Dictionaries
+let $key = "size"
+var $dict = {
+    "name": "foo",      # a comment
+    $key: 1 + 4,
+    "tags": ["a", {"b": null}],
+}
+if (count $dict) != 3 || (count {}) != 0 || $dict["name"] != "foo" || $dict[$key] != 5 || $dict["tags"][1]["b"] != null || {"a": 7}["a"] != 7 {
+    echo "FAILED: dictionary elements"
+    $failed = $failed + 1
+}
+if $dict["none"] != null || (try? $dict[0]) != null || (try? ({1: 2})) != null || (try? $dict["none"]["x"]) != null {
+    echo "FAILED: missing or wrong key"
+    $failed = $failed + 1
+}
+if {"a": 1, "b": 2} != {"b": 2, "a": 1} || {"a": 1} == {"a": 2} || {"a": null} == {"b": null} || {} == {"a": 1} || {"a": 1, "a": 2} != {"a": 2} {
+    echo "FAILED: compare dictionaries"
+    $failed = $failed + 1
+}
+if "$dict" != "{\"name\": \"foo\", \"size\": 5, \"tags\": [\"a\", {\"b\": null}]}" || (json {}) != "{}" {
+    echo "FAILED: dictionary as text"
+    $failed = $failed + 1
+}
+var $dict2 = $dict
+$dict2["name"] = "bar"
+$dict2["new"] = 1
+$dict2["tags"][1]["b"] = {"c": 2}
+if $dict["name"] != "foo" || (count $dict) != 3 || $dict["tags"] != ["a", {"b": null}] {
+    echo "FAILED: a copy of a dictionary is independent"
+    $failed = $failed + 1
+}
+if (json $dict2) != "{\"name\": \"bar\", \"size\": 5, \"tags\": [\"a\", {\"b\": {\"c\": 2}}], \"new\": 1}" {
+    echo "FAILED: change a dictionary"
+    $failed = $failed + 1
+}
+try? { $dict2["none"]["x"] = 1 }
+if (count $dict2) != 4 {
+    echo "FAILED: assignment to a missing dictionary"
+    $failed = $failed + 1
+}
+
+# '{' starts a block or a dictionary
+if $dict == {} {
+    echo "FAILED: empty dictionary in a header"
+    $failed = $failed + 1
+}
+if (echo {"a": 1} x) != "{\"a\": 1} x" {
+    echo "FAILED: dictionary as an argument"
+    $failed = $failed + 1
+}
+if (try? echo {"a": 1}) != "{\"a\": 1}" || "\(json {"a": 1})" != "{\"a\": 1}" {
+    echo "FAILED: dictionary as an argument inside of another expression"
+    $failed = $failed + 1
+}
+var $isBlock = false
+if exists $noFile || exists . {
+    $isBlock = true
+}
+if !$isBlock || (if true { {"a": 1} }) != {"a": 1} || (do { {} }) != {} {
+    echo "FAILED: block"
+    $failed = $failed + 1
+}
+save "a" to $file
+if (try? shell -c "exit 0" {"a": null}) != "" || (try? { delete {"a": 1} }) != null {
+    echo "FAILED: dictionary as an argument of a command"
+    $failed = $failed + 1
+}
+
+
+# for and do
+var $forSum = 0
+for $x in $c {
+    if $x == 2 {
+        continue
+    }
+    $forSum = $forSum + $x
+    $c[1] = 100
+}
+if $forSum != 4 || $c != [1, 100, 3] {
+    echo "FAILED: for loop"
+    $failed = $failed + 1
+}
+if (for $x in [1, 2, 3] { $x * 2 }) != 6 || (for $x in [] { 1 }) != null || (for $x in [1, 2, 3] { if $x == 2 { break $x * 10 } }) != 20 {
+    echo "FAILED: result of a for loop"
+    $failed = $failed + 1
+}
+$forSum = 0
+for $x in [[1, 2], [3, 4]] {
+    for $y in $x {
+        $forSum = $forSum + $y
+    }
+}
+if $forSum != 10 || (try? for $x in 5 { 1 }) != null {
+    echo "FAILED: nested for loops"
+    $failed = $failed + 1
+}
+let $done = do {
+    let $x = 3
+    $x * 2
+}
+if $done != 6 || (do { shell -c "echo a" }) != "a" || (echo do for in) != "do for in" {
+    echo "FAILED: do"
+    $failed = $failed + 1
+}
 
 
 # Too many levels are an error and don't crash the shell. We can not look at the
@@ -348,15 +716,191 @@ while $i < 11 {
     $words = "$words$words"
     $i = $i + 1
 }
-echo "The next lines should be: Nested too deeply (2x), Stack overflow, foo: Unknown command, type: Type mismatch"
+echo "The next lines should be: Nested too deeply (2x), Stack overflow, foo: Unknown command, type: Type mismatch, Missing space between command name and '(', Text needs quotes and a command needs parentheses here (2x), load: expected a string instead of an array, load: expected a string instead of a dictionary"
 save $chain to $file
-shell $file
+try? shell $file
 save $paras to $file
-shell $file
+try? shell $file
 save "echo$words" to $file
-shell $file
-shell -c foo
-shell -c 'let $x = nil; type $x'
+try? shell $file
+try? shell -c foo
+try? shell -c 'let $x = null; type $x'
+try? shell -c 'echo(1)'
+try? shell -c 'echo [foo]'
+try? shell -c '{ echo a }'
+try? shell -c 'load [1]'
+try? shell -c 'load {}'
+
+
+# Functions. They may be called before their declaration
+var $counter = 0
+if (addTwo 1 2) != 3 || (addTwo 007 -5) != 2 || (try? addTwo 1 "2") != null || (try? addTwo 1 2 3) != null {
+    echo "FAILED: function with positional parameters"
+    $failed = $failed + 1
+}
+if (describe --to 5 -n 7 foo) != "foo 5 7 false" || (describe 007 --to=6 -n=1 --verbose) != "007 6 1 true" || (describe true --no-verbose -n 1 --to 2) != "true 2 1 false" {
+    echo "FAILED: function with named parameters"
+    $failed = $failed + 1
+}
+if (try { addTwo 1 } catch { "$command: $message" }) != "addTwo: expected a value for the parameter '\$b'" || (try { describe -n 1 foo } catch { $message }) != "expected the option '--to'" {
+    echo "FAILED: missing argument"
+    $failed = $failed + 1
+}
+if (sumOf [1, 2, 3]) != 6 || (nameOf {"name": "foo"}) != "foo" || (try? sumOf 1) != null || (try? nameOf []) != null || (negate true) || (try? negate 1) != null {
+    echo "FAILED: types of parameters"
+    $failed = $failed + 1
+}
+if (dry-run --dry-run) != true || (dry-run) != false || (dry-run --no-dry-run) != false {
+    echo "FAILED: names with a dash"
+    $failed = $failed + 1
+}
+if (factorial 5) != 120 || (firstBig [1, 20, 30]) != 20 || (firstBig [1]) != null || (nothing) != null || (empty) != null {
+    echo "FAILED: result of a function"
+    $failed = $failed + 1
+}
+echo "The next line should be: one"
+if (oneTwo) != "two" || (external) != "out" {
+    echo "FAILED: output of a function"
+    $failed = $failed + 1
+}
+do {
+    let $callerLocal = 1
+    if (try { readLocal } catch { $message }) != "Undefined variable" {
+        echo "FAILED: function sees a variable of its caller"
+        $failed = $failed + 1
+    }
+}
+countUp
+countUp
+if (try { badCountUp } catch { $message }) != "A function has to use '\$script:' or '\$global:' to change an outer variable" || $counter != 2 || (readCounter) != 2 {
+    echo "FAILED: function and script variables"
+    $failed = $failed + 1
+}
+if (for $x in [1, 2] { try { badBreak; $x } catch { $message } }) != "Not inside a loop body" {
+    echo "FAILED: break leaves a function"
+    $failed = $failed + 1
+}
+if (try { failing } catch { $command }) != "load" || (try? { badParameter 1; 5 }) != null {
+    echo "FAILED: exception in a function"
+    $failed = $failed + 1
+}
+if (withDefaults) != "10 10 a false" || (withDefaults 1) != "1 1 a false" || (withDefaults 1 --text b 2 --verbose) != "1 2 b true" || (loud) != true || (loud --no-loud) != false {
+    echo "FAILED: default values"
+    $failed = $failed + 1
+}
+if (try { badDefault } catch { "$command: $message" }) != "badDefault: parameter '\$n': the default value has the wrong type" || (badDefault 5) != 5 {
+    echo "FAILED: default value with the wrong type"
+    $failed = $failed + 1
+}
+if (collect 1) != "1 []" || (collect 1 a 007 -x) != "1 [\"a\", \"007\", \"-x\"]" || (collect 1 ["a", "b"] c) != "1 [\"a\", \"b\", \"c\"]" || (collect 1 -- -x) != "1 [\"-x\"]" {
+    echo "FAILED: remaining arguments"
+    $failed = $failed + 1
+}
+if (sumAll 1 2 007) != 10 || (sumAll) != 0 || (try? sumAll 1 a) != null || (try? collect 1 [["a"]]) != null || (countArrays [1] [2, 3]) != 2 {
+    echo "FAILED: types of the remaining arguments"
+    $failed = $failed + 1
+}
+if (try { check -1 } catch { "$command $status: $message" }) != "check 1: -1 is negative" || (check 1) != "ok" || (try { throw "a" } catch { "$command $message" }) != "null a" {
+    echo "FAILED: throw"
+    $failed = $failed + 1
+}
+if (try? { throw "a" }) != null || (try { throw 5 } catch { $message }) != "Type mismatch" || (try { try { check -1 } catch { throw "again" } } catch { $message }) != "again" {
+    echo "FAILED: throw inside of a try"
+    $failed = $failed + 1
+}
+
+fun withDefaults($a: Int = 5 + 5, $b: Int = $a, text $text: String = "a", verbose $isVerbose: Bool) {
+    "$a $b $text $isVerbose"
+}
+fun loud(loud $isLoud: Bool = true) { $isLoud }
+fun badDefault($n: Int = (echo a)) { $n }
+fun collect($n: Int, $strs: String...) { "$n $strs" }
+fun countArrays($arrays: Array...) { count $arrays }
+
+fun sumAll($values: Int...) {
+    sumOf $values
+}
+
+fun check($n: Int) {
+    if $n < 0 {
+        throw "$n is negative"
+    }
+    "ok"
+}
+
+
+fun addTwo($a: Int, $b: Int) {
+    $a + $b
+}
+
+fun describe(
+    to $size: Int,
+    n $n: Int,
+    verbose $isVerbose: Bool,       # false by default
+    $name: String,
+) {
+    "$name $size $n $isVerbose"
+}
+
+fun sumOf($values: Array) {
+    var $sum = 0
+
+    for $x in $values {
+        $sum = $sum + $x
+    }
+    $sum
+}
+
+fun nameOf($dict: Dictionary) { $dict["name"] }
+fun negate($flag: Bool) { !$flag }
+fun dry-run(dry-run $isDry: Bool) { $isDry }
+fun nothing() { return }
+fun empty() {}
+
+fun factorial($n: Int) {
+    if $n <= 1 {
+        return 1
+    }
+    $n * (factorial ($n - 1))
+}
+
+fun firstBig($values: Array) {
+    for $x in $values {
+        if $x > 10 {
+            return $x
+        }
+    }
+    null
+}
+
+fun oneTwo() {
+    echo one
+    echo two
+}
+
+fun external() { shell -c "echo out" }
+fun readLocal() { $callerLocal }
+fun countUp() { $script:counter = $script:counter + 1 }
+fun badCountUp() { $counter = 10 }
+fun readCounter() { $counter }
+fun badBreak() { break }
+fun failing() { load $noFile }
+fun badParameter($x: Int) { $x = 2 }
+
+echo "The next lines should be: Nested too deeply, cd: There is a builtin command with this name, f: Function redefinition, A function can not be declared inside of a block, A parameter needs a type, Unknown type, Not inside a function, A required parameter can not follow an optional one, The parameter with the remaining arguments has to be the last one, Type mismatch, line 2: f: oops"
+try? shell -c 'fun f() { f }; f'
+try? shell -c 'fun cd() { }'
+try? shell -c 'fun f() { }; fun f() { }'
+try? shell -c 'if true { fun f() { } }'
+try? shell -c 'fun f($a) { }'
+try? shell -c 'fun f($a: Foo) { }'
+try? shell -c 'return 1'
+try? shell -c 'fun f($a: Int = 1, $b: Int) { }'
+try? shell -c 'fun f($a: Int..., $b: Int) { }'
+try? shell -c 'fun f($a: Int = "a") { }'
+try? shell -c "f\nfun f() { throw 'oops' }"
+echo "The next lines should be the help page of the function 'f' with the options --help, --to and --by"
+shell -c 'fun f(to $x: Int, by $z: Int = 1, $y: String...) { }; f --help'
 
 
 delete $file

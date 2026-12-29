@@ -149,26 +149,29 @@ static void print_help(const ArgParser* _Nonnull self)
 // Values
 ////////////////////////////////////////////////////////////////////////////////
 
-// Prints an error that is related to the value of a parameter
+// Reports an error that is related to the value of a parameter
 static ParseResult param_error(const ArgParser* _Nonnull self, const arg_param_t* _Nonnull p, const char* _Nonnull msg)
 {
     if (p->long_label) {
-        command_error(self->frame->name, "option '--%s': %s", p->long_label, msg);
+        Frame_SetError(self->frame, "option '--%s': %s", p->long_label, msg);
     }
     else if (p->short_label != '\0') {
-        command_error(self->frame->name, "option '-%c': %s", p->short_label, msg);
+        Frame_SetError(self->frame, "option '-%c': %s", p->short_label, msg);
+    }
+    else if (p->type == kArg_Typed || p->type == kArg_TypedVarArg) {
+        Frame_SetError(self->frame, "parameter '$%s': %s", p->text, msg);
     }
     else {
-        command_error(self->frame->name, "%s", msg);
+        Frame_SetError(self->frame, "%s", msg);
     }
 
     return kParse_Error;
 }
 
-static ParseResult set_integer(ArgParser* _Nonnull self, const arg_param_t* _Nonnull p, const Value* _Nonnull vp)
+static ParseResult get_integer(ArgParser* _Nonnull self, const arg_param_t* _Nonnull p, const Value* _Nonnull vp, int* _Nonnull pOutVal)
 {
     if (vp->type == kValue_Integer) {
-        *var_ptr(self, int, p) = vp->u.i32;
+        *pOutVal = vp->u.i32;
         return kParse_Ok;
     }
 
@@ -194,14 +197,21 @@ static ParseResult set_integer(ArgParser* _Nonnull self, const arg_param_t* _Non
         return param_error(self, p, "integer is out of range");
     }
 
-    *var_ptr(self, int, p) = (int)val;
+    *pOutVal = (int)val;
     return kParse_Ok;
 }
 
 static ParseResult convert_to_string(ArgParser* _Nonnull self, const arg_param_t* _Nonnull p, Value* _Nonnull vp)
 {
     if (vp->type == kValue_Void && (vp->flags & kValueFlag_Word) == 0) {
-        return param_error(self, p, "expected a string instead of nil");
+        return param_error(self, p, "expected a string instead of null");
+    }
+
+    if (vp->type == kValue_Array) {
+        return param_error(self, p, "expected a string instead of an array");
+    }
+    if (vp->type == kValue_Dictionary) {
+        return param_error(self, p, "expected a string instead of a dictionary");
     }
 
     Value_ToString(vp);
@@ -236,17 +246,75 @@ static ParseResult set_enum(ArgParser* _Nonnull self, const arg_param_t* _Nonnul
     return param_error(self, p, "unknown value");
 }
 
+// Converts the value to the type of the parameter in place
+static ParseResult convert_to_type(ArgParser* _Nonnull self, const arg_param_t* _Nonnull p, Value* _Nonnull vp)
+{
+    ParseResult r = kParse_Ok;
+    int val;
+
+    switch (p->id) {
+        case kValue_Integer:
+            r = get_integer(self, p, vp, &val);
+            if (r == kParse_Ok) {
+                Value_Deinit(vp);
+                Value_InitInteger(vp, val);
+            }
+            break;
+
+        case kValue_String:
+            r = convert_to_string(self, p, vp);
+            break;
+
+        case kValue_Bool:
+            if (vp->type != kValue_Bool) {
+                r = param_error(self, p, "expected true or false");
+            }
+            break;
+
+        case kValue_Array:
+            if (vp->type != kValue_Array) {
+                r = param_error(self, p, "expected an array");
+            }
+            break;
+
+        case kValue_Dictionary:
+            if (vp->type != kValue_Dictionary) {
+                r = param_error(self, p, "expected a dictionary");
+            }
+            break;
+
+        default:
+            abort();
+            break;
+    }
+
+    return r;
+}
+
+static ParseResult set_typed_value(ArgParser* _Nonnull self, const arg_param_t* _Nonnull p, Value* _Nonnull vp)
+{
+    const ParseResult r = convert_to_type(self, p, vp);
+
+    if (r == kParse_Ok) {
+        *var_ptr(self, const Value*, p) = vp;
+    }
+    return r;
+}
+
 static ParseResult set_value(ArgParser* _Nonnull self, const arg_param_t* _Nonnull p, Value* _Nonnull vp)
 {
     switch (p->type) {
         case kArg_Integer:
-            return set_integer(self, p, vp);
+            return get_integer(self, p, vp, var_ptr(self, int, p));
 
         case kArg_Enum:
             return set_enum(self, p, vp);
 
         case kArg_String:
             return set_string(self, p, vp);
+
+        case kArg_Typed:
+            return set_typed_value(self, p, vp);
 
         case kArg_Value:
             *var_ptr(self, const Value*, p) = vp;
@@ -364,7 +432,7 @@ static ParseResult parse_long_label(ArgParser* _Nonnull self, const char* _Nonnu
             return kParse_Done;
         }
 
-        command_error(self->frame->name, "unknown option '--%.*s'", (int)len, label);
+        Frame_SetError(self->frame, "unknown option '--%.*s'", (int)len, label);
         return kParse_Error;
     }
 
@@ -387,7 +455,7 @@ static ParseResult parse_short_labels(ArgParser* _Nonnull self, const char* _Non
                 return kParse_Done;
             }
 
-            command_error(self->frame->name, "unknown option '-%c'", label);
+            Frame_SetError(self->frame, "unknown option '-%c'", label);
             return kParse_Error;
         }
 
@@ -411,7 +479,18 @@ static ParseResult check_required_params(const ArgParser* _Nonnull self)
         const arg_param_t* p = &self->params[i];
 
         if ((p->flags & kArgFlag_Required) != 0 && (self->appeared & ((uint32_t)1 << i)) == 0) {
-            command_error(self->frame->name, "%s", p->help);
+            if (p->long_label) {
+                Frame_SetError(self->frame, "expected the option '--%s'", p->long_label);
+            }
+            else if (p->short_label != '\0') {
+                Frame_SetError(self->frame, "expected the option '-%c'", p->short_label);
+            }
+            else if (p->type == kArg_Typed) {
+                Frame_SetError(self->frame, "expected a value for the parameter '$%s'", p->text);
+            }
+            else {
+                Frame_SetError(self->frame, "%s", p->help);
+            }
             return kParse_Error;
         }
     }
@@ -430,7 +509,7 @@ static ParseResult parse_command(ArgParser* _Nonnull self, Value* _Nonnull vp)
         p++;
     }
     if (p->type == kArg_End) {
-        command_error(self->frame->name, "unknown command '%s'", name);
+        Frame_SetError(self->frame, "unknown command '%s'", name);
         return kParse_Error;
     }
 
@@ -453,10 +532,84 @@ static ParseResult parse_command(ArgParser* _Nonnull self, Value* _Nonnull vp)
     return kParse_Ok;
 }
 
+// Replaces every array with its elements. An element that is an array or a
+// dictionary itself turns into JSON text if 'isText' is true. The new list is made up of
+// temporaries that belong to the frame. Returns false if there are too many values.
+static bool expand_arrays(ArgParser* _Nonnull self, arg_list_t* _Nonnull list, bool isText)
+{
+    OpStack* stack = self->vm->opStack;
+    bool hasArray = false;
+    size_t count = 0;
+
+    for (size_t i = 0; i < list->count; i++) {
+        if (list->values[i].type == kValue_Array) {
+            hasArray = true;
+        }
+    }
+    if (!hasArray) {
+        return true;
+    }
+
+    for (size_t i = 0; i < list->count; i++) {
+        const Value* vp = &list->values[i];
+        const bool isArray = (vp->type == kValue_Array) ? true : false;
+        const size_t n = (isArray) ? Value_GetCount(vp) : 1;
+
+        for (size_t j = 0; j < n; j++) {
+            if (OpStack_Push(stack, (isArray) ? Value_GetElement(vp, j) : vp) != 0) {
+                return false;
+            }
+
+            Value* ep = OpStack_GetTos(stack);
+            if (isText && isArray && (ep->type == kValue_Array || ep->type == kValue_Dictionary)) {
+                Value_ToString(ep);
+            }
+            count++;
+        }
+    }
+
+    list->values = (count > 0) ? OpStack_GetNth(stack, count - 1) : NULL;
+    list->count = count;
+    return true;
+}
+
+// Converts the values to the type of the parameter and stores them as an array.
+static ParseResult set_typed_vararg(ArgParser* _Nonnull self, const arg_param_t* _Nonnull p, arg_list_t* _Nonnull list)
+{
+    OpStack* stack = self->vm->opStack;
+    Value array;
+
+    if (p->id != kValue_Array && !expand_arrays(self, list, false)) {
+        return param_error(self, p, shell_strerror(ESTACKOVERFLOW));
+    }
+
+    for (size_t i = 0; i < list->count; i++) {
+        const ParseResult r = convert_to_type(self, p, &list->values[i]);
+
+        if (r != kParse_Ok) {
+            return r;
+        }
+    }
+
+    int err = Value_InitArray(&array, list->values, list->count);
+    if (err == 0) {
+        // The array is a temporary that belongs to the frame
+        err = OpStack_Push(stack, &array);
+        Value_Deinit(&array);
+    }
+    if (err != 0) {
+        return param_error(self, p, shell_strerror(err));
+    }
+
+    *var_ptr(self, const Value*, p) = OpStack_GetTos(stack);
+    return kParse_Ok;
+}
+
 // Takes all arguments beginning with the one at 'firstIdx'.
 static ParseResult set_vararg(ArgParser* _Nonnull self, const arg_param_t* _Nonnull p, size_t firstIdx)
 {
-    arg_list_t* list = var_ptr(self, arg_list_t, p);
+    arg_list_t typedList;
+    arg_list_t* list = (p->type == kArg_TypedVarArg) ? &typedList : var_ptr(self, arg_list_t, p);
     Value* args = self->frame->args;
     size_t endIdx = self->frame->argc;
 
@@ -478,7 +631,15 @@ static ParseResult set_vararg(ArgParser* _Nonnull self, const arg_param_t* _Nonn
     list->count = endIdx - firstIdx;
     self->argIdx = self->frame->argc;
 
+    if (p->type == kArg_TypedVarArg) {
+        return set_typed_vararg(self, p, list);
+    }
+
     if ((p->flags & kArgFlag_Strings) != 0) {
+        if (!expand_arrays(self, list, true)) {
+            return param_error(self, p, shell_strerror(ESTACKOVERFLOW));
+        }
+
         for (size_t i = 0; i < list->count; i++) {
             const ParseResult r = convert_to_string(self, p, &list->values[i]);
 
@@ -499,6 +660,8 @@ static bool can_take_positional_argument(const arg_param_t* _Nonnull p)
         case kArg_String:
         case kArg_Value:
         case kArg_VarArg:
+        case kArg_Typed:
+        case kArg_TypedVarArg:
             return is_positional(p);
 
         default:
@@ -521,7 +684,7 @@ static ParseResult parse_positional_argument(ArgParser* _Nonnull self)
         self->appeared |= (uint32_t)1 << self->posIdx;
         self->posIdx++;
 
-        if (p->type == kArg_VarArg) {
+        if (p->type == kArg_VarArg || p->type == kArg_TypedVarArg) {
             return set_vararg(self, p, idx);
         }
         return set_value(self, p, vp);
@@ -532,7 +695,7 @@ static ParseResult parse_positional_argument(ArgParser* _Nonnull self)
     }
 
     Value_ToString(vp);
-    command_error(self->frame->name, "superfluous argument '%s'", Value_GetCharacters(vp));
+    Frame_SetError(self->frame, "superfluous argument '%s'", Value_GetCharacters(vp));
     return kParse_Error;
 }
 
@@ -565,7 +728,7 @@ static ParseResult parse_args(ArgParser* _Nonnull self)
         r = check_required_params(self);
     }
     if (r == kParse_Ok && self->hasCommands && !self->isCommandSelected) {
-        command_error(self->frame->name, "expected a command");
+        Frame_SetError(self->frame, "expected a command");
         r = kParse_Error;
     }
 

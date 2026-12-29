@@ -7,9 +7,15 @@
 #include "Utilities.h"
 #include "builtins/Builtins.h"
 #include <assert.h>
+#include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ext/limits.h>
+#include <ext/stdio.h>
 #include <serena/process.h>
+
+// The memory stream for captured output is not reused if it is bigger than this
+#define MAX_CAPTURE_CAPACITY    4096
 
 
 static void VM_DeclareCommands(VM* _Nonnull self);
@@ -60,8 +66,12 @@ void VM_Destroy(VM* _Nullable self)
         }
         self->cdStackTos = NULL;
 
-        free(self->failedCommand);
-        self->failedCommand = NULL;
+        VM_ClearException(self);
+
+        if (self->captureOut) {
+            fclose(self->captureOut);
+            self->captureOut = NULL;
+        }
 
         self->lineReader = NULL;
         free(self);
@@ -72,6 +82,7 @@ static void VM_DeclareCommands(VM* _Nonnull self)
 {
     NameTable_DeclareName(self->nameTable, "cd", cmd_cd);
     NameTable_DeclareName(self->nameTable, "cls", cmd_cls);
+    NameTable_DeclareName(self->nameTable, "count", cmd_count);
     NameTable_DeclareName(self->nameTable, "echo", cmd_echo);
     NameTable_DeclareName(self->nameTable, "exists", cmd_exists);
     NameTable_DeclareName(self->nameTable, "exit", cmd_exit);
@@ -79,6 +90,7 @@ static void VM_DeclareCommands(VM* _Nonnull self)
     NameTable_DeclareName(self->nameTable, "history", cmd_history);
     NameTable_DeclareName(self->nameTable, "id", cmd_id);
     NameTable_DeclareName(self->nameTable, "input", cmd_input);
+    NameTable_DeclareName(self->nameTable, "json", cmd_json);
     NameTable_DeclareName(self->nameTable, "list", cmd_list);
     NameTable_DeclareName(self->nameTable, "load", cmd_load);
     NameTable_DeclareName(self->nameTable, "logout", cmd_logout);
@@ -120,8 +132,7 @@ static void VM_DeclareEnvironmentVariables(VM* _Nonnull self)
 
 void VM_Begin(VM* _Nonnull self, bool isInteractive)
 {
-    free(self->failedCommand);
-    self->failedCommand = NULL;
+    VM_ClearException(self);
 
     self->stackLimit = stack_limit();
     self->isInteractive = isInteractive;
@@ -132,11 +143,73 @@ void VM_End(VM* _Nonnull self)
     OpStack_PopAll(self->opStack);
 }
 
-int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal, int* _Nonnull pOutStatus)
+// Redirects the output of commands to memory. Returns the stream that has received the
+// output so far.
+static FILE* _Nonnull VM_BeginCapture(VM* _Nonnull self)
+{
+    FILE* savedOut = self->out;
+
+    if (self->captureOut == NULL) {
+        FILE_Memory mem;
+
+        memset(&mem, 0, sizeof(mem));
+        mem.maximumCapacity = SSIZE_MAX;
+        mem.options = _IOM_FREE_ON_CLOSE;
+        // Unlocked stream ('u') because no other vcpu uses it
+        self->captureOut = fopen_memory(&mem, "wu");
+    }
+    else {
+        rewind(self->captureOut);
+    }
+
+    if (self->captureOut) {
+        self->out = self->captureOut;
+    }
+
+    return savedOut;
+}
+
+// Turns the captured output into the result of 'f' if it doesn't have one yet. The output
+// is dropped if the command has failed.
+static void VM_EndCapture(VM* _Nonnull self, Frame* _Nonnull f, bool hasFailed, FILE* _Nonnull savedOut)
+{
+    FILE* fp = self->captureOut;
+    FILE_MemoryQuery mq;
+
+    self->out = savedOut;
+    if (fp == NULL) {
+        return;
+    }
+
+    // The stream may still hold the end of a longer output from an earlier use
+    fflush(fp);
+    const long len = ftell(fp);
+    filemem(fp, &mq);
+
+    if (!hasFailed && len > 0) {
+        if (f->result.type == kValue_Void) {
+            Frame_SetOutputResult(f, mq.base, len);
+        }
+        else {
+            fwrite(mq.base, 1, len, savedOut);
+        }
+    }
+
+    // Don't hold on to a lot of memory
+    if (mq.capacity > MAX_CAPTURE_CAPACITY) {
+        fclose(fp);
+        self->captureOut = NULL;
+    }
+}
+
+int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal, bool isCaptured)
 {
     int err;
     Frame f;
     CommandCallback cb = cmd_excom;
+    struct Function* function = NULL;
+    FILE* savedOut = NULL;
+    bool isReported = false;
     const size_t callerCount = OpStack_GetCount(self->opStack) - (argc + 1);
     Value* namep = OpStack_GetNth(self->opStack, argc);
 
@@ -146,24 +219,53 @@ int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal, int* _Nonnull
     f.name = Value_GetCharacters(namep);
     f.args = namep + 1;
     f.argc = argc;
+    f.isCaptured = isCaptured;
     Value_InitVoid(&f.result);
-    f.status = 0;
+    f.status = EXIT_SUCCESS;
+    f.message = NULL;
 
     if (!isForcedExternal) {
         Name* np = NameTable_GetName(self->nameTable, f.name);
 
         if (np) {
             cb = np->cb;
+            function = np->function;
         }
     }
 
+    // An external command captures its output itself. A function works like a block: only
+    // the output of its last expression is captured
+    const bool isRedirected = (isCaptured && cb != cmd_excom && function == NULL) ? true : false;
+
+    if (isRedirected) {
+        savedOut = VM_BeginCapture(self);
+    }
+
     self->currentFrame = &f;
-    err = cb(self, &f);
+    err = (function) ? self->functionCallback(self->functionContext, &f, function) : cb(self, &f);
     self->currentFrame = f.caller;
 
-    if (err != 0) {
-        free(self->failedCommand);
-        self->failedCommand = strdup(f.name);
+    if (isRedirected) {
+        VM_EndCapture(self, &f, (err != 0 || f.status != EXIT_SUCCESS) ? true : false, savedOut);
+    }
+
+    if (err == 0 && f.status != EXIT_SUCCESS) {
+        if (f.message == NULL) {
+            // Only external commands do this. They print their errors themselves
+            isReported = true;
+            Frame_SetError(&f, "failed with exit status %d", f.status);
+        }
+        err = ECMDFAILED;
+    }
+
+    // An error in the body of a function already describes what has failed. The status of the
+    // frame is only set if the arguments are wrong
+    if (err != 0 && (function == NULL || f.status != EXIT_SUCCESS)) {
+        VM_ClearException(self);
+        self->exception.command = strdup(f.name);
+        self->exception.message = f.message;
+        self->exception.status = (f.status != EXIT_SUCCESS) ? f.status : EXIT_FAILURE;
+        self->exception.isReported = isReported;
     }
 
     OpStack_PopToCount(self->opStack, callerCount);
@@ -173,8 +275,14 @@ int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal, int* _Nonnull
     }
     Value_Deinit(&f.result);
 
-    *pOutStatus = f.status;
     return err;
+}
+
+void VM_ClearException(VM* _Nonnull self)
+{
+    free(self->exception.command);
+    free(self->exception.message);
+    memset(&self->exception, 0, sizeof(self->exception));
 }
 
 
@@ -218,6 +326,51 @@ void Frame_SetStringResult(Frame* _Nonnull self, const char* _Nonnull str, size_
     }
 }
 
+
+void Frame_SetOutputResult(Frame* _Nonnull self, const char* _Nonnull str, size_t len)
+{
+    if (len > 0 && str[len - 1] == '\n') {
+        len--;
+    }
+
+    Frame_SetStringResult(self, str, len);
+}
+
+void Frame_SetError(Frame* _Nonnull self, const char* _Nonnull format, ...)
+{
+    char* msg = NULL;
+    va_list ap;
+
+    va_start(ap, format);
+    (void)vasiprintf(&msg, format, ap);
+    va_end(ap);
+
+    if (self->message) {
+        char* both = NULL;
+
+        (void)asiprintf(&both, "%s; %s", self->message, msg);
+        free(self->message);
+        free(msg);
+        msg = both;
+    }
+
+    self->message = msg;
+    if (self->status == EXIT_SUCCESS) {
+        self->status = EXIT_FAILURE;
+    }
+}
+
+void Frame_SetErrno(Frame* _Nonnull self, const char* _Nullable path, int err)
+{
+    const char* errstr = shell_strerror(err);
+
+    if (path && *path != '\0') {
+        Frame_SetError(self, "%s: %s", path, errstr);
+    }
+    else {
+        Frame_SetError(self, "%s", errstr);
+    }
+}
 
 int VM_GetHistoryCount(VM* _Nonnull self)
 {

@@ -308,8 +308,7 @@ int cmd_list(VM* _Nonnull vm, Frame* _Nonnull f)
         ctx->size_w = 0;
 
         if (list_path(ctx, path) != 0) {
-            print_error(f->name, path, errno);
-            f->status = EXIT_FAILURE;
+            Frame_SetErrno(f, path, errno);
         }
 
         if (i < (count - 1)) {

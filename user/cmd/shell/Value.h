@@ -14,10 +14,12 @@
 typedef enum ValueType {
     kValue_Never = 0,           // Bottom type (uninhabited)
     //kValue_Any,                  Top type (default for variable without explicit type information)
-    kValue_Void,                // Has a single value: nil
+    kValue_Void,                // Has a single value: null
     kValue_Bool,
     kValue_Integer,
     kValue_String,
+    kValue_Array,
+    kValue_Dictionary,
 } ValueType;
 
 
@@ -35,6 +37,13 @@ typedef struct RCString {
 } RCString;
 
 
+struct RCArray;
+
+// Arrays and dictionaries can not be nested deeper than this. Code that works on the elements
+// is recursive and has to get by with the stack space that is left for it
+#define MAX_ARRAY_DEPTH 16
+
+
 // Internal value data representation
 typedef union ValueData {
     struct NoCopyString {
@@ -42,6 +51,7 @@ typedef union ValueData {
         size_t                  length;
     }                   noCopyString;
     RCString* _Nonnull  rcString;
+    struct RCArray* _Nonnull    rcArray;    // Array and dictionary
     bool                b;
     int32_t             i32;
 } ValueData;
@@ -80,8 +90,22 @@ typedef struct Value {
 extern void Value_InitCString(Value* _Nonnull self, const char* str, ValueFlags flags);
 extern void Value_InitString(Value* _Nonnull self, const char* buf, size_t nbytes, ValueFlags flags);
 
+// Creates an array with copies of the values 'values'. Returns ETOODEEP if the array would
+// be nested too deeply. 'self' is not initialized in this case.
+extern int Value_InitArray(Value* _Nonnull self, const Value* _Nullable values, size_t count);
+
+// Creates a dictionary. 'values' is a list of 'count' keys and values: key 1, value 1, key 2,
+// value 2, ... The last value wins if a key appears more than once. Returns ETYPEMISMATCH if
+// a key is not a string and ETOODEEP if the dictionary would be nested too deeply. 'self' is
+// not initialized in these cases.
+extern int Value_InitDictionary(Value* _Nonnull self, const Value* _Nullable values, size_t count);
+
+// Creates a string with the JSON text of 'other'.
+extern void Value_InitJSON(Value* _Nonnull self, const Value* _Nonnull other);
+
 // Creates an efficient copy of 'other'. The copy is in the sense efficient that
-// 'other' and 'self' will share the same backing store if 'other' is a string.
+// 'other' and 'self' will share the same backing store if 'other' is a string,
+// an array or a dictionary.
 // The backing store is only copied if either value is mutated later on.
 extern void Value_InitCopy(Value* _Nonnull self, const Value* _Nonnull other);
 
@@ -113,14 +137,15 @@ typedef enum BinaryOperation {
 extern int Value_BinaryOp(Value* _Nonnull lhs_r, const Value* _Nonnull rhs, BinaryOperation op);
 
 // Converts the provided value to its string representation. Does nothing if the
-// value is already a string.
+// value is already a string. The string representation of an array or
+// dictionary is its JSON text.
 extern void Value_ToString(Value* _Nonnull self);
 
 // Converts the first value in the provided value array to a string that
 // represents the string value of all values in the provided array.
 extern void ValueArray_ToString(Value _Nonnull values[], size_t nValues);
 
-// Converts a string value to an integer, bool or nil if the text of the string is
+// Converts a string value to an integer, bool or null if the text of the string is
 // exactly what we would get if we would convert the new value back to a string. So
 // '7' and '-5' become integers. '007', '-0' and a number that is too big for an
 // integer stay strings.
@@ -136,6 +161,23 @@ extern size_t Value_GetLength(const Value* _Nonnull self);
 // Returns a pointer to the immutable characters of a string value; a pointer to
 // an empty string is returned if the value is not a string value.
 extern const char* _Nonnull Value_GetCharacters(const Value* _Nonnull self);
+
+// Returns the number of elements of an array or the number of keys of a dictionary; 0 is
+// returned if the value is neither.
+extern size_t Value_GetCount(const Value* _Nonnull self);
+
+// Returns the element at 'idx' of an array. The index has to be valid.
+extern const Value* _Nonnull Value_GetElement(const Value* _Nonnull self, size_t idx);
+
+// Returns a reference to the element with the index or key 'idx'. An array needs an integer
+// and a dictionary a string. Returns ETYPEMISMATCH otherwise. Returns EINDEX if an array has no
+// such element. The element is Void if a dictionary doesn't have the key.
+extern int Value_LookupElement(const Value* _Nonnull self, const Value* _Nonnull idx, const Value* _Nullable * _Nonnull pOutElement);
+
+// Replaces an element. 'indices' leads to the element: the first index applies to 'self',
+// the second one to the element that the first one selects, and so on. Adds the last key to
+// its dictionary if it doesn't exist yet.
+extern int Value_SetElement(Value* _Nonnull self, const Value* _Nonnull indices, size_t nIndices, const Value* _Nonnull newElement);
 
 // Assumes that the receiver and 'other' are strings and concatenates the string
 // values and assigns the result to 'self'.

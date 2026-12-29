@@ -36,12 +36,20 @@ typedef struct Scope {
 typedef struct RunStack {
     Scope* _Nonnull     currentScope;
     Scope* _Nonnull     globalScope;
-    Scope* _Nullable    scriptScope;
+    Scope* _Nullable    scriptScope;                    // Top-level scope of a script. NULL at the prompt
+    Scope* _Nullable    functionScope;                  // Outermost scope of the active function. NULL if there is none
     int                 generationOfPublicVariables;
 
     Scope* _Nullable    cachedScopes;                   // Threaded through scope->parent
     int                 cachedScopesCount;
 } RunStack;
+
+
+// What is needed to return from a function
+typedef struct FunctionMark {
+    Scope* _Nonnull     currentScope;
+    Scope* _Nullable    functionScope;
+} FunctionMark;
 
 
 typedef int (*RunStackIterator)(void* _Nullable context, const Variable* _Nonnull v, int level, bool* _Nonnull pOutDone);
@@ -52,6 +60,16 @@ extern void RunStack_Destroy(RunStack* _Nullable self);
 
 extern void RunStack_PushScope(RunStack* _Nonnull self);
 extern int RunStack_PopScope(RunStack* _Nonnull self);
+
+// Pushes the scope of a script. This is the scope with the name 'script'.
+extern void RunStack_PushScriptScope(RunStack* _Nonnull self);
+
+// Pushes the scope of a function. The parent of this scope is the top-level scope of the
+// script or prompt. So the function doesn't see the variables of its caller.
+extern void RunStack_BeginFunction(RunStack* _Nonnull self, FunctionMark* _Nonnull mark);
+
+// Pops the scope of the function and makes the scopes of the caller visible again.
+extern void RunStack_EndFunction(RunStack* _Nonnull self, const FunctionMark* _Nonnull mark);
 
 // Marks the variable named 'name' as public or internal. Public variables are
 // exported to the environment and thus are visible to child processes; internal
@@ -69,9 +87,14 @@ extern int RunStack_GetGenerationOfPublicVariables(RunStack* _Nonnull self);
 extern void RunStack_DidChangePublicVariable(RunStack* _Nonnull self);
 
 // Looks through the scopes on the run stack and returns the top-most definition
-// of the variable with name 'name'. 'scope' my be 'global', 'script' or 'local'
-// (or "").
+// of the variable with name 'name'. Looks in a single scope only if 'scope' is 'global' or
+// 'script'. 'scope' may be "".
 extern Variable* _Nullable RunStack_GetVariable(RunStack* _Nonnull self, const char* _Nullable scope, const char* _Nonnull name);
+
+// Returns a variable that the current code may change. Returns EUNDEFVAR if it doesn't
+// exist, EIMMUTABLE if it can not be changed and EOUTERVAR if a function wants to change a
+// variable outside of the function without naming the scope.
+extern int RunStack_GetMutableVariable(RunStack* _Nonnull self, const char* _Nullable scope, const char* _Nonnull name, Variable* _Nullable * _Nonnull pOutVar);
 
 // Iterates all variable definitions. Note that this includes variables in a
 // lower scope that are shadowed in a higher scope. The callback has to resolve

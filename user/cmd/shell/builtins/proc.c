@@ -157,8 +157,7 @@ int cmd_proc(VM* _Nonnull vm, Frame* _Nonnull f)
     }
 
     if (!proc_op(vm, f, args.cmd, args.pid)) {
-        command_error(f->name, "%d: %s", args.pid, shell_strerror(errno));
-        f->status = EXIT_FAILURE;
+        Frame_SetError(f, "%d: %s", args.pid, shell_strerror(errno));
     }
 
     return 0;

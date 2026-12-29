@@ -24,21 +24,21 @@ static ARG_DECL(params,
 );
 
 
-static int do_pushcd(VM* _Nonnull vm, const char* path, const char* proc_name)
+static void do_pushcd(VM* _Nonnull vm, const char* path, Frame* _Nonnull f)
 {
     char* buf = malloc(PATH_MAX);
     
     if (proc_cwd(buf, PATH_MAX) != 0) {
-        print_error(proc_name, NULL, errno);
+        Frame_SetErrno(f, NULL, errno);
         free(buf);
-        return EXIT_FAILURE;
+        return;
     }
 
     if (*path != '\0') {
         if (proc_setcwd(path) != 0) {
-            print_error(proc_name, path, errno);
+            Frame_SetErrno(f, path, errno);
             free(buf);
-            return EXIT_FAILURE;
+            return;
         }
     }
 
@@ -48,8 +48,6 @@ static int do_pushcd(VM* _Nonnull vm, const char* path, const char* proc_name)
     vm->cdStackTos = entry;
 
     free(buf);
-
-    return EXIT_SUCCESS;
 }
 
 int cmd_pushcd(VM* _Nonnull vm, Frame* _Nonnull f)
@@ -57,7 +55,7 @@ int cmd_pushcd(VM* _Nonnull vm, Frame* _Nonnull f)
     args_t args = {""};
 
     if (Frame_ParseArgs(vm, f, params, &args)) {
-        f->status = do_pushcd(vm, args.path, f->name);
+        do_pushcd(vm, args.path, f);
     }
 
     return 0;

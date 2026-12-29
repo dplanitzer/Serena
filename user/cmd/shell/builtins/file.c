@@ -59,8 +59,7 @@ int cmd_file(VM* _Nonnull vm, Frame* _Nonnull f)
     }
 
     if (fs_attr(NULL, args.path, &attr) != 0) {
-        print_error(f->name, args.path, errno);
-        f->status = EXIT_FAILURE;
+        Frame_SetErrno(f, args.path, errno);
         return 0;
     }
 

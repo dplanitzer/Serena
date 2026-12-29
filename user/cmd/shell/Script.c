@@ -330,6 +330,73 @@ Arithmetic* _Nonnull Arithmetic_CreateWhile(StackAllocatorRef _Nonnull pAllocato
     return (Arithmetic*)self;
 }
 
+Arithmetic* _Nonnull Arithmetic_CreateTry(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, Block* _Nonnull block, Block* _Nullable catchBlock)
+{
+    TryArithmetic* self = StackAllocator_ClearAlloc(pAllocator, sizeof(TryArithmetic));
+
+    self->super.type = kArithmetic_Try;
+    self->super.hasLeadingWhitespace = hasLeadingWhitespace;
+    self->block = block;
+    self->catchBlock = catchBlock;
+    return (Arithmetic*)self;
+}
+
+Arithmetic* _Nonnull Arithmetic_CreateTryOptional(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, Arithmetic* _Nullable expr, Block* _Nullable block)
+{
+    TryArithmetic* self = StackAllocator_ClearAlloc(pAllocator, sizeof(TryArithmetic));
+
+    self->super.type = kArithmetic_TryOptional;
+    self->super.hasLeadingWhitespace = hasLeadingWhitespace;
+    self->expr = expr;
+    self->block = block;
+    return (Arithmetic*)self;
+}
+
+Arithmetic* _Nonnull Arithmetic_CreateDo(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, Block* _Nonnull block)
+{
+    DoArithmetic* self = StackAllocator_ClearAlloc(pAllocator, sizeof(DoArithmetic));
+
+    self->super.type = kArithmetic_Do;
+    self->super.hasLeadingWhitespace = hasLeadingWhitespace;
+    self->block = block;
+    return (Arithmetic*)self;
+}
+
+Arithmetic* _Nonnull Arithmetic_CreateFor(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, VarRef* _Nonnull vref, Arithmetic* _Nonnull array, Block* _Nonnull body)
+{
+    ForArithmetic* self = StackAllocator_ClearAlloc(pAllocator, sizeof(ForArithmetic));
+
+    self->super.type = kArithmetic_For;
+    self->super.hasLeadingWhitespace = hasLeadingWhitespace;
+    self->vref = vref;
+    self->array = array;
+    self->body = body;
+    return (Arithmetic*)self;
+}
+
+Arithmetic* _Nonnull Arithmetic_CreateArray(StackAllocatorRef _Nonnull pAllocator, bool hasLeadingWhitespace, ArithmeticType type)
+{
+    ArrayArithmetic* self = StackAllocator_ClearAlloc(pAllocator, sizeof(ArrayArithmetic));
+
+    self->super.type = type;
+    self->super.hasLeadingWhitespace = hasLeadingWhitespace;
+    return (Arithmetic*)self;
+}
+
+void ArrayArithmetic_AddElement(ArrayArithmetic* _Nonnull self, StackAllocatorRef _Nonnull pAllocator, Arithmetic* _Nonnull expr)
+{
+    ArrayElement* ep = StackAllocator_ClearAlloc(pAllocator, sizeof(ArrayElement));
+
+    ep->expr = expr;
+    if (self->lastElement) {
+        self->lastElement->next = ep;
+    }
+    else {
+        self->elements = ep;
+    }
+    self->lastElement = ep;
+}
+
 Arithmetic* _Nonnull Arithmetic_CreateCommand(StackAllocatorRef _Nonnull pAllocator)
 {
     CommandArithmetic* self = StackAllocator_ClearAlloc(pAllocator, sizeof(CommandArithmetic));
@@ -438,6 +505,73 @@ void Arithmetic_Print(Arithmetic* _Nonnull self)
             break;
         }
 
+        case kArithmetic_Do:
+            fputs("do ", stdout);
+            Block_Print(AS(self, DoArithmetic)->block);
+            break;
+
+        case kArithmetic_For: {
+            ForArithmetic* fe = AS(self, ForArithmetic);
+            fputs("for ", stdout);
+            VarRef_Print(fe->vref);
+            fputs(" in ", stdout);
+            Arithmetic_Print(fe->array);
+            putchar(' ');
+            Block_Print(fe->body);
+            break;
+        }
+
+        case kArithmetic_Array: {
+            ArrayElement* ep = AS(self, ArrayArithmetic)->elements;
+            putchar('[');
+            while (ep) {
+                Arithmetic_Print(ep->expr);
+                fputs((ep->next) ? ", " : "", stdout);
+                ep = ep->next;
+            }
+            putchar(']');
+            break;
+        }
+
+        case kArithmetic_Dictionary: {
+            ArrayElement* ep = AS(self, ArrayArithmetic)->elements;
+            putchar('{');
+            while (ep) {
+                Arithmetic_Print(ep->expr);
+                fputs(": ", stdout);
+                ep = ep->next;
+                Arithmetic_Print(ep->expr);
+                fputs((ep->next) ? ", " : "", stdout);
+                ep = ep->next;
+            }
+            putchar('}');
+            break;
+        }
+
+        case kArithmetic_Index:
+            Arithmetic_Print(AS(self, BinaryArithmetic)->lhs);
+            putchar('[');
+            Arithmetic_Print(AS(self, BinaryArithmetic)->rhs);
+            putchar(']');
+            break;
+
+        case kArithmetic_Try:
+        case kArithmetic_TryOptional: {
+            TryArithmetic* te = AS(self, TryArithmetic);
+            fputs((self->type == kArithmetic_Try) ? "try " : "try? ", stdout);
+            if (te->block) {
+                Block_Print(te->block);
+            }
+            else {
+                Arithmetic_Print(te->expr);
+            }
+            if (te->catchBlock) {
+                fputs(" catch ", stdout);
+                Block_Print(te->catchBlock);
+            }
+            break;
+        }
+
         default:
             abort();
             break;
@@ -489,11 +623,11 @@ Expression* _Nonnull Expression_CreateVarDecl(StackAllocatorRef _Nonnull pAlloca
     return (Expression*)self;
 }
 
-Expression* _Nonnull Expression_CreateBreak(StackAllocatorRef _Nonnull pAllocator, Arithmetic* _Nonnull expr)
+Expression* _Nonnull Expression_CreateBreak(StackAllocatorRef _Nonnull pAllocator, ExpressionType type, Arithmetic* _Nullable expr)
 {
     BreakExpression* self = StackAllocator_ClearAlloc(pAllocator, sizeof(BreakExpression));
 
-    self->super.type = kExpression_Break;
+    self->super.type = type;
     self->expr = expr;
     return (Expression*)self;
 }
@@ -534,10 +668,12 @@ void Expression_Print(Expression* _Nonnull self)
             break;
         }
         
-        case kExpression_Break: {
+        case kExpression_Break:
+        case kExpression_Return:
+        case kExpression_Throw: {
             BreakExpression* be = AS(self, BreakExpression);
 
-            fputs("break");
+            fputs((self->type == kExpression_Break) ? "break " : (self->type == kExpression_Return) ? "return " : "throw ", stdout);
             if (be->expr) {
                 Arithmetic_Print(be->expr);
             } else {
@@ -633,6 +769,7 @@ Script* _Nonnull Script_Create(void)
 {
     Script* self = calloc(1, sizeof(Script));
 
+    self->retainCount = 1;
     self->allocator = StackAllocator_Create(512, 4096);
     self->constantsPool = ConstantsPool_Create();
     ExpressionList_Init(&self->exprs);
@@ -643,6 +780,8 @@ Script* _Nonnull Script_Create(void)
 void Script_Reset(Script* _Nonnull self)
 {
     StackAllocator_DeallocAll(self->allocator);
+    self->functions = NULL;
+    self->lastFunction = NULL;
     self->exprs.exprs = NULL;
     self->exprs.lastExpr = NULL;
 
@@ -653,9 +792,25 @@ void Script_Reset(Script* _Nonnull self)
     }
 }
 
-void Script_Destroy(Script* _Nullable self)
+void Script_AddFunction(Script* _Nonnull self, Function* _Nonnull function)
 {
-    if (self) {
+    if (self->lastFunction) {
+        self->lastFunction->next = function;
+    }
+    else {
+        self->functions = function;
+    }
+    self->lastFunction = function;
+}
+
+void Script_Retain(Script* _Nonnull self)
+{
+    self->retainCount++;
+}
+
+void Script_Release(Script* _Nullable self)
+{
+    if (self && --self->retainCount == 0) {
         StackAllocator_Destroy(self->allocator);
         self->allocator = NULL;
 

@@ -44,13 +44,15 @@ The following types are supported:
 | Type  | Description |
 |-------|-------------|
 | Bool | Boolean values |
-| Integer | 32bit integer values |
+| Int     | 32bit integer values |
 | String  | Character strings |
-| Void    | The type of the value `nil`, which means "no value" |
+| Array   | An ordered list of values of any type |
+| Dictionary | A list of values of any type. Every value has a name, the key |
+| Void    | The type of the value `null`, which means "no value" |
 
 ## Literals
 
-A variable may be initialized with a literal value. The literal value for an integer is just a sequence of decimal digits. The literal for a string is a single quoted or double quoted piece of text and the literals for a boolean value are the keywords `true` and `false`. The keyword `nil` stands for "no value":
+A variable may be initialized with a literal value. The literal value for an integer is just a sequence of decimal digits. The literal for a string is a single quoted or double quoted piece of text and the literals for a boolean value are the keywords `true` and `false`. The keyword `null` stands for "no value":
 
 ```
 # An integer literal
@@ -67,8 +69,64 @@ $b = true
 $b = false
 
 # No value
-$b = nil
+$b = null
 ```
+
+## Arrays
+
+An array is written as a list of expressions in brackets. The elements may have different types and an element may be another array. Text must be quoted and a command must be enclosed in parentheses:
+
+```
+var $a = [1, "two", [3, 4]]
+let $b = [
+    (pwd),
+    1 + 2,
+]
+```
+
+Append an index in brackets to access an element. The first element has the index 0. There must be no space in front of the opening bracket. An index that is out of range is an error:
+
+```
+echo $a[0]
+echo "The last number is \($a[2][1])"
+$a[0] = 5
+```
+
+Note that you have to use the `\(...)` syntax to access an element inside of a string, because brackets are ordinary characters there.
+
+Assigning an array to another variable creates a copy. Changing the copy doesn't change the original:
+
+```
+var $c = $a
+$c[0] = 100         # $a[0] is still 5
+```
+
+Use the operator `+` to join two arrays, the `count` command to find out how many elements an array has and a [for loop](ControlFlow.md) to do something with every element.
+
+## Dictionaries
+
+A dictionary stores values under a name, which is called the key. It is written like an object in JSON. A key is a string or an expression that produces a string. The values follow the same rules as the elements of an array:
+
+```
+let $key = "size"
+var $d = {
+    "name": "foo",
+    $key: 1 + 4,
+    "tags": ["a", "b"],
+}
+```
+
+Write the key in brackets to access a value. The value of a key that doesn't exist is `null`. Assigning a value to such a key adds it to the dictionary:
+
+```
+echo $d["name"]
+echo $d["tags"][0]
+$d["owner"] = "bar"
+```
+
+A dictionary remembers the order in which the keys were added. Assigning a dictionary to another variable creates a copy, like with an array. The `count` command returns the number of keys.
+
+Note that `try? {` always starts a block. Put a dictionary in parentheses there.
 
 ## Lifetime and scopes
 
@@ -86,7 +144,9 @@ echo $global:x      # Prints the value of the global variable 'x'
 echo $script:x      # Prints the value of the script variable 'x'
 ```
 
-A global variable is a variable that was declared on the shell level. Typically environment variables are declared on this level. A script variable is a variable that was declared in a shell script.
+There are no other scope names. A colon after any other variable name is plain text. E.g. `"$host:80"` is the value of the variable 'host' followed by ':80'.
+
+A global variable is a variable that was declared on the shell level. Typically environment variables are declared on this level. A script variable is a variable that was declared at the top level of a shell script. It goes away when the script is done. There are no script variables at the prompt. A [function](Functions.md) has to name the scope if it wants to change such a variable.
 
 ## Environment Variables
 

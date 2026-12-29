@@ -15,6 +15,7 @@ See the chapters below for more information about various shell topics.
 * [Expressions](docs/Expressions.md)
 * [Variables](docs/Variables.md)
 * [Control Flow](docs/ControlFlow.md)
+* [Functions](docs/Functions.md)
 * [Scripts](docs/Scripts.md)
 
 ## Commands
