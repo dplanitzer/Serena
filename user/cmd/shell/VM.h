@@ -159,6 +159,11 @@ extern int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal, Captur
 // malloc(). Always returns ERAISED.
 extern int VM_RaiseException(VM* _Nonnull self, const char* _Nullable command, char* _Nullable message, int status, bool isReported);
 
+// Reports the exception 'err' to the user. An external command that has failed already printed
+// a message. So this only points out where it happened in a script and stays quiet if the user
+// has entered the command at the prompt.
+extern void VM_PrintException(VM* _Nonnull self, int err, bool isInteractive);
+
 // Forgets about the current exception.
 extern void VM_ClearException(VM* _Nonnull self);
 

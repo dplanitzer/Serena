@@ -619,6 +619,8 @@ static void Lexer_ConsumeToken_DefaultMode(Lexer* _Nonnull self)
     while (true) {
         const char ch = self->source[self->sourceIndex];
 
+        self->t.sourceIndex = self->sourceIndex;
+
         switch (ch) {
             case '\0':
                 self->t.id = kToken_Eof;

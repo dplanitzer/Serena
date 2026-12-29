@@ -43,9 +43,9 @@ extern int Interpreter_Execute(InterpreterRef _Nonnull self, Script* _Nonnull sc
 // to be a background VM. The exception stays in the VM if this returns an error.
 extern int Interpreter_ExecuteBackground(InterpreterRef _Nonnull self, Script* _Nonnull script, struct Expression* _Nonnull expr);
 
-// Returns the error of a background command that was started at the prompt and that has failed
-// in the meantime. The exception is in the VM. Returns 0 if there is none.
-extern int Interpreter_TakePromptFailure(InterpreterRef _Nonnull self);
+// Tells the user which jobs have ended since the last call. A job is a background command that
+// was started at the prompt.
+extern void Interpreter_ReportJobs(InterpreterRef _Nonnull self);
 
 // Stops all background commands. Call this before the shell exits.
 extern void Interpreter_StopBackground(InterpreterRef _Nonnull self);

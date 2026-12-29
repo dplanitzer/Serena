@@ -192,6 +192,7 @@ static void VM_DeclareCommands(VM* _Nonnull self)
     NameTable_DeclareName(self->nameTable, "history", cmd_history, false);
     NameTable_DeclareName(self->nameTable, "id", cmd_id, false);
     NameTable_DeclareName(self->nameTable, "input", cmd_input, false);
+    NameTable_DeclareName(self->nameTable, "job", cmd_job, false);
     NameTable_DeclareName(self->nameTable, "json", cmd_json, false);
     NameTable_DeclareName(self->nameTable, "lines", cmd_lines, true);
     NameTable_DeclareName(self->nameTable, "list", cmd_list, false);
@@ -419,6 +420,32 @@ int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal, CaptureMode c
     Value_Deinit(&f.result);
 
     return err;
+}
+
+void VM_PrintException(VM* _Nonnull self, int err, bool isInteractive)
+{
+    const Exception* ex = &self->exception;
+
+    if (ex->isReported && isInteractive) {
+        return;
+    }
+
+    fflush(self->out);
+    fputs("Error: ", stderr);
+
+    if (!isInteractive && ex->line > 0) {
+        fiprintf(stderr, "line %d: ", ex->line);
+    }
+    if (ex->command) {
+        const char* sp = strrchr(ex->command, '/');
+
+        fiprintf(stderr, (ex->isReported) ? "%s failed.\n" : "%s: ", (sp) ? sp + 1 : ex->command);
+    }
+    if (ex->isReported) {
+        return;
+    }
+
+    fiprintf(stderr, "%s.\n", (ex->message) ? ex->message : shell_strerror(err));
 }
 
 int VM_RaiseException(VM* _Nonnull self, const char* _Nullable command, char* _Nullable message, int status, bool isReported)

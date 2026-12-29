@@ -1476,10 +1476,9 @@ int Interpreter_ExecuteBackground(InterpreterRef _Nonnull self, Script* _Nonnull
     return err;
 }
 
-int Interpreter_TakePromptFailure(InterpreterRef _Nonnull self)
+void Interpreter_ReportJobs(InterpreterRef _Nonnull self)
 {
-    JobScope_RemoveSucceeded(self->promptScope);
-    return JobScope_TakeFailure(self->promptScope, self->vm);
+    JobScope_ReportEnded(self->promptScope);
 }
 
 void Interpreter_StopBackground(InterpreterRef _Nonnull self)

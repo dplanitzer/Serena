@@ -69,7 +69,30 @@ catch {
 
 Use `try?` to ignore the failure of a background command: `try? delete a.tmp&`.
 
-A command that you have started at the prompt doesn't affect the other ones if it fails. The shell prints the error before it shows the next prompt.
+A command that you have started at the prompt doesn't affect the other ones if it fails. See the next section.
+
+## Jobs
+
+A background command that you have started at the prompt is a job. The shell prints the number of the job when it starts. It prints another line once the job has ended:
+
+```
+> copy big.adf /backup&
+Job 1 started
+> list
+...
+Job 1 done: copy big.adf /backup
+>
+```
+
+The second line shows up before the next prompt. So you may have to press Return to see it. It is followed by the error if the job has failed.
+
+Use the [job](Commands.md) command to manage the jobs:
+
+* `job list` prints the number, the state and the text of all jobs
+* `job wait 1` waits until job 1 has ended. `job wait` waits for all jobs. Press Ctrl-C to stop the waiting. This doesn't stop the jobs
+* `job stop 1` stops job 1
+
+The `job` command only works at the prompt. A script doesn't need it because every scope waits for its own background commands. All jobs are stopped when you exit the shell.
 
 ## Stopping
 

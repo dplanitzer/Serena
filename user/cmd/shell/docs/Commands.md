@@ -403,6 +403,38 @@ The user may press Ctrl-d to cancel the input. The command returns `null` in thi
 
 * `prompt`: a string
 
+## `job list`
+
+Prints the number, the state and the text of all jobs. A job is a [background command](BackgroundCommands.md) that was started at the prompt. The state is one of `running`, `done`, `failed` and `stopped`. The `job` commands only work at the prompt.
+
+### Signature
+
+`job list`
+
+## `job stop`
+
+Stops a job and waits until it has ended. An external command is asked to quit first. It is terminated if it is still running after 2 seconds.
+
+### Signature
+
+`job stop <number>`
+
+### Parameters
+
+* `number`: the number of the job
+
+## `job wait`
+
+Waits until a job has ended. Waits for all jobs if there is no number. Ctrl-c stops the waiting and not the jobs. A job that fails doesn't cause this command to fail. The shell prints the error of the job before the next prompt.
+
+### Signature
+
+`job wait [number]`
+
+### Parameters
+
+* `number`: the number of the job
+
 ## `json`
 
 Returns the JSON text of a value. Use this to pass an array to an external command as a single argument.

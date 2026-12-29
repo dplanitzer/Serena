@@ -1,6 +1,6 @@
 # Shell Virtual Machine and Language: Design and Implementation Plan
 
-**Status:** 2026-12-29. Phase 1 and the topics A to E are done and tested. libflowterm contexts: done and tested. Topic F: redirection is done and tested. Pipes, streams and lazy builtins are done and tested. Topic G: designed and agreed. Step 1 is done and tested. Step 2 is implemented but not yet built and tested.
+**Status:** 2026-12-29. Phase 1 and the topics A to E are done and tested. libflowterm contexts: done and tested. Topic F: redirection is done and tested. Pipes, streams and lazy builtins are done and tested. Topic G: designed and agreed. Step 1 is done and tested. Step 2 is done and tested. Step 3 is implemented but not yet built and tested.
 
 Phase 1 (internal organization) is designed in detail. Phase 2 (language) is a feasibility study with a recommended order. Each of its topics gets its own detailed design before work on it starts.
 
@@ -585,6 +585,9 @@ Open: if there isn't enough memory for one more vcpu then a job may have to wait
   * `job wait [number]`: waits for one job or for all of them. Ctrl-C stops the waiting and not the jobs
   * `job stop <number>`
   * `job pause <number>`, `job resume <number>`: external commands only
+* `job` only works at the prompt. It is an error in a script and in the background: `job wait` would return right away there, since the background commands belong to other scopes.
+* The number of a new job is the highest number that is in use plus 1.
+* A loop at the prompt may start more than 16 jobs. The line for a job that has ended is printed when the loop starts the next one. The shell would have to keep the ended jobs in memory otherwise.
 * `exit` stops all jobs.
 * Ctrl-Z comes last. It turns a foreground command into a paused job. This only works if the whole line is an external command or a pipe of external commands: the shell can't leave the middle of a block or a script. Ctrl-Z does nothing in all other cases.
 

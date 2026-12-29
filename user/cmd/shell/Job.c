@@ -10,6 +10,7 @@
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ext/stdio.h>
 #include <serena/clock.h>
 
 // The interpreter checks how much is left. So this only limits how deep things may be nested
@@ -48,6 +49,16 @@ static bool reserve_job(void)
 
     (void)atomic_int_fetch_sub(&gJobCount, 1);
     return false;
+}
+
+// Returns the time at which a job that was asked to stop now is stopped by force.
+static void get_quit_deadline(nanotime_t* _Nonnull deadline)
+{
+    nanotime_t now, timeout;
+
+    (void)clock_time(CLOCK_MONOTONIC, &now);
+    nanotime_from_ms(&timeout, QUIT_TIMEOUT_MS);
+    nanotime_add(deadline, &now, &timeout);
 }
 
 static bool Job_IsDone(Job* _Nonnull self)
@@ -137,6 +148,18 @@ static void JobScope_RemoveJob(Job* _Nonnull * _Nonnull pp)
     Job_Destroy(job);
 }
 
+static int JobScope_GetNextNumber(const JobScope* _Nonnull self)
+{
+    int number = 0;
+
+    for (const Job* job = self->jobs; job; job = job->next) {
+        if (job->number > number) {
+            number = job->number;
+        }
+    }
+    return number + 1;
+}
+
 int JobScope_StartJob(JobScope* _Nonnull self, struct VM* _Nonnull vm, struct Script* _Nonnull script, struct Expression* _Nonnull expr)
 {
     Job* job;
@@ -153,7 +176,12 @@ int JobScope_StartJob(JobScope* _Nonnull self, struct VM* _Nonnull vm, struct Sc
         // Check this first. The job that has just finished may have made room for ours
         const bool hasRunningJob = JobScope_HasRunningJob(self);
 
-        JobScope_RemoveSucceeded(self);
+        if (self->isPrompt) {
+            JobScope_ReportEnded(self);
+        }
+        else {
+            JobScope_RemoveSucceeded(self);
+        }
         if (reserve_job()) {
             break;
         }
@@ -170,6 +198,12 @@ int JobScope_StartJob(JobScope* _Nonnull self, struct VM* _Nonnull vm, struct Sc
     fflush(vm->out);
 
     err = Job_Create(vm, script, expr, &job);
+    if (err == 0 && self->isPrompt) {
+        // The number has to show up before the output of the job
+        job->number = JobScope_GetNextNumber(self);
+        fiprintf(stdout, "Job %d started\n", job->number);
+        fflush(stdout);
+    }
     if (err == 0 && dispatch_item_async(gDispatcher, DISPATCH_SUBMIT_AWAITABLE, &job->item) != 0) {
         err = errno;
         Job_Destroy(job);
@@ -248,7 +282,7 @@ static void JobScope_InterruptAll(JobScope* _Nonnull self, bool isForced)
 
 void JobScope_StopAll(JobScope* _Nonnull self, struct VM* _Nonnull vm)
 {
-    nanotime_t now, timeout, deadline;
+    nanotime_t deadline;
     bool isForced = false;
 
     if (self->jobs == NULL) {
@@ -256,9 +290,7 @@ void JobScope_StopAll(JobScope* _Nonnull self, struct VM* _Nonnull vm)
     }
 
     JobScope_InterruptAll(self, false);
-    (void)clock_time(CLOCK_MONOTONIC, &now);
-    nanotime_from_ms(&timeout, QUIT_TIMEOUT_MS);
-    nanotime_add(&deadline, &now, &timeout);
+    get_quit_deadline(&deadline);
 
     for (;;) {
         while (self->jobs && Job_IsDone(self->jobs)) {
@@ -270,6 +302,88 @@ void JobScope_StopAll(JobScope* _Nonnull self, struct VM* _Nonnull vm)
 
         if (!Interrupt_Wait(&vm->interrupt, (isForced) ? NULL : &deadline) && !isForced) {
             JobScope_InterruptAll(self, true);
+            isForced = true;
+        }
+    }
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// Jobs of the Prompt
+////////////////////////////////////////////////////////////////////////////////
+
+const char* _Nonnull Job_GetStateName(Job* _Nonnull self)
+{
+    if (!Job_IsDone(self)) {
+        return "running";
+    }
+
+    switch (self->err) {
+        case 0:             return "done";
+        case EINTERRUPTED:  return "stopped";
+        default:            return "failed";
+    }
+}
+
+void JobScope_ReportEnded(JobScope* _Nonnull self)
+{
+    Job** pp = &self->jobs;
+
+    while (*pp) {
+        Job* job = *pp;
+
+        if (!Job_IsDone(job)) {
+            pp = &job->next;
+            continue;
+        }
+
+        fiprintf(stdout, "Job %d %s: %s\n", job->number, Job_GetStateName(job), job->expr->text);
+        fflush(stdout);
+        if (job->err != 0 && job->err != EINTERRUPTED) {
+            // Always print the error, even if an external command has already reported it.
+            // Its message may be far away or it may have gone to a file
+            job->vm->exception.isReported = false;
+            VM_PrintException(job->vm, job->err, true);
+        }
+        JobScope_RemoveJob(pp);
+    }
+}
+
+Job* _Nullable JobScope_GetJob(JobScope* _Nonnull self, int number)
+{
+    Job* job = self->jobs;
+
+    while (job && job->number != number) {
+        job = job->next;
+    }
+    return job;
+}
+
+void JobScope_WaitForJob(JobScope* _Nonnull self, struct VM* _Nonnull vm, Job* _Nullable job)
+{
+    while ((job) ? !Job_IsDone(job) : JobScope_HasRunningJob(self)) {
+        if (Interrupt_WasRaised(&vm->interrupt)) {
+            break;
+        }
+        (void)Interrupt_Wait(&vm->interrupt, NULL);
+    }
+}
+
+void JobScope_StopJob(JobScope* _Nonnull self, struct VM* _Nonnull vm, Job* _Nonnull job)
+{
+    nanotime_t deadline;
+    bool isForced = false;
+
+    if (Job_IsDone(job)) {
+        return;
+    }
+
+    Interrupt_Stop(&job->vm->interrupt, false);
+    get_quit_deadline(&deadline);
+
+    while (!Job_IsDone(job)) {
+        if (!Interrupt_Wait(&vm->interrupt, (isForced) ? NULL : &deadline) && !isForced) {
+            Interrupt_Stop(&job->vm->interrupt, true);
             isForced = true;
         }
     }

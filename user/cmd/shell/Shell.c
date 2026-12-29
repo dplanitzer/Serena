@@ -57,35 +57,6 @@ void Shell_Destroy(ShellRef _Nullable self)
     }
 }
 
-// Reports an error that no one has caught. An external command that has failed already
-// printed a message. So we only point out where this happened in a script and stay quiet
-// if the user has entered the command at the prompt.
-static void _Shell_PrintError(ShellRef _Nonnull self, int err, bool isInteractive)
-{
-    const Exception* ex = &self->vm->exception;
-
-    if (ex->isReported && isInteractive) {
-        return;
-    }
-
-    fflush(self->vm->out);
-    fputs("Error: ", stderr);
-
-    if (!isInteractive && ex->line > 0) {
-        fiprintf(stderr, "line %d: ", ex->line);
-    }
-    if (ex->command) {
-        const char* sp = strrchr(ex->command, '/');
-
-        fiprintf(stderr, (ex->isReported) ? "%s failed.\n" : "%s: ", (sp) ? sp + 1 : ex->command);
-    }
-    if (ex->isReported) {
-        return;
-    }
-
-    fiprintf(stderr, "%s.\n", (ex->message) ? ex->message : shell_strerror(err));
-}
-
 // Returns the exit status of a script that was stopped by the error 'err'.
 static int _Shell_GetExitStatus(ShellRef _Nonnull self, int err)
 {
@@ -123,23 +94,10 @@ static int _Shell_ExecuteString(ShellRef _Nonnull self, const char* _Nonnull str
         }
     }
     else if (err != 0) {
-        _Shell_PrintError(self, err, isInteractive);
+        VM_PrintException(self->vm, err, isInteractive);
     }
 
     return err;
-}
-
-// Reports the background commands that have failed since the last prompt.
-static void _Shell_PrintBackgroundErrors(ShellRef _Nonnull self)
-{
-    int err;
-
-    while ((err = Interpreter_TakePromptFailure(self->interpreter)) != 0) {
-        if (err != EINTERRUPTED) {
-            _Shell_PrintError(self, err, true);
-        }
-        VM_ClearException(self->vm);
-    }
 }
 
 // Moves the cursor to the first column of an empty line. Stays in the current line
@@ -188,8 +146,8 @@ int Shell_Run(ShellRef _Nonnull self)
     Script* script = Script_Create();
 
     while (true) {
-        _Shell_PrintBackgroundErrors(self);
         _Shell_BeginPromptLine();
+        Interpreter_ReportJobs(self->interpreter);
         const char* line = rl_readline(self->lineReader);
 
         putchar('\n');

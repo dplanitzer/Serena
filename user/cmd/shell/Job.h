@@ -37,6 +37,7 @@ typedef struct Job {
     int                             ownerMonitor;   // Tell the owner here that the job is done
     atomic_int                      isDone;
     int                             err;            // Only valid if the job is done. The exception is in the VM
+    int                             number;         // Identifies a job of the prompt. 0 for all other jobs
 } Job;
 
 
@@ -45,7 +46,7 @@ typedef struct JobScope {
     struct JobScope* _Nullable  parent;
     Job* _Nullable              jobs;
     int                         tryCount;       // > 0 inside of a 'try' in this scope
-    bool                        isPrompt;       // Scope of an interactive shell. A job that fails doesn't affect the others
+    bool                        isPrompt;       // Scope of an interactive shell. A job that fails doesn't affect the others. The user is told when a job starts and ends
 } JobScope;
 
 
@@ -68,5 +69,26 @@ extern int JobScope_Wait(JobScope* _Nonnull self, struct VM* _Nonnull vm);
 
 // Stops all jobs and removes them. Their errors are ignored.
 extern void JobScope_StopAll(JobScope* _Nonnull self, struct VM* _Nonnull vm);
+
+
+//
+// The functions below are meant for the scope of the prompt. A job stays in the scope until
+// JobScope_ReportEnded() has told the user about its end.
+//
+
+// Prints a line for every job that has ended and removes it.
+extern void JobScope_ReportEnded(JobScope* _Nonnull self);
+
+// Returns NULL if there is no such job.
+extern Job* _Nullable JobScope_GetJob(JobScope* _Nonnull self, int number);
+
+// Returns the state of the job as a word: running, done, failed or stopped.
+extern const char* _Nonnull Job_GetStateName(Job* _Nonnull self);
+
+// Waits until 'job' has ended. NULL means all jobs. Returns early if 'vm' was interrupted.
+extern void JobScope_WaitForJob(JobScope* _Nonnull self, struct VM* _Nonnull vm, Job* _Nullable job);
+
+// Stops 'job' and waits until it has ended.
+extern void JobScope_StopJob(JobScope* _Nonnull self, struct VM* _Nonnull vm, Job* _Nonnull job);
 
 #endif  /* Job_h */

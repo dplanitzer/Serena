@@ -1163,6 +1163,10 @@ if (try { do { exit 1& } } catch { $message }) != "not possible in the backgroun
     echo "FAILED: input of a background command"
     $failed = $failed + 1
 }
+if (try { job wait } catch { $message }) != "only works at the prompt" || (try { do { job list& } } catch { $message }) != "not possible in the background" {
+    echo "FAILED: job in a script"
+    $failed = $failed + 1
+}
 
 fun bgFunction() { bgSave f&; 7 }
 fun bgSave($text: String) { wait 50ms; echo $text > $out }
