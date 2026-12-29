@@ -23,6 +23,7 @@ typedef enum ValueType {
 
 typedef enum ValueFlags {
     kValueFlag_NoCopy = 1,      // Set if the value does not own the string backing store (it's provided and owned by someone outside the VM)
+    kValueFlag_Word = 2,        // Set if the value is an argument that starts with unquoted text. Only a word can be an option
 } ValueFlags;
 
 
@@ -118,6 +119,12 @@ extern void Value_ToString(Value* _Nonnull self);
 // Converts the first value in the provided value array to a string that
 // represents the string value of all values in the provided array.
 extern void ValueArray_ToString(Value _Nonnull values[], size_t nValues);
+
+// Converts a string value to an integer, bool or nil if the text of the string is
+// exactly what we would get if we would convert the new value back to a string. So
+// '7' and '-5' become integers. '007', '-0' and a number that is too big for an
+// integer stay strings.
+extern void Value_FromLiteral(Value* _Nonnull self);
 
 // Writes the string representation of the given value to the given I/O stream.
 extern void Value_Write(const Value* _Nonnull self, FILE* _Nonnull stream);

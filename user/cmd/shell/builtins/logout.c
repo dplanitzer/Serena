@@ -3,25 +3,23 @@
 // Copyright (c) 2026 Dietmar Planitzer
 //
 
-#include "Interpreter.h"
+#include "Args.h"
 #include "Utilities.h"
 #include <errno.h>
 #include <stdlib.h>
 #include <serena/proc_event.h>
-#include <clap.h>
 
 
-static CLAP_DECL(params,
-    CLAP_VERSION("1.0"),
-    CLAP_HELP(),
-    CLAP_USAGE("logout")
+static ARG_DECL(params,
+    ARG_VERSION("1.0"),
+    ARG_USAGE("logout")
 );
 
 
 // Ends the session of the user. Only returns if this fails.
-static int do_logout(InterpreterRef _Nonnull ip, const char* _Nonnull proc_name)
+static int do_logout(VM* _Nonnull vm, const char* _Nonnull proc_name)
 {
-    if (ip->isLoginShell) {
+    if (vm->isLoginShell) {
         // The session ends when the login shell exits
         exit(EXIT_SUCCESS);
         /* NOT REACHED */
@@ -37,21 +35,16 @@ static int do_logout(InterpreterRef _Nonnull ip, const char* _Nonnull proc_name)
     return EXIT_FAILURE;
 }
 
-int cmd_logout(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
+int cmd_logout(VM* _Nonnull vm, Frame* _Nonnull f)
 {
-    const int status = clap_parse(clap_option_no_exit, params, argc, argv);
-    int exitCode = EXIT_SUCCESS;
-
-    if (!clap_should_exit(status)) {
-        // A script can not answer the question
-        if (!ip->isInteractive || confirm_prompt("Are you sure you want to logout?")) {
-            exitCode = do_logout(ip, argv[0]);
-        }
+    if (!Frame_ParseArgs(vm, f, params, NULL)) {
+        return 0;
     }
-    else {
-        exitCode = clap_exit_code(status);
-    }
-    OpStack_PushVoid(ip->opStack);
 
-    return exitCode;
+    // A script can not answer the question
+    if (!vm->isInteractive || confirm_prompt("Are you sure you want to logout?")) {
+        f->status = do_logout(vm, f->name);
+    }
+
+    return 0;
 }

@@ -3,21 +3,42 @@
 // Copyright (c) 2024 Dietmar Planitzer
 //
 
-#include "Interpreter.h"
+#include "Args.h"
 #include "Utilities.h"
-#include <stdio.h>
 #include <stdlib.h>
 
 
+typedef struct args {
+    int     exitCode;
+} args_t;
 
-int cmd_exit(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
+static ARG_DECL(params,
+    ARG_VERSION("1.0"),
+    ARG_USAGE("exit [exit_code]"),
+
+    ARG_POSITIONAL_INT(exitCode)
+);
+
+
+int cmd_exit(VM* _Nonnull vm, Frame* _Nonnull f)
 {
+    args_t args = {0};
+
+    if (!Frame_ParseArgs(vm, f, params, &args)) {
+        if (f->status != EXIT_SUCCESS && !vm->isInteractive) {
+            // A script that wants to exit should not go on just because the exit code
+            // is wrong
+            exit(EXIT_FAILURE);
+            /* NOT REACHED */
+        }
+        return 0;
+    }
+
     // Leaving the login shell ends the session of the user
-    if (!ip->isLoginShell || !ip->isInteractive || confirm_prompt("Are you sure you want to logout?")) {
-        exit((argc > 1) ? atoi(argv[1]) : EXIT_SUCCESS);
+    if (!vm->isLoginShell || !vm->isInteractive || confirm_prompt("Are you sure you want to logout?")) {
+        exit(args.exitCode);
         /* NOT REACHED */
     }
-    OpStack_PushVoid(ip->opStack);
 
-    return EXIT_SUCCESS;
+    return 0;
 }

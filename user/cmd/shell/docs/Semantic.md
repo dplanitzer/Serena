@@ -15,7 +15,7 @@ Here are the semantic rules of the language:
 
 * Flow Control Expressions
   * All flow control constructs may be used in an expression or statement context
-  * The result of a flow control expression that is used in a statement context is ignored
+  * The result of a flow control expression that is used in a statement context is ignored. A script prints a warning if the result is not `nil`
   * The result of an if-then-else expression is the result of the then block if the condition evaluates to true and the result of the else block if the condition evaluates to false
   * The result of an if-then expression is the result of the then block if the condition evaluates to true and Void if it evaluates to false
   * The result of a while expression is the result of the last expression in the loop body if the loop body is executed at least once

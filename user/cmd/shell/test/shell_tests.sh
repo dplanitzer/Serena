@@ -151,6 +151,214 @@ if $joined != "Hello World" {
 }
 
 
+# Nested expressions and blocks. These need more than the 4KB stack of a main vcpu
+if ((((((((((((((((((((1)))))))))))))))))))) != 1 {
+    echo "FAILED: nested parentheses"
+    $failed = $failed + 1
+}
+
+let $nested = if true { if true { if true { if true { if true { if true { if true { if true { "deep" } } } } } } } }
+if $nested != "deep" {
+    echo "FAILED: nested blocks"
+    $failed = $failed + 1
+}
+
+
+# Arguments and results
+let $dir = "/tmp"
+save a"b"'c'$x(1 + 2)"-\($x)"$dir to $file
+if (load $file) != "abc53-5/tmp" {
+    echo "FAILED: argument that is made up of several parts"
+    $failed = $failed + 1
+}
+
+save "" to $file
+if (load $file) != "" {
+    echo "FAILED: empty argument"
+    $failed = $failed + 1
+}
+
+save "12345" to $file
+if (file size $file) + 1 != 6 {
+    echo "FAILED: integer result"
+    $failed = $failed + 1
+}
+if (exists $file) != true || (exists "/tmp/does_not_exist") != false {
+    echo "FAILED: boolean result"
+    $failed = $failed + 1
+}
+
+# Every command should clean up the value stack
+$i = 0
+while $i < 600 {
+    let $a = exists $file
+    let $b = exists (load $file)
+    $i = $i + 1
+}
+
+save `type` to $file
+if (load $file) != "type" {
+    echo "FAILED: backticks in an argument"
+    $failed = $failed + 1
+}
+
+
+# Unquoted text keeps its spelling, no matter whether it turns into a number, bool or nil
+save 0 to $file
+if (load $file) != "0" {
+    echo "FAILED: zero as an argument"
+    $failed = $failed + 1
+}
+save -- -5 to $file
+if (load $file) != "-5" {
+    echo "FAILED: negative number as an argument"
+    $failed = $failed + 1
+}
+save -- -0 to $file
+if (load $file) != "-0" {
+    echo "FAILED: negative zero as an argument"
+    $failed = $failed + 1
+}
+save 2147483647 to $file
+if (load $file) != "2147483647" {
+    echo "FAILED: biggest integer as an argument"
+    $failed = $failed + 1
+}
+save 2147483648 to $file
+if (load $file) != "2147483648" {
+    echo "FAILED: number bigger than the biggest integer as an argument"
+    $failed = $failed + 1
+}
+save -- -2147483648 to $file
+if (load $file) != "-2147483648" {
+    echo "FAILED: smallest integer as an argument"
+    $failed = $failed + 1
+}
+save -- -2147483649 to $file
+if (load $file) != "-2147483649" {
+    echo "FAILED: number smaller than the smallest integer as an argument"
+    $failed = $failed + 1
+}
+save true to $file
+if (load $file) != "true" {
+    echo "FAILED: true as an argument"
+    $failed = $failed + 1
+}
+save nil to $file
+if (load $file) != "nil" {
+    echo "FAILED: nil as an argument"
+    $failed = $failed + 1
+}
+save (2 > 1) to $file
+if (load $file) != "true" {
+    echo "FAILED: boolean expression as an argument"
+    $failed = $failed + 1
+}
+
+
+# Options and arguments
+save -5 to $file
+if (load $file) != "-5" {
+    echo "FAILED: negative number is not an option"
+    $failed = $failed + 1
+}
+save "-x" to $file
+if (load $file) != "-x" {
+    echo "FAILED: quoted string is not an option"
+    $failed = $failed + 1
+}
+save b --append to $file
+save -ar 7 to $file
+if (load $file) != "-xb7" {
+    echo "FAILED: options"
+    $failed = $failed + 1
+}
+save -a --no-append abc to $file
+if (load $file) != "abc" {
+    echo "FAILED: negated option"
+    $failed = $failed + 1
+}
+if (file size $file) != 3 {
+    echo "FAILED: subcommand"
+    $failed = $failed + 1
+}
+shell --command "save 'from a command' to $file"
+if (load $file) != "from a command" {
+    echo "FAILED: arguments of the shell"
+    $failed = $failed + 1
+}
+if (proc umask) != (proc umask 0) {
+    echo "FAILED: optional integer argument"
+    $failed = $failed + 1
+}
+let $oldDir = pwd
+pushcd /System
+if (pwd) != "/System" {
+    echo "FAILED: pushcd"
+    $failed = $failed + 1
+}
+popcd
+if (pwd) != $oldDir {
+    echo "FAILED: popcd"
+    $failed = $failed + 1
+}
+echo "The next lines should be: exists: expected a path, exists: superfluous argument 'b', save: unknown option '-x', load: expected a string instead of nil, file: unknown command 'foo'"
+shell -c "exists"
+shell -c "exists a b"
+shell -c "save -x a to b"
+shell -c "load (nil)"
+shell -c "file foo a"
+echo "The next lines should be: proc: expected an integer, wait: unknown time unit 'x', wait: invalid duration '-5', popcd: empty stack, list: expected a string instead of nil, id: superfluous argument 'foo', exit: expected an integer"
+shell -c "proc uid abc"
+shell -c "wait 5x"
+shell -c "wait -5"
+shell -c "popcd"
+shell -c "list (nil)"
+shell -c "id foo"
+shell -c "exit abc; echo 'FAILED: exit does not exit'"
+echo -s "The next line should be: " "-n a -n 007 -5 true nil"
+echo "-n" a -n 007 -5 true nil
+
+
+
+# A script warns about results that are ignored, but only once per expression
+echo "The next two lines should be: Warning: line 1, Warning: line 5"
+save "1 + 2\nvar \$i = 0\nwhile \$i < 3 {\n    \$i = \$i + 1\n    \$i; nil\n}\n" to $file
+shell $file
+
+
+# Too many levels are an error and don't crash the shell. We can not look at the
+# error message of another shell yet. The expressions are too long for an argument of
+# an external command (max 1024 characters). So we pass them in a file
+var $chain = "1"
+$i = 0
+while $i < 11 {
+    $chain = "$chain+$chain"
+    $i = $i + 1
+}
+var $paras = "("
+$i = 0
+while $i < 10 {
+    $paras = "$paras$paras"
+    $i = $i + 1
+}
+var $words = " a"
+$i = 0
+while $i < 11 {
+    $words = "$words$words"
+    $i = $i + 1
+}
+echo "The next lines should be: Nested too deeply (2x), Stack overflow, foo: Unknown command, type: Type mismatch"
+save $chain to $file
+shell $file
+save $paras to $file
+shell $file
+save "echo$words" to $file
+shell $file
+shell -c foo
+shell -c 'let $x = nil; type $x'
+
+
 delete $file
 
 if $failed > 0 {

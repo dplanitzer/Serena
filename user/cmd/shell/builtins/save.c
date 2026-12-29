@@ -3,40 +3,47 @@
 // Copyright (c) 2024 Dietmar Planitzer
 //
 
-#include "Interpreter.h"
+#include "Args.h"
 #include "Utilities.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <clap.h>
 
 
-static clap_string_array_t parts = {NULL, 0};
-static bool is_append = false;
-static bool is_raw = false;
+#define SYNTAX_ERROR    "expected 'save <text> to <path>'"
 
-static CLAP_DECL(params,
-    CLAP_VERSION("1.0"),
-    CLAP_HELP(),
-    CLAP_USAGE("save [-a|--append] [-r|--raw] <text> to <path>"),
+typedef struct args {
+    bool        isAppend;
+    bool        isRaw;
+    const char* text;
+    const char* to;
+    const char* path;
+} args_t;
 
-    CLAP_BOOL('a', "append", &is_append, "append to the end of the file"),
-    CLAP_BOOL('r', "raw", &is_raw, "save file as a raw binary"),
-    CLAP_REQUIRED_VARARG(&parts, "")
+static ARG_DECL(params,
+    ARG_VERSION("1.0"),
+    ARG_USAGE("save [-a | --append] [-r | --raw] <text> to <path>"),
+
+    ARG_BOOL('a', "append", isAppend, "append to the end of the file"),
+    ARG_BOOL('r', "raw", isRaw, "save file as a raw binary"),
+    ARG_REQUIRED_POSITIONAL_STRING(text, SYNTAX_ERROR),
+    ARG_REQUIRED_POSITIONAL_STRING(to, SYNTAX_ERROR),
+    ARG_REQUIRED_POSITIONAL_STRING(path, SYNTAX_ERROR)
 );
 
 
-static int do_save(const char* _Nonnull text, const char* _Nonnull path, const char* _Nonnull proc_name)
+static int do_save(const args_t* _Nonnull args, const char* _Nonnull proc_name)
 {
-    const size_t textLen = strlen(text);
+    const char* path = args->path;
+    const size_t textLen = strlen(args->text);
     // Unlocked stream ('u') because no other vcpu uses it
     char mode[4] = {'w', 'u', '\0', '\0'};
 
-    if (is_append) {
+    if (args->isAppend) {
         mode[0] = 'a';
     }
-    if (is_raw) {
+    if (args->isRaw) {
         mode[2] = 'b';
     }
 
@@ -46,7 +53,7 @@ static int do_save(const char* _Nonnull text, const char* _Nonnull path, const c
         return EXIT_FAILURE;
     }
 
-    const bool isWriteOk = (fwrite(text, 1, textLen, fp) == textLen) ? true : false;
+    const bool isWriteOk = (fwrite(args->text, 1, textLen, fp) == textLen) ? true : false;
     const int writeErr = errno;
 
     if (fclose(fp) != 0 || !isWriteOk) {
@@ -57,28 +64,21 @@ static int do_save(const char* _Nonnull text, const char* _Nonnull path, const c
     return EXIT_SUCCESS;
 }
 
-int cmd_save(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
+int cmd_save(VM* _Nonnull vm, Frame* _Nonnull f)
 {
-    is_append = false;
-    is_raw = false;
+    args_t args = {0};
 
-    const int status = clap_parse(clap_option_no_exit, params, argc, argv);
-    int exitCode;
-
-    if (!clap_should_exit(status)) {
-        // save "test" to my_file.txt
-        if (parts.count != 3 || strcmp(parts.strings[1], "to")) {
-            clap_error(argv[0], "expected 'save <text> to <path>");
-            exitCode = EXIT_FAILURE;
-        }
-        else {
-            exitCode = do_save(parts.strings[0], parts.strings[2], argv[0]);
-        }
+    if (!Frame_ParseArgs(vm, f, params, &args)) {
+        return 0;
     }
-    else {
-        exitCode = clap_exit_code(status);
-    }    
-    
-    OpStack_PushVoid(ip->opStack);
-    return exitCode;
+
+    // save "test" to my_file.txt
+    if (strcmp(args.to, "to")) {
+        command_error(f->name, "%s", SYNTAX_ERROR);
+        f->status = EXIT_FAILURE;
+        return 0;
+    }
+
+    f->status = do_save(&args, f->name);
+    return 0;
 }

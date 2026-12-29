@@ -3,29 +3,28 @@
 // Copyright (c) 2025 Dietmar Planitzer
 //
 
-#include "Interpreter.h"
+#include "Args.h"
 #include "Utilities.h"
 #include <errno.h>
 #include <limits.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <serena/file.h>
 #include <serena/process.h>
-#include <clap.h>
 
-static const char* path;
 
-static CLAP_DECL(params,
-    CLAP_VERSION("1.0"),
-    CLAP_HELP(),
-    CLAP_USAGE("pushcd <directory>"),
+typedef struct args {
+    const char* path;
+} args_t;
 
-    CLAP_POSITIONAL_STRING(&path)
+static ARG_DECL(params,
+    ARG_VERSION("1.0"),
+    ARG_USAGE("pushcd [directory]"),
+
+    ARG_POSITIONAL_STRING(path)
 );
 
 
-static int do_pushcd(InterpreterRef _Nonnull ip, const char* path, const char* proc_name)
+static int do_pushcd(VM* _Nonnull vm, const char* path, const char* proc_name)
 {
     char* buf = malloc(PATH_MAX);
     
@@ -45,28 +44,21 @@ static int do_pushcd(InterpreterRef _Nonnull ip, const char* path, const char* p
 
     CDEntry* entry = calloc(1, sizeof(CDEntry));
     entry->path = strdup(buf);
-    entry->prev = ip->cdStackTos;
-    ip->cdStackTos = entry;
+    entry->prev = vm->cdStackTos;
+    vm->cdStackTos = entry;
 
     free(buf);
 
     return EXIT_SUCCESS;
 }
 
-int cmd_pushcd(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
+int cmd_pushcd(VM* _Nonnull vm, Frame* _Nonnull f)
 {
-    path = "";
+    args_t args = {""};
 
-    const int status = clap_parse(clap_option_no_exit, params, argc, argv);
-    int exitCode;
-
-    if (!clap_should_exit(status)) {
-        exitCode = do_pushcd(ip, path, argv[0]);
-    }
-    else {
-        exitCode = clap_exit_code(status);
+    if (Frame_ParseArgs(vm, f, params, &args)) {
+        f->status = do_pushcd(vm, args.path, f->name);
     }
 
-    OpStack_PushVoid(ip->opStack);
-    return exitCode;
+    return 0;
 }

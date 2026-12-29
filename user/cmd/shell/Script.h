@@ -227,6 +227,8 @@ typedef struct Expression {
     struct Expression* _Nullable    next;
     int8_t                          type;
     bool                            isAsync;    // '&' -> true and ';' | '\n' -> false
+    bool                            didWarn;    // The user was told that the result is ignored
+    int                             line;       // Line in which the expression starts
 } Expression;
 
 typedef struct ArithmeticExpression {

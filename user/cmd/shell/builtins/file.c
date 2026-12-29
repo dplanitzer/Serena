@@ -3,99 +3,96 @@
 // Copyright (c) 2026 Dietmar Planitzer
 //
 
-#include "Interpreter.h"
+#include "Args.h"
 #include "Utilities.h"
 #include <errno.h>
-#include <string.h>
-#include <clap.h>
+#include <stdlib.h>
 #include <serena/file.h>
 
 
-static const char* cmd_id = "";
-static const char* path;
+enum {
+    kFile_Size,
+    kFile_Uid,
+    kFile_Gid,
+    kFile_Permissions,
+    kFile_Type,
+    kFile_Fsid
+};
 
-static CLAP_DECL(params,
-    CLAP_VERSION("1.0"),
-    CLAP_HELP(),
-    CLAP_USAGE("file <command> <path>"),
+typedef struct args {
+    int         cmd;
+    const char* path;
+} args_t;
 
-    CLAP_REQUIRED_COMMAND("size", &cmd_id, "<path>", "Returns the size of the file at 'path'."),
-        CLAP_POSITIONAL_STRING(&path),
+static ARG_DECL(params,
+    ARG_VERSION("1.0"),
+    ARG_USAGE("file <command> <path>"),
 
-    CLAP_REQUIRED_COMMAND("uid", &cmd_id, "<path>", "Returns the user id of the file at 'path'."),
-        CLAP_POSITIONAL_STRING(&path),
+    ARG_COMMAND("size", cmd, kFile_Size, "<path>", "Returns the size of the file at 'path'."),
+        ARG_REQUIRED_POSITIONAL_STRING(path, "expected a path"),
 
-    CLAP_REQUIRED_COMMAND("gid", &cmd_id, "<path>", "Returns the group id of the file at 'path'."),
-        CLAP_POSITIONAL_STRING(&path),
+    ARG_COMMAND("uid", cmd, kFile_Uid, "<path>", "Returns the user id of the file at 'path'."),
+        ARG_REQUIRED_POSITIONAL_STRING(path, "expected a path"),
 
-    CLAP_REQUIRED_COMMAND("permissions", &cmd_id, "<path>", "Returns the permissions of the file at 'path'."),
-        CLAP_POSITIONAL_STRING(&path),
+    ARG_COMMAND("gid", cmd, kFile_Gid, "<path>", "Returns the group id of the file at 'path'."),
+        ARG_REQUIRED_POSITIONAL_STRING(path, "expected a path"),
 
-    CLAP_REQUIRED_COMMAND("type", &cmd_id, "<path>", "Returns the file type of the file at 'path'."),
-        CLAP_POSITIONAL_STRING(&path),
+    ARG_COMMAND("permissions", cmd, kFile_Permissions, "<path>", "Returns the permissions of the file at 'path'."),
+        ARG_REQUIRED_POSITIONAL_STRING(path, "expected a path"),
 
-    CLAP_REQUIRED_COMMAND("fsid", &cmd_id, "<path>", "Returns the filesystem id of the file at 'path'."),
-        CLAP_POSITIONAL_STRING(&path)
+    ARG_COMMAND("type", cmd, kFile_Type, "<path>", "Returns the file type of the file at 'path'."),
+        ARG_REQUIRED_POSITIONAL_STRING(path, "expected a path"),
+
+    ARG_COMMAND("fsid", cmd, kFile_Fsid, "<path>", "Returns the filesystem id of the file at 'path'."),
+        ARG_REQUIRED_POSITIONAL_STRING(path, "expected a path")
 );
 
 
-// Pushes the requested file attribute on the op-stack. Returns false and pushes
-// nothing if the attribute can not be retrieved.
-static bool file_op(InterpreterRef _Nonnull ip, const char* _Nonnull cmd, const char* _Nonnull path)
+// Returns the requested file attribute as the result of the command.
+int cmd_file(VM* _Nonnull vm, Frame* _Nonnull f)
 {
+    args_t args = {0};
     fs_attr_t attr;
 
-    if (fs_attr(NULL, path, &attr) != 0) {
-        return false;
+    if (!Frame_ParseArgs(vm, f, params, &args)) {
+        return 0;
     }
 
-
-    if (!strcmp(cmd, "size")) {
-        OpStack_PushInteger(ip->opStack, (int32_t)attr.size);
-    }
-    else if (!strcmp(cmd, "uid")) {
-        OpStack_PushInteger(ip->opStack, attr.uid);
-    }
-    else if (!strcmp(cmd, "gid")) {
-        OpStack_PushInteger(ip->opStack, attr.gid);
-    }
-    else if (!strcmp(cmd, "permissions")) {
-        OpStack_PushInteger(ip->opStack, attr.permissions);
-    }
-    else if (!strcmp(cmd, "type")) {
-        OpStack_PushInteger(ip->opStack, attr.file_type);
-    }
-    else if (!strcmp(cmd, "fsid")) {
-        OpStack_PushInteger(ip->opStack, attr.fsid);
-    }
-    else {
-        errno = EINVAL;
-        return false;
+    if (fs_attr(NULL, args.path, &attr) != 0) {
+        print_error(f->name, args.path, errno);
+        f->status = EXIT_FAILURE;
+        return 0;
     }
 
-    return true;
-}
+    switch (args.cmd) {
+        case kFile_Size:
+            Frame_SetIntegerResult(f, (int32_t)attr.size);
+            break;
 
-int cmd_file(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
-{
-    cmd_id = "";
-    path = "";
-    
-    const int status = clap_parse(clap_option_no_exit, params, argc, argv);
-    int r = EXIT_SUCCESS;
+        case kFile_Uid:
+            Frame_SetIntegerResult(f, attr.uid);
+            break;
 
-    if (!clap_should_exit(status)) {
-        if (!file_op(ip, cmd_id, path)) {
-            // Every command has to leave exactly one value on the op-stack
-            print_error(argv[0], path, errno);
-            OpStack_PushVoid(ip->opStack);
-            r = EXIT_FAILURE;
-        }
+        case kFile_Gid:
+            Frame_SetIntegerResult(f, attr.gid);
+            break;
+
+        case kFile_Permissions:
+            Frame_SetIntegerResult(f, attr.permissions);
+            break;
+
+        case kFile_Type:
+            Frame_SetIntegerResult(f, attr.file_type);
+            break;
+
+        case kFile_Fsid:
+            Frame_SetIntegerResult(f, attr.fsid);
+            break;
+
+        default:
+            abort();
+            break;
     }
-    else {
-        r = clap_exit_code(status);
-        OpStack_PushVoid(ip->opStack);
-    }
-    
-    return r;
+
+    return 0;
 }

@@ -470,6 +470,71 @@ void ValueArray_ToString(Value _Nonnull values[], size_t nValues)
     self->u.rcString = newString;
 }
 
+// Parses a decimal integer. Only accepts what itoa() would generate for the integer.
+static bool parse_canonical_i32(const char* _Nonnull str, size_t len, int32_t* _Nonnull pOutVal)
+{
+    const bool isNegative = (len > 0 && str[0] == '-') ? true : false;
+    uint32_t maxVal = INT32_MAX;
+    uint32_t val = 0;
+    size_t i = 0;
+
+    if (isNegative) {
+        maxVal++;
+        i++;
+    }
+
+    if (i == len || (str[i] == '0' && len > 1)) {
+        return false;
+    }
+
+    for (; i < len; i++) {
+        if (str[i] < '0' || str[i] > '9') {
+            return false;
+        }
+
+        const uint32_t digit = str[i] - '0';
+        if (val > (maxVal - digit) / 10u) {
+            return false;
+        }
+        val = val * 10u + digit;
+    }
+
+    if (isNegative) {
+        val = ~val + 1;
+    }
+
+    *pOutVal = I32_WRAP(val);
+    return true;
+}
+
+void Value_FromLiteral(Value* _Nonnull self)
+{
+    const char* str = Value_GetCharacters(self);
+    const size_t len = Value_GetLength(self);
+    int32_t i32;
+
+    if (self->type != kValue_String) {
+        return;
+    }
+
+    if (parse_canonical_i32(str, len, &i32)) {
+        Value_Deinit(self);
+        Value_InitInteger(self, i32);
+    }
+    else if (len == 4 && !memcmp(str, "true", 4)) {
+        Value_Deinit(self);
+        Value_InitBool(self, true);
+    }
+    else if (len == 5 && !memcmp(str, "false", 5)) {
+        Value_Deinit(self);
+        Value_InitBool(self, false);
+    }
+    else if (len == 3 && !memcmp(str, "nil", 3)) {
+        Value_Deinit(self);
+        Value_InitVoid(self);
+    }
+}
+
 // Returns the max length of the string that represents the value of the Value.
 // Note that the actual string returned by Value_GetString() may be shorter,
 // although it will never be longer than the value returned by this function.
@@ -489,6 +554,7 @@ size_t Value_GetMaxStringLength(const Value* _Nonnull self)
 // (excluding the nul-terminator).
 size_t Value_GetString(const Value* _Nonnull self, size_t bufSize, char* _Nonnull buf)
 {
+    char d[I32_STRING_BUFFER_SIZE];
     const char* src;
     size_t nchars = 0;
 
@@ -511,8 +577,6 @@ size_t Value_GetString(const Value* _Nonnull self, size_t bufSize, char* _Nonnul
         }
 
         case kValue_Integer: {
-            char d[I32_STRING_BUFFER_SIZE];
-
             itoa(self->u.i32, d, 10);
             const size_t len = strlen(d);
             src = d;

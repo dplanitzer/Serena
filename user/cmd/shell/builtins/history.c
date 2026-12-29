@@ -3,27 +3,36 @@
 // Copyright (c) 2024 Dietmar Planitzer
 //
 
-#include "Interpreter.h"
+#include "Args.h"
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 
-int cmd_history(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
+static ARG_DECL(params,
+    ARG_VERSION("1.0"),
+    ARG_USAGE("history")
+);
+
+
+int cmd_history(VM* _Nonnull vm, Frame* _Nonnull f)
 {
-    int count = Interpreter_GetHistoryCount(ip);
+    if (!Frame_ParseArgs(vm, f, params, NULL)) {
+        return 0;
+    }
+
+    int count = VM_GetHistoryCount(vm);
 
     // We don't want to print the 'history' command if it is on top of the history
     // stack because this means that the user has just entered it to get the history.
-    if (count > 0 && !strncmp(Interpreter_GetHistoryAt(ip, count - 1), "history", 7)) {
+    if (count > 0 && !strncmp(VM_GetHistoryAt(vm, count - 1), "history", 7)) {
         count--;
     }
 
     for (int i = count - 1; i >= 0; i--) {
-        puts(Interpreter_GetHistoryAt(ip, i));
+        fputs(VM_GetHistoryAt(vm, i), vm->out);
+        fputc('\n', vm->out);
     }
 
     // XXX should push an Array<String> 
-    OpStack_PushVoid(ip->opStack);
-    return EXIT_SUCCESS;
+    return 0;
 }

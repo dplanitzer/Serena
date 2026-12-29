@@ -3,20 +3,18 @@
 // Copyright (c) 2024 Dietmar Planitzer
 //
 
-#include "Interpreter.h"
-#include "Utilities.h"
-#include <stdlib.h>
-#include <clap.h>
+#include "Args.h"
+#include <stdio.h>
 
 struct Context {
+    FILE*   out;
     bool    matchPublic;
     size_t  outVarCount;
 };
 
-static CLAP_DECL(params,
-    CLAP_VERSION("1.0"),
-    CLAP_HELP(),
-    CLAP_USAGE("vars")
+static ARG_DECL(params,
+    ARG_VERSION("1.0"),
+    ARG_USAGE("vars")
 );
 
 
@@ -31,49 +29,42 @@ static int iter_vars(void* _Nullable context, const Variable* _Nonnull v, int le
         return 0;
     }
 
-    fputs(v->name, stdout);
-    fputc('=', stdout);
-    Value_Write(&v->value, stdout);
-    fputc('\n', stdout);
+    fputs(v->name, ctx->out);
+    fputc('=', ctx->out);
+    Value_Write(&v->value, ctx->out);
+    fputc('\n', ctx->out);
 
     ctx->outVarCount++;
 
     return 0;
 }
 
-static int do_vars(InterpreterRef _Nonnull ip)
+static void do_vars(VM* _Nonnull vm)
 {
     struct Context ctx;
+
+    ctx.out = vm->out;
 
     // Internal vars
     ctx.matchPublic = false;
     ctx.outVarCount = 0;
-    Interpreter_IterateVariables(ip, iter_vars, &ctx);
+    RunStack_Iterate(vm->runStack, iter_vars, &ctx);
 
     if (ctx.outVarCount > 0) {
-        puts("");
+        fputc('\n', ctx.out);
     }
 
     // Public vars
     ctx.matchPublic = true;
     ctx.outVarCount = 0;
-    Interpreter_IterateVariables(ip, iter_vars, &ctx);
-
-    return 0;
+    RunStack_Iterate(vm->runStack, iter_vars, &ctx);
 }
 
-int cmd_vars(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
+int cmd_vars(VM* _Nonnull vm, Frame* _Nonnull f)
 {
-    const int status = clap_parse(clap_option_no_exit, params, argc, argv);
-    int exitCode;
+    if (Frame_ParseArgs(vm, f, params, NULL)) {
+        do_vars(vm);
+    }
 
-    if (!clap_should_exit(status)) {
-        exitCode = exit_code(do_vars(ip));
-    }
-    else {
-        exitCode = clap_exit_code(status);
-    }
-    OpStack_PushVoid(ip->opStack);
-    
-    return exitCode;
+    return 0;
 }

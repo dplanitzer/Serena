@@ -6,28 +6,43 @@
 #include "Utilities.h"
 #include "Foreground.h"
 #include <ctype.h>
+#include <stdarg.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <clap.h>
 #include <readline.h>
 #include <ext/limits.h>
 #include <ext/nanotime.h>
+#include <ext/stdio.h>
 #include <serena/clock.h>
 #include <serena/file.h>
 #include <serena/proc_event.h>
 #include <serena/process.h>
+#include <serena/vcpu.h>
 
+
+void command_error(const char* _Nonnull cmd, const char* _Nonnull format, ...)
+{
+    const char* sp = strrchr(cmd, '/');
+    va_list ap;
+
+    fiprintf(stderr, "%s: ", (sp) ? sp + 1 : cmd);
+    va_start(ap, format);
+    vfiprintf(stderr, format, ap);
+    va_end(ap);
+    fputc('\n', stderr);
+}
 
 void print_error(const char* _Nonnull proc_name, const char* _Nullable path, int err)
 {
     const char* errstr = shell_strerror(err);
 
     if (path && *path != '\0') {
-        clap_error(proc_name, "%s: %s", path, errstr);
+        command_error(proc_name, "%s: %s", path, errstr);
     }
     else {
-        clap_error(proc_name, "%s", errstr);
+        command_error(proc_name, "%s", errstr);
     }
 }
 
@@ -171,4 +186,23 @@ _Noreturn void wait_forever(void)
     for (;;) {
         (void)clock_sleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &NANOTIME_INF);
     }
+}
+
+const char* _Nullable stack_limit(void)
+{
+    vcpu_stack_info_t info;
+
+    if (vcpu_info(vcpu_self(), VCPU_INFO_STACK, &info) != 0) {
+        return NULL;
+    }
+
+    return (const char*)info.base_ptr + STACK_RESERVE;
+}
+
+bool is_stack_low(const char* _Nullable limit)
+{
+    // The stack grows down
+    volatile char here = 0;
+
+    return ((uintptr_t)&here < (uintptr_t)limit) ? true : false;
 }

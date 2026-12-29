@@ -3,63 +3,47 @@
 // Copyright (c) 2024 Dietmar Planitzer
 //
 
-#include "Interpreter.h"
-#include "Utilities.h"
+#include "Args.h"
 #include <stdio.h>
-#include <stdlib.h>
-#include <clap.h>
 
 
-static clap_string_array_t strs = {NULL, 0};
-static bool is_noline = false;
-static bool is_nospace = false;
+typedef struct args {
+    bool        isNoLine;
+    bool        isNoSpace;
+    arg_list_t  strs;
+} args_t;
 
-static CLAP_DECL(params,
-    CLAP_VERSION("1.0"),
-    CLAP_HELP(),
-    CLAP_USAGE("echo [-n| --noline] [-s | --nospace] <strings ...>"),
+static ARG_DECL(params,
+    ARG_VERSION("1.0"),
+    ARG_USAGE("echo [-n | --noline] [-s | --nospace] <strings ...>"),
 
-    CLAP_BOOL('n', "noline", &is_noline, "Do not output a newline"),
-    CLAP_BOOL('s', "nospace", &is_nospace, "Do not output a space between arguments"),
-    CLAP_VARARG(&strs)
+    ARG_BOOL('n', "noline", isNoLine, "Do not output a newline"),
+    ARG_BOOL('s', "nospace", isNoSpace, "Do not output a space between arguments"),
+    ARG_VARARG(strs)
 );
 
 
-static int do_echo(clap_string_array_t* _Nonnull strs, bool isNoSpace, bool isNoLine)
+int cmd_echo(VM* _Nonnull vm, Frame* _Nonnull f)
 {
-    for (size_t i = 0; i < strs->count; i++) {
-        fputs(strs->strings[i], stdout);
-        
-        if (!isNoSpace && strs->count > 1 && i < (strs->count - 1)) {
-            fputc(' ', stdout);
-        }
+    args_t args = {0};
+
+    if (!Frame_ParseArgs(vm, f, params, &args)) {
+        return 0;
     }
 
-    if (!isNoLine) {
-        fputc('\n', stdout);
+    for (size_t i = 0; i < args.strs.count; i++) {
+        if (i > 0 && !args.isNoSpace) {
+            fputc(' ', vm->out);
+        }
+        Value_Write(&args.strs.values[i], vm->out);
+    }
+
+    if (!args.isNoLine) {
+        fputc('\n', vm->out);
     }
     else {
-        fflush(stdout);
+        fflush(vm->out);
     }
 
     return 0;
-}
-
-int cmd_echo(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
-{
-    is_noline = false;
-    is_nospace = false;
-
-    const int status = clap_parse(clap_option_no_exit, params, argc, argv);
-    int exitCode;
-
-    if (!clap_should_exit(status)) {
-        exitCode = exit_code(do_echo(&strs, is_nospace, is_noline));
-    }
-    else {
-        exitCode = clap_exit_code(status);
-    }
-
-    OpStack_PushVoid(ip->opStack);
-    return exitCode;
 }

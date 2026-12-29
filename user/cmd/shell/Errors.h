@@ -35,9 +35,11 @@
 #define ECONTINUE       -15
 #define ENOTLOOP        -16
 #define EINTERRUPTED    -17     /* The user has pressed Ctrl-C */
+#define ETOODEEP        -18     /* Not enough stack space left to go one nesting level deeper */
+#define ESTACKOVERFLOW  -19     /* Too many values on the value stack */
 
 #define _EFIRST_SHELL   ESYNTAX
-#define _ELAST_SHELL    EINTERRUPTED
+#define _ELAST_SHELL    ESTACKOVERFLOW
 
 extern const char *shell_strerror(int err_no);
 

@@ -3,27 +3,26 @@
 // Copyright (c) 2025 Dietmar Planitzer
 //
 
-#include "Interpreter.h"
+#include "Args.h"
 #include "Utilities.h"
 #include <errno.h>
 #include <stdio.h>
 #include <serena/proc_event.h>
-#include <clap.h>
 #include <flowterm.h>
 
 
-static CLAP_DECL(params,
-    CLAP_VERSION("1.0"),
-    CLAP_HELP(),
-    CLAP_USAGE("shutdown")
+static ARG_DECL(params,
+    ARG_VERSION("1.0"),
+    ARG_USAGE("shutdown")
 );
 
 
 // Asks the leader of our session to shut the system down. The system tells the user when
 // it is safe to turn off power. Only returns if this fails.
-static int do_shutdown(const char* _Nonnull proc_name)
+static int do_shutdown(VM* _Nonnull vm, const char* _Nonnull proc_name)
 {
-    fputs("Shutting down...\n", stdout);
+    fputs("Shutting down...\n", vm->out);
+    fflush(vm->out);
     ft_cursor(FT_OFF);
     ft_flush();
 
@@ -38,21 +37,16 @@ static int do_shutdown(const char* _Nonnull proc_name)
     return EXIT_FAILURE;
 }
 
-int cmd_shutdown(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
+int cmd_shutdown(VM* _Nonnull vm, Frame* _Nonnull f)
 {
-    const int status = clap_parse(clap_option_no_exit, params, argc, argv);
-    int exitCode = EXIT_SUCCESS;
-
-    if (!clap_should_exit(status)) {
-        // A script can not answer the question
-        if (!ip->isInteractive || confirm_prompt("Are you sure you want to shut down the computer?")) {
-            exitCode = do_shutdown(argv[0]);
-        }
+    if (!Frame_ParseArgs(vm, f, params, NULL)) {
+        return 0;
     }
-    else {
-        exitCode = clap_exit_code(status);
-    }
-    OpStack_PushVoid(ip->opStack);
 
-    return exitCode;
+    // A script can not answer the question
+    if (!vm->isInteractive || confirm_prompt("Are you sure you want to shut down the computer?")) {
+        f->status = do_shutdown(vm, f->name);
+    }
+
+    return 0;
 }

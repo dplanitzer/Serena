@@ -3,14 +3,12 @@
 // Copyright (c) 2025 Dietmar Planitzer
 //
 
+#include "Args.h"
 #include "Foreground.h"
-#include "Interpreter.h"
-#include <clap.h>
+#include "Utilities.h"
 #include <ctype.h>
 #include <errno.h>
 #include <limits.h>
-#include <stdbool.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -31,14 +29,15 @@ static const tim_conv_t gConvTable[] = {
 };
 
 
-static const char* ms_str = "";
+typedef struct args {
+    const char* duration;
+} args_t;
 
-static CLAP_DECL(params,
-    CLAP_VERSION("1.0"),
-    CLAP_HELP(),
-    CLAP_USAGE("wait <duration>[h,m,s,ms]"),
+static ARG_DECL(params,
+    ARG_VERSION("1.0"),
+    ARG_USAGE("wait <duration>[h,m,s,ms]"),
 
-    CLAP_REQUIRED_POSITIONAL_STRING(&ms_str, "expected a time duration value")
+    ARG_REQUIRED_POSITIONAL_STRING(duration, "expected a time duration value")
 );
 
 
@@ -93,36 +92,31 @@ static long parse_time(const char* _Nonnull str, const char* _Nonnull * _Nonnull
     return t * mult;
 }
 
-int cmd_wait(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
+int cmd_wait(VM* _Nonnull vm, Frame* _Nonnull f)
 {
-    ms_str = "";
+    args_t args = {0};
+    const char* unit;
 
-    const int status = clap_parse(clap_option_no_exit, params, argc, argv);
-    int r = EXIT_SUCCESS;
-
-    if (!clap_should_exit(status)) {
-        const char* unit;
-        const long ms = parse_time(ms_str, &unit);
-
-        if (ms > 0l) {
-            nanotime_t dur;
-
-            nanotime_from_ms(&dur, ms);
-            Foreground_Sleep(&dur);
-        }
-        else if (ms == kParse_BadUnit) {
-            clap_error(argv[0], "unknown time unit '%s'", unit);
-            r = EXIT_FAILURE;
-        }
-        else if (ms == kParse_BadValue) {
-            clap_error(argv[0], "invalid duration '%s'", ms_str);
-            r = EXIT_FAILURE;
-        }
-    }
-    else {
-        r = clap_exit_code(status);
+    if (!Frame_ParseArgs(vm, f, params, &args)) {
+        return 0;
     }
 
-    OpStack_PushVoid(ip->opStack);
-    return r;
+    const long ms = parse_time(args.duration, &unit);
+
+    if (ms > 0l) {
+        nanotime_t dur;
+
+        nanotime_from_ms(&dur, ms);
+        Foreground_Sleep(&dur);
+    }
+    else if (ms == kParse_BadUnit) {
+        command_error(f->name, "unknown time unit '%s'", unit);
+        f->status = EXIT_FAILURE;
+    }
+    else if (ms == kParse_BadValue) {
+        command_error(f->name, "invalid duration '%s'", args.duration);
+        f->status = EXIT_FAILURE;
+    }
+
+    return 0;
 }

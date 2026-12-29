@@ -3,41 +3,35 @@
 // Copyright (c) 2025 Dietmar Planitzer
 //
 
-#include "Interpreter.h"
+#include "Args.h"
 #include "Utilities.h"
 #include <errno.h>
-#include <clap.h>
 #include <stdlib.h>
 #include <ext/stdio.h>
 #include <serena/process.h>
 
 
-static CLAP_DECL(params,
-    CLAP_VERSION("1.0"),
-    CLAP_HELP(),
-    CLAP_USAGE("id")
+static ARG_DECL(params,
+    ARG_VERSION("1.0"),
+    ARG_USAGE("id")
 );
 
 
-int cmd_id(InterpreterRef _Nonnull ip, int argc, char** argv, char** envp)
+int cmd_id(VM* _Nonnull vm, Frame* _Nonnull f)
 {
     proc_user_info_t info;
-    const int status = clap_parse(clap_option_no_exit, params, argc, argv);
-    int r = EXIT_SUCCESS;
 
-    if (!clap_should_exit(status)) {
-        if (proc_info(PROC_SELF, PROC_INFO_USER, &info) == 0) {
-            iprintf("uid=%u, gid=%u\n", info.uid, info.gid);
-        }
-        else {
-            print_error(argv[0], NULL, errno);
-            r = EXIT_FAILURE;
-        }
+    if (!Frame_ParseArgs(vm, f, params, NULL)) {
+        return 0;
+    }
+
+    if (proc_info(PROC_SELF, PROC_INFO_USER, &info) == 0) {
+        fiprintf(vm->out, "uid=%u, gid=%u\n", info.uid, info.gid);
     }
     else {
-        r = clap_exit_code(status);
+        print_error(f->name, NULL, errno);
+        f->status = EXIT_FAILURE;
     }
 
-    OpStack_PushVoid(ip->opStack);
-    return r;
+    return 0;
 }
