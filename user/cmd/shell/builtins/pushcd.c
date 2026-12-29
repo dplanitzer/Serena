@@ -3,25 +3,24 @@
 // Copyright (c) 2025 Dietmar Planitzer
 //
 
-#include "VM.h"
+#include "Args.h"
 #include "Utilities.h"
 #include <errno.h>
 #include <limits.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <serena/file.h>
 #include <serena/process.h>
-#include <clap.h>
 
-static const char* path;
 
-static CLAP_DECL(params,
-    CLAP_VERSION("1.0"),
-    CLAP_HELP(),
-    CLAP_USAGE("pushcd <directory>"),
+typedef struct args {
+    const char* path;
+} args_t;
 
-    CLAP_POSITIONAL_STRING(&path)
+static ARG_DECL(params,
+    ARG_VERSION("1.0"),
+    ARG_USAGE("pushcd [directory]"),
+
+    ARG_POSITIONAL_STRING(path)
 );
 
 
@@ -55,21 +54,11 @@ static int do_pushcd(VM* _Nonnull vm, const char* path, const char* proc_name)
 
 int cmd_pushcd(VM* _Nonnull vm, Frame* _Nonnull f)
 {
-    char** argv;
-    const int argc = Frame_GetArgv(f, &argv);
+    args_t args = {""};
 
-    path = "";
-
-    const int status = clap_parse(clap_option_no_exit, params, argc, argv);
-    int exitCode;
-
-    if (!clap_should_exit(status)) {
-        exitCode = do_pushcd(vm, path, argv[0]);
-    }
-    else {
-        exitCode = clap_exit_code(status);
+    if (Frame_ParseArgs(vm, f, params, &args)) {
+        f->status = do_pushcd(vm, args.path, f->name);
     }
 
-    f->status = exitCode;
     return 0;
 }

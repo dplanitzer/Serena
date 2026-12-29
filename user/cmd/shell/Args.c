@@ -24,7 +24,7 @@ typedef enum ParseResult {
 typedef struct ArgParser {
     VM* _Nonnull                vm;
     Frame* _Nonnull             frame;
-    char* _Nonnull              dst;
+    char* _Nullable             dst;                // NULL if there are no parameters
     size_t                      argIdx;             // Next argument
 
     const arg_param_t* _Nonnull params;
@@ -453,7 +453,7 @@ static ParseResult parse_command(ArgParser* _Nonnull self, Value* _Nonnull vp)
 }
 
 // Takes all arguments beginning with the one at 'firstIdx'.
-static void set_vararg(ArgParser* _Nonnull self, const arg_param_t* _Nonnull p, size_t firstIdx)
+static ParseResult set_vararg(ArgParser* _Nonnull self, const arg_param_t* _Nonnull p, size_t firstIdx)
 {
     arg_list_t* list = var_ptr(self, arg_list_t, p);
     Value* args = self->frame->args;
@@ -476,6 +476,18 @@ static void set_vararg(ArgParser* _Nonnull self, const arg_param_t* _Nonnull p, 
     list->values = &args[firstIdx];
     list->count = endIdx - firstIdx;
     self->argIdx = self->frame->argc;
+
+    if ((p->flags & kArgFlag_Strings) != 0) {
+        for (size_t i = 0; i < list->count; i++) {
+            const ParseResult r = convert_to_string(self, p, &list->values[i]);
+
+            if (r != kParse_Ok) {
+                return r;
+            }
+        }
+    }
+
+    return kParse_Ok;
 }
 
 static bool can_take_positional_argument(const arg_param_t* _Nonnull p)
@@ -509,8 +521,7 @@ static ParseResult parse_positional_argument(ArgParser* _Nonnull self)
         self->posIdx++;
 
         if (p->type == kArg_VarArg) {
-            set_vararg(self, p, idx);
-            return kParse_Ok;
+            return set_vararg(self, p, idx);
         }
         return set_value(self, p, vp);
     }
@@ -560,7 +571,7 @@ static ParseResult parse_args(ArgParser* _Nonnull self)
     return r;
 }
 
-bool Frame_ParseArgs(VM* _Nonnull vm, Frame* _Nonnull f, const arg_param_t* _Nonnull params, void* _Nonnull args)
+bool Frame_ParseArgs(VM* _Nonnull vm, Frame* _Nonnull f, const arg_param_t* _Nonnull params, void* _Nullable args)
 {
     ArgParser parser;
     size_t count = 0;

@@ -77,7 +77,8 @@ enum {
 };
 
 enum {
-    kArgFlag_Required = 1
+    kArgFlag_Required = 1,
+    kArgFlag_Strings = 2        // VarArg: convert all values to strings
 };
 
 typedef struct arg_param {
@@ -150,6 +151,11 @@ const arg_param_t __params_name[] = { __VA_ARGS__, {kArg_End, 0, '\0', 0, 0, NUL
 {kArg_VarArg, kArgFlag_Required, '\0', 0, offsetof(args_t, __var), NULL, __missing_help, NULL, NULL}
 
 
+// Same as ARG_VARARG, but converts all values to strings. See the conversion rules above.
+#define ARG_VARARG_STRINGS(__var) \
+{kArg_VarArg, kArgFlag_Strings, '\0', 0, offsetof(args_t, __var), NULL, NULL, NULL, NULL}
+
+
 // Declares a command, e.g. the 'size' in 'file size <path>'. '__id' is stored in the
 // variable if the user selects the command. All parameters up to the next command belong
 // to this command. The parameters in front of the first command apply to all of them.
@@ -173,7 +179,7 @@ const arg_param_t __params_name[] = { __VA_ARGS__, {kArg_End, 0, '\0', 0, 0, NUL
 // Parses the arguments of the frame 'f' and stores the values in 'args'. Returns true if
 // the command should do its work. Returns false if the arguments are wrong or if the user
 // has asked for help. The error or the help page was already printed and the exit status
-// of the frame is set in this case.
-extern bool Frame_ParseArgs(VM* _Nonnull vm, Frame* _Nonnull f, const arg_param_t* _Nonnull params, void* _Nonnull args);
+// of the frame is set in this case. 'args' may be NULL if the command has no parameters.
+extern bool Frame_ParseArgs(VM* _Nonnull vm, Frame* _Nonnull f, const arg_param_t* _Nonnull params, void* _Nullable args);
 
 #endif  /* Args_h */

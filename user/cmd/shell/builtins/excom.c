@@ -131,12 +131,27 @@ static bool has_nil_argument(const Frame* _Nonnull f)
     return false;
 }
 
+// Converts the arguments to strings and returns them as a NULL terminated table. The
+// caller has to free the table. The strings belong to the frame.
+static char** _Nonnull create_argv(Frame* _Nonnull f)
+{
+    char** argv = malloc(sizeof(char*) * (f->argc + 2));
+
+    argv[0] = (char*)f->name;
+    for (size_t i = 0; i < f->argc; i++) {
+        Value_ToString(&f->args[i]);
+        argv[i + 1] = (char*)Value_GetCharacters(&f->args[i]);
+    }
+    argv[f->argc + 1] = NULL;
+
+    return argv;
+}
+
 // Runs an external command. The VM calls this if there is no builtin command with the
 // name of the frame. This is the only place that knows how to do this.
 int cmd_excom(VM* _Nonnull vm, Frame* _Nonnull f)
 {
     char* path = NULL;
-    char** argv;
     pid_t pid;
 
     if (has_nil_argument(f)) {
@@ -145,9 +160,10 @@ int cmd_excom(VM* _Nonnull vm, Frame* _Nonnull f)
 
     int err = copy_command_path(f->name, &path);
     if (err == 0) {
-        (void)Frame_GetArgv(f, &argv);
+        char** argv = create_argv(f);
 
         err = spawn_command(path, argv, EnvironCache_GetEnvironment(vm->environCache), &pid);
+        free(argv);
     }
     free(path);
 

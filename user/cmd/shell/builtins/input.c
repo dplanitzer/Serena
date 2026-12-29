@@ -3,26 +3,26 @@
 // Copyright (c) 2024 Dietmar Planitzer
 //
 
+#include "Args.h"
 #include "Foreground.h"
-#include "VM.h"
 #include "Utilities.h"
 #include <readline.h>
-#include <stdlib.h>
-#include <clap.h>
+#include <stdio.h>
 
 
-static const char* prompt = "";
+typedef struct args {
+    const char* prompt;
+} args_t;
 
-static CLAP_DECL(params,
-    CLAP_VERSION("1.0"),
-    CLAP_HELP(),
-    CLAP_USAGE("input [prompt]"),
+static ARG_DECL(params,
+    ARG_VERSION("1.0"),
+    ARG_USAGE("input [prompt]"),
 
-    CLAP_POSITIONAL_STRING(&prompt)
+    ARG_POSITIONAL_STRING(prompt)
 );
 
 
-static void do_input(VM* _Nonnull vm, Frame* _Nonnull f)
+static void do_input(VM* _Nonnull vm, Frame* _Nonnull f, const char* _Nonnull prompt)
 {
     // XXX figure out what to do about the max length. I.e. should probably be controllable with an argument
     rl_create_info_t info;
@@ -66,21 +66,11 @@ static void do_input(VM* _Nonnull vm, Frame* _Nonnull f)
 
 int cmd_input(VM* _Nonnull vm, Frame* _Nonnull f)
 {
-    char** argv;
-    const int argc = Frame_GetArgv(f, &argv);
+    args_t args = {""};
 
-    prompt = "";
-
-    const int status = clap_parse(clap_option_no_exit, params, argc, argv);
-    int exitCode = EXIT_SUCCESS;
-
-    if (!clap_should_exit(status)) {
-        do_input(vm, f);
+    if (Frame_ParseArgs(vm, f, params, &args)) {
+        do_input(vm, f, args.prompt);
     }
-    else {
-        exitCode = clap_exit_code(status);
-    }
-    
-    f->status = exitCode;
+
     return 0;
 }

@@ -3,51 +3,33 @@
 // Copyright (c) 2024 Dietmar Planitzer
 //
 
-#include "VM.h"
+#include "Args.h"
 #include "Utilities.h"
 #include <errno.h>
-#include <stdio.h>
 #include <stdlib.h>
-#include <clap.h>
 #include <serena/process.h>
 
 
-static const char* path;
+typedef struct args {
+    const char* path;
+} args_t;
 
-static CLAP_DECL(params,
-    CLAP_VERSION("1.0"),
-    CLAP_HELP(),
-    CLAP_USAGE("cd <directory>"),
+static ARG_DECL(params,
+    ARG_VERSION("1.0"),
+    ARG_USAGE("cd <directory>"),
 
-    CLAP_REQUIRED_POSITIONAL_STRING(&path, "expected a path to a directory")
+    ARG_REQUIRED_POSITIONAL_STRING(path, "expected a path to a directory")
 );
 
 
-static int do_cd(const char* path, const char* proc_name)
-{
-    if (proc_setcwd(path) == 0) {
-        return EXIT_SUCCESS;
-    }
-    else {
-        print_error(proc_name, path, errno);
-        return EXIT_FAILURE;
-    }
-}
-
 int cmd_cd(VM* _Nonnull vm, Frame* _Nonnull f)
 {
-    char** argv;
-    const int argc = Frame_GetArgv(f, &argv);
-    const int status = clap_parse(clap_option_no_exit, params, argc, argv);
-    int exitCode;
+    args_t args = {0};
 
-    if (!clap_should_exit(status)) {
-        exitCode = do_cd(path, argv[0]);
-    }
-    else {
-        exitCode = clap_exit_code(status);
+    if (Frame_ParseArgs(vm, f, params, &args) && proc_setcwd(args.path) != 0) {
+        print_error(f->name, args.path, errno);
+        f->status = EXIT_FAILURE;
     }
 
-    f->status = exitCode;
     return 0;
 }

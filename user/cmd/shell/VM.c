@@ -146,7 +146,6 @@ int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal, int* _Nonnull
     f.argc = argc;
     Value_InitVoid(&f.result);
     f.status = 0;
-    f.argv = NULL;
 
     if (!isForcedExternal) {
         Name* np = NameTable_GetName(self->nameTable, f.name);
@@ -165,7 +164,6 @@ int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal, int* _Nonnull
         self->failedCommand = strdup(f.name);
     }
 
-    free(f.argv);
     OpStack_PopToCount(self->opStack, callerCount);
     if (err == 0) {
         // This can not fail since it takes the place of the name
@@ -216,23 +214,6 @@ void Frame_SetStringResult(Frame* _Nonnull self, const char* _Nonnull str, size_
     else {
         Value_InitEmptyString(&self->result);
     }
-}
-
-int Frame_GetArgv(Frame* _Nonnull self, char** _Nonnull * _Nonnull pOutArgv)
-{
-    if (self->argv == NULL) {
-        self->argv = malloc(sizeof(char*) * (self->argc + 2));
-
-        self->argv[0] = (char*)self->name;
-        for (size_t i = 0; i < self->argc; i++) {
-            Value_ToString(&self->args[i]);
-            self->argv[i + 1] = (char*)Value_GetCharacters(&self->args[i]);
-        }
-        self->argv[self->argc + 1] = NULL;
-    }
-
-    *pOutArgv = self->argv;
-    return (int)(self->argc + 1);
 }
 
 

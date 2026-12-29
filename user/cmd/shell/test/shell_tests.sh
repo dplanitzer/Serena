@@ -287,12 +287,35 @@ if (load $file) != "from a command" {
     echo "FAILED: arguments of the shell"
     $failed = $failed + 1
 }
+if (proc umask) != (proc umask 0) {
+    echo "FAILED: optional integer argument"
+    $failed = $failed + 1
+}
+let $oldDir = pwd
+pushcd /System
+if (pwd) != "/System" {
+    echo "FAILED: pushcd"
+    $failed = $failed + 1
+}
+popcd
+if (pwd) != $oldDir {
+    echo "FAILED: popcd"
+    $failed = $failed + 1
+}
 echo "The next lines should be: exists: expected a path, exists: superfluous argument 'b', save: unknown option '-x', load: expected a string instead of nil, file: unknown command 'foo'"
 shell -c "exists"
 shell -c "exists a b"
 shell -c "save -x a to b"
 shell -c "load (nil)"
 shell -c "file foo a"
+echo "The next lines should be: proc: expected an integer, wait: unknown time unit 'x', wait: invalid duration '-5', popcd: empty stack, list: expected a string instead of nil, id: superfluous argument 'foo', exit: expected an integer"
+shell -c "proc uid abc"
+shell -c "wait 5x"
+shell -c "wait -5"
+shell -c "popcd"
+shell -c "list (nil)"
+shell -c "id foo"
+shell -c "exit abc; echo 'FAILED: exit does not exit'"
 echo -s "The next line should be: " "-n a -n 007 -5 true nil"
 echo "-n" a -n 007 -5 true nil
 

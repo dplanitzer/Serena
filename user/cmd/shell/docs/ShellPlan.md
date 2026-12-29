@@ -1,6 +1,6 @@
 # Shell Virtual Machine and Language: Design and Implementation Plan
 
-**Status:** 2026-12-28. The design of phase 1 is agreed on. Steps 1 to 3 are done and tested. Step 4 is implemented but not yet built and tested.
+**Status:** 2026-12-28. The design of phase 1 is agreed on. Steps 1 to 4 are done and tested. Step 5 is implemented but not yet built and tested.
 
 Phase 1 (internal organization) is designed in detail. Phase 2 (language) is a feasibility study with a recommended order. Each of its topics gets its own detailed design before work on it starts.
 
@@ -246,13 +246,13 @@ A background expression in phase 2 gets a VM and an interpreter of its own and r
 
 ### Step 4: Argument Parser
 
-* Add the parser (`Args.h`) and its tests. Integer, Enum and Value parameters and `--label=value` are not used by any of the commands below. They get tested in step 5.
+* Add the parser (`Args.h`) and its tests. Integer, Enum and Value parameters and `--label=value` are not used by any of the commands below. Integer parameters are tested in step 5 (`proc`, `exit`). No builtin needs the other ones yet.
 * Move `echo`, `exists`, `load`, `save` and `file` over. They cover all kinds of parameters.
 * Move the arguments of the shell itself over.
 
 ### Step 5: Remove libclap
 
-* Move the other builtins over. Remove the bridge and libclap.
+* Move the other builtins over. Remove the bridge and libclap. Only `excom` needs an argv now and creates it on its own.
 * Remove the remaining mutable static variables from the builtins.
 
 ### Step 6: Output Stream of the VM

@@ -3,47 +3,57 @@
 // Copyright (c) 2026 Dietmar Planitzer
 //
 
-#include "VM.h"
+#include "Args.h"
 #include "Utilities.h"
 #include <errno.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
-#include <clap.h>
 #include <serena/process.h>
 
 #define STR_BUF_SIZE    256
 
-static const char* cmd_id = "";
-static const char* pid_str;
-static char str_buf[STR_BUF_SIZE];
 
+enum {
+    kProc_Name,
+    kProc_Cwd,
+    kProc_Uid,
+    kProc_Gid,
+    kProc_Umask,
+    kProc_CmdLine,
+    kProc_Environ
+};
 
-static CLAP_DECL(params,
-    CLAP_VERSION("1.0"),
-    CLAP_HELP(),
-    CLAP_USAGE("proc <command> <pid>"),
+typedef struct args {
+    int     cmd;
+    int     pid;        // This process by default (PROC_SELF)
+} args_t;
 
-    CLAP_REQUIRED_COMMAND("name", &cmd_id, "<pid>", "Returns the name of the process 'pid'."),
-        CLAP_POSITIONAL_STRING(&pid_str),
+static ARG_DECL(params,
+    ARG_VERSION("1.0"),
+    ARG_USAGE("proc <command> [pid]"),
 
-    CLAP_REQUIRED_COMMAND("cwd", &cmd_id, "<pid>", "Returns the current working directory of the process 'pid'."),
-        CLAP_POSITIONAL_STRING(&pid_str),
+    ARG_COMMAND("name", cmd, kProc_Name, "[pid]", "Returns the name of the process 'pid'."),
+        ARG_POSITIONAL_INT(pid),
 
-    CLAP_REQUIRED_COMMAND("uid", &cmd_id, "<path>", "Returns the user id of the process 'pid'."),
-        CLAP_POSITIONAL_STRING(&pid_str),
+    ARG_COMMAND("cwd", cmd, kProc_Cwd, "[pid]", "Returns the current working directory of the process 'pid'."),
+        ARG_POSITIONAL_INT(pid),
 
-    CLAP_REQUIRED_COMMAND("gid", &cmd_id, "<path>", "Returns the group id of the process 'pid'."),
-        CLAP_POSITIONAL_STRING(&pid_str),
+    ARG_COMMAND("uid", cmd, kProc_Uid, "[pid]", "Returns the user id of the process 'pid'."),
+        ARG_POSITIONAL_INT(pid),
 
-    CLAP_REQUIRED_COMMAND("umask", &cmd_id, "<path>", "Returns the umask of the process 'pid'."),
-        CLAP_POSITIONAL_STRING(&pid_str),
+    ARG_COMMAND("gid", cmd, kProc_Gid, "[pid]", "Returns the group id of the process 'pid'."),
+        ARG_POSITIONAL_INT(pid),
 
-    CLAP_REQUIRED_COMMAND("cmdline", &cmd_id, "<path>", "Returns the command line arguments of the process 'pid'."),
-        CLAP_POSITIONAL_STRING(&pid_str),
+    ARG_COMMAND("umask", cmd, kProc_Umask, "[pid]", "Returns the umask of the process 'pid'."),
+        ARG_POSITIONAL_INT(pid),
 
-    CLAP_REQUIRED_COMMAND("environ", &cmd_id, "<path>", "Returns the environment of the process 'pid'."),
-        CLAP_POSITIONAL_STRING(&pid_str)
+    ARG_COMMAND("cmdline", cmd, kProc_CmdLine, "[pid]", "Returns the command line arguments of the process 'pid'."),
+        ARG_POSITIONAL_INT(pid),
+
+    ARG_COMMAND("environ", cmd, kProc_Environ, "[pid]", "Returns the environment of the process 'pid'."),
+        ARG_POSITIONAL_INT(pid)
 );
 
 
@@ -91,53 +101,47 @@ static int print_com_strings(pid_t pid, const proc_basic_info_t* _Nonnull info, 
 
 // Returns the requested process property as the result of the command. Returns false if
 // the property can not be retrieved.
-static bool proc_op(Frame* _Nonnull f, const char* _Nonnull cmd, pid_t pid)
+static bool proc_op(Frame* _Nonnull f, int cmd, pid_t pid)
 {
     proc_basic_info_t basic;
+    char buf[STR_BUF_SIZE];
 
     if (proc_info(pid, PROC_INFO_BASIC, &basic) != 0) {
         return false;
     }
 
+    switch (cmd) {
+        case kProc_Name:
+        case kProc_Cwd:
+            if (proc_property(pid, (cmd == kProc_Name) ? PROC_PROP_NAME : PROC_PROP_CWD, buf, STR_BUF_SIZE) != 0) {
+                return false;
+            }
+            Frame_SetCStringResult(f, buf);
+            break;
 
-    if (!strcmp(cmd, "name")) {
-        if (proc_property(pid, PROC_PROP_NAME, str_buf, STR_BUF_SIZE) != 0) {
-            return false;
-        }
+        case kProc_Uid:
+            Frame_SetIntegerResult(f, basic.uid);
+            break;
 
-        Frame_SetCStringResult(f, str_buf);
-    }
-    else if (!strcmp(cmd, "cwd")) {
-        if (proc_property(pid, PROC_PROP_CWD, str_buf, STR_BUF_SIZE) != 0) {
-            return false;
-        }
+        case kProc_Gid:
+            Frame_SetIntegerResult(f, basic.gid);
+            break;
 
-        Frame_SetCStringResult(f, str_buf);
-    }
-    else if (!strcmp(cmd, "uid")) {
-        Frame_SetIntegerResult(f, basic.uid);
-    }
-    else if (!strcmp(cmd, "gid")) {
-        Frame_SetIntegerResult(f, basic.gid);
-    }
-    else if (!strcmp(cmd, "umask")) {
-        Frame_SetIntegerResult(f, basic.umask);
-    }
-    else if (!strcmp(cmd, "cmdline")) {
-        //XXX this should return an array once this is supported by the shell
-        if (print_com_strings(pid, &basic, PROC_PROP_CMDLINE) != 0) {
-            return false;
-        }
-    }
-    else if (!strcmp(cmd, "environ")) {
-        //XXX this should return an array once this is supported by the shell
-        if (print_com_strings(pid, &basic, PROC_PROP_ENVIRON) != 0) {
-            return false;
-        }
-    }
-    else {
-        errno = EINVAL;
-        return false;
+        case kProc_Umask:
+            Frame_SetIntegerResult(f, basic.umask);
+            break;
+
+        case kProc_CmdLine:
+            //XXX this should return an array once this is supported by the shell
+            return (print_com_strings(pid, &basic, PROC_PROP_CMDLINE) == 0) ? true : false;
+
+        case kProc_Environ:
+            //XXX this should return an array once this is supported by the shell
+            return (print_com_strings(pid, &basic, PROC_PROP_ENVIRON) == 0) ? true : false;
+
+        default:
+            abort();
+            break;
     }
 
     return true;
@@ -145,25 +149,16 @@ static bool proc_op(Frame* _Nonnull f, const char* _Nonnull cmd, pid_t pid)
 
 int cmd_proc(VM* _Nonnull vm, Frame* _Nonnull f)
 {
-    char** argv;
-    const int argc = Frame_GetArgv(f, &argv);
+    args_t args = {0};
 
-    cmd_id = "";
-    pid_str = "";
-    
-    const int status = clap_parse(clap_option_no_exit, params, argc, argv);
-    int r = EXIT_SUCCESS;
+    if (!Frame_ParseArgs(vm, f, params, &args)) {
+        return 0;
+    }
 
-    if (!clap_should_exit(status)) {
-        if (!proc_op(f, cmd_id, atoi(pid_str))) {
-            print_error(argv[0], pid_str, errno);
-            r = EXIT_FAILURE;
-        }
+    if (!proc_op(f, args.cmd, args.pid)) {
+        command_error(f->name, "%d: %s", args.pid, shell_strerror(errno));
+        f->status = EXIT_FAILURE;
     }
-    else {
-        r = clap_exit_code(status);
-    }
-    
-    f->status = r;
+
     return 0;
 }

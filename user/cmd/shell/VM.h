@@ -45,7 +45,6 @@ typedef struct Frame {
     size_t                  argc;       // Number of arguments without the name
     Value                   result;
     int                     status;
-    char** _Nullable        argv;       // Created by Frame_GetArgv()
 } Frame;
 
 
@@ -105,11 +104,6 @@ extern void Frame_SetBoolResult(Frame* _Nonnull self, bool flag);
 extern void Frame_SetIntegerResult(Frame* _Nonnull self, int32_t i32);
 extern void Frame_SetCStringResult(Frame* _Nonnull self, const char* _Nonnull str);
 extern void Frame_SetStringResult(Frame* _Nonnull self, const char* _Nonnull str, size_t len);
-
-// Converts all arguments to strings and returns them as a NULL terminated table. The
-// name of the command is the first entry. Returns the number of entries. The table and
-// the strings belong to the frame and must not be modified.
-extern int Frame_GetArgv(Frame* _Nonnull self, char** _Nonnull * _Nonnull pOutArgv);
 
 // Returns the number of entries that currently exist in the history.
 extern int VM_GetHistoryCount(VM* _Nonnull self);

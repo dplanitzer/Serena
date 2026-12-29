@@ -226,11 +226,11 @@ If the current shell is the login shell then this command ends your session and 
 
 ### Signature
 
-`exit <exit_code>`
+`exit [exit_code]`
 
 ### Parameters
 
-* `exit_code`: an integer that will be passed to the parent shell
+* `exit_code`: an integer that will be passed to the parent shell. A script exits with the exit code 1 if this is not an integer
 
 ## `file fsid`
 
@@ -435,11 +435,11 @@ Returns the current working directory of the process with id 'pid'.
 
 ### Signature
 
-`proc cwd <pid>`
+`proc cwd [pid]`
 
 ### Parameters
 
-* `pid`: a process id
+* `pid`: a process id. This is the process id of the shell by default
 
 ## `proc gid`
 
@@ -447,11 +447,11 @@ Returns the group id of the process with id 'pid'.
 
 ### Signature
 
-`proc gid <pid>`
+`proc gid [pid]`
 
 ### Parameters
 
-* `pid`: a process id
+* `pid`: a process id. This is the process id of the shell by default
 
 ## `proc name`
 
@@ -459,11 +459,11 @@ Returns the name of the process with id 'pid'.
 
 ### Signature
 
-`proc name <pid>`
+`proc name [pid]`
 
 ### Parameters
 
-* `pid`: a process id
+* `pid`: a process id. This is the process id of the shell by default
 
 ## `proc uid`
 
@@ -471,11 +471,11 @@ Returns the user id of the process with id 'pid'.
 
 ### Signature
 
-`proc uid <pid>`
+`proc uid [pid]`
 
 ### Parameters
 
-* `pid`: a process id
+* `pid`: a process id. This is the process id of the shell by default
 
 ## `proc umask`
 
@@ -483,11 +483,11 @@ Returns the umask of the process with id 'pid'.
 
 ### Signature
 
-`proc umask <pid>`
+`proc umask [pid]`
 
 ### Parameters
 
-* `pid`: a process id
+* `pid`: a process id. This is the process id of the shell by default
 
 ## `pushcd`
 

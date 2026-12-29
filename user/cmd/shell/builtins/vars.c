@@ -3,20 +3,17 @@
 // Copyright (c) 2024 Dietmar Planitzer
 //
 
-#include "VM.h"
-#include "Utilities.h"
-#include <stdlib.h>
-#include <clap.h>
+#include "Args.h"
+#include <stdio.h>
 
 struct Context {
     bool    matchPublic;
     size_t  outVarCount;
 };
 
-static CLAP_DECL(params,
-    CLAP_VERSION("1.0"),
-    CLAP_HELP(),
-    CLAP_USAGE("vars")
+static ARG_DECL(params,
+    ARG_VERSION("1.0"),
+    ARG_USAGE("vars")
 );
 
 
@@ -41,7 +38,7 @@ static int iter_vars(void* _Nullable context, const Variable* _Nonnull v, int le
     return 0;
 }
 
-static int do_vars(VM* _Nonnull vm)
+static void do_vars(VM* _Nonnull vm)
 {
     struct Context ctx;
 
@@ -58,24 +55,13 @@ static int do_vars(VM* _Nonnull vm)
     ctx.matchPublic = true;
     ctx.outVarCount = 0;
     RunStack_Iterate(vm->runStack, iter_vars, &ctx);
-
-    return 0;
 }
 
 int cmd_vars(VM* _Nonnull vm, Frame* _Nonnull f)
 {
-    char** argv;
-    const int argc = Frame_GetArgv(f, &argv);
-    const int status = clap_parse(clap_option_no_exit, params, argc, argv);
-    int exitCode;
+    if (Frame_ParseArgs(vm, f, params, NULL)) {
+        do_vars(vm);
+    }
 
-    if (!clap_should_exit(status)) {
-        exitCode = exit_code(do_vars(vm));
-    }
-    else {
-        exitCode = clap_exit_code(status);
-    }
-    
-    f->status = exitCode;
     return 0;
 }
