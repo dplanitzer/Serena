@@ -138,6 +138,8 @@ int cmd_excom(VM* _Nonnull vm, Frame* _Nonnull f)
 {
     char* path = NULL;
     Stream* stream;
+    const bool canDetach = vm->canDetach;
+    bool isDetached;
 
     if (has_null_argument(f)) {
         return ETYPEMISMATCH;
@@ -177,7 +179,12 @@ int cmd_excom(VM* _Nonnull vm, Frame* _Nonnull f)
         }
 
         default:
-            err = CommandStream_Run(stream);
+            err = CommandStream_Run(stream, canDetach, &isDetached);
+            if (isDetached) {
+                // The interpreter turns it into a job
+                vm->detachedStream = stream;
+                return 0;
+            }
             break;
     }
     Stream_Release(stream);

@@ -18,6 +18,7 @@ typedef struct Parser {
     StackAllocatorRef _Nullable /*Weak*/    allocator;
     const char* _Nullable                   stackLimit;     // See stack_limit()
     bool                                    usesInput;      // Set when $input appears
+    bool                                    keepsSource;    // Store the source code of all expressions and not just the one of background commands
 } Parser;
 
 

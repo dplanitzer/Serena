@@ -117,6 +117,8 @@ typedef struct VM {
     bool                    isInteractive;
     bool                    isLoginShell;   // Shell was started with --login
     bool                    isBackground;   // Runs a background command. The terminal and the process belong to the foreground VM
+    bool                    canDetach;      // The user may turn the external command that is called next into a job with Ctrl-Z
+    struct Stream* _Nullable    detachedStream; // The command that the user has stopped with Ctrl-Z. See CommandStream_Run()
     bool                    hasOuterInput;  // The function that has started this background command is part of a pipe
     int                     nullFd;         // Background VM: stdin of external commands. -1 if there is none
     ft_ctx_t _Nullable      ownTerm;        // Background VM: a terminal context may only be used by a single vcpu

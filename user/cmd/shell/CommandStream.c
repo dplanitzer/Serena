@@ -44,6 +44,8 @@ typedef struct CommandStream {
 
     TextReader              input;          // There's no source if the command uses the stdin of the VM
     int                     inputErr;       // The input stream has failed
+    bool                    canDetach;      // Ctrl-Z ends the waiting
+    bool                    isDetached;     // The user has pressed Ctrl-Z
 
     char                    buffer[1024];
 } CommandStream;
@@ -202,6 +204,30 @@ static int CommandStream_CheckState(CommandStream* _Nonnull self, const proc_chi
     return (canRaise) ? VM_RaiseException(self->vm, self->name, msg, status, isReported) : 0;
 }
 
+// Waits until the command has terminated. Returns true if the user has pressed Ctrl-Z and the
+// command should turn into a job.
+static bool CommandStream_WaitForEnd(CommandStream* _Nonnull self, proc_childstate_t* _Nonnull ps, int* _Nonnull pOutErr)
+{
+    // Pausing a job is no concern of the VM that runs it
+    const bool isForeground = (self->group && !self->group->isBackground) ? true : false;
+    const int wstate = (isForeground) ? PROC_STATE_ANY : PROC_STATE_TERMINATED;
+
+    for (;;) {
+        *pOutErr = (proc_waitchild(wstate, PROC_CHILD_PID, self->pid, 0, ps) == 0) ? 0 : errno;
+        if (*pOutErr != 0 || ps->state == PROC_STATE_TERMINATED) {
+            return false;
+        }
+
+        if (ps->state == PROC_STATE_STOPPED && ps->reason == PROC_REASON_EVENT) {
+            if (self->canDetach) {
+                return true;
+            }
+            // Ctrl-Z came at the wrong time. We would wait forever
+            (void)proc_sendevent(PROC_TARGET_GROUP, self->group->pgrp, PROC_EVT_CONTINUE);
+        }
+    }
+}
+
 // Waits until the command and all the commands to its left are done. Returns an error if
 // one of them has failed. The leftmost failure wins since it is most likely the reason for
 // the other ones.
@@ -234,12 +260,22 @@ static int CommandStream_Finish(CommandStream* _Nonnull self, bool canRaise)
         }
     }
 
-    err = (proc_waitchild(PROC_STATE_TERMINATED, PROC_CHILD_PID, self->pid, 0, &ps) == 0) ? 0 : errno;
-    Interrupt_RemoveProcess(&self->vm->interrupt, &self->process);
-    if (self->group && !self->group->isBackground && self->group->retainCount == 1) {
+    if (self->canDetach) {
+        Foreground_EnableStopKey();
+    }
+    self->isDetached = CommandStream_WaitForEnd(self, &ps, &err);
+    if (self->isDetached || self->canDetach || (self->group && !self->group->isBackground && self->group->retainCount == 1)) {
         // Do this before the hot keys start to apply to us
         Foreground_RestoreHotKeys();
     }
+    if (self->isDetached) {
+        CommandGroup_EndWait(self->group);
+        // The command may have changed the terminal
+        ft_reset();
+        return 0;
+    }
+
+    Interrupt_RemoveProcess(&self->vm->interrupt, &self->process);
     CommandGroup_EndWait(self->group);
     CommandGroup_Release(self->group);
     self->group = NULL;
@@ -460,7 +496,6 @@ static int CommandStream_Spawn(CommandStream* _Nonnull self, const char* _Nonnul
     }
 
     self->pid = sres.pid;
-    Interrupt_AddProcess(&self->vm->interrupt, &self->process, sres.pid);
     if (group) {
         group->retainCount++;
         self->group = group;
@@ -468,6 +503,7 @@ static int CommandStream_Spawn(CommandStream* _Nonnull self, const char* _Nonnul
     else if (Foreground_IsEnabled()) {
         self->group = CommandGroup_Create(sres.pid, vm->isBackground);
     }
+    Interrupt_AddProcess(&self->vm->interrupt, &self->process, sres.pid, (self->group) ? self->group->pgrp : 0);
 
     return 0;
 }
@@ -497,7 +533,69 @@ int CommandStream_Create(struct VM* _Nonnull vm, const char* _Nonnull name, cons
     return 0;
 }
 
-int CommandStream_Run(Stream* _Nonnull stream)
+// Returns the command to the left in the pipe. NULL if there is none or if it isn't an external
+// command.
+static CommandStream* _Nullable CommandStream_GetLeftCommand(const CommandStream* _Nonnull self)
 {
-    return Stream_Close(stream, true);
+    const Value* input = &self->input.source;
+
+    return (input->type == kValue_Stream && input->u.stream->cls == &gCommandStreamClass) ? (CommandStream*)input->u.stream : NULL;
+}
+
+// Returns true if the commands do not depend on the shell to get their input.
+static bool CommandStream_IsIndependent(const CommandStream* _Nonnull self)
+{
+    while (self->group && self->inFd == -1) {
+        if (self->input.source.type == kValue_Never) {
+            return true;
+        }
+
+        self = CommandStream_GetLeftCommand(self);
+        if (self == NULL) {
+            break;
+        }
+    }
+    return false;
+}
+
+int CommandStream_Run(Stream* _Nonnull stream, bool canDetach, bool* _Nonnull pOutIsDetached)
+{
+    CommandStream* self = (CommandStream*)stream;
+
+    self->canDetach = (canDetach && CommandStream_IsIndependent(self)) ? true : false;
+    self->isDetached = false;
+    const int err = Stream_Close(stream, true);
+
+    if (self->isDetached) {
+        // Not closed yet
+        stream->isDone = false;
+    }
+    *pOutIsDetached = self->isDetached;
+
+    return err;
+}
+
+void CommandStream_Continue(Stream* _Nonnull stream)
+{
+    const CommandStream* self = (const CommandStream*)stream;
+
+    if (self->group) {
+        (void)proc_sendevent(PROC_TARGET_GROUP, self->group->pgrp, PROC_EVT_CONTINUE);
+    }
+}
+
+void CommandStream_MoveToVM(Stream* _Nonnull stream, struct VM* _Nonnull vm)
+{
+    CommandStream* self = (CommandStream*)stream;
+
+    while (self) {
+        Interrupt_RemoveProcess(&self->vm->interrupt, &self->process);
+        self->vm = vm;
+        if (self->group) {
+            self->group->isBackground = vm->isBackground;
+        }
+        Interrupt_AddProcess(&vm->interrupt, &self->process, self->pid, (self->group) ? self->group->pgrp : 0);
+
+        self = CommandStream_GetLeftCommand(self);
+    }
 }

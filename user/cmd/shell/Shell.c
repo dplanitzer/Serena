@@ -77,6 +77,7 @@ static int _Shell_ExecuteString(ShellRef _Nonnull self, const char* _Nonnull str
     Script_Reset(script);
     VM_ClearException(self->vm);
 
+    self->parser->keepsSource = isInteractive;
     err = Parser_Parse(self->parser, str, script);
     if (err == 0) {
         err = Interpreter_Execute(self->interpreter, script, options);

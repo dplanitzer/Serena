@@ -15,6 +15,8 @@
 
 enum {
     kJob_List,
+    kJob_Pause,
+    kJob_Resume,
     kJob_Stop,
     kJob_Wait
 };
@@ -29,6 +31,12 @@ static ARG_DECL(params,
     ARG_USAGE("job <command> [number]"),
 
     ARG_COMMAND("list", cmd, kJob_List, "", "Prints the number, the state and the text of all jobs."),
+
+    ARG_COMMAND("pause", cmd, kJob_Pause, "<number>", "Pauses a job. This has to be an external command or a pipe of external commands."),
+        ARG_REQUIRED_POSITIONAL_INT(number, "expected the number of a job"),
+
+    ARG_COMMAND("resume", cmd, kJob_Resume, "<number>", "Lets a paused job continue in the background."),
+        ARG_REQUIRED_POSITIONAL_INT(number, "expected the number of a job"),
 
     ARG_COMMAND("stop", cmd, kJob_Stop, "<number>", "Stops a job."),
         ARG_REQUIRED_POSITIONAL_INT(number, "expected the number of a job"),
@@ -60,7 +68,8 @@ int cmd_job(VM* _Nonnull vm, Frame* _Nonnull f)
         return 0;
     }
 
-    JobScope* scope = ((InterpreterRef)vm->functionContext)->promptScope;
+    InterpreterRef interpreter = vm->functionContext;
+    JobScope* scope = interpreter->promptScope;
     Job* job = NULL;
 
     if (args.number != ALL_JOBS) {
@@ -76,12 +85,36 @@ int cmd_job(VM* _Nonnull vm, Frame* _Nonnull f)
             list_jobs(vm, scope);
             break;
 
+        case kJob_Pause:
+            if (job->stream || Interpreter_IsExternalCommand(interpreter, job->expr)) {
+                Job_SetPaused(job, true);
+            }
+            else {
+                Frame_SetError(f, "job %d is not an external command", args.number);
+            }
+            break;
+
+        case kJob_Resume:
+            if (Job_IsPaused(job)) {
+                Job_SetPaused(job, false);
+            }
+            else {
+                Frame_SetError(f, "job %d is not paused", args.number);
+            }
+            break;
+
         case kJob_Stop:
             JobScope_StopJob(scope, vm, job);
             break;
 
         case kJob_Wait:
-            JobScope_WaitForJob(scope, vm, job);
+            if (job && Job_IsPaused(job)) {
+                // We would wait forever
+                Frame_SetError(f, "job %d is paused", args.number);
+            }
+            else {
+                JobScope_WaitForJob(scope, vm, job);
+            }
             break;
 
         default:

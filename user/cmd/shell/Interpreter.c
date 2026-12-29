@@ -5,6 +5,7 @@
 
 #include "Interpreter.h"
 #include "Args.h"
+#include "CommandStream.h"
 #include "Errors.h"
 #include "Job.h"
 #include "Redirector.h"
@@ -287,6 +288,7 @@ static int Interpreter_Command(InterpreterRef _Nonnull self, CommandArithmetic* 
         nWords++;
     }
 
+    self->vm->canDetach = (cmd == self->detachable) ? true : false;
     return VM_Call(self->vm, nWords - 1, isForcedExternal, capture, input);
 }
 
@@ -1416,6 +1418,55 @@ static int Interpreter_DeclareFunctions(InterpreterRef _Nonnull self, Script* _N
     return 0;
 }
 
+// Returns the command for which the shell waits if the whole script is a single command or pipe.
+// We are not able to leave the middle of anything else.
+static CommandArithmetic* _Nullable get_detachable_command(const Script* _Nonnull script)
+{
+    Expression* expr = script->exprs.exprs;
+
+    if (expr == NULL || expr->next || expr->isAsync || expr->type != kExpression_ArithmeticExpression) {
+        return NULL;
+    }
+
+    Arithmetic* arith = AS(expr, ArithmeticExpression)->expr;
+    for (;;) {
+        switch (arith->type) {
+            case kArithmetic_Command:
+                return AS(arith, CommandArithmetic);
+
+            case kArithmetic_Pipeline:
+                arith = AS(arith, BinaryArithmetic)->rhs;
+                break;
+
+            case kArithmetic_Redirect:
+                arith = AS(arith, RedirectArithmetic)->expr;
+                break;
+
+            default:
+                return NULL;
+        }
+    }
+}
+
+// Turns the command that the user has stopped with Ctrl-Z into a job.
+static int Interpreter_AdoptDetachedCommand(InterpreterRef _Nonnull self, Script* _Nonnull script)
+{
+    Stream* stream = self->vm->detachedStream;
+    bool isDetached;
+
+    self->vm->detachedStream = NULL;
+    int err = JobScope_AdoptCommand(self->promptScope, self->vm, script, script->exprs.exprs, stream);
+    if (err != 0) {
+        // Better than to lose the command
+        fiprintf(stderr, "Error: can not pause the command: %s.\n", shell_strerror(err));
+        CommandStream_Continue(stream);
+        err = CommandStream_Run(stream, false, &isDetached);
+        Stream_Release(stream);
+    }
+
+    return err;
+}
+
 int Interpreter_Execute(InterpreterRef _Nonnull self, Script* _Nonnull script, ExecuteOptions options)
 {
     int err = 0;
@@ -1432,10 +1483,16 @@ int Interpreter_Execute(InterpreterRef _Nonnull self, Script* _Nonnull script, E
         Interpreter_BeginScope(self, &scope);
     }
     self->script = script;
+    self->detachable = (bInteractive) ? get_detachable_command(script) : NULL;
 
     err = Interpreter_DeclareFunctions(self, script);
     if (err == 0) {
         err = Interpreter_ExpressionList(self, &script->exprs, bInteractive, kCapture_None);
+    }
+    if (self->vm->detachedStream) {
+        const int adoptErr = Interpreter_AdoptDetachedCommand(self, script);
+
+        err = (err == 0) ? adoptErr : err;
     }
     if (err == 0 && script->exprs.lastExpr) {
         Interpreter_WillIgnoreResult(self, script->exprs.lastExpr);
@@ -1446,6 +1503,7 @@ int Interpreter_Execute(InterpreterRef _Nonnull self, Script* _Nonnull script, E
         RunStack_PopScope(self->vm->runStack);
     }
     self->script = NULL;
+    self->detachable = NULL;
 
     VM_End(self->vm);
     return err;
@@ -1474,6 +1532,68 @@ int Interpreter_ExecuteBackground(InterpreterRef _Nonnull self, Script* _Nonnull
 
     VM_End(self->vm);
     return err;
+}
+
+static bool Interpreter_IsExternalName(InterpreterRef _Nonnull self, const Atom* _Nonnull firstAtom)
+{
+    const Atom* atom = firstAtom;
+    size_t len = 0;
+
+    do {
+        switch (atom->type) {
+            case kAtom_BacktickString:
+                return true;
+
+            case kAtom_SingleQuoteString:
+            case kAtom_Identifier:
+            case kAtom_Integer:
+                len += Atom_GetStringLength(atom);
+                break;
+
+            default:
+                return false;
+        }
+        atom = atom->next;
+    } while (atom && !atom->hasLeadingWhitespace);
+
+    char* name = malloc(len + 1);
+    *name = '\0';
+    for (const Atom* ap = firstAtom; ap != atom; ap = ap->next) {
+        strcat(name, Atom_GetString(ap));
+    }
+    const bool r = (NameTable_GetName(self->vm->nameTable, name) == NULL) ? true : false;
+    free(name);
+
+    return r;
+}
+
+bool Interpreter_IsExternalCommand(InterpreterRef _Nonnull self, const struct Expression* _Nonnull expr)
+{
+    if (expr->type != kExpression_ArithmeticExpression) {
+        return false;
+    }
+
+    const Arithmetic* arith = AS(expr, ArithmeticExpression)->expr;
+    for (;;) {
+        // The left side of a pipe may be another pipe. The right side is always a command
+        const Arithmetic* cmd = (arith->type == kArithmetic_Pipeline) ? AS(arith, BinaryArithmetic)->rhs : arith;
+
+        if (cmd->type == kArithmetic_Redirect) {
+            cmd = AS(cmd, RedirectArithmetic)->expr;
+        }
+        if (cmd->type == kArithmetic_Pipeline && cmd != arith) {
+            // The output of a whole pipe is redirected
+            arith = cmd;
+            continue;
+        }
+        if (cmd->type != kArithmetic_Command || !Interpreter_IsExternalName(self, AS(cmd, CommandArithmetic)->atoms)) {
+            return false;
+        }
+        if (arith->type != kArithmetic_Pipeline) {
+            return true;
+        }
+        arith = AS(arith, BinaryArithmetic)->lhs;
+    }
 }
 
 void Interpreter_ReportJobs(InterpreterRef _Nonnull self)

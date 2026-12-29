@@ -90,7 +90,18 @@ Use the [job](Commands.md) command to manage the jobs:
 
 * `job list` prints the number, the state and the text of all jobs
 * `job wait 1` waits until job 1 has ended. `job wait` waits for all jobs. Press Ctrl-C to stop the waiting. This doesn't stop the jobs
-* `job stop 1` stops job 1
+* `job pause 1` pauses job 1 and `job resume 1` lets it continue. This only works with an external command or a pipe of external commands
+* `job stop 1` stops job 1. This also works if the job is paused
+
+Press Ctrl-z to pause the command for which the shell is currently waiting. It turns into a paused job and you get the prompt back. Use `job resume` to let it continue in the background:
+
+```
+> copy big.adf /backup
+Job 1 paused: copy big.adf /backup
+> job resume 1
+```
+
+Ctrl-z only works if the whole line is an external command or a pipe of external commands. It has no effect on a builtin command, a block or a line with more than one expression. Don't resume a command that reads what you type: it would take the key presses away from the shell.
 
 The `job` command only works at the prompt. A script doesn't need it because every scope waits for its own background commands. All jobs are stopped when you exit the shell.
 

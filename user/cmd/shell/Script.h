@@ -303,7 +303,7 @@ typedef struct Expression {
     bool                            isAsync;    // '&' -> true and ';' | '\n' -> false
     bool                            didWarn;    // The user was told that the result is ignored
     int                             line;       // Line in which the expression starts
-    const char* _Nullable           text;       // isAsync: beginning of the source code
+    const char* _Nullable           text;       // Beginning of the source code. NULL if this isn't a background command. See Parser.keepsSource
 } Expression;
 
 typedef struct ArithmeticExpression {

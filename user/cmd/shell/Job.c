@@ -4,6 +4,7 @@
 //
 
 #include "Job.h"
+#include "CommandStream.h"
 #include "Interpreter.h"
 #include "Script.h"
 #include "VM.h"
@@ -66,6 +67,12 @@ static bool Job_IsDone(Job* _Nonnull self)
     return (atomic_int_load(&self->isDone) != 0) ? true : false;
 }
 
+bool Job_IsPaused(Job* _Nonnull self)
+{
+    // Only the vcpu of the scope changes this
+    return (!Job_IsDone(self) && self->vm->interrupt.isPaused) ? true : false;
+}
+
 // Runs on a worker of the dispatcher
 static void Job_Run(dispatch_item_t _Nonnull item)
 {
@@ -73,7 +80,18 @@ static void Job_Run(dispatch_item_t _Nonnull item)
     // The owner may be gone once 'isDone' is set
     const int ownerMonitor = self->ownerMonitor;
 
-    self->err = Interpreter_ExecuteBackground(self->interpreter, self->script, self->expr);
+    if (self->stream) {
+        bool isDetached;
+
+        self->err = CommandStream_Run(self->stream, false, &isDetached);
+        Stream_Release(self->stream);
+        if (Interrupt_WasRaised(&self->vm->interrupt)) {
+            self->err = EINTERRUPTED;
+        }
+    }
+    else {
+        self->err = Interpreter_ExecuteBackground(self->interpreter, self->script, self->expr);
+    }
     fflush(self->vm->out);
 
     (void)atomic_int_fetch_sub(&gJobCount, 1);
@@ -126,10 +144,11 @@ void JobScope_Init(JobScope* _Nonnull self, JobScope* _Nullable parent)
     self->isPrompt = false;
 }
 
+// A paused job doesn't count because it may never end.
 static bool JobScope_HasRunningJob(const JobScope* _Nonnull self)
 {
     for (Job* job = self->jobs; job; job = job->next) {
-        if (!Job_IsDone(job)) {
+        if (!Job_IsDone(job) && !Job_IsPaused(job)) {
             return true;
         }
     }
@@ -158,6 +177,16 @@ static int JobScope_GetNextNumber(const JobScope* _Nonnull self)
         }
     }
     return number + 1;
+}
+
+static void JobScope_AddJob(JobScope* _Nonnull self, Job* _Nonnull job)
+{
+    Job** pp = &self->jobs;
+
+    while (*pp) {
+        pp = &(*pp)->next;
+    }
+    *pp = job;
 }
 
 int JobScope_StartJob(JobScope* _Nonnull self, struct VM* _Nonnull vm, struct Script* _Nonnull script, struct Expression* _Nonnull expr)
@@ -213,12 +242,7 @@ int JobScope_StartJob(JobScope* _Nonnull self, struct VM* _Nonnull vm, struct Sc
         return err;
     }
 
-    Job** pp = &self->jobs;
-    while (*pp) {
-        pp = &(*pp)->next;
-    }
-    *pp = job;
-
+    JobScope_AddJob(self, job);
     return 0;
 }
 
@@ -312,10 +336,52 @@ void JobScope_StopAll(JobScope* _Nonnull self, struct VM* _Nonnull vm)
 // Jobs of the Prompt
 ////////////////////////////////////////////////////////////////////////////////
 
+int JobScope_AdoptCommand(JobScope* _Nonnull self, struct VM* _Nonnull vm, struct Script* _Nonnull script, struct Expression* _Nonnull expr, struct Stream* _Nonnull stream)
+{
+    Job* job;
+    int err = create_dispatcher();
+
+    if (err != 0) {
+        return err;
+    }
+    if (!reserve_job()) {
+        return ETOOMANYJOBS;
+    }
+
+    err = Job_Create(vm, script, expr, &job);
+    if (err == 0) {
+        job->number = JobScope_GetNextNumber(self);
+        job->stream = stream;
+        job->isNewlyPaused = true;
+
+        // The commands are already stopped. So there's no need to stop them again
+        CommandStream_MoveToVM(stream, job->vm);
+        job->vm->interrupt.isPaused = true;
+
+        if (dispatch_item_async(gDispatcher, DISPATCH_SUBMIT_AWAITABLE, &job->item) != 0) {
+            err = errno;
+            CommandStream_MoveToVM(stream, vm);
+            Job_Destroy(job);
+        }
+    }
+    if (err != 0) {
+        (void)atomic_int_fetch_sub(&gJobCount, 1);
+        return err;
+    }
+
+    JobScope_AddJob(self, job);
+    return 0;
+}
+
+void Job_SetPaused(Job* _Nonnull self, bool isPaused)
+{
+    Interrupt_SetPaused(&self->vm->interrupt, isPaused);
+}
+
 const char* _Nonnull Job_GetStateName(Job* _Nonnull self)
 {
     if (!Job_IsDone(self)) {
-        return "running";
+        return (Job_IsPaused(self)) ? "paused" : "running";
     }
 
     switch (self->err) {
@@ -333,6 +399,11 @@ void JobScope_ReportEnded(JobScope* _Nonnull self)
         Job* job = *pp;
 
         if (!Job_IsDone(job)) {
+            if (job->isNewlyPaused) {
+                fiprintf(stdout, "Job %d paused: %s\n", job->number, job->expr->text);
+                fflush(stdout);
+                job->isNewlyPaused = false;
+            }
             pp = &job->next;
             continue;
         }

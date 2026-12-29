@@ -25,8 +25,9 @@
 // interactive shell on a terminal that doesn't support foreground process groups
 // works like this too, except that Ctrl-C does nothing.
 //
-// Ctrl-\ does the same as Ctrl-C if it is the shell that receives it. Ctrl-Z is turned
-// off because the shell does not support job control.
+// Ctrl-\ does the same as Ctrl-C if it is the shell that receives it. Ctrl-Z is an
+// ordinary character, except while the shell waits for a command that it is able to turn into
+// a job.
 
 
 // Enables foreground control if the terminal supports it. Only an interactive
@@ -50,6 +51,10 @@ extern pid_t Foreground_BeginCommand(pid_t pgrp);
 // Makes the process group 'previous' the foreground process group again. Does nothing if
 // another group than 'pgrp' is in the foreground.
 extern void Foreground_EndCommand(pid_t pgrp, pid_t previous);
+
+// Turns Ctrl-Z on. It stops the commands of the foreground process group. Call
+// Foreground_RestoreHotKeys() to turn it off again.
+extern void Foreground_EnableStopKey(void);
 
 // Undoes the changes that a command has made to the hot keys of the terminal.
 extern void Foreground_RestoreHotKeys(void);

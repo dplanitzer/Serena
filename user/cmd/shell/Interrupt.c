@@ -18,6 +18,7 @@ void Interrupt_Init(Interrupt* _Nonnull self)
 {
     self->monitor = -1;
     self->hasProcEvents = false;
+    self->isPaused = false;
     self->processes = NULL;
     atomic_init(&self->level, kInterrupt_None);
     (void)mtx_init(&self->mutex, mtx_plain);
@@ -53,7 +54,8 @@ static bool pick_up_events(Interrupt* _Nonnull self, int flags, const nanotime_t
     const int n = evm_wait(self->monitor, evts, WAKEUP_CAPACITY, 0, NULL, flags, wtp);
 
     for (int i = 0; i < n; i++) {
-        if (evts[i].type == EVM_SRC_PROC) {
+        // Ctrl-Z does nothing while the shell itself is in the foreground
+        if (evts[i].type == EVM_SRC_PROC && evts[i].id != PROC_EVT_STOP) {
             Interrupt_Raise(self);
         }
     }
@@ -123,16 +125,31 @@ static void stop_process(pid_t pid, int level)
     }
 }
 
-void Interrupt_AddProcess(Interrupt* _Nonnull self, InterruptProcess* _Nonnull proc, pid_t pid)
+// The command may be a script that has started other commands. So the event goes to all of them
+static void send_job_event(const InterruptProcess* _Nonnull proc, int event)
+{
+    if (proc->pgrp != 0) {
+        (void)proc_sendevent(PROC_TARGET_GROUP, proc->pgrp, event);
+    }
+    else {
+        (void)proc_sendevent(PROC_TARGET_PROCESS, proc->pid, event);
+    }
+}
+
+void Interrupt_AddProcess(Interrupt* _Nonnull self, InterruptProcess* _Nonnull proc, pid_t pid, pid_t pgrp)
 {
     (void)mtx_lock(&self->mutex);
     proc->pid = pid;
+    proc->pgrp = pgrp;
     proc->next = self->processes;
     self->processes = proc;
 
     const int level = atomic_int_load(&self->level);
     if (level != kInterrupt_None) {
         stop_process(pid, level);
+    }
+    else if (self->isPaused) {
+        send_job_event(proc, PROC_EVT_STOP);
     }
     (void)mtx_unlock(&self->mutex);
 }
@@ -159,10 +176,28 @@ void Interrupt_Stop(Interrupt* _Nonnull self, bool isForced)
     atomic_int_store(&self->level, level);
     for (const InterruptProcess* proc = self->processes; proc; proc = proc->next) {
         stop_process(proc->pid, level);
+        if (self->isPaused) {
+            // It would not be able to react to the event otherwise
+            send_job_event(proc, PROC_EVT_CONTINUE);
+        }
     }
+    self->isPaused = false;
     (void)mtx_unlock(&self->mutex);
 
     Interrupt_WakeUp(self->monitor);
+}
+
+void Interrupt_SetPaused(Interrupt* _Nonnull self, bool isPaused)
+{
+    (void)mtx_lock(&self->mutex);
+    if (self->isPaused != isPaused) {
+        self->isPaused = isPaused;
+
+        for (const InterruptProcess* proc = self->processes; proc; proc = proc->next) {
+            send_job_event(proc, (isPaused) ? PROC_EVT_STOP : PROC_EVT_CONTINUE);
+        }
+    }
+    (void)mtx_unlock(&self->mutex);
 }
 
 void Interrupt_WakeUp(int monitor)

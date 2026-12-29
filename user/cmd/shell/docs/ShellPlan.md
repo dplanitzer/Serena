@@ -1,6 +1,6 @@
 # Shell Virtual Machine and Language: Design and Implementation Plan
 
-**Status:** 2026-12-29. Phase 1 and the topics A to E are done and tested. libflowterm contexts: done and tested. Topic F: redirection is done and tested. Pipes, streams and lazy builtins are done and tested. Topic G: designed and agreed. Step 1 is done and tested. Step 2 is done and tested. Step 3 is implemented but not yet built and tested.
+**Status:** 2026-12-29. Phase 1 and the topics A to E are done and tested. libflowterm contexts: done and tested. Topic F: redirection is done and tested. Pipes, streams and lazy builtins are done and tested. Topic G: designed and agreed. Step 1 is done and tested. Step 2 is done and tested. Step 3 is done and tested. Step 4 is implemented but not yet built and tested.
 
 Phase 1 (internal organization) is designed in detail. Phase 2 (language) is a feasibility study with a recommended order. Each of its topics gets its own detailed design before work on it starts.
 
@@ -590,6 +590,11 @@ Open: if there isn't enough memory for one more vcpu then a job may have to wait
 * A loop at the prompt may start more than 16 jobs. The line for a job that has ended is printed when the loop starts the next one. The shell would have to keep the ended jobs in memory otherwise.
 * `exit` stops all jobs.
 * Ctrl-Z comes last. It turns a foreground command into a paused job. This only works if the whole line is an external command or a pipe of external commands: the shell can't leave the middle of a block or a script. Ctrl-Z does nothing in all other cases.
+  * The command keeps its processes and streams. They move to the VM of a new job, which only waits for them. The shell doesn't need a VM and a vcpu for every foreground command this way.
+  * The hot key is only turned on while the shell waits for such a command. The interactive shell itself ignores `PROC_EVT_STOP`.
+  * `job pause`, `job resume` and Ctrl-Z apply to the whole process group. So they reach the commands that a script has started.
+  * `job wait` ignores paused jobs. `job wait <number>` is an error if the job is paused.
+  * Open: there is no way to bring a job back to the foreground. A command that reads from the terminal competes with the prompt after `job resume`. The kernel does not stop it because it doesn't send `PROC_EVT_BKG_READ` yet.
 
 #### Implementation
 

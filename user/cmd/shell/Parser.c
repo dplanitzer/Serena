@@ -2184,7 +2184,7 @@ static int Parser_Expression(Parser* _Nonnull self, bool isNested, Expression* _
         err = EASYNC;
         goto catch;
     }
-    if (expr->isAsync) {
+    if (expr->isAsync || self->keepsSource) {
         expr->text = Parser_CopySource(self, start, end);
     }
 

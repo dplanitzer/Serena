@@ -17,6 +17,7 @@ static Interrupt* _Weak gInterrupt; // Receives PROC_EVT_INTERRUPT and PROC_EVT_
 static pid_t    gShellGroup;
 static pid_t    gCommandGroup;      // Group of the external command in the foreground. 0 if it is the shell
 static tty_hotkey_t gHotKeys[TTY_HOTKEY_COUNT];
+static tty_hotkey_t gStopKey = {0x1a, TTY_ACTION_STOP}; // Ctrl-Z
 
 // NOTE: we ignore the errors of tty_setforeground(). It fails if the terminal was hung
 // up or the group is already gone. There's nothing that we could do about it.
@@ -25,7 +26,7 @@ static tty_hotkey_t gHotKeys[TTY_HOTKEY_COUNT];
 // Ctrl-\ does the same as Ctrl-C while the shell itself is in the foreground
 static bool register_events(void)
 {
-    evm_change_t chg[2];
+    evm_change_t chg[3];
 
     memset(chg, 0, sizeof(chg));
     chg[0].op = EVM_OP_ADD;
@@ -34,8 +35,12 @@ static bool register_events(void)
     chg[1].op = EVM_OP_ADD;
     chg[1].type = EVM_SRC_PROC;
     chg[1].id = PROC_EVT_QUIT;
+    // Ctrl-Z would stop us if it is pressed at the wrong time and nobody would resume us
+    chg[2].op = EVM_OP_ADD;
+    chg[2].type = EVM_SRC_PROC;
+    chg[2].id = PROC_EVT_STOP;
 
-    return (evm_cntl(gInterrupt->monitor, chg, 2) == 2) ? true : false;
+    return (evm_cntl(gInterrupt->monitor, chg, 3) == 3) ? true : false;
 }
 
 
@@ -80,10 +85,10 @@ void Foreground_Init(Interrupt* _Nonnull interrupt)
 
     gShellGroup = info.pgrp;
 
-    // XXX we do not support job control yet. No one would be able to continue a stopped
-    // command and we would wait for it forever
+    // Only turned on if we are able to deal with it. See Foreground_EnableStopKey()
     for (int i = 0; i < TTY_HOTKEY_COUNT; i++) {
         if (gHotKeys[i].action == TTY_ACTION_STOP) {
+            gStopKey.byte = gHotKeys[i].byte;
             gHotKeys[i].byte = 0;
             gHotKeys[i].action = TTY_ACTION_NONE;
         }
@@ -143,6 +148,13 @@ void Foreground_EndCommand(pid_t pgrp, pid_t previous)
             gCommandGroup = 0;
             (void)tty_setforeground(FD_STDIN, gShellGroup);
         }
+    }
+}
+
+void Foreground_EnableStopKey(void)
+{
+    if (gIsEnabled) {
+        (void)tty_sethotkeys(FD_STDIN, &gStopKey, 1);
     }
 }
 
