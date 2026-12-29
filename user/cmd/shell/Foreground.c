@@ -17,6 +17,7 @@ static bool     gIsEnabled;
 static bool     gIsInterrupted;
 static int      gMonitor = -1;      // Receives PROC_EVT_INTERRUPT and PROC_EVT_QUIT
 static pid_t    gShellGroup;
+static pid_t    gCommandGroup;      // Group of the external command in the foreground. 0 if it is the shell
 static tty_hotkey_t gHotKeys[TTY_HOTKEY_COUNT];
 
 // NOTE: we ignore the errors of tty_setforeground(). It fails if the terminal was hung
@@ -124,6 +125,7 @@ void Foreground_Begin(void)
         // An interrupt that was sent just before the previous line ended may have
         // arrived late
         discard_interrupt();
+        gCommandGroup = 0;
         (void)tty_setforeground(FD_STDIN, gShellGroup);
     }
 }
@@ -136,17 +138,32 @@ void Foreground_End(void)
     }
 }
 
-void Foreground_SetCommand(pid_t pgrp)
+pid_t Foreground_BeginCommand(pid_t pgrp)
 {
-    if (gIsEnabled) {
-        if (pgrp <= 0) {
-            // Do this before the hot keys start to apply to us
-            restore_hotkeys();
-        }
-        (void)tty_setforeground(FD_STDIN, (pgrp > 0) ? pgrp : gShellGroup);
+    const pid_t previous = gCommandGroup;
 
-        if (pgrp > 0 && Foreground_IsInterrupted()) {
+    if (gIsEnabled) {
+        gCommandGroup = pgrp;
+        (void)tty_setforeground(FD_STDIN, pgrp);
+
+        if (Foreground_IsInterrupted()) {
             (void)proc_sendevent(PROC_TARGET_GROUP, pgrp, PROC_EVT_INTERRUPT);
+        }
+    }
+
+    return previous;
+}
+
+void Foreground_EndCommand(pid_t pgrp, pid_t previous)
+{
+    if (gIsEnabled && gCommandGroup == pgrp) {
+        // Do this before the hot keys start to apply to us
+        restore_hotkeys();
+
+        gCommandGroup = previous;
+        if (previous == 0 || tty_setforeground(FD_STDIN, previous) != 0) {
+            gCommandGroup = 0;
+            (void)tty_setforeground(FD_STDIN, gShellGroup);
         }
     }
 }
@@ -161,7 +178,7 @@ void Foreground_Suspend(void)
 void Foreground_Resume(void)
 {
     if (gIsEnabled) {
-        (void)tty_setforeground(FD_STDIN, gShellGroup);
+        (void)tty_setforeground(FD_STDIN, (gCommandGroup != 0) ? gCommandGroup : gShellGroup);
     }
 }
 

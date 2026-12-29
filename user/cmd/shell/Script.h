@@ -23,6 +23,7 @@ struct Arithmetic;
 typedef struct VarRef {
     char* _Nonnull  scope;
     char* _Nonnull  name;
+    bool            isInput;    // This is $input
 } VarRef;
 
 extern VarRef* _Nonnull VarRef_Create(StackAllocatorRef _Nonnull pAllocator, const char* str);
@@ -398,9 +399,10 @@ typedef struct Function {
     const struct arg_param* _Nonnull    argParams;  // Table for the argument parser. Its first 'paramCount' entries are the parameters. The value of parameter 'i' is stored in a FunctionArg[i]
     Block* _Nonnull                     body;
     int                                 line;
+    bool                                usesInput;  // The body or a default value refers to $input
 } Function;
 
-extern Function* _Nonnull Function_Create(StackAllocatorRef _Nonnull pAllocator, const char* _Nonnull name, const FunctionParam* _Nonnull params, size_t paramCount, Block* _Nonnull body, int line);
+extern Function* _Nonnull Function_Create(StackAllocatorRef _Nonnull pAllocator, const char* _Nonnull name, const FunctionParam* _Nonnull params, size_t paramCount, Block* _Nonnull body, int line, bool usesInput);
 
 
 

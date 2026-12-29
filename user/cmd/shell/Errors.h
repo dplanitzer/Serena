@@ -56,9 +56,13 @@
 #define EREDIRCOND      -36     /* '<' or '>' behind a command in a condition */
 #define EREDIRNOTLAST   -37     /* Argument behind a redirection */
 #define EREDIRTWICE     -38     /* Same stream is redirected more than once */
+#define EREDIRPIPE      -39     /* A command in a pipe redirects a stream that is connected to another command */
+#define ERESERVED       -40     /* Declaration of $input */
+#define EINPUTUSED      -41     /* $input is a stream that was already read */
+#define ERAISED         -42     /* The exception is already filled in */
 
 #define _EFIRST_SHELL   ESYNTAX
-#define _ELAST_SHELL    EREDIRTWICE
+#define _ELAST_SHELL    ERAISED
 
 extern const char *shell_strerror(int err_no);
 

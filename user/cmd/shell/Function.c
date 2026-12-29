@@ -102,7 +102,7 @@ static const arg_param_t* _Nonnull create_param_table(StackAllocatorRef _Nonnull
 }
 
 // 'name' and the strings in 'params' have to belong to the allocator.
-Function* _Nonnull Function_Create(StackAllocatorRef _Nonnull pAllocator, const char* _Nonnull name, const FunctionParam* _Nonnull params, size_t paramCount, Block* _Nonnull body, int line)
+Function* _Nonnull Function_Create(StackAllocatorRef _Nonnull pAllocator, const char* _Nonnull name, const FunctionParam* _Nonnull params, size_t paramCount, Block* _Nonnull body, int line, bool usesInput)
 {
     Function* self = StackAllocator_ClearAlloc(pAllocator, sizeof(Function));
     FunctionParam* ownParams = NULL;
@@ -118,6 +118,7 @@ Function* _Nonnull Function_Create(StackAllocatorRef _Nonnull pAllocator, const 
     self->argParams = create_param_table(pAllocator, name, params, paramCount);
     self->body = body;
     self->line = line;
+    self->usesInput = usesInput;
 
     return self;
 }

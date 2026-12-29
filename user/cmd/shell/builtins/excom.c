@@ -3,21 +3,13 @@
 // Copyright (c) 2026 Dietmar Planitzer
 //
 
-#include "Foreground.h"
+#include "CommandStream.h"
 #include "VM.h"
 #include <errno.h>
-#include <flowterm.h>
 #include <limits.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
-#include <ext/stdio.h>
-#include <serena/exception.h>
-#include <serena/fd.h>
-#include <serena/pipe.h>
-#include <serena/proc_event.h>
-#include <serena/proc_spawn.h>
-#include <serena/proc_waitchild.h>
 
 
 static const char gSearchPath[] = "/System/Commands/";
@@ -53,143 +45,6 @@ static int copy_command_path(const char* _Nonnull name, char* _Nullable * _Nonnu
     strcat(path, name);
 
     *pOutPath = path;
-    return 0;
-}
-
-// Spawns a command. The command shares the streams 'inFd', 'outFd' and 'errFd' of the VM.
-// If 'pOutFd' is not NULL then stdout is a pipe instead and the caller receives the read
-// end of the pipe, which it has to close.
-static int spawn_command(const VM* _Nonnull vm, const char* _Nonnull path, char** _Nonnull argv, char** _Nullable envp, pid_t* _Nonnull pOutPid, int* _Nullable pOutFd)
-{
-    proc_spawnres_t sres;
-    proc_spawnattr_t sa;
-    proc_spawn_actions_t actions;
-    int fds[2];
-    const bool hasActions = (pOutFd || vm->inFd != FD_STDIN || vm->outFd != FD_STDOUT || vm->errFd != FD_STDERR) ? true : false;
-
-    if (pOutFd && pipe_create(fds) != 0) {
-        return errno;
-    }
-
-    if (hasActions) {
-        proc_spawn_actions_init(&actions);
-        proc_spawn_actions_share_fd(&actions, vm->inFd, FD_STDIN);
-        if (pOutFd) {
-            // The write end moves to the command. We would never see the end of the output
-            // if we would keep it open
-            proc_spawn_actions_pass_fd(&actions, fds[PIPE_FD_WRITE], FD_STDOUT);
-        }
-        else {
-            proc_spawn_actions_share_fd(&actions, vm->outFd, FD_STDOUT);
-        }
-        proc_spawn_actions_share_fd(&actions, vm->errFd, FD_STDERR);
-    }
-
-    proc_spawnattr_init(&sa);
-    proc_spawnattr_setobserved(&sa, true);
-    if (Foreground_IsEnabled()) {
-        // Ctrl-C should reach the command but not us
-        proc_spawnattr_settype(&sa, SPAWN_GROUP_LEADER);
-    }
-
-    const int r = proc_spawn(NULL, path, argv, envp, &sa, (hasActions) ? &actions : NULL, &sres);
-    const int err = (r == 0) ? 0 : errno;
-
-    proc_spawnattr_destroy(&sa);
-    if (hasActions) {
-        proc_spawn_actions_destroy(&actions);
-    }
-    if (pOutFd) {
-        if (err == 0) {
-            *pOutFd = fds[PIPE_FD_READ];
-        }
-        else {
-            fd_close(fds[PIPE_FD_READ]);
-            fd_close(fds[PIPE_FD_WRITE]);
-        }
-    }
-    if (err == 0) {
-        *pOutPid = sres.pid;
-    }
-    return err;
-}
-
-// Reads everything that the command writes to the pipe 'fd'. The caller has to free the
-// returned text.
-static char* _Nonnull read_output(int fd, size_t* _Nonnull pOutLength)
-{
-    size_t capacity = 512;
-    size_t len = 0;
-    char* text = malloc(capacity);
-
-    for (;;) {
-        if (len == capacity) {
-            capacity *= 2;
-            text = realloc(text, capacity);
-        }
-
-        const ssize_t r = fd_read(fd, &text[len], capacity - len);
-        if (r <= 0) {
-            break;
-        }
-        len += (size_t)r;
-    }
-
-    *pOutLength = len;
-    return text;
-}
-
-// Waits for the command to complete its task and sets the exit status of 'f'. The exit
-// status of a command that was terminated is EXIT_FAILURE. The output of the command is
-// read from 'fd' and becomes the result of 'f' if 'fd' is not -1. This closes 'fd'.
-static int wait_for_command(pid_t pid, int fd, Frame* _Nonnull f)
-{
-    proc_childstate_t ps;
-    char* text = NULL;
-    size_t len = 0;
-
-    Foreground_SetCommand(pid);
-    if (fd != -1) {
-        // Do this first because the command has to wait for us when the pipe is full
-        text = read_output(fd, &len);
-        fd_close(fd);
-    }
-    const int err = (proc_waitchild(PROC_STATE_TERMINATED, PROC_CHILD_PID, pid, 0, &ps) == 0) ? 0 : errno;
-    Foreground_SetCommand(0);
-    if (err == 0 && text && ps.reason == PROC_REASON_EXITED && ps.u.status == EXIT_SUCCESS) {
-        Frame_SetOutputResult(f, text, len);
-    }
-    free(text);
-    if (err != 0) {
-        return err;
-    }
-
-    if (ps.reason == PROC_REASON_EXITED) {
-        f->status = ps.u.status;
-        return 0;
-    }
-
-
-    // The command had no chance to clean up the terminal (colors, cursor,
-    // non-blocking input, etc)
-    ft_reset();
-    f->status = EXIT_FAILURE;
-
-    if (ps.reason == PROC_REASON_EVENT && (ps.u.event == PROC_EVT_INTERRUPT || ps.u.event == PROC_EVT_QUIT)) {
-        return EINTERRUPTED;
-    }
-    if (ps.reason == PROC_REASON_EXCEPTION) {
-        if (ps.u.excptno == EXCPT_FORCED_ABORT) {
-            Frame_SetError(f, "aborted");
-        }
-        else {
-            Frame_SetError(f, "crashed with exception %d", ps.u.excptno);
-        }
-    }
-    else {
-        Frame_SetError(f, "terminated");
-    }
-
     return 0;
 }
 
@@ -282,8 +137,7 @@ static void CommandLine_Deinit(CommandLine* _Nonnull self)
 int cmd_excom(VM* _Nonnull vm, Frame* _Nonnull f)
 {
     char* path = NULL;
-    pid_t pid;
-    int fd = -1;
+    Stream* stream;
 
     if (has_null_argument(f)) {
         return ETYPEMISMATCH;
@@ -297,14 +151,36 @@ int cmd_excom(VM* _Nonnull vm, Frame* _Nonnull f)
 
         // The command writes to the same file or terminal. Keep the output in order
         fflush(vm->out);
-        err = spawn_command(vm, path, cl.argv, EnvironCache_GetEnvironment(vm->environCache), &pid, (f->isCaptured) ? &fd : NULL);
+        err = CommandStream_Create(vm, f->name, path, cl.argv, f->input, (f->capture != kCapture_None) ? true : false, &stream);
         CommandLine_Deinit(&cl);
     }
     free(path);
 
-    if (err == 0) {
-        err = wait_for_command(pid, fd, f);
+    if (err != 0) {
+        return (err == ENOENT) ? ENOCMD : err;
     }
 
-    return (err == ENOENT) ? ENOCMD : err;
+    switch (f->capture) {
+        case kCapture_Stream:
+            // The next command in the pipe takes care of the rest
+            Value_InitStream(&f->result, stream);
+            return 0;
+
+        case kCapture_Value: {
+            Value output;
+
+            err = Stream_Collect(stream, &output);
+            if (err == 0) {
+                f->result = output;
+            }
+            break;
+        }
+
+        default:
+            err = CommandStream_Run(stream);
+            break;
+    }
+    Stream_Release(stream);
+
+    return err;
 }

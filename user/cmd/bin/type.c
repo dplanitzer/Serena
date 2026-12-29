@@ -126,7 +126,7 @@ static int close_input(FILE* _Nonnull s, bool* _Nonnull pIsWriteError)
 static int type_hex(const char* _Nonnull path, bool* _Nonnull pIsWriteError)
 {
     // Unlocked stream because no other vcpu uses it
-    FILE* s = fopen(path, "rbu");
+    FILE* s = (*path != '\0') ? fopen(path, "rbu") : stdin;
     size_t addr = 0;
     
     if (s == NULL) {
@@ -163,7 +163,7 @@ static int type_hex(const char* _Nonnull path, bool* _Nonnull pIsWriteError)
 // and thus we print input from e.g. a terminal as soon as it arrives.
 static int type_text(const char* _Nonnull path, bool isRaw, bool* _Nonnull pIsWriteError)
 {
-    const int fd = fs_open(NULL, path, O_RDONLY);
+    const int fd = (*path != '\0') ? fs_open(NULL, path, O_RDONLY) : FD_STDIN;
     char lastCh = '\n';
     int err = 0;
 
@@ -226,11 +226,11 @@ static bool is_raw = false;
 CLAP_DECL(params,
     CLAP_VERSION("1.0"),
     CLAP_HELP(),
-    CLAP_USAGE("type [-x | --hex] [-r | --raw] <path>"),
+    CLAP_USAGE("type [-x | --hex] [-r | --raw] [path]"),
 
     CLAP_BOOL('x', "hex", &is_hex, "Type the file contents as columns of hexadecimal numbers"),
     CLAP_BOOL('r', "raw", &is_raw, "Type the unmodified file contents. Do not add a newline at the end if it is missing"),
-    CLAP_REQUIRED_POSITIONAL_STRING(&path, "expected a file to type")
+    CLAP_POSITIONAL_STRING(&path)
 );
 
 
@@ -257,16 +257,23 @@ int main(int argc, char* argv[])
         clap_error(argv[0], "only one of --hex and --raw may be specified");
         return EXIT_FAILURE;
     }
+    if (*path == '\0' && fd_type(FD_STDIN) == FD_TYPE_TERMINAL) {
+        clap_error(argv[0], "expected a file to type");
+        return EXIT_FAILURE;
+    }
     
     if (do_type(path, is_hex, is_raw, &isWriteError) == 0) {
         return EXIT_SUCCESS;
     }
     else {
-        if (isWriteError) {
+        if (isWriteError && errno == EPIPE) {
+            // Whoever reads our output has seen enough
+        }
+        else if (isWriteError) {
             clap_error(argv[0], "write error: %s", strerror(errno));
         }
         else {
-            clap_error(argv[0], "%s: %s", path, strerror(errno));
+            clap_error(argv[0], "%s: %s", (*path != '\0') ? path : "stdin", strerror(errno));
         }
         return EXIT_FAILURE;
     }

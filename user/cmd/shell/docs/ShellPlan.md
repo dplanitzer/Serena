@@ -1,6 +1,6 @@
 # Shell Virtual Machine and Language: Design and Implementation Plan
 
-**Status:** 2026-12-28. Phase 1 and the topics A to E are done and tested. libflowterm contexts: done and tested. Topic F: redirection is implemented but not yet built and tested, pipes are open.
+**Status:** 2026-12-28. Phase 1 and the topics A to E are done and tested. libflowterm contexts: done and tested. Topic F: redirection is done and tested. Pipes: step 2 (streams) is implemented but not yet built and tested.
 
 Phase 1 (internal organization) is designed in detail. Phase 2 (language) is a feasibility study with a recommended order. Each of its topics gets its own detailed design before work on it starts.
 
@@ -302,7 +302,7 @@ There is also no Swift style call syntax. Its purpose was to have a place where 
 * **Functions (E):** parameters are declared with a `$`: `fun foo(bar $bar: Int, $hicks: String)`. The name without the `$` is the option.
 * `fun`, `return`, `try` and `catch` become keywords. A command with such a name needs backticks. They are still fine as arguments.
 * Open: should the scope prefixes be removed? With them, a function deep down in a call tree can change a global variable, which may be surprising. On the other hand a script can use them to update the environment of the shell on purpose.
-* **Pipes (F):** a pipe binds tighter than `&&` and `||`. `a | b && c` is `(a | b) && c`. Today `$a && b | c` is still `($a && b) | c`.
+* **Pipes (F):** a pipe binds tighter than `&&` and `||`. `a | b && c` is `(a | b) && c`.
 
 ## B. Exceptions
 
@@ -496,10 +496,31 @@ Steps:
 * A `Redirector` opens the files and changes `vm->out`, `vm->term` and the descriptors that `excom` passes to external commands. Everything that runs until it is done uses these. It restores the previous state even if there is an exception.
 * In a pipe, only the last command may redirect its output and only the first one its input.
 
+### Pipes and Streams
+
+* A command does not need its whole input to start working. Something like `load huge.csv | lines | first 5` must not read the whole file. So the parts of a pipe are connected by **streams**.
+* **Pull instead of push.** A stream has a function `next()` that returns the next piece and a function `close()`. The right side of a pipe asks its input for more data when it needs it. This needs no threads and no second VM. A lazy builtin returns a stream that reads from its input stream.
+* A function or builtin gets its input from `$input`. It is `null` outside of a pipe and every function has its own. `$input` at the start of a pipe passes the stream on. This works once. Everything else reads all of it and turns it into a normal value.
+* A stream never ends up in a variable. The interpreter asks for one with `kCapture_Stream`, which is only used for the left side of a pipe. The value of a loop and of a `try` is never a stream: the exception of a stream would show up outside of the `try`.
+* It is an error if a function in a pipe doesn't use `$input` or if a builtin doesn't read its input.
+* An external command is a `CommandStream`:
+  * `ext | ext`: the second command gets the read end of the pipe. The shell keeps a reference to it until the second command is done.
+  * `value | ext`: the shell writes the value to a pipe.
+  * `value | ext | value`: the shell writes and reads at the same time, with an event monitor.
+* All external commands of a pipe are in the same process group. The shell waits for all of them.
+* **Errors:** the leftmost failure wins. A command that is still writing when its reader is done has not failed, no matter what its exit status is. The shell recognizes this by looking at the pipe: the command has closed it if it was done by itself.
+* Text for an external command: strings as they are with a newline at the end, one line per element of an array, JSON for a dictionary and nothing for `null`.
+* Open: Serena has nothing like `SIGPIPE`. A command that ignores write errors keeps running after its reader is gone, and the shell waits for it.
+
 ### Steps
 
 1. Redirection.
-2. Pipes.
+2. Streams, `$input` and pipes with external commands and functions.
+3. Lazy builtins: `load`, `count`, `save`, `lines` and `first`. `for` reads from a stream.
+
+### Later
+
+* **Shell library:** builtins that are written in the shell language and live in a script that the shell loads at startup. The shell then only needs a small number of low-level commands in C that make this possible. The user doesn't see a difference between the two kinds. Needs lazy functions (something like `yield`), and a fast way to load the library.
 
 ## G. Background and Job Control
 

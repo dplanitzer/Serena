@@ -110,14 +110,9 @@ commandSecondaryFragment
     | (VAR_NAME | parenthesizedArithmeticExpression | arrayLiteral | dictionaryLiteral) indices
     ;
 
-pipeline
-    : disjunction BAR command (BAR command)*
-    ;
-
 arithmeticExpression
     : tryOptionalExpression
     | disjunction
-    | pipeline
     ;
 
 tryOptionalExpression
@@ -129,7 +124,11 @@ disjunction
     ;
 
 conjunction
-    : logicalOperand (CONJUNCTION logicalOperand)*
+    : pipeline (CONJUNCTION pipeline)*
+    ;
+
+pipeline
+    : logicalOperand (BAR command)*
     ;
 
 logicalOperand

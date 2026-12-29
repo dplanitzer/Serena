@@ -42,7 +42,7 @@ The following table lists each operator in descending order of precedence.
 | 1        | *, /, % |
 | 2        | +, - |
 | 3        | ==, !=, <, <=, >, >= |
-| 4        | && |
-| 5        | &#124;&#124; |
-| 6        | &#124; |
+| 4        | &#124; |
+| 5        | && |
+| 6        | &#124;&#124; |
 | 7        | = |

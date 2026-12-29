@@ -8,7 +8,7 @@ _Note:_ The current version of the shell only implements a small subset of the l
 
 A shell script is a sequence of expressions. An expression in turn is either a mathematical expression, a single command or a pipeline of multiple commands. The end of an expression is marked by a newline, semicolon or an ampersand. A newline or a semicolon at the end of an expression causes the shell to evaluate the expression synchronously. This means that the shell waits for the expression to finish evaluation before it starts evaluating the next expression. An expression that ends in an ampersand on the other hand causes the shell to evaluate the expression asynchronously. Meaning, the shell starts evaluating the next expression even before the current one has finished its evaluation.
 
-A pipeline is a series of commands that are linked together in the sense that the output of one command is fed as input into the next command. Note that the first stage of a pipeline may be a mathematical expression instead.
+A pipeline is a series of commands that are linked together in the sense that the output of one command is fed as input into the next command. Note that the first stage of a pipeline may be a mathematical expression instead. See [Pipes](Pipes.md).
 
 Use the '#' character to start a comment. The shell ignores every character between the '#' and the next newline character.
 

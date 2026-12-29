@@ -31,6 +31,7 @@ VarRef* _Nonnull VarRef_Create(StackAllocatorRef _Nonnull pAllocator, const char
     self->scope[scopeLen] = '\0';
     memcpy(self->name, name, nameLen);
     self->name[nameLen] = '\0';
+    self->isInput = (scopeLen == 0 && !strcmp(self->name, "input")) ? true : false;
 
     return self;
 }

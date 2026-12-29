@@ -4,6 +4,7 @@
 //
 
 #include "Value.h"
+#include "Stream.h"
 #include "Utilities.h"
 #include <assert.h>
 #include <string.h>
@@ -357,6 +358,10 @@ void Value_InitCopy(Value* _Nonnull self, const Value* _Nonnull other)
             self->u.rcArray->retainCount++;
             break;
 
+        case kValue_Stream:
+            Stream_Retain(self->u.stream);
+            break;
+
         default:
             break;
     }
@@ -377,6 +382,11 @@ void Value_Deinit(Value* _Nonnull self)
         case kValue_Dictionary:
             RCArray_Release(self->u.rcArray);
             self->u.rcArray = NULL;
+            break;
+
+        case kValue_Stream:
+            Stream_Release(self->u.stream);
+            self->u.stream = NULL;
             break;
 
         default:

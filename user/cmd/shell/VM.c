@@ -4,6 +4,8 @@
 //
 
 #include "VM.h"
+#include "Script.h"
+#include "Stream.h"
 #include "Utilities.h"
 #include "builtins/Builtins.h"
 #include <assert.h>
@@ -221,7 +223,10 @@ static void VM_EndCapture(VM* _Nonnull self, Frame* _Nonnull f, bool hasFailed, 
     filemem(fp, &mq);
 
     if (!hasFailed && len > 0) {
-        if (f->result.type == kValue_Void) {
+        if (f->result.type == kValue_Void && f->capture == kCapture_Stream) {
+            Value_InitStream(&f->result, TextStream_Create(mq.base, len));
+        }
+        else if (f->result.type == kValue_Void) {
             Frame_SetOutputResult(f, mq.base, len);
         }
         else {
@@ -235,14 +240,13 @@ static void VM_EndCapture(VM* _Nonnull self, Frame* _Nonnull f, bool hasFailed, 
     }
 }
 
-int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal, bool isCaptured)
+int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal, CaptureMode capture, Value* _Nullable input)
 {
     int err;
     Frame f;
     CommandCallback cb = cmd_excom;
     struct Function* function = NULL;
     Output saved;
-    bool isReported = false;
     const size_t callerCount = OpStack_GetCount(self->opStack) - (argc + 1);
     Value* namep = OpStack_GetNth(self->opStack, argc);
 
@@ -252,7 +256,9 @@ int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal, bool isCaptur
     f.name = Value_GetCharacters(namep);
     f.args = namep + 1;
     f.argc = argc;
-    f.isCaptured = isCaptured;
+    f.capture = capture;
+    f.input = input;
+    f.isInputTaken = false;
     Value_InitVoid(&f.result);
     f.status = EXIT_SUCCESS;
     f.message = NULL;
@@ -268,14 +274,24 @@ int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal, bool isCaptur
 
     // An external command captures its output itself. A function works like a block: only
     // the output of its last expression is captured
-    const bool isRedirected = (isCaptured && cb != cmd_excom && function == NULL) ? true : false;
+    const bool isRedirected = (capture != kCapture_None && cb != cmd_excom && function == NULL) ? true : false;
 
     if (isRedirected) {
         VM_BeginCapture(self, &saved);
     }
 
     self->currentFrame = &f;
-    err = (function) ? self->functionCallback(self->functionContext, &f, function) : cb(self, &f);
+    if (input && cb != cmd_excom && (function == NULL || !function->usesInput)) {
+        // The data would silently get lost
+        Frame_SetError(&f, "does not read the input of the pipe");
+        err = 0;
+    }
+    else if (function) {
+        err = self->functionCallback(self->functionContext, &f, function);
+    }
+    else {
+        err = cb(self, &f);
+    }
     self->currentFrame = f.caller;
 
     if (isRedirected) {
@@ -283,22 +299,14 @@ int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal, bool isCaptur
     }
 
     if (err == 0 && f.status != EXIT_SUCCESS) {
-        if (f.message == NULL) {
-            // Only external commands do this. They print their errors themselves
-            isReported = true;
-            Frame_SetError(&f, "failed with exit status %d", f.status);
-        }
         err = ECMDFAILED;
     }
 
-    // An error in the body of a function already describes what has failed. The status of the
-    // frame is only set if the arguments are wrong
-    if (err != 0 && (function == NULL || f.status != EXIT_SUCCESS)) {
-        VM_ClearException(self);
-        self->exception.command = strdup(f.name);
-        self->exception.message = f.message;
-        self->exception.status = (f.status != EXIT_SUCCESS) ? f.status : EXIT_FAILURE;
-        self->exception.isReported = isReported;
+    // An external command fills in the exception itself. An error in the body of a function
+    // already describes what has failed. The status of the frame is only set if the arguments
+    // are wrong or if the function doesn't read its input
+    if (err != 0 && err != ERAISED && (function == NULL || f.status != EXIT_SUCCESS)) {
+        (void)VM_RaiseException(self, f.name, f.message, (f.status != EXIT_SUCCESS) ? f.status : EXIT_FAILURE, false);
     }
 
     OpStack_PopToCount(self->opStack, callerCount);
@@ -309,6 +317,19 @@ int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal, bool isCaptur
     Value_Deinit(&f.result);
 
     return err;
+}
+
+int VM_RaiseException(VM* _Nonnull self, const char* _Nullable command, char* _Nullable message, int status, bool isReported)
+{
+    char* newCommand = (command) ? strdup(command) : NULL;
+
+    VM_ClearException(self);
+    self->exception.command = newCommand;
+    self->exception.message = message;
+    self->exception.status = status;
+    self->exception.isReported = isReported;
+
+    return ERAISED;
 }
 
 void VM_ClearException(VM* _Nonnull self)

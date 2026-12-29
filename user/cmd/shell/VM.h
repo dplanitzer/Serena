@@ -17,6 +17,14 @@
 #include <stdio.h>
 
 
+// What should happen to the output of a command
+typedef enum CaptureMode {
+    kCapture_None = 0,          // It goes to the output stream of the VM
+    kCapture_Value,             // It becomes the result of the command
+    kCapture_Stream             // Same, but the result may be a stream. The next command in a pipe asks for this
+} CaptureMode;
+
+
 // A frame describes the invocation of a command. The arguments, including the name
 // of the command, are on the value stack:
 //
@@ -45,7 +53,9 @@ typedef struct Frame {
     const char* _Nonnull    name;
     Value* _Nonnull         args;
     size_t                  argc;       // Number of arguments without the name
-    bool                    isCaptured; // The output of the command should become its result
+    CaptureMode             capture;
+    Value* _Nullable        input;      // What the command to the left in a pipe has produced. May be a stream. NULL if there is no such command
+    bool                    isInputTaken;   // 'input' is a stream that somebody else reads now
     Value                   result;
     int                     status;     // Exit status. 0 means success
     char* _Nullable         message;    // Describes the error if status != 0. May be NULL
@@ -114,15 +124,22 @@ extern void VM_End(VM* _Nonnull self);
 // Replaces them with the result of the command. Runs an external command if there is no
 // builtin command or function with this name or if 'isForcedExternal' is true.
 //
-// The script needs the value of the command if 'isCaptured' is true. In this case, the
+// The script needs the value of the command if 'capture' is not kCapture_None. In this case, the
 // output of an external command becomes its result, which is always a string. A builtin
 // command keeps its own result if it has one. Otherwise its output becomes the result if
 // there is any. A single newline at the end of the output is removed.
 //
+// 'input' is what the command to the left in a pipe has produced. It has to stay valid until
+// this function returns. It is an error if the command doesn't read its input.
+//
 // Returns an error and fills in the exception if the command has failed. There is no
 // result in this case. The error is ECMDFAILED if the command has returned an exit
 // status != 0.
-extern int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal, bool isCaptured);
+extern int VM_Call(VM* _Nonnull self, size_t argc, bool isForcedExternal, CaptureMode capture, Value* _Nullable input);
+
+// Replaces the current exception. Takes ownership of 'message', which has to be allocated with
+// malloc(). Always returns ERAISED.
+extern int VM_RaiseException(VM* _Nonnull self, const char* _Nullable command, char* _Nullable message, int status, bool isReported);
 
 // Forgets about the current exception.
 extern void VM_ClearException(VM* _Nonnull self);

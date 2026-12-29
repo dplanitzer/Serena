@@ -42,7 +42,7 @@ Here are the semantic rules of the language:
   * A command must be enclosed in parenthesis if it should be used as a factor inside an expression. The reason for this requirement is that this way it is obvious how far the (parameter list) of the command extends. I.e. it is clear that 'foo + 1' is always the command 'foo' followed by the command parameters '+' and '1'. The exceptions are '&&' and '||', which end the command: `exists $a && exists $b`
 
 * Pipelines
-  * A pipeline is a concatenation of commands where the output of the command to the left of the pipeline symbol '|' is captured and made available as the input to the command on the right side of the pipeline symbol
+  * A pipeline is a concatenation of commands where the output of the command to the left of the pipeline symbol '|' becomes the input of the command on the right side. The commands run at the same time and the data is passed on in small pieces
   * The first command of a pipeline may be an arithmetic expression. The value of the arithmetic expression is calculated and fed as input to the next command in the pipeline
 
 * Values

@@ -649,11 +649,11 @@ Raises an exception. The script ends if no `try` handles it.
 
 ## `type`
 
-Prints the contents of the file 'path' to the console. Pass the switch '--hex' to print the file contents as a series of hexadecimal numbers.
+Prints the contents of the file 'path' to the console. Prints its input if there is no path and the command is used in a [pipe](Pipes.md). Pass the switch '--hex' to print the file contents as a series of hexadecimal numbers.
 
 ### Signature
 
-`type [--hex] <path>`
+`type [--hex] [path]`
 
 ### Switches
 
