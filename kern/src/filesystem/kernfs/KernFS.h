@@ -16,6 +16,7 @@ typedef errno_t (*KfsCreateHandlerFunc)(InodeRef _Nonnull ip, fd_flags_t flags, 
 typedef struct KfsHandlerNodeArgs {
     ObjectRef _Nullable             resource;
     KfsCreateHandlerFunc _Nonnull   func;
+    fs_ftype_t                      fileType;
     fs_perms_t                      perms;
     uid_t                           uid;
     gid_t                           gid;

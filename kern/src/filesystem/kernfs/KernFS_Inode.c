@@ -47,7 +47,7 @@ errno_t KernFS_CreateHandlerNode(KernFSRef _Nonnull self, InodeRef _Nonnull _Loc
 
     err = KfsSpecial_Create(self, KernFS_GetNextAvailableInodeId(self), Inode_GetId(dir), args, &ip);
     if (err == EOK) {
-        err = _KernFS_createNode(self, dir, name, ip, FS_FTYPE_DEV, pOutNode);
+        err = _KernFS_createNode(self, dir, name, ip, args->fileType, pOutNode);
 
         if (err != EOK) {
             _KernFS_DestroyInode(self, ip);

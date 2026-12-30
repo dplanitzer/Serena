@@ -312,7 +312,7 @@ Returns the byte size of the filesystem object at path 'path'.
 
 ## `file type`
 
-Returns the type of the filesystem object at path 'path'.
+Returns the type of the filesystem object at path 'path': 0 is a regular file, 1 a directory, 2 a device, 3 a symbolic link, 4 a pipe and 5 a terminal.
 
 ### Signature
 
@@ -565,6 +565,8 @@ Splits text into an array of lines. The lines do not include the newline. Splits
 ## `list`
 
 Lists the contents of one or more directories as indicated by the provided paths. A path to a file lists just this file. Everything appears in a single listing without any headers. Lists the contents of the current working directory if no path is provided. By default the list command does not list entries that start with a '.'. Pass the '--all' parameter to enable the output of all directory entries.
+
+The first character of a line shows the type: `-` is a regular file, `d` a directory, `h` a device, `l` a symbolic link, `p` a pipe and `t` a terminal.
 
 ### Signature
 

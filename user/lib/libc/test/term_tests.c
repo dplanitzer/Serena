@@ -373,7 +373,7 @@ static pid_t start_child(int ctl, int app)
     return pid;
 }
 
-// Checks the owner and the permissions of the application end of a terminal
+// Checks the type, the owner and the permissions of the application end of a terminal
 static void expect_perms(const char* _Nonnull path, fs_perms_t perms)
 {
     proc_user_info_t info;
@@ -381,6 +381,7 @@ static void expect_perms(const char* _Nonnull path, fs_perms_t perms)
 
     assert_ok(proc_info(PROC_SELF, PROC_INFO_USER, &info));
     assert_ok(fs_attr(NULL, path, &attr));
+    assert_true(attr.file_type == FS_FTYPE_TTY);
     assert_true(attr.uid == info.uid);
     assert_true(attr.gid == info.gid);
     assert_true(attr.permissions == perms);

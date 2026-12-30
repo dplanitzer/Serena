@@ -122,6 +122,7 @@ static int print_inode(list_ctx_t* _Nonnull self, const char* _Nonnull path, con
         case FS_FTYPE_DIR:  tc = 'd'; break;
         case FS_FTYPE_FIFO: tc = 'p'; break;
         case FS_FTYPE_LNK:  tc = 'l'; break;
+        case FS_FTYPE_TTY:  tc = 't'; break;
         default:            tc = '-'; break;
     }
     self->buf[0] = tc;

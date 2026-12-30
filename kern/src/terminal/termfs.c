@@ -35,6 +35,7 @@ static errno_t _add_node(const char* _Nonnull name, TerminalRef _Nonnull term, f
 
     args.resource = (ObjectRef)term;
     args.func = TerminalHandler_Create;
+    args.fileType = FS_FTYPE_TTY;
     args.perms = perms;
     args.uid = uid;
     args.gid = gid;

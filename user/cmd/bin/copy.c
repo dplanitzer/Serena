@@ -224,8 +224,8 @@ static int copy_obj(const char* _Nonnull cmd_name, const char* _Nonnull src_path
         return -1;
     }
 
-    if (hasDst && dst_attr.file_type == FS_FTYPE_DEV) {
-        // Write the raw contents of the file to the device
+    if (hasDst && (dst_attr.file_type == FS_FTYPE_DEV || dst_attr.file_type == FS_FTYPE_TTY)) {
+        // Write the raw contents of the file to the device or terminal
         r = copy_file_to_device(src_path, dst_path);
     }
     else if (hasDst && dst_attr.file_type != FS_FTYPE_REG) {

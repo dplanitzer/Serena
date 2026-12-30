@@ -56,6 +56,7 @@ errno_t devfs_add(const devfs_entry_t* _Nonnull ce, devfs_hnd_t* _Nullable pOutH
 
     args.resource = ce->resource;
     args.func = ce->func;
+    args.fileType = FS_FTYPE_DEV;
     args.perms = ce->perms;
     args.uid = ce->uid;
     args.gid = ce->gid;

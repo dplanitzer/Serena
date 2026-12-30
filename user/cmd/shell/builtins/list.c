@@ -96,6 +96,7 @@ static void print_filename(list_ctx_t* _Nonnull ctx, const char* _Nonnull filena
         case FS_FTYPE_DIR:  clr = &ft_ansi_cyan;    break;
         case FS_FTYPE_FIFO: clr = &ft_ansi_yellow;  break;
         case FS_FTYPE_LNK:  clr = &ft_ansi_magenta; break;
+        case FS_FTYPE_TTY:  clr = &ft_ansi_yellow;  break;
 
         default:
             if ((attr->permissions & FS_ANY_X) != 0) {
@@ -127,6 +128,7 @@ static int print_inode(list_ctx_t* _Nonnull ctx, const char* _Nonnull path, cons
         case FS_FTYPE_DIR:  tc = 'd'; break;
         case FS_FTYPE_FIFO: tc = 'p'; break;
         case FS_FTYPE_LNK:  tc = 'l'; break;
+        case FS_FTYPE_TTY:  tc = 't'; break;
         default:            tc = '-'; break;
     }
     ctx->buf[0] = tc;

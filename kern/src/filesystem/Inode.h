@@ -222,7 +222,7 @@ invoke_0(getResource, Inode, __self)
 void Inode_Unlink(InodeRef _Nonnull self);
 
 
-// Returns the node type. See the S_IFXXX macros.
+// Returns the node type. See FS_FTYPE_XXX.
 #define Inode_GetFileType(__self) \
     ((InodeRef)__self)->fileType
 

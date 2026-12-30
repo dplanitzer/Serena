@@ -20,7 +20,7 @@ errno_t KfsSpecial_Create(KernFSRef _Nonnull kfs, ino_t inid, ino_t pnid, const 
         class(KfsSpecial),
         (FilesystemRef)kfs,
         inid,
-        FS_FTYPE_DEV,
+        args->fileType,
         args->perms,
         args->uid,
         args->gid,

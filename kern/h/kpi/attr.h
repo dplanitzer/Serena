@@ -33,5 +33,6 @@ typedef struct fs_attr {
 #define FS_FTYPE_DEV    2   /* A driver which manages a piece of hardware */
 #define FS_FTYPE_LNK    3
 #define FS_FTYPE_FIFO   4
+#define FS_FTYPE_TTY    5   /* The application end of a terminal */
 
 #endif /* _KPI_ATTR_H */
