@@ -4,10 +4,12 @@
 //
 
 #include "FilesystemManager.h"
-#include <kdispatch/kdispatch.h>
+#include <driver/IOLib.h>
 #include <ext/queue.h>
 #include <ext/nanotime.h>
+#include <hal/clock.h>
 #include <kern/kalloc.h>
+#include <sched/cnd.h>
 #include <sched/mtx.h>
 
 
@@ -44,18 +46,28 @@ catch:
 // Only filesystems on the filesystems list are synced to disk.
 // If a filesystem is forced unmounted then its FS entry is moved over to the
 // reaper queue.
+// Syncing is done by the syncer vcpu. FilesystemManager_Sync() asks for a sync by
+// incrementing the requested generation. The syncer sets the completed generation to
+// the requested generation that it saw before it started to sync. A sync has been done
+// once the completed generation has caught up with the generation of its request.
 typedef struct FilesystemManager {
-    kdispatch_t _Nonnull    dq;
     mtx_t                   mtx;
     deque_t                 filesystems;    // deque_t<FSEntry>
     size_t                  fs_count;       // number of filesystems in 'filesystems'
     deque_t                 reaperQueue;    // deque_t<FSEntry>
-    nanotime_t              bgInterval;
-    mtx_t                   syncMtx;        // held while syncing; taken before 'mtx'
+
+    vcpu_t _Nonnull         syncer;
+    nanotime_t              autoSyncInterval;
+    mtx_t                   syncMtx;            // protects the fields below. Not held while syncing
+    cnd_t                   syncRequested;      // the syncer waits here for work
+    cnd_t                   syncDone;           // clients wait here for the completion of their sync
+    unsigned int            requestedSyncGen;   // generation of the most recent sync request
+    unsigned int            completedSyncGen;   // all sync requests up to this generation have been completed
+    errno_t                 syncStatus;         // status of the most recently completed sync
 } FilesystemManager;
 
 
-static void _FilesystemManager_ScheduleAutoSync(FilesystemManagerRef _Nonnull self);
+static void _syncer_loop(FilesystemManagerRef _Nonnull self);
 
 
 
@@ -69,7 +81,9 @@ errno_t FilesystemManager_Create(FilesystemManagerRef _Nullable * _Nonnull pOutS
     try(kalloc_cleared(sizeof(FilesystemManager), (void**)&self));
     mtx_init(&self->mtx);
     mtx_init(&self->syncMtx);
-    nanotime_from_sec(&self->bgInterval, 30);
+    cnd_init(&self->syncRequested);
+    cnd_init(&self->syncDone);
+    nanotime_from_sec(&self->autoSyncInterval, 30);
 
 catch:
     *pOutSelf = self;
@@ -79,11 +93,13 @@ catch:
 errno_t FilesystemManager_Start(FilesystemManagerRef _Nonnull self)
 {
     decl_try_err();
-    kdispatch_attr_t attr = KDISPATCH_ATTR_INIT_SERIAL_URGENT(KDISPATCH_PRI_LOWEST, "fs");
 
-    err = kdispatch_create(&attr, &self->dq);
+    // Urgent because the data should get to the disk as soon as possible. The syncer
+    // spends most of its time waiting for the disk. The lowest priority makes sure that
+    // the disk drivers that do the actual work go first
+    err = IOAcquireVirtualProcessor((vcpu_func_t)_syncer_loop, self, VCPU_QOS_URGENT, VCPU_PRI_LOWEST, &self->syncer);
     if (err == EOK) {
-        _FilesystemManager_ScheduleAutoSync(self);
+        IOResumeVirtualProcessor(self->syncer);
     }
 
     return err;
@@ -224,14 +240,13 @@ static FilesystemRef _Nullable _FilesystemManager_CopyNextFilesystem(FilesystemM
 // Note that a filesystem may be stopped while we sync it. That's fine: a stopped
 // filesystem has no acquired inodes left and its container ignores syncs once
 // it is disconnected.
-// Only one sync runs at a time. Otherwise fs_sync() could miss an inode that the
-// background sync has already marked as clean but not yet written to the disk cache.
-errno_t FilesystemManager_Sync(FilesystemManagerRef _Nonnull self)
+// Must only be called by the syncer vcpu. This guarantees that only one sync runs at a
+// time. Otherwise a sync could miss an inode that another sync has already marked as
+// clean but not yet written to the disk cache.
+static errno_t _sync_filesystems(FilesystemManagerRef _Nonnull self)
 {
     decl_try_err();
     fsid_t lastId = 0;
-
-    mtx_lock(&self->syncMtx);
 
     for (;;) {
         FilesystemRef fs = _FilesystemManager_CopyNextFilesystem(self, lastId);
@@ -249,6 +264,29 @@ errno_t FilesystemManager_Sync(FilesystemManagerRef _Nonnull self)
         Object_Release(fs);
     }
 
+    return err;
+}
+
+errno_t FilesystemManager_Sync(FilesystemManagerRef _Nonnull self)
+{
+    decl_try_err();
+
+    mtx_lock(&self->syncMtx);
+    const unsigned int gen = ++self->requestedSyncGen;
+    cnd_signal(&self->syncRequested);
+
+    // Note that we look at the difference of the generations because the counters
+    // may wrap around
+    while ((int)(self->completedSyncGen - gen) < 0 && err == EOK) {
+        err = cnd_wait_abortable(&self->syncDone, &self->syncMtx);
+    }
+
+    if (err == EOK) {
+        // This may already be the status of a later sync. That's fine: it has
+        // tried again to write whatever our sync wasn't able to write and it
+        // reports data that is lost for good too
+        err = self->syncStatus;
+    }
     mtx_unlock(&self->syncMtx);
 
     return err;
@@ -293,15 +331,43 @@ static void _reaper(FilesystemManagerRef _Nonnull self)
     }
 }
 
-static void _do_bg_work(FilesystemManagerRef _Nonnull self)
+// The main loop of the syncer vcpu. Syncs all filesystems whenever someone asks for
+// it and if no sync has happened for the duration of the auto sync interval.
+static void _syncer_loop(FilesystemManagerRef _Nonnull self)
 {
-    // Data that could not be written is reported by the next fs_sync() or fs_unmount()
-    (void)FilesystemManager_Sync(self);
-    _reaper(self);
-}
+    nanotime_t now, deadline;
 
-// Schedule an automatic sync of cached blocks to the disk(s)
-static void _FilesystemManager_ScheduleAutoSync(FilesystemManagerRef _Nonnull self)
-{
-    try_bang(kdispatch_repeating(self->dq, 0, &self->bgInterval, &self->bgInterval, (kdispatch_async_func_t)_do_bg_work, self));
+    mtx_lock(&self->syncMtx);
+
+    for (;;) {
+        clock_gettime(g_mono_clock, &now);
+        nanotime_add(&deadline, &now, &self->autoSyncInterval);
+
+        while (self->requestedSyncGen == self->completedSyncGen) {
+            if (cnd_timedwait(&self->syncRequested, &self->syncMtx, &deadline) == ETIMEDOUT) {
+                break;
+            }
+        }
+
+
+        // This sync covers all requests that were made up to this point. A request
+        // that arrives while we are syncing gets a sync of its own because we may
+        // already be past the data that it cares about
+        const unsigned int gen = self->requestedSyncGen;
+        mtx_unlock(&self->syncMtx);
+
+        const errno_t err = _sync_filesystems(self);
+
+        mtx_lock(&self->syncMtx);
+        self->syncStatus = err;
+        self->completedSyncGen = gen;
+        cnd_broadcast(&self->syncDone);
+        mtx_unlock(&self->syncMtx);
+
+
+        // No need to make anyone wait for this
+        _reaper(self);
+
+        mtx_lock(&self->syncMtx);
+    }
 }

@@ -13,6 +13,9 @@
 extern FilesystemManagerRef _Nonnull gFilesystemManager;
 
 extern errno_t FilesystemManager_Create(FilesystemManagerRef _Nullable * _Nonnull pOutSelf);
+
+// Starts the syncer vcpu, which writes the cached data of all filesystems to disk at
+// regular intervals. FilesystemManager_Sync() must not be called before this.
 extern errno_t FilesystemManager_Start(FilesystemManagerRef _Nonnull self);
 
 
@@ -37,9 +40,11 @@ extern errno_t FilesystemManager_GetFilesystemIds(FilesystemManagerRef _Nonnull 
 // Returns the number of registered filesystems.
 extern size_t FilesystemManager_GetFilesystemCount(FilesystemManagerRef _Nonnull self);
 
-// Syncs all filesystems and modified blocks to disk. Blocks until the sync is
-// complete. A failure does not keep the other filesystems from being synced. Returns
-// the first error.
+// Syncs all filesystems and modified blocks to disk. The sync is done by the syncer
+// vcpu and covers everything that was modified before this call. Blocks until it is
+// done. A failure does not keep the other filesystems from being synced. Returns
+// the first error or EABORTED if the caller was aborted while waiting. The sync goes
+// on in this case.
 extern errno_t FilesystemManager_Sync(FilesystemManagerRef _Nonnull self);
 
 #endif /* FilesystemManager_h */
