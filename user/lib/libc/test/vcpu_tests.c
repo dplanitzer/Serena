@@ -205,7 +205,9 @@ static uint64_t run_stack_round(size_t stackSize, size_t expectedSize)
     vcpu_attr_init(&attr);
     vcpu_attr_setqos(&attr, VCPU_QOS_INTERACTIVE, VCPU_PRI_NORMAL);
     vcpu_attr_setsuspended(&attr, true);
-    attr.stack_size = stackSize;
+    assert_true(vcpu_attr_stacksize(&attr) == 0);
+    vcpu_attr_setstacksize(&attr, stackSize);
+    assert_true(vcpu_attr_stacksize(&attr) == stackSize);
 
     for (int i = 0; i < STACK_CONCURRENCY; i++) {
         vps[i] = vcpu_acquire(test_stack_func, (void*)expectedSize, &attr);

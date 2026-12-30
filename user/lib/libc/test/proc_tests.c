@@ -123,7 +123,7 @@ void proc_exec_vcpu_test(int argc, char *argv[])
     vcpu_attr_t attr;
 
     vcpu_attr_init(&attr);
-    attr.stack_size = 16384;
+    vcpu_attr_setstacksize(&attr, 16384);
     assert_not_null(vcpu_acquire(exec_from_vcpu, NULL, &attr));
 }
 

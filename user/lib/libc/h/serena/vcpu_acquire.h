@@ -8,6 +8,7 @@
 
 #include <_cmndef.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <kpi/vcpu.h>
 
 __CPP_BEGIN
@@ -17,6 +18,7 @@ __CPP_BEGIN
 // - Assigned to the default vcpu group
 // - Utility QoS with Normal priority
 // - Start out resumed
+// - User stack of the default size
 extern int vcpu_attr_init(vcpu_attr_t* _Nonnull attr);
 extern int vcpu_attr_destroy(vcpu_attr_t* _Nullable attr);
 
@@ -30,6 +32,11 @@ extern int vcpu_attr_setgroupid(vcpu_attr_t* _Nonnull attr, vcpuid_t id);
 // it by calling vcpu_resume() when it is ready to do so.
 extern bool vcpu_attr_suspended(const vcpu_attr_t* _Nonnull attr);
 extern void vcpu_attr_setsuspended(vcpu_attr_t* _Nonnull attr, bool flag);
+
+// Sets the size of the user stack in bytes. 0 selects the default size, which is one memory page. The
+// size is rounded up to whole pages. vcpu_acquire() fails if there is not enough memory for the stack.
+extern size_t vcpu_attr_stacksize(const vcpu_attr_t* _Nonnull attr);
+extern void vcpu_attr_setstacksize(vcpu_attr_t* _Nonnull attr, size_t size);
 
 // Sets the scheduling policy to the provided QoS level of the vcpu.
 extern void vcpu_attr_qos(vcpu_attr_t* _Nonnull attr, int* _Nullable qos, int* _Nullable priority);

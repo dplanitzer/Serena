@@ -163,7 +163,7 @@ int main(int argc, char *argv[])
     if (vcpu_qos(vcpu_self(), &qos, &priority) == 0) {
         vcpu_attr_setqos(&attr, qos, priority);
     }
-    attr.stack_size = SHELL_STACK_SIZE;
+    vcpu_attr_setstacksize(&attr, SHELL_STACK_SIZE);
 
     const vcpu_t vp = vcpu_acquire(shell_main, &gMainArgs, &attr);
     vcpu_attr_destroy(&attr);

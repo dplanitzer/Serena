@@ -57,6 +57,17 @@ void vcpu_attr_setsuspended(vcpu_attr_t* _Nonnull attr, bool flag)
     }
 }
 
+size_t vcpu_attr_stacksize(const vcpu_attr_t* _Nonnull attr)
+{
+    return attr->stack_size;
+}
+
+void vcpu_attr_setstacksize(vcpu_attr_t* _Nonnull attr, size_t size)
+{
+    attr->stack_size = size;
+}
+
+
 void vcpu_attr_qos(vcpu_attr_t* _Nonnull attr, int* _Nullable qos, int* _Nullable priority)
 {
     if (qos) {
