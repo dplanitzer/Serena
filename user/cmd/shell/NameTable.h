@@ -24,6 +24,7 @@ typedef struct Name {
     struct Name* _Nullable      next;       // Next name in hash chain
     CommandCallback _Nullable   cb;         // Builtin command. NULL if this is a function
     bool                        readsInput; // The builtin command reads the input of a pipe
+    bool                        takesPatterns;  // The builtin command receives patterns like '*.txt' as they are
     struct Function* _Nullable  function;   // Belongs to 'script'
     struct Script* _Nullable    script;     // Retained
     char                        name[1];

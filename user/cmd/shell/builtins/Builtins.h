@@ -29,6 +29,7 @@ extern int cmd_exists(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
 extern int cmd_exit(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
 extern int cmd_file(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
 extern int cmd_first(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
+extern int cmd_glob(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
 extern int cmd_history(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
 extern int cmd_id(struct VM* _Nonnull vm, struct Frame* _Nonnull f);
 extern int cmd_input(struct VM* _Nonnull vm, struct Frame* _Nonnull f);

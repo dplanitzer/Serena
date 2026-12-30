@@ -33,6 +33,26 @@ Escape a character on the command line by prefixing it with a '\\' (backslash) c
 
 For example, the character sequence '\\+' causes the shell to insert the literal character '+' into the command line and the character sequence '\\$' prevents the shell from interpreting the \$ as the beginning of a variable reference. Instead \$ is inserted into the command line as the literal \$ character.
 
+### Patterns
+
+An argument of a command may be a pattern. The shell replaces it with the paths of all files and directories that match it. The paths are sorted:
+
+```
+delete *.o
+list src/**/*.[ch]
+cd Doc*
+```
+
+A `*` matches any text within a name, a `?` a single character and `[a-z]` a single character of a set. A `**` matches any number of directories. See the command [glob](Commands.md) for all details.
+
+* Only unquoted text is a pattern. Quote or escape a character if you want to use it as it is: `echo "what?"`, `echo 2 \* 3`. You can quote just a part of a path: `"my files"/*.txt`.
+* The value of a variable is never a pattern. `$dir/*.txt` works even if the name of the directory contains a `*`. Use `glob $pattern` if the pattern is in a variable.
+* It is an error if nothing matches. Use `glob` if this is fine: it returns an empty array.
+* A pattern can not start with a `[` because this is the start of an array. Write `./[ab]*` instead.
+* The name of a command and the path of a redirection can not be patterns.
+
+A command may receive about 1000 files this way. An array from `glob` has no such limit and an external command accepts it too: `delete (glob "**/*.o")`.
+
 ### Single Quoted Strings
 
 A single quoted string is a string that is enclosed in ' (single quote) characters. The shell does not interpret any of the characters between single quotes.

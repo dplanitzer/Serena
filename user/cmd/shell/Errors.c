@@ -10,6 +10,9 @@
 const char *shell_strerror(int err_no)
 {
     static const char* gErrorDescs[] = {
+        /*EREDIRPATTERN*/   "The path of a redirection can not be a pattern",
+        /*ETOOMANYMATCHES*/ "Too many files match. Use 'glob' to get them as an array",
+        /*ENOMATCH*/        "No file matches. Use quotes if this is not a pattern",
         /*EBKGINPUT*/       "A background command can not use the '$input' of the function that has started it",
         /*EBKGVAR*/         "A background command can not change an outer variable",
         /*ETOOMANYJOBS*/    "Too many background commands",

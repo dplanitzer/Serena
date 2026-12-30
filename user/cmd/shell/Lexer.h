@@ -106,6 +106,7 @@ typedef struct Token {
     int         sourceIndex;            // start of the token in the source. Only valid for tokens outside of a string
     bool        hasLeadingWhitespace;
     bool        isIncomplete;           // identifier, escape sequence, backtick string, single quote string: true if token is incomplete; false otherwise
+    bool        isEscaped;              // identifier: true if this is a single escaped character that would otherwise be special in a pattern. The rest of the word follows in the next tokens
 } Token;
 
 // Incomplete identifier:

@@ -1,6 +1,6 @@
 # Shell Virtual Machine and Language: Design and Implementation Plan
 
-**Status:** 2026-12-29. Phase 1 and the topics A to E are done and tested. libflowterm contexts: done and tested. Topic F: redirection is done and tested. Pipes, streams and lazy builtins are done and tested. Topic G: designed and agreed. Step 1 is done and tested. Step 2 is done and tested. Step 3 is done and tested. Steps 4 and 5 are done and tested. This completes topic G. Topic H: designed and agreed, implementation deferred.
+**Status:** 2026-12-29. Phase 1 and the topics A to E are done and tested. libflowterm contexts: done and tested. Topic F: redirection is done and tested. Pipes, streams and lazy builtins are done and tested. Topic G: designed and agreed. Step 1 is done and tested. Step 2 is done and tested. Step 3 is done and tested. Steps 4 and 5 are done and tested. This completes topic G. Topic H: designed and agreed, implementation deferred. Topic I: designed and agreed. Step 1 is done and tested. Step 2 is done and tested. Step 3 is implemented.
 
 Phase 1 (internal organization) is designed in detail. Phase 2 (language) is a feasibility study with a recommended order. Each of its topics gets its own detailed design before work on it starts.
 
@@ -280,6 +280,7 @@ A background expression in phase 2 gets a VM and an interpreter of its own and r
 | F. Pipes and redirection | Uses capture. Both are about connecting descriptors |
 | G. Background and job control | A job is a whole expression, including pipes |
 | H. Objects and JSON | Builtins return data instead of text |
+| I. Globbing | Independent of the other topics |
 
 ## A. Names and Operators
 
@@ -291,7 +292,7 @@ There is also no Swift style call syntax. Its purpose was to have a place where 
 
 ### Rules
 
-* **`&&` and `||` end a command.** The right side may be a command too: `if exists $a && exists $b {`. Both sides have to be a Bool. All other operators are still text in a command, so that `echo * 2` works. It has to be `(file size $f) + 1`.
+* **`&&` and `||` end a command.** The right side may be a command too: `if exists $a && exists $b {`. Both sides have to be a Bool. All other operators are still text in a command, so that `echo 1 + 2` works (a `*` is a pattern, see topic I). It has to be `(file size $f) + 1`.
 * **`name(` is an error.** `echo(1)` used to run a command named `echo1`.
 * **Scope prefixes:** only `global` and `script` are scopes. In `"$host:80"` the `:80` is text.
 
@@ -821,3 +822,71 @@ The printer gets every abandoned value:
 4. `sort`, `select`, `to` and `from`.
 5. `where` and `map`.
 6. `job list`, `history` and `vars` return data too. New command `file info`.
+
+## I. Globbing
+
+Designed and agreed 2026-12-29. Independent of topic H.
+
+### Patterns
+
+| Pattern | Matches |
+|---|---|
+| `*` | any text within one name, including no text |
+| `?` | one character. This is a whole UTF-8 character and not a byte |
+| `[a-z_]` | one character of the set |
+| `[!0-9]`, `[^0-9]` | one character that is not in the set |
+| `[[:digit:]]` | one character of a named class. ASCII only |
+| `**` | zero or more directories. Only as a whole path component: `src/**/*.c` |
+
+* **Only unquoted text is a pattern.** `"my files"/*.txt` works. `"*"` and `\*` are plain text.
+* **The content of a variable is never a pattern.** `$dir/*.txt` is safe even if there is a `*` in `$dir`. `glob $pattern` is the way to use a pattern from a variable.
+* **Hidden files:** a name that starts with a `.` only matches if the component of the pattern starts with a `.` too. `.` and `..` never match. `**` skips hidden directories.
+* `**` doesn't follow symbolic links. A `**` that isn't a whole component is the same as `*`.
+* A `[` without a closing `]` is plain text.
+* A `/` at the end of a pattern only matches directories.
+* **A pattern can't start with a `[`** because this is an array literal. Use `./[ab]*`. A `[` directly behind a variable is still an index.
+* Upper and lower case are different, like in the file system.
+
+### Expansion
+
+* A word with a pattern is replaced with one argument per match. The matches are sorted. This works the same way for builtins, functions and external commands. `cd Doc*` works if there is exactly one match.
+* **It is an error if nothing matches.** The message suggests quotes. Passing the pattern on as text (bash) hides mistakes. Passing nothing is dangerous: `list *.txt` would list everything.
+* **A file name is never an option.** A match that starts with a `-` is passed as `./-r`. The word flag would only protect builtins and not external commands. The matches don't have the word flag.
+* The name of a command is never a pattern.
+* The path of a redirection can't be a pattern. `> *.txt` is an error.
+* A word can become about 1000 arguments. This is the size of the value stack. An array from `glob` has no such limit.
+* A directory that we are not allowed to read is skipped. If there are no matches at all then this error is reported instead of "no match". Other errors end the search.
+* Ctrl-C and `job stop` interrupt the search.
+
+### The Builtin `glob`
+
+`glob <pattern ...>` returns the matches as an array. The array is empty if nothing matches.
+
+```
+for $f in glob src/**/*.c { ... }
+let $n = count (glob *.log)
+glob $pattern
+```
+
+It receives its patterns unexpanded. A flag in the name table, similar to `readsInput`, tells the interpreter to do this. Quoted parts of a word are escaped with a `\`, so that `glob "a*b"*.txt` works like it does for other commands. A string that is not a word is a pattern as a whole: `glob "*.txt"`.
+
+### Implementation
+
+* **Lexer and parser:** `*`, `?` and `[` already arrive as unquoted text. The lexer drops the backslash of an escaped character today. So an escaped pattern character becomes an atom of its own that counts as quoted.
+* **Interpreter:** builds the pattern from the atoms of a word. Text from quoted atoms, variables and expressions is escaped. Words without a pattern character take the same path as today. The expansion uses the directory of the VM, so it works in the background too.
+* **`Glob.c`:** the matcher works on a single name and knows nothing about files. It can be reused if the language gets an operator to match strings. The walker handles one component after the other. A component without a pattern is appended to the path without reading the directory. Duplicates, which are possible with more than one `**`, are removed after sorting.
+* **`rdir` isn't used for `**`.** The walker has to read directories for `*/*.c` anyway, so `**` is only one more case. Also, `rdir` has no `wd` parameter, stops at the first directory that it can't read and can't skip a subtree.
+* Expected size: 350 to 400 lines, about 30 of them for `**`.
+
+### Changes for Existing Scripts
+
+* `echo 2 * 3` expands the `*`. It used to be text.
+* `echo what?` and `echo file[1].txt` are errors if nothing matches. They need quotes.
+
+### Steps
+
+1. `Glob.c` and the builtin `glob` with quoted patterns.
+2. Expansion of words, including the lexer change and `glob` with unquoted patterns.
+3. `copy` and `rename` accept several sources if the last path is a directory. `copy *.txt backup` doesn't work without this. `rename` moves a single source into an existing directory too. Otherwise the result would depend on the number of matches. `list` prints a single listing without headers.
+
+Known limit: `copy *.txt` with exactly two matches overwrites the second file with the first one. The command can't tell this from `copy a.txt b.txt`.

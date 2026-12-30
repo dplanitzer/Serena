@@ -572,7 +572,7 @@ if (echo $c) != "[1, 2, 3]" || (echo $c[0] [1, "a b"] x) != "1 [1, \"a b\"] x" |
     echo "FAILED: array as text"
     $failed = $failed + 1
 }
-if (echo file[1].txt a[ "[1]" 5[a]) != "file[1].txt a[ [1] 5[a]" {
+if (echo "file[1].txt" a[ "[1]" 5\[a] a[]) != "file[1].txt a[ [1] 5[a] a[]" {
     echo "FAILED: brackets that are just text"
     $failed = $failed + 1
 }
@@ -1181,6 +1181,122 @@ try? shell -c 'echo a& | type'
 
 
 delete $in $out
+
+
+# Globbing
+let $globDir = "/tmp/shell_tests.dir"
+makedir --parents "$globDir/sub/deep" "$globDir/.git"
+for $name in ["a.c", "b.c", "b.h", "B.c", "-x.c", ".hidden.c", "sp ace.c", "ü.c", "a1", "x[1]", "sub/c.c", "sub/deep/d.c", ".git/e.c"] {
+    save "a" to "$globDir/$name"
+}
+pushcd $globDir
+if (glob "*.c") != ["./-x.c", "B.c", "a.c", "b.c", "sp ace.c", "ü.c"] || (glob *.h) != ["b.h"] || (glob "?.c") != ["B.c", "a.c", "b.c", "ü.c"] || (glob "*a*c*") != ["a.c", "sp ace.c"] || (glob "*.none") != [] {
+    echo "FAILED: glob with * and ?"
+    $failed = $failed + 1
+}
+if (glob '[ab].[ch]') != ["a.c", "b.c", "b.h"] || (glob '[a-b].c') != ["a.c", "b.c"] || (glob '[!a-z]*.c') != ["./-x.c", "B.c", "ü.c"] || (glob '[^a-z]*.c') != ["./-x.c", "B.c", "ü.c"] || (glob '[ü-]*.c') != ["./-x.c", "ü.c"] {
+    echo "FAILED: glob with a set"
+    $failed = $failed + 1
+}
+if (glob '[[:upper:][:digit:]]*') != ["B.c"] || (glob 'a[[:digit:]]') != ["a1"] || (glob '[![:alnum:]]*.c') != ["./-x.c", "ü.c"] {
+    echo "FAILED: glob with a character class"
+    $failed = $failed + 1
+}
+if (glob 'x\[1]') != ["x[1]"] || (glob 'x[[]1[]]') != ["x[1]"] || (glob 'x[1]') != [] || (glob 'x[1') != [] || (glob '\*.c') != [] {
+    echo "FAILED: glob with an escaped character"
+    $failed = $failed + 1
+}
+if (glob ".*") != [".git", ".hidden.c"] || (glob "?hidden.c") != [] || (glob ".git/*") != [".git/e.c"] || (glob "*/e.c") != [] {
+    echo "FAILED: glob with hidden files"
+    $failed = $failed + 1
+}
+if (glob "*/*.c") != ["sub/c.c"] || (glob "*/") != ["sub/"] || (glob "./sub//*.c") != ["./sub/c.c"] || (glob "$globDir/s*/c.c") != ["$globDir/sub/c.c"] || (glob "a.c") != ["a.c"] || (glob "none" "a.c/*" "none/*") != [] {
+    echo "FAILED: glob with a path"
+    $failed = $failed + 1
+}
+if (glob "**/*.c") != ["./-x.c", "B.c", "a.c", "b.c", "sp ace.c", "sub/c.c", "sub/deep/d.c", "ü.c"] || (glob "sub/**") != ["sub/c.c", "sub/deep", "sub/deep/d.c"] || (glob "**/") != ["sub/", "sub/deep/"] || (glob "**/**/d.c") != ["sub/deep/d.c"] || (glob "**/deep/*") != ["sub/deep/d.c"] {
+    echo "FAILED: glob with **"
+    $failed = $failed + 1
+}
+var $names = ""
+for $f in glob "*.h" "a?c" {
+    $names = "$names$f,"
+}
+do { do { wait 50ms; glob "*.h" > $file }&; pushcd /tmp }
+popcd
+if $names != "b.h,a.c," || (load $file) != "[\"b.h\"]\n" || (try { glob } catch { "$command: $message" }) != "glob: expected a pattern" {
+    echo "FAILED: glob in a loop and in the background"
+    $failed = $failed + 1
+}
+let $star = "*"
+if (echo *.h) != "b.h" || (echo x *.c y) != "x ./-x.c B.c a.c b.c sp ace.c ü.c y" || (echo ?.h ./[ab].h a[0-9]) != "b.h ./b.h a1" || (echo $globDir/sub/*.c "$globDir"/s*/c.c) != "$globDir/sub/c.c $globDir/sub/c.c" || (echo **/d.c) != "sub/deep/d.c" {
+    echo "FAILED: patterns as arguments"
+    $failed = $failed + 1
+}
+if (echo "sp "*.c a["0"-9]) != "sp ace.c a1" || (echo "*".c \*.c '?' $star.c 2 \* 3 a\?) != "*.c *.c ? *.c 2 * 3 a?" || (echo x\[1] x[[]1]) != "x[1] x[1]" || (try? echo a[0"-"9]) != null {
+    echo "FAILED: quoted patterns"
+    $failed = $failed + 1
+}
+if (type *.h) != "a" || (load b.h*) != "a" || (collect 1 *.h -x *.h) != "1 [\"b.h\", \"-x\", \"b.h\"]" || (shell -c "echo *.h") != "b.h" || (for $f in [1] { echo *.h }) != "b.h" {
+    echo "FAILED: patterns for different kinds of commands"
+    $failed = $failed + 1
+}
+if (try { echo *.none } catch { "$status $message" }) != "1 *.none: No file matches. Use quotes if this is not a pattern" || (try? echo what?) != null || (try { echo a > *.h } catch { $message }) != "*.h: The path of a redirection can not be a pattern" || (load b.h) != "a" {
+    echo "FAILED: pattern errors"
+    $failed = $failed + 1
+}
+echo b > x\[1]
+echo c > a[
+if (load "x[1]") != "b\n" || (load a[) != "c\n" {
+    echo "FAILED: redirection to a file with brackets in its name"
+    $failed = $failed + 1
+}
+delete a[
+if (glob $star.c) != [] || (glob "*"*.c) != [] || (glob \*) != [] || (glob $star".h") != ["b.h"] || (count (glob $star)) != 10 || (glob $globDir/*.h) != ["$globDir/b.h"] {
+    echo "FAILED: glob with quoted parts"
+    $failed = $failed + 1
+}
+pushcd su*
+do { do { echo *.c > $file }& }
+if (pwd) != "$globDir/sub" || (load $file) != "c.c\n" {
+    echo "FAILED: pattern for a directory and in the background"
+    $failed = $failed + 1
+}
+popcd
+
+makedir dst1 dst2
+copy *.h a?c dst1
+copy a[0-9] dst1
+if (glob dst1/*) != ["dst1/a.c", "dst1/a1", "dst1/b.h"] || (load dst1/b.h) != "a" {
+    echo "FAILED: copy with more than one source"
+    $failed = $failed + 1
+}
+rename dst1/* dst2
+rename dst2/a1 dst1
+if (glob dst1/*) != ["dst1/a1"] || (glob dst2/*) != ["dst2/a.c", "dst2/b.h"] {
+    echo "FAILED: rename with more than one source"
+    $failed = $failed + 1
+}
+if (list dst1 dst2 | lines | count) != 3 || (list *.h a.c dst2 | lines | count) != 4 {
+    echo "FAILED: list with more than one path"
+    $failed = $failed + 1
+}
+echo "The next lines should be: copy: none: No such file or directory, copy: a1: Not a directory, copy: dst2/a.c: more than one source has this name, copy: a.c: source and destination are the same file, copy: sub: Is a directory, copy: expected a path to the destination, rename: dst2/a.c: more than one source has this name"
+try? copy a.c b.c none
+try? copy a.c b.c a1
+try? copy a.c dst2/a.c dst1
+try? copy a.c .
+try? copy sub a.c dst1
+try? copy a.c
+try? rename a.c dst2/a.c dst1
+if (load a.c) != "a" || (load a1) != "a" || (glob dst1/*) != ["dst1/a.c", "dst1/a1"] {
+    echo "FAILED: copy and rename with a wrong destination"
+    $failed = $failed + 1
+}
+delete dst1/* dst2/* dst1 dst2
+popcd
+delete "$globDir/a.c" "$globDir/b.c" "$globDir/b.h" "$globDir/B.c" "$globDir/-x.c" "$globDir/.hidden.c" "$globDir/sp ace.c" "$globDir/ü.c" "$globDir/a1" "$globDir/x[1]"
+delete "$globDir/sub/deep/d.c" "$globDir/sub/deep" "$globDir/sub/c.c" "$globDir/sub" "$globDir/.git/e.c" "$globDir/.git" $globDir
 
 
 delete $file

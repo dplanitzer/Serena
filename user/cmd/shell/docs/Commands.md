@@ -48,15 +48,19 @@ Note that the continue command may only appear inside of a loop body.
 
 ## `copy`
 
-Copies a file from its current location in the filesystem to a new location in the filesystem hierarchy. Note that copying directories is currently not supported. The copy operation will preserve the permissions of the source file. However the user and group are assigned based on the user and group of the logged in user. The destination path may be a full path which specifies the destination directory and the filename. Or it may just specify the directory. The name and extension of the source file are preserved in this case.
+Copies one or more files from their current location in the filesystem to a new location in the filesystem hierarchy. Note that copying directories is currently not supported. The copy operation will preserve the permissions of the source file. However the user and group are assigned based on the user and group of the logged in user. The destination path may be a full path which specifies the destination directory and the filename. Or it may just specify the directory. The name and extension of the source file are preserved in this case.
+
+The destination has to be an existing directory if there is more than one source file. Nothing is copied if two source files have the same name. If a file can not be copied then the command prints an error and continues with the next file.
+
+Note that `copy *.txt` replaces the second file with the first one if exactly two files match the pattern. So do not forget the destination.
 
 ### Signature
 
-`copy <src_path> <dst_path>`
+`copy <src_path ...> <dst_path>`
 
 ### Parameters
 
-* `src_path`: relative or absolute path to the file to copy
+* `src_path ...`: relative or absolute paths to the files to copy
 * `dst_path`: relative or absolute path to the file to the destination directory where the file should be copied to. May optionally include the filename of the new file
 
 ## `count`
@@ -357,6 +361,40 @@ Executes its loop body once for every element of an array. The result is the val
 * `array`: an array
 * `body`: the loop body
 
+## `glob`
+
+Returns an array with the paths of the files and directories that match the patterns. The matches of a pattern are sorted. The array is empty if nothing matches.
+
+| Pattern | Matches |
+|---|---|
+| `*` | any text within a name |
+| `?` | a single character |
+| `[a-z_]` | a single character of the set |
+| `[!a-z]` | a single character that is not in the set. `[^a-z]` is the same |
+| `[[:digit:]]` | a single character of a class: `alnum`, `alpha`, `blank`, `digit`, `lower`, `punct`, `space`, `upper` or `xdigit`. A class only knows ASCII characters |
+| `**` | any number of directories, including none. Has to stand alone between slashes |
+| `\` | the next character has no special meaning |
+
+A name that starts with a `.` only matches if the pattern has the `.` too. `**` skips such directories. A pattern that ends with a `/` only matches directories. A path that starts with a `-` gets a `./` in front, so that no command mistakes it for an option.
+
+### Signature
+
+`glob <pattern ...>`
+
+### Parameters
+
+* `pattern`: a pattern. Put it in quotes if it contains a space or starts with a `[`
+
+The command receives its patterns as they are. If you write a pattern as a mix of unquoted text and quoted strings or variables, then only the unquoted text is special: `glob $dir/*.c`. A single quoted string or variable is a pattern as a whole: `glob "*.c"`, `glob $pattern`.
+
+### Example
+
+```
+for $file in glob "src/**/*.c" {
+    echo $file
+}
+```
+
 ## `history`
 
 Prints the contents of the shell history to standard out. Each history entry is printed as a separate line. The entries are printed in the order of newest to oldest.
@@ -526,7 +564,7 @@ Splits text into an array of lines. The lines do not include the newline. Splits
 
 ## `list`
 
-Lists the contents of one or more directories as indicated by the provided paths. Lists the contents of the current working directory if no path is provided. By default the list command does not list entries that start with a '.'. Pass the '--all' parameter to enable the output of all directory entries.
+Lists the contents of one or more directories as indicated by the provided paths. A path to a file lists just this file. Everything appears in a single listing without any headers. Lists the contents of the current working directory if no path is provided. By default the list command does not list entries that start with a '.'. Pass the '--all' parameter to enable the output of all directory entries.
 
 ### Signature
 
@@ -538,7 +576,7 @@ Lists the contents of one or more directories as indicated by the provided paths
 
 ### Parameters
 
-* `path ...`: one or more paths to directories
+* `path ...`: one or more paths to directories or files
 
 ## `logout`
 
@@ -656,15 +694,17 @@ Returns the absolute path of the current working directory.
 
 ## `rename`
 
-Renames the file or directory located at a source path, to a file or directory at a destination path. If a file or directory already exists at the destination path then this file system object is atomically deleted and replaced with the source file or directory.
+Renames the file or directory located at a source path to the destination path. A file that already exists at the destination path is atomically deleted and replaced with the source file. The source is moved into the destination and keeps its name if the destination path is an existing directory.
+
+You can move more than one file or directory at once. The destination has to be an existing directory in this case. Nothing is moved if two sources have the same name. If a file can not be moved then the command prints an error and continues with the next one.
 
 ### Signature
 
-`rename <src_path> <dst_path>`
+`rename <src_path ...> <dst_path>`
 
 ### Parameters
 
-* `src_path`: path to a source file or directory
+* `src_path ...`: paths to source files or directories
 * `dst_path`: path to a destination directory or file
 
 ## `shell`

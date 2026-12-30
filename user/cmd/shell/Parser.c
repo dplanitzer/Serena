@@ -438,7 +438,7 @@ static int Parser_CommandPrimaryFragment(Parser* _Nonnull self, Atom* _Nullable 
                 err = ESYNTAX;
                 goto catch;
             }
-            *pOutAtom = Atom_CreateWithString(self->allocator, kAtom_Identifier, t->u.string, t->length, hasLeadingWhitespace);
+            *pOutAtom = Atom_CreateWithString(self->allocator, (t->isEscaped) ? kAtom_EscapedCharacter : kAtom_Identifier, t->u.string, t->length, hasLeadingWhitespace);
             consume();
             break;
 
@@ -583,7 +583,7 @@ static int Parser_CommandSecondaryFragment(Parser* _Nonnull self, Atom* _Nullabl
                 err = ESYNTAX;
                 goto catch;
             }
-            *pOutAtom = Atom_CreateWithString(self->allocator, kAtom_Identifier, t->u.string, t->length, hasLeadingWhitespace);
+            *pOutAtom = Atom_CreateWithString(self->allocator, (t->isEscaped) ? kAtom_EscapedCharacter : kAtom_Identifier, t->u.string, t->length, hasLeadingWhitespace);
             consume();
             break;
 

@@ -88,6 +88,7 @@ typedef enum AtomType {
     kAtom_BacktickString,           // u.stringLength
     kAtom_SingleQuoteString,        // u.stringLength
     kAtom_Identifier,               // u.stringLength
+    kAtom_EscapedCharacter,         // u.stringLength (a character that would be special in a pattern without the '\')
     kAtom_Integer,                  // u.stringLength (the digits as they were written)
 
     kAtom_DoubleBacktickString,     // u.qstring
@@ -99,7 +100,8 @@ typedef enum AtomType {
 typedef struct Atom {
     struct Atom* _Nullable  next;
     int8_t                  type;
-    int8_t                  reserved[2];
+    int8_t                  reserved[1];
+    bool                    isPattern;      // Unquoted text with a '*', '?' or '['
     bool                    hasLeadingWhitespace;
     union {
         size_t                          stringLength;   // nul-terminated string follows the atom structure

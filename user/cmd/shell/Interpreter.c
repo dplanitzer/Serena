@@ -7,6 +7,7 @@
 #include "Args.h"
 #include "CommandStream.h"
 #include "Errors.h"
+#include "Glob.h"
 #include "Job.h"
 #include "Redirector.h"
 #include "Stream.h"
@@ -78,6 +79,7 @@ static int Interpreter_ArithmeticExpression(InterpreterRef _Nonnull self, Arithm
 static inline int Interpreter_Block(InterpreterRef _Nonnull self, Block* _Nonnull block, CaptureMode capture);
 static int Interpreter_ExpressionList(InterpreterRef _Nonnull self, ExpressionList* _Nonnull exprList, bool bPrintResults, CaptureMode capture);
 static int Interpreter_CallFunction(void* _Nonnull context, Frame* _Nonnull f, Function* _Nonnull function);
+static int Interpreter_RaiseFileError(InterpreterRef _Nonnull self, const char* _Nullable path, int err);
 
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -205,6 +207,7 @@ static int Interpreter_CommandFragment(InterpreterRef _Nonnull self, Atom* _Nonn
         case kAtom_BacktickString:
         case kAtom_SingleQuoteString:
         case kAtom_Identifier:
+        case kAtom_EscapedCharacter:
         case kAtom_Integer:
             return OpStack_PushString(self->vm->opStack, Atom_GetString(atom), Atom_GetStringLength(atom));
 
@@ -225,7 +228,132 @@ static int Interpreter_CommandFragment(InterpreterRef _Nonnull self, Atom* _Nonn
 
 static bool is_unquoted_text(const Atom* _Nonnull atom)
 {
-    return (atom->type == kAtom_Identifier || atom->type == kAtom_Integer) ? true : false;
+    return (atom->type == kAtom_Identifier || atom->type == kAtom_EscapedCharacter || atom->type == kAtom_Integer) ? true : false;
+}
+
+// Returns the first atom of the word that follows the one that starts at 'atom'.
+static Atom* _Nullable get_next_word(const Atom* _Nonnull atom)
+{
+    Atom* next = atom->next;
+
+    while (next && !next->hasLeadingWhitespace) {
+        next = next->next;
+    }
+    return next;
+}
+
+// Returns true if the unquoted text of the word that starts at 'atom' has a character that is
+// special in a pattern.
+static bool is_pattern_word(const Atom* _Nonnull atom)
+{
+    do {
+        if (atom->isPattern) {
+            return true;
+        }
+        atom = atom->next;
+    } while (atom && !atom->hasLeadingWhitespace);
+
+    return false;
+}
+
+// Returns true if there is a difference between the text of the word and its pattern. See
+// Interpreter_PushPattern(). A word that is just a quoted string, a variable or an expression
+// is a pattern as a whole.
+static bool has_literal_text(const Atom* _Nonnull atom)
+{
+    bool hasUnquoted = false;
+    bool hasLiteral = false;
+
+    do {
+        if (is_unquoted_text(atom)) {
+            hasUnquoted = true;
+        }
+        if (atom->type != kAtom_Identifier && atom->type != kAtom_Integer) {
+            hasLiteral = true;
+        }
+        atom = atom->next;
+    } while (atom && !atom->hasLeadingWhitespace);
+
+    return (hasUnquoted && hasLiteral) ? true : false;
+}
+
+// Pushes the word that starts at 'atom' as a pattern. Only the characters of the unquoted text
+// are special. Everything else, like the value of a variable, is escaped.
+static int Interpreter_PushPattern(InterpreterRef _Nonnull self, Atom* _Nonnull atom)
+{
+    size_t nAtoms = 0;
+
+    do {
+        const int err = Interpreter_CommandFragment(self, atom);
+        if (err != 0) {
+            return err;
+        }
+
+        Value* vp = OpStack_GetTos(self->vm->opStack);
+        Value_ToString(vp);
+        char* text = Glob_CopyEscaped(Value_GetCharacters(vp), (atom->type != kAtom_Identifier && atom->type != kAtom_Integer) ? true : false);
+        Value_Deinit(vp);
+        Value_InitCString(vp, text, 0);
+        free(text);
+
+        atom = atom->next;
+        nAtoms++;
+    } while (atom && !atom->hasLeadingWhitespace);
+
+    return Interpreter_ConcatValues(self, nAtoms);
+}
+
+// Turns the pattern on top of the op-stack back into the text of the word.
+static void Interpreter_PatternToText(InterpreterRef _Nonnull self)
+{
+    Value* vp = OpStack_GetTos(self->vm->opStack);
+    char* text = strdup(Value_GetCharacters(vp));
+
+    Glob_RemoveEscapes(text);
+    Value_Deinit(vp);
+    Value_InitCString(vp, text, 0);
+    free(text);
+}
+
+// Replaces the pattern on top of the op-stack with the paths of the files that match it. They
+// are not words. It is an error if there is no such file: passing the pattern on would hide a
+// mistake and passing nothing is dangerous. E.g. 'list *.txt' would list everything.
+static int Interpreter_ExpandPattern(InterpreterRef _Nonnull self, size_t* _Nonnull pOutCount)
+{
+    OpStack* opStack = self->vm->opStack;
+    GlobMatches matches;
+    Value pattern;
+
+    Value_InitCopy(&pattern, OpStack_GetTos(opStack));
+    OpStack_Pop(opStack);
+    GlobMatches_Init(&matches);
+
+    int err = Glob_Find(self->vm, Value_GetCharacters(&pattern), &matches);
+    if (err == 0 && matches.count == 0) {
+        err = ENOMATCH;
+    }
+    for (size_t i = 0; i < matches.count && err == 0; i++) {
+        if (OpStack_Push(opStack, &matches.values[i]) != 0) {
+            err = ETOOMANYMATCHES;
+        }
+    }
+    *pOutCount = matches.count;
+
+    if (err != 0 && err != EINTERRUPTED) {
+        Interpreter_RaiseFileError(self, Value_GetCharacters(&pattern), err);
+    }
+
+    GlobMatches_Deinit(&matches);
+    Value_Deinit(&pattern);
+    return err;
+}
+
+// Returns true if the command 'name' does the expansion of patterns itself.
+static bool Interpreter_TakesPatterns(InterpreterRef _Nonnull self, const char* _Nonnull name)
+{
+    const Name* np = NameTable_GetName(self->vm->nameTable, name);
+
+    return (np && np->takesPatterns) ? true : false;
 }
 
 // Pushes the name of the command and its arguments on the op-stack. A word is made up of
@@ -235,6 +363,9 @@ static bool is_unquoted_text(const Atom* _Nonnull atom)
 // - unquoted text turns into an integer, bool or null if this doesn't change the text. E.g.
 //   'echo 007' still prints 007
 // - everything else is a string
+//
+// A word with a pattern in its unquoted text is replaced with the files that match it. So a
+// single word may become more than one argument.
 //
 // 'input' is the value of the left side if the command is part of a pipe.
 static int Interpreter_Command(InterpreterRef _Nonnull self, CommandArithmetic* _Nonnull cmd, CaptureMode capture, Value* _Nullable input)
@@ -248,6 +379,41 @@ static int Interpreter_Command(InterpreterRef _Nonnull self, CommandArithmetic* 
         const bool isWord = is_unquoted_text(atom);
         bool isLiteral = true;
         size_t nAtoms = 0;
+
+        // The name of a command is never a pattern
+        if (nWords > 0 && (is_pattern_word(atom) || has_literal_text(atom))) {
+            const char* name = Value_GetCharacters(OpStack_GetNth(self->vm->opStack, nWords - 1));
+            const bool takesPatterns = (!isForcedExternal && Interpreter_TakesPatterns(self, name)) ? true : false;
+
+            if (takesPatterns || is_pattern_word(atom)) {
+                size_t nArgs = 1;
+
+                err = Interpreter_PushPattern(self, atom);
+                if (err != 0) {
+                    return err;
+                }
+
+                if (!takesPatterns && Glob_HasWildcard(Value_GetCharacters(OpStack_GetTos(self->vm->opStack)))) {
+                    err = Interpreter_ExpandPattern(self, &nArgs);
+                    if (err != 0) {
+                        return err;
+                    }
+                }
+                else {
+                    if (!takesPatterns) {
+                        // Just text. E.g. a '[' without a ']'
+                        Interpreter_PatternToText(self);
+                    }
+                    if (isWord) {
+                        OpStack_GetTos(self->vm->opStack)->flags |= kValueFlag_Word;
+                    }
+                }
+
+                nWords += nArgs;
+                atom = get_next_word(atom);
+                continue;
+            }
+        }
 
         do {
             if (nWords == 0 && (atom->type == kAtom_BacktickString || atom->type == kAtom_DoubleBacktickString)) {
@@ -296,6 +462,21 @@ static int Interpreter_Command(InterpreterRef _Nonnull self, CommandArithmetic* 
 static int Interpreter_RedirectionPath(InterpreterRef _Nonnull self, const Redirection* _Nonnull redir)
 {
     size_t nAtoms = 0;
+
+    if (is_pattern_word(redir->atoms)) {
+        const int err = Interpreter_PushPattern(self, redir->atoms);
+
+        if (err != 0) {
+            return err;
+        }
+
+        const char* pattern = Value_GetCharacters(OpStack_GetTos(self->vm->opStack));
+        if (Glob_HasWildcard(pattern)) {
+            return Interpreter_RaiseFileError(self, pattern, EREDIRPATTERN);
+        }
+        Interpreter_PatternToText(self);
+        return 0;
+    }
 
     for (Atom* atom = redir->atoms; atom; atom = atom->next) {
         const int err = Interpreter_CommandFragment(self, atom);
@@ -1546,6 +1727,7 @@ static bool Interpreter_IsExternalName(InterpreterRef _Nonnull self, const Atom*
 
             case kAtom_SingleQuoteString:
             case kAtom_Identifier:
+            case kAtom_EscapedCharacter:
             case kAtom_Integer:
                 len += Atom_GetStringLength(atom);
                 break;
