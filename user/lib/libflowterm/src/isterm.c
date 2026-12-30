@@ -10,7 +10,7 @@ bool __ft_isterm(FILE* _Nullable s)
 {
     const int fd = (s) ? fileno(s) : -1;
 
-    return (fd >= 0 && fd_type(fd) == FD_TYPE_TERMINAL) ? true : false;
+    return (fd >= 0 && fd_type(fd) == FD_TYPE_TTY) ? true : false;
 }
 
 int ft_ctx_isterm(ft_ctx_t _Nonnull self)

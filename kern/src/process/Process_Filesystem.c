@@ -68,8 +68,8 @@ errno_t Process_AcquireWorkingDirectory(ProcessRef _Nonnull self, int wd, InodeR
         return err;
     }
 
-    // Only an InodeHandler is of type FD_TYPE_INODE
-    if (Handler_GetType(hnd) == FD_TYPE_INODE && Inode_IsDirectory(InodeHandler_GetInode(hnd))) {
+    // Only an InodeHandler is of type FD_TYPE_INO
+    if (Handler_GetType(hnd) == FD_TYPE_INO && Inode_IsDirectory(InodeHandler_GetInode(hnd))) {
         *pOutDir = Inode_Reacquire(InodeHandler_GetInode(hnd));
     }
     else {

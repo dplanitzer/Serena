@@ -257,7 +257,7 @@ int main(int argc, char* argv[])
         clap_error(argv[0], "only one of --hex and --raw may be specified");
         return EXIT_FAILURE;
     }
-    if (*path == '\0' && fd_type(FD_STDIN) == FD_TYPE_TERMINAL) {
+    if (*path == '\0' && fd_type(FD_STDIN) == FD_TYPE_TTY) {
         clap_error(argv[0], "expected a file to type");
         return EXIT_FAILURE;
     }

@@ -30,7 +30,7 @@ FILE * _Nullable freopen(const char * _Nullable _Restrict filename, const char *
             // refers to a terminal or console (C99 7.19.3p7). Ignore a memory
             // alloc failure - the stream is unbuffered then.
             const int saved_errno = errno;
-            const bool is_terminal = (fd_type(((__FD_FILE*)s)->v.fd) == FD_TYPE_TERMINAL);
+            const bool is_terminal = (fd_type(((__FD_FILE*)s)->v.fd) == FD_TYPE_TTY);
             const int bufmod = (is_terminal) ? _IONBF : _IOFBF;
             const size_t bufsiz = (is_terminal) ? 0 : BUFSIZ;
 

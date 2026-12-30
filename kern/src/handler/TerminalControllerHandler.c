@@ -27,7 +27,7 @@ errno_t TerminalControllerHandler_Create(fs_perms_t perms, uid_t uid, gid_t gid,
     }
 
     // A controller has to handle the input and the output
-    err = PseudoHandler_Create(class(TerminalControllerHandler), FD_TYPE_DEVICE, node, O_RDWR | O_USERSPACE, (HandlerRef*)&self);
+    err = PseudoHandler_Create(class(TerminalControllerHandler), FD_TYPE_DEV, node, O_RDWR | O_USERSPACE, (HandlerRef*)&self);
     if (err == EOK) {
         self->term = term;
         *pOutHandler = (HandlerRef)self;

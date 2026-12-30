@@ -13,7 +13,7 @@ errno_t InodeHandler_Create(InodeRef _Nonnull pNode, fd_flags_t oflags, HandlerR
     decl_try_err();
     InodeHandlerRef self;
     
-    try(Handler_Create(&kInodeHandlerClass, FD_TYPE_INODE, oflags, (HandlerRef*)&self));
+    try(Handler_Create(&kInodeHandlerClass, FD_TYPE_INO, oflags, (HandlerRef*)&self));
     self->ino = Inode_Reacquire(pNode);
 
 catch:

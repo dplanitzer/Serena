@@ -19,7 +19,7 @@ errno_t TerminalHandler_Create(InodeRef _Nonnull ip, fd_flags_t flags, HandlerRe
         return ENODEV;
     }
 
-    err = PseudoHandler_Create(class(TerminalHandler), FD_TYPE_TERMINAL, ip, flags, (HandlerRef*)&self);
+    err = PseudoHandler_Create(class(TerminalHandler), FD_TYPE_TTY, ip, flags, (HandlerRef*)&self);
     if (err == EOK) {
         self->term = Object_Retain(term);
         *pOutHandler = (HandlerRef)self;

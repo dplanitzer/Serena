@@ -12,7 +12,7 @@ FILE * _Nullable fdopen(int fd, const char * _Nonnull mode)
     const int ftype = fd_type(fd);
     __FILE_Mode sm;
 
-    if (ftype > FD_TYPE_INVALID && !__fopen_parse_mode(mode, &sm)) {
+    if (ftype > FD_TYPE_INVAL && !__fopen_parse_mode(mode, &sm)) {
         __FD_FILE* self;
 
         if ((self = malloc(SIZE_OF_FILE_SUBCLASS(__FD_FILE))) == NULL) {
@@ -23,7 +23,7 @@ FILE * _Nullable fdopen(int fd, const char * _Nonnull mode)
             int bufmod;
             size_t bufsiz;
 
-            if (ftype == FD_TYPE_TERMINAL) {
+            if (ftype == FD_TYPE_TTY) {
                 bufmod = _IOLBF;
                 bufsiz = 256;
             }

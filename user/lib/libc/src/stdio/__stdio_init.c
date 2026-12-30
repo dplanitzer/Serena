@@ -45,10 +45,10 @@ void __stdio_init(void)
     _Stderr = (FILE*)&_StderrObj;
 
     ftype = fd_type(FD_STDIN);
-    if (ftype > FD_TYPE_INVALID) {
+    if (ftype > FD_TYPE_INVAL) {
         __fdopen_init(&_StdinObj, FD_STDIN, __kStreamMode_Read);
 
-        if (ftype == FD_TYPE_TERMINAL) {
+        if (ftype == FD_TYPE_TTY) {
             bufmod = _IOLBF;
             bufsiz = 256;
         }
@@ -64,10 +64,10 @@ void __stdio_init(void)
     }
 
     ftype = fd_type(FD_STDOUT);
-    if (ftype > FD_TYPE_INVALID) {
+    if (ftype > FD_TYPE_INVAL) {
         __fdopen_init(&_StdoutObj, FD_STDOUT, __kStreamMode_Write);
 
-        if (ftype == FD_TYPE_TERMINAL) {
+        if (ftype == FD_TYPE_TTY) {
             bufmod = _IOLBF;
             bufsiz = 256;
         }
@@ -82,7 +82,7 @@ void __stdio_init(void)
         __fopen_null_init(_Stdout, __kStreamMode_Write);
     }
 
-    if (fd_type(FD_STDERR) > FD_TYPE_INVALID) {
+    if (fd_type(FD_STDERR) > FD_TYPE_INVAL) {
         __fdopen_init(&_StderrObj, FD_STDERR, __kStreamMode_Write);
     }
     else {

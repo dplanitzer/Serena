@@ -9,7 +9,7 @@
 
 errno_t LogHandler_Create(InodeRef _Nonnull ip, fd_flags_t flags, HandlerRef _Nullable * _Nonnull pOutHandler)
 {
-    return PseudoHandler_Create(class(LogHandler), FD_TYPE_DEVICE, ip, flags, pOutHandler);
+    return PseudoHandler_Create(class(LogHandler), FD_TYPE_DEV, ip, flags, pOutHandler);
 }
 
 errno_t LogHandler_read(struct LogHandler* _Nonnull self, fd_flags_t slotFlags, void* _Nonnull buf, ssize_t nBytesToRead, ssize_t* _Nonnull nOutBytesRead)

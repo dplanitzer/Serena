@@ -57,7 +57,7 @@ static void _disconnect_fd_slot(HandlerTable* _Nonnull _Locked self, int fd)
     if (slot->hnd->isPrivate) {
         Handler_Shutdown(slot->hnd);
 
-        if (Handler_GetType(slot->hnd) == FD_TYPE_EVENT_MONITOR) {
+        if (Handler_GetType(slot->hnd) == FD_TYPE_EVM) {
             deque_remove(&self->monitors, &EventMonitorHandler_GetMonitor(slot->hnd)->table_qe);
         }
     }
@@ -155,7 +155,7 @@ errno_t HandlerTable_AdoptHandler(HandlerTable* _Nonnull self, HandlerRef _Consu
         self->table[new_fd].flags = (uint8_t)(slotFlags & O_SLOTMASK);
         self->table[new_fd].isMonitored = false;
 
-        if (Handler_GetType(hnd) == FD_TYPE_EVENT_MONITOR) {
+        if (Handler_GetType(hnd) == FD_TYPE_EVM) {
             deque_add_last(&self->monitors, &EventMonitorHandler_GetMonitor(hnd)->table_qe);
         }
     }

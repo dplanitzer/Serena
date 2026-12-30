@@ -66,7 +66,7 @@ extern int fd_truncate(int fd, off_t length);
 extern int fd_attr(int fd, fs_attr_t* _Nonnull attr);
 
 
-// Convenience function that returns the type of the descriptor. FD_TYPE_INVALID
+// Convenience function that returns the type of the descriptor. FD_TYPE_INVAL
 // is returned if the descriptor is not valid.
 // @Concurrency: Safe
 extern int fd_type(int fd);

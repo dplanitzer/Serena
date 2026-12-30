@@ -23,7 +23,7 @@ FILE * _Nullable fopen(const char * _Nonnull _Restrict filename, const char * _N
             // A stream is fully buffered only if it doesn't refer to an
             // interactive device (C99 7.19.3p7). A stream that refers to a
             // terminal or console stays unbuffered.
-            if (fd_type(self->v.fd) != FD_TYPE_TERMINAL) {
+            if (fd_type(self->v.fd) != FD_TYPE_TTY) {
                 // Ignore a memory alloc error - just return the stream
                 // unbuffered. Restore errno because fopen() succeeds (C99 7.5:
                 // no library function sets errno to 0)

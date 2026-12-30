@@ -100,8 +100,8 @@ void term_test(int argc, char *argv[])
 
     const int app = fs_open(NULL, path, O_RDWR);
     assert_int_ge(0, app);
-    assert_int_eq(FD_TYPE_TERMINAL, fd_type(app));
-    assert_int_eq(FD_TYPE_DEVICE, fd_type(ctl));
+    assert_int_eq(FD_TYPE_TTY, fd_type(app));
+    assert_int_eq(FD_TYPE_DEV, fd_type(ctl));
     assert_int_eq(1, tty_iscntl(ctl));
     assert_int_eq(0, tty_iscntl(app));
     assert_int_eq(0, strncmp(path, "/tty/", 5));

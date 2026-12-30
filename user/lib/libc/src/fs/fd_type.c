@@ -8,6 +8,6 @@
 
 int fd_type(int fd)
 {
-    // This is FD_TYPE_INVALID (-1) on an error
+    // This is FD_TYPE_INVAL (-1) on an error
     return (int)_syscall1(SC_fd_type, fd);
 }

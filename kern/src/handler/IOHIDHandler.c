@@ -13,7 +13,7 @@ errno_t IOHIDHandler_Create(InodeRef _Nonnull ip, fd_flags_t flags, HandlerRef _
     decl_try_err();
     struct IOHIDHandler* self;
 
-    err = PseudoHandler_Create(class(IOHIDHandler), FD_TYPE_DEVICE, ip, flags, (HandlerRef*)&self);
+    err = PseudoHandler_Create(class(IOHIDHandler), FD_TYPE_DEV, ip, flags, (HandlerRef*)&self);
     if (err == EOK) {
         // Opening the HID manager for reading redirects the events to us
         if ((flags & O_RDONLY) == O_RDONLY) {

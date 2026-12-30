@@ -83,7 +83,7 @@ void evm_post_test(int argc, char *argv[])
 
     const int d = evm_create(4);
     assert_int_ge(3, d);
-    assert_int_eq(FD_TYPE_EVENT_MONITOR, fd_type(d));
+    assert_int_eq(FD_TYPE_EVM, fd_type(d));
     expect_nothing(d);
 
 
@@ -604,7 +604,7 @@ void evm_private_test(int argc, char *argv[])
     assert_int_eq(d2, fd_dup_to(fd, d2));
     delay_ms(500);
     assert_true(gWaiters[0].isDone);
-    assert_int_eq(FD_TYPE_DEVICE, fd_type(d2));
+    assert_int_eq(FD_TYPE_DEV, fd_type(d2));
 
 
     sprintf(buf, "%d", d);

@@ -13,7 +13,7 @@ errno_t EventMonitorHandler_Create(size_t customCapacity, HandlerRef _Nullable *
     EventMonitorHandlerRef self = NULL;
 
     try(EventMonitor_Create(customCapacity, &monitor));
-    try(Handler_Create(class(EventMonitorHandler), FD_TYPE_EVENT_MONITOR, 0, (HandlerRef*)&self));
+    try(Handler_Create(class(EventMonitorHandler), FD_TYPE_EVM, 0, (HandlerRef*)&self));
     ((HandlerRef)self)->isPrivate = true;
     self->monitor = monitor;
     monitor = NULL;

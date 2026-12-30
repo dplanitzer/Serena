@@ -43,12 +43,12 @@
 
 
 // Descriptor types.
-#define FD_TYPE_INVALID     -1
-#define FD_TYPE_TERMINAL    0
-#define FD_TYPE_INODE       1
-#define FD_TYPE_DEVICE      2
-#define FD_TYPE_PIPE        3
-#define FD_TYPE_EVENT_MONITOR   4
+#define FD_TYPE_INVAL   -1
+#define FD_TYPE_TTY      0
+#define FD_TYPE_INO      1
+#define FD_TYPE_DEV      2
+#define FD_TYPE_FIFO     3
+#define FD_TYPE_EVM      4
 
 
 // Descriptor events. A program receives them through an event monitor. READABLE
