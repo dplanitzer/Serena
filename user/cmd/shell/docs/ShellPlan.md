@@ -1,6 +1,6 @@
 # Shell Virtual Machine and Language: Design and Implementation Plan
 
-**Status:** 2026-12-29. Phase 1 and the topics A to E are done and tested. libflowterm contexts: done and tested. Topic F: redirection is done and tested. Pipes, streams and lazy builtins are done and tested. Topic G: designed and agreed. Step 1 is done and tested. Step 2 is done and tested. Step 3 is done and tested. Steps 4 and 5 are done and tested. This completes topic G. Topic H: designed and agreed, implementation deferred. Topic I: designed and agreed. Step 1 is done and tested. Step 2 is implemented.
+**Status:** 2026-12-29. Phase 1 and the topics A to E are done and tested. libflowterm contexts: done and tested. Topic F: redirection is done and tested. Pipes, streams and lazy builtins are done and tested. Topic G: designed and agreed. Step 1 is done and tested. Step 2 is done and tested. Step 3 is done and tested. Steps 4 and 5 are done and tested. This completes topic G. Topic H: designed and agreed, implementation deferred. Topic I: designed and agreed. Step 1 is done and tested. Step 2 is done and tested. Step 3 is implemented.
 
 Phase 1 (internal organization) is designed in detail. Phase 2 (language) is a feasibility study with a recommended order. Each of its topics gets its own detailed design before work on it starts.
 
@@ -887,6 +887,6 @@ It receives its patterns unexpanded. A flag in the name table, similar to `reads
 
 1. `Glob.c` and the builtin `glob` with quoted patterns.
 2. Expansion of words, including the lexer change and `glob` with unquoted patterns.
-3. `copy` and `rename` accept several sources if the last path is a directory. `copy *.txt backup` doesn't work without this.
+3. `copy` and `rename` accept several sources if the last path is a directory. `copy *.txt backup` doesn't work without this. `rename` moves a single source into an existing directory too. Otherwise the result would depend on the number of matches. `list` prints a single listing without headers.
 
 Known limit: `copy *.txt` with exactly two matches overwrites the second file with the first one. The command can't tell this from `copy a.txt b.txt`.

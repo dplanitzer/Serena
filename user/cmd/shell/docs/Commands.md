@@ -48,15 +48,19 @@ Note that the continue command may only appear inside of a loop body.
 
 ## `copy`
 
-Copies a file from its current location in the filesystem to a new location in the filesystem hierarchy. Note that copying directories is currently not supported. The copy operation will preserve the permissions of the source file. However the user and group are assigned based on the user and group of the logged in user. The destination path may be a full path which specifies the destination directory and the filename. Or it may just specify the directory. The name and extension of the source file are preserved in this case.
+Copies one or more files from their current location in the filesystem to a new location in the filesystem hierarchy. Note that copying directories is currently not supported. The copy operation will preserve the permissions of the source file. However the user and group are assigned based on the user and group of the logged in user. The destination path may be a full path which specifies the destination directory and the filename. Or it may just specify the directory. The name and extension of the source file are preserved in this case.
+
+The destination has to be an existing directory if there is more than one source file. Nothing is copied if two source files have the same name. If a file can not be copied then the command prints an error and continues with the next file.
+
+Note that `copy *.txt` replaces the second file with the first one if exactly two files match the pattern. So do not forget the destination.
 
 ### Signature
 
-`copy <src_path> <dst_path>`
+`copy <src_path ...> <dst_path>`
 
 ### Parameters
 
-* `src_path`: relative or absolute path to the file to copy
+* `src_path ...`: relative or absolute paths to the files to copy
 * `dst_path`: relative or absolute path to the file to the destination directory where the file should be copied to. May optionally include the filename of the new file
 
 ## `count`
@@ -560,7 +564,7 @@ Splits text into an array of lines. The lines do not include the newline. Splits
 
 ## `list`
 
-Lists the contents of one or more directories as indicated by the provided paths. Lists the contents of the current working directory if no path is provided. By default the list command does not list entries that start with a '.'. Pass the '--all' parameter to enable the output of all directory entries.
+Lists the contents of one or more directories as indicated by the provided paths. A path to a file lists just this file. Everything appears in a single listing without any headers. Lists the contents of the current working directory if no path is provided. By default the list command does not list entries that start with a '.'. Pass the '--all' parameter to enable the output of all directory entries.
 
 ### Signature
 
@@ -572,7 +576,7 @@ Lists the contents of one or more directories as indicated by the provided paths
 
 ### Parameters
 
-* `path ...`: one or more paths to directories
+* `path ...`: one or more paths to directories or files
 
 ## `logout`
 
@@ -690,15 +694,17 @@ Returns the absolute path of the current working directory.
 
 ## `rename`
 
-Renames the file or directory located at a source path, to a file or directory at a destination path. If a file or directory already exists at the destination path then this file system object is atomically deleted and replaced with the source file or directory.
+Renames the file or directory located at a source path to the destination path. A file that already exists at the destination path is atomically deleted and replaced with the source file. The source is moved into the destination and keeps its name if the destination path is an existing directory.
+
+You can move more than one file or directory at once. The destination has to be an existing directory in this case. Nothing is moved if two sources have the same name. If a file can not be moved then the command prints an error and continues with the next one.
 
 ### Signature
 
-`rename <src_path> <dst_path>`
+`rename <src_path ...> <dst_path>`
 
 ### Parameters
 
-* `src_path`: path to a source file or directory
+* `src_path ...`: paths to source files or directories
 * `dst_path`: path to a destination directory or file
 
 ## `shell`

@@ -1263,6 +1263,37 @@ if (pwd) != "$globDir/sub" || (load $file) != "c.c\n" {
     $failed = $failed + 1
 }
 popcd
+
+makedir dst1 dst2
+copy *.h a?c dst1
+copy a[0-9] dst1
+if (glob dst1/*) != ["dst1/a.c", "dst1/a1", "dst1/b.h"] || (load dst1/b.h) != "a" {
+    echo "FAILED: copy with more than one source"
+    $failed = $failed + 1
+}
+rename dst1/* dst2
+rename dst2/a1 dst1
+if (glob dst1/*) != ["dst1/a1"] || (glob dst2/*) != ["dst2/a.c", "dst2/b.h"] {
+    echo "FAILED: rename with more than one source"
+    $failed = $failed + 1
+}
+if (list dst1 dst2 | lines | count) != 3 || (list *.h a.c dst2 | lines | count) != 4 {
+    echo "FAILED: list with more than one path"
+    $failed = $failed + 1
+}
+echo "The next lines should be: copy: none: No such file or directory, copy: a1: Not a directory, copy: dst2/a.c: more than one source has this name, copy: a.c: source and destination are the same file, copy: sub: Is a directory, copy: expected a path to the destination, rename: dst2/a.c: more than one source has this name"
+try? copy a.c b.c none
+try? copy a.c b.c a1
+try? copy a.c dst2/a.c dst1
+try? copy a.c .
+try? copy sub a.c dst1
+try? copy a.c
+try? rename a.c dst2/a.c dst1
+if (load a.c) != "a" || (load a1) != "a" || (glob dst1/*) != ["dst1/a.c", "dst1/a1"] {
+    echo "FAILED: copy and rename with a wrong destination"
+    $failed = $failed + 1
+}
+delete dst1/* dst2/* dst1 dst2
 popcd
 delete "$globDir/a.c" "$globDir/b.c" "$globDir/b.h" "$globDir/B.c" "$globDir/-x.c" "$globDir/.hidden.c" "$globDir/sp ace.c" "$globDir/ü.c" "$globDir/a1" "$globDir/x[1]"
 delete "$globDir/sub/deep/d.c" "$globDir/sub/deep" "$globDir/sub/c.c" "$globDir/sub" "$globDir/.git/e.c" "$globDir/.git" $globDir

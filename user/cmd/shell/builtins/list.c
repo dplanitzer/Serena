@@ -211,18 +211,13 @@ static int iterate_dir(list_ctx_t* _Nonnull ctx, dir_t _Nonnull dir, const char*
     return (r < 0) ? -1 : 0;
 }
 
-static int list_dir(list_ctx_t* _Nonnull ctx, const char* _Nonnull path)
+static int list_dir(list_ctx_t* _Nonnull ctx, const char* _Nonnull path, bool doPrint)
 {
     dir_t dir = fs_open_directory(ctx->wd, path);
     int r = -1;
 
     if (dir) {
-        r = iterate_dir(ctx, dir, path, format_dir_entry);
-
-        if (r == 0) {
-            dir_rewind(dir);
-            r = iterate_dir(ctx, dir, path, print_dir_entry);
-        }
+        r = iterate_dir(ctx, dir, path, (doPrint) ? print_dir_entry : format_dir_entry);
 
         const int saved = errno;
         dir_close(dir);
@@ -232,16 +227,9 @@ static int list_dir(list_ctx_t* _Nonnull ctx, const char* _Nonnull path)
     return r;
 }
 
-static int list_file(list_ctx_t* _Nonnull ctx, const char* _Nonnull path)
-{
-    if (format_inode(ctx, path, path) != 0) {
-        return -1;
-    }
-
-    return print_inode(ctx, path, path);
-}
-
-static int list_path(list_ctx_t* _Nonnull ctx, const char* _Nonnull path)
+// Updates the column widths if 'doPrint' is false and prints the file or the contents of the
+// directory otherwise.
+static int list_path(list_ctx_t* _Nonnull ctx, const char* _Nonnull path, bool doPrint)
 {
     fs_attr_t attr;
 
@@ -249,7 +237,12 @@ static int list_path(list_ctx_t* _Nonnull ctx, const char* _Nonnull path)
         return -1;
     }
 
-    return (attr.file_type == FS_FTYPE_DIR) ? list_dir(ctx, path) : list_file(ctx, path);
+    if (attr.file_type == FS_FTYPE_DIR) {
+        return list_dir(ctx, path, doPrint);
+    }
+    else {
+        return (doPrint) ? print_inode(ctx, path, path) : format_inode(ctx, path, path);
+    }
 }
 
 
@@ -291,25 +284,18 @@ int cmd_list(VM* _Nonnull vm, Frame* _Nonnull f)
     ctx->term = vm->term;
     ctx->wd = vm->wd;
 
-    for (size_t i = 0; i < count; i++) {
-        const char* path = (args.paths.count > 0) ? Value_GetCharacters(&args.paths.values[i]) : ".";
+    // All paths form a single listing with the same column widths. So find out about the
+    // widths first
+    for (int pass = 0; pass < 2; pass++) {
+        const bool doPrint = (pass == 1) ? true : false;
 
-        if (count > 1) {
-            fiprintf(ctx->out, "%s:\n", path);
-        }
+        for (size_t i = 0; i < count; i++) {
+            const char* path = (args.paths.count > 0) ? Value_GetCharacters(&args.paths.values[i]) : ".";
 
-        // Every listing gets its own column widths
-        ctx->nlink_w = 0;
-        ctx->uid_w = 0;
-        ctx->gid_w = 0;
-        ctx->size_w = 0;
-
-        if (list_path(ctx, path) != 0) {
-            Frame_SetErrno(f, path, errno);
-        }
-
-        if (i < (count - 1)) {
-            fputc('\n', ctx->out);
+            // An error shows up again in the second pass. Report it only once
+            if (list_path(ctx, path, doPrint) != 0 && doPrint) {
+                Frame_SetErrno(f, path, errno);
+            }
         }
     }
 

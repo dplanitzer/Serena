@@ -3,36 +3,32 @@
 // Copyright (c) 2025 Dietmar Planitzer
 //
 
+#include "destination.h"
 #include <clap.h>
 #include <errno.h>
 #include <limits.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <serena/disk.h>
 #include <serena/fd.h>
 #include <serena/file.h>
-#include <serena/path.h>
 #include <serena/process.h>
 
 
 #define COPY_BUF_SIZE   8192
 
 static char dst_path_buf[PATH_MAX];
-static char lpc_buf[FILENAME_MAX];
 static char copy_buf[COPY_BUF_SIZE];
-
-
-const char* src_path_arg = "";
-const char* dst_path_arg = "";
+static clap_string_array_t paths = {NULL, 0};
 
 CLAP_DECL(params,
     CLAP_VERSION("1.0"),
     CLAP_HELP(),
-    CLAP_USAGE("copy <src_path> <dst_path>"),
+    CLAP_USAGE("copy <src_path ...> <dst_path>"),
 
-    CLAP_REQUIRED_POSITIONAL_STRING(&src_path_arg, "expected a path to an existing file"),
-    CLAP_REQUIRED_POSITIONAL_STRING(&dst_path_arg, "expected a path to the destination")
+    CLAP_REQUIRED_VARARG(&paths, "expected a path to an existing file")
 );
 
 
@@ -195,68 +191,81 @@ static int copy_file(const char* _Nonnull src_path, const fs_attr_t* _Nonnull sr
     return (sfd != -1 && dfd != -1) ? 0 : -1;
 }
 
-static int copy_obj(const char* _Nonnull src_path, const char* _Nonnull dst_path)
+// Copies the file 'src_path' to 'dst_path' or, if 'isDir' is true, to the directory
+// 'dst_path'. Prints an error and returns -1 if this fails.
+static int copy_obj(const char* _Nonnull cmd_name, const char* _Nonnull src_path, const char* _Nonnull dst_path, bool isDir)
 {
     fs_attr_t src_attr, dst_attr;
-    bool hasSrc = false, hasDst = false;
+    int r = -1;
 
-    if (fs_attr(NULL, src_path, &src_attr) == 0) {
-        hasSrc = true;
-    }
-    if (fs_attr(NULL, dst_path, &dst_attr) == 0) {
-        hasDst = true;
-    }
-
-
-    // Source must be a file for now
-    if (!hasSrc || (src_attr.file_type != FS_FTYPE_REG)) {
-        errno = EINVAL;
-        return -1;
-    }
-
-    // Write the raw contents of the file to the device if the destination is a
-    // device
-    if (hasDst && dst_attr.file_type == FS_FTYPE_DEV) {
-        return copy_file_to_device(src_path, dst_path);
-    }
-
-    // Otherwise the destination must not exist or it must be a file or directory
-    if (hasDst && !(dst_attr.file_type == FS_FTYPE_DIR || dst_attr.file_type == FS_FTYPE_REG)) {
-        errno = EINVAL;
-        return -1;
-    }
-
-
-    // Compute the final destination path if 'dst_path' points to a directory
-    if (hasDst && (dst_attr.file_type == FS_FTYPE_DIR)) {
-        if (basename_r(lpc_buf, sizeof(lpc_buf), src_path) < 0) {
-            return -1;
+    if (isDir) {
+        if (destination_make_path(dst_path_buf, sizeof(dst_path_buf), dst_path, src_path) != 0) {
+            goto out;
         }
-
-        if (pathcopy_r(dst_path_buf, sizeof(dst_path_buf), dst_path) < 0) {
-            return -1;
-        }
-        if (pathjoin_r(dst_path_buf, sizeof(dst_path_buf), lpc_buf) < 0) {
-            return -1;
-        }
-
         dst_path = dst_path_buf;
     }
 
 
-    return copy_file(src_path, &src_attr, dst_path);
+    // Source must be a file for now
+    if (fs_attr(NULL, src_path, &src_attr) != 0) {
+        goto out;
+    }
+    if (src_attr.file_type != FS_FTYPE_REG) {
+        errno = (src_attr.file_type == FS_FTYPE_DIR) ? EISDIR : EINVAL;
+        goto out;
+    }
+
+
+    const bool hasDst = (fs_attr(NULL, dst_path, &dst_attr) == 0) ? true : false;
+
+    if (hasDst && dst_attr.fsid == src_attr.fsid && dst_attr.ino == src_attr.ino) {
+        // This would delete the contents of the file
+        clap_error(cmd_name, "%s: source and destination are the same file", src_path);
+        return -1;
+    }
+
+    if (hasDst && dst_attr.file_type == FS_FTYPE_DEV) {
+        // Write the raw contents of the file to the device
+        r = copy_file_to_device(src_path, dst_path);
+    }
+    else if (hasDst && dst_attr.file_type != FS_FTYPE_REG) {
+        errno = (dst_attr.file_type == FS_FTYPE_DIR) ? EISDIR : EINVAL;
+    }
+    else {
+        r = copy_file(src_path, &src_attr, dst_path);
+    }
+
+out:
+    if (r != 0) {
+        clap_error(cmd_name, "%s: %s", src_path, strerror(errno));
+    }
+    return r;
 }
 
 
 int main(int argc, char* argv[])
 {
+    bool isDir, hasError = false;
+
     clap_parse(0, params, argc, argv);
 
-    if (copy_obj(src_path_arg, dst_path_arg) == 0) {
-        return EXIT_SUCCESS;
-    }
-    else {
-        clap_error(argv[0], "%s: %s", src_path_arg, strerror(errno));
+    if (paths.count < 2) {
+        clap_error(argv[0], "expected a path to the destination");
         return EXIT_FAILURE;
     }
+
+    const size_t count = paths.count - 1;
+    const char* dst_path = paths.strings[count];
+
+    if (destination_check(argv[0], paths.strings, count, dst_path, &isDir) != 0) {
+        return EXIT_FAILURE;
+    }
+
+    for (size_t i = 0; i < count; i++) {
+        if (copy_obj(argv[0], paths.strings[i], dst_path, isDir) != 0) {
+            hasError = true;
+        }
+    }
+
+    return (hasError) ? EXIT_FAILURE : EXIT_SUCCESS;
 }
