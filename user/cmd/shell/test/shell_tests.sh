@@ -1183,6 +1183,56 @@ try? shell -c 'echo a& | type'
 delete $in $out
 
 
+# Globbing
+let $globDir = "/tmp/shell_tests.dir"
+makedir --parents "$globDir/sub/deep" "$globDir/.git"
+for $name in ["a.c", "b.c", "b.h", "B.c", "-x.c", ".hidden.c", "sp ace.c", "ü.c", "a1", "x[1]", "sub/c.c", "sub/deep/d.c", ".git/e.c"] {
+    save "a" to "$globDir/$name"
+}
+pushcd $globDir
+if (glob "*.c") != ["./-x.c", "B.c", "a.c", "b.c", "sp ace.c", "ü.c"] || (glob *.h) != ["b.h"] || (glob "?.c") != ["B.c", "a.c", "b.c", "ü.c"] || (glob "*a*c*") != ["a.c", "sp ace.c"] || (glob "*.none") != [] {
+    echo "FAILED: glob with * and ?"
+    $failed = $failed + 1
+}
+if (glob '[ab].[ch]') != ["a.c", "b.c", "b.h"] || (glob '[a-b].c') != ["a.c", "b.c"] || (glob '[!a-z]*.c') != ["./-x.c", "B.c", "ü.c"] || (glob '[^a-z]*.c') != ["./-x.c", "B.c", "ü.c"] || (glob '[ü-]*.c') != ["./-x.c", "ü.c"] {
+    echo "FAILED: glob with a set"
+    $failed = $failed + 1
+}
+if (glob '[[:upper:][:digit:]]*') != ["B.c"] || (glob 'a[[:digit:]]') != ["a1"] || (glob '[![:alnum:]]*.c') != ["./-x.c", "ü.c"] {
+    echo "FAILED: glob with a character class"
+    $failed = $failed + 1
+}
+if (glob 'x\[1]') != ["x[1]"] || (glob 'x[[]1[]]') != ["x[1]"] || (glob 'x[1]') != [] || (glob 'x[1') != [] || (glob '\*.c') != [] {
+    echo "FAILED: glob with an escaped character"
+    $failed = $failed + 1
+}
+if (glob ".*") != [".git", ".hidden.c"] || (glob "?hidden.c") != [] || (glob ".git/*") != [".git/e.c"] || (glob "*/e.c") != [] {
+    echo "FAILED: glob with hidden files"
+    $failed = $failed + 1
+}
+if (glob "*/*.c") != ["sub/c.c"] || (glob "*/") != ["sub/"] || (glob "./sub//*.c") != ["./sub/c.c"] || (glob "$globDir/s*/c.c") != ["$globDir/sub/c.c"] || (glob "a.c") != ["a.c"] || (glob "none" "a.c/*" "none/*") != [] {
+    echo "FAILED: glob with a path"
+    $failed = $failed + 1
+}
+if (glob "**/*.c") != ["./-x.c", "B.c", "a.c", "b.c", "sp ace.c", "sub/c.c", "sub/deep/d.c", "ü.c"] || (glob "sub/**") != ["sub/c.c", "sub/deep", "sub/deep/d.c"] || (glob "**/") != ["sub/", "sub/deep/"] || (glob "**/**/d.c") != ["sub/deep/d.c"] || (glob "**/deep/*") != ["sub/deep/d.c"] {
+    echo "FAILED: glob with **"
+    $failed = $failed + 1
+}
+var $names = ""
+for $f in glob "*.h" "a?c" {
+    $names = "$names$f,"
+}
+do { do { wait 50ms; glob "*.h" > $file }&; pushcd /tmp }
+popcd
+if $names != "b.h,a.c," || (load $file) != "[\"b.h\"]\n" || (try { glob } catch { "$command: $message" }) != "glob: expected a pattern" {
+    echo "FAILED: glob in a loop and in the background"
+    $failed = $failed + 1
+}
+popcd
+delete "$globDir/a.c" "$globDir/b.c" "$globDir/b.h" "$globDir/B.c" "$globDir/-x.c" "$globDir/.hidden.c" "$globDir/sp ace.c" "$globDir/ü.c" "$globDir/a1" "$globDir/x[1]"
+delete "$globDir/sub/deep/d.c" "$globDir/sub/deep" "$globDir/sub/c.c" "$globDir/sub" "$globDir/.git/e.c" "$globDir/.git" $globDir
+
+
 delete $file
 
 if $failed > 0 {

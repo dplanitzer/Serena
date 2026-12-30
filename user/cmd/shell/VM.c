@@ -189,6 +189,7 @@ static void VM_DeclareCommands(VM* _Nonnull self)
     NameTable_DeclareName(self->nameTable, "exit", cmd_exit, false);
     NameTable_DeclareName(self->nameTable, "file", cmd_file, false);
     NameTable_DeclareName(self->nameTable, "first", cmd_first, true);
+    NameTable_DeclareName(self->nameTable, "glob", cmd_glob, false);
     NameTable_DeclareName(self->nameTable, "history", cmd_history, false);
     NameTable_DeclareName(self->nameTable, "id", cmd_id, false);
     NameTable_DeclareName(self->nameTable, "input", cmd_input, false);

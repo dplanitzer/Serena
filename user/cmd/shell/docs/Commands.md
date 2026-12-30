@@ -357,6 +357,38 @@ Executes its loop body once for every element of an array. The result is the val
 * `array`: an array
 * `body`: the loop body
 
+## `glob`
+
+Returns an array with the paths of the files and directories that match the patterns. The matches of a pattern are sorted. The array is empty if nothing matches.
+
+| Pattern | Matches |
+|---|---|
+| `*` | any text within a name |
+| `?` | a single character |
+| `[a-z_]` | a single character of the set |
+| `[!a-z]` | a single character that is not in the set. `[^a-z]` is the same |
+| `[[:digit:]]` | a single character of a class: `alnum`, `alpha`, `blank`, `digit`, `lower`, `punct`, `space`, `upper` or `xdigit`. A class only knows ASCII characters |
+| `**` | any number of directories, including none. Has to stand alone between slashes |
+| `\` | the next character has no special meaning |
+
+A name that starts with a `.` only matches if the pattern has the `.` too. `**` skips such directories. A pattern that ends with a `/` only matches directories. A path that starts with a `-` gets a `./` in front, so that no command mistakes it for an option.
+
+### Signature
+
+`glob <pattern ...>`
+
+### Parameters
+
+* `pattern`: a pattern. Put it in quotes if it contains a space or starts with a `[`
+
+### Example
+
+```
+for $file in glob "src/**/*.c" {
+    echo $file
+}
+```
+
 ## `history`
 
 Prints the contents of the shell history to standard out. Each history entry is printed as a separate line. The entries are printed in the order of newest to oldest.
