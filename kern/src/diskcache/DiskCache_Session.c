@@ -883,10 +883,14 @@ errno_t DiskCache_Sync(DiskCacheRef _Nonnull self, DiskSessionRef _Nonnull s)
                 if (pb->flags.isDirty && !pb->flags.isPinned
                     && pb->sessionId == s->sessionId) {
                     // Take a use reference while we write the block since
-                    // we drop the interlock while waiting for the write. This
-                    // waits for the block if someone is modifying it or if it
-                    // is already being written, e.g. by the background sync
+                    // we drop the interlock while waiting for the write
                     pb->useCount++;
+
+                    // Note that this locks the block content in shared mode.
+                    // So we wait right here until a block that is mapped for
+                    // modification has been unmapped. This is what ensures
+                    // that we never write a partially modified block to disk.
+                    // It also joins a write that is already in progress
                     const errno_t err1 = _DiskCache_SyncBlock(self, s, pb);
                     _DiskCache_PutBlock(self, pb);
                 
