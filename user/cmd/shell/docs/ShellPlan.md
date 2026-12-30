@@ -1,6 +1,6 @@
 # Shell Virtual Machine and Language: Design and Implementation Plan
 
-**Status:** 2026-12-29. Phase 1 and the topics A to E are done and tested. libflowterm contexts: done and tested. Topic F: redirection is done and tested. Pipes, streams and lazy builtins are done and tested. Topic G: designed and agreed. Step 1 is done and tested. Step 2 is done and tested. Step 3 is done and tested. Steps 4 and 5 are done and tested. This completes topic G. Topic H: designed and agreed, implementation deferred. Topic I: designed and agreed. Step 1 is implemented.
+**Status:** 2026-12-29. Phase 1 and the topics A to E are done and tested. libflowterm contexts: done and tested. Topic F: redirection is done and tested. Pipes, streams and lazy builtins are done and tested. Topic G: designed and agreed. Step 1 is done and tested. Step 2 is done and tested. Step 3 is done and tested. Steps 4 and 5 are done and tested. This completes topic G. Topic H: designed and agreed, implementation deferred. Topic I: designed and agreed. Step 1 is done and tested. Step 2 is implemented.
 
 Phase 1 (internal organization) is designed in detail. Phase 2 (language) is a feasibility study with a recommended order. Each of its topics gets its own detailed design before work on it starts.
 
@@ -292,7 +292,7 @@ There is also no Swift style call syntax. Its purpose was to have a place where 
 
 ### Rules
 
-* **`&&` and `||` end a command.** The right side may be a command too: `if exists $a && exists $b {`. Both sides have to be a Bool. All other operators are still text in a command, so that `echo 1 + 2` works (a `*` becomes a pattern with topic I). It has to be `(file size $f) + 1`.
+* **`&&` and `||` end a command.** The right side may be a command too: `if exists $a && exists $b {`. Both sides have to be a Bool. All other operators are still text in a command, so that `echo 1 + 2` works (a `*` is a pattern, see topic I). It has to be `(file size $f) + 1`.
 * **`name(` is an error.** `echo(1)` used to run a command named `echo1`.
 * **Scope prefixes:** only `global` and `script` are scopes. In `"$host:80"` the `:80` is text.
 
@@ -854,7 +854,8 @@ Designed and agreed 2026-12-29. Independent of topic H.
 * **A file name is never an option.** A match that starts with a `-` is passed as `./-r`. The word flag would only protect builtins and not external commands. The matches don't have the word flag.
 * The name of a command is never a pattern.
 * The path of a redirection can't be a pattern. `> *.txt` is an error.
-* A directory that can't be read is skipped if a wildcard has led to it. If there are no matches at all then this error is reported instead of "no match".
+* A word can become about 1000 arguments. This is the size of the value stack. An array from `glob` has no such limit.
+* A directory that we are not allowed to read is skipped. If there are no matches at all then this error is reported instead of "no match". Other errors end the search.
 * Ctrl-C and `job stop` interrupt the search.
 
 ### The Builtin `glob`

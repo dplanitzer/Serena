@@ -572,7 +572,7 @@ if (echo $c) != "[1, 2, 3]" || (echo $c[0] [1, "a b"] x) != "1 [1, \"a b\"] x" |
     echo "FAILED: array as text"
     $failed = $failed + 1
 }
-if (echo file[1].txt a[ "[1]" 5[a]) != "file[1].txt a[ [1] 5[a]" {
+if (echo "file[1].txt" a[ "[1]" 5\[a] a[]) != "file[1].txt a[ [1] 5[a] a[]" {
     echo "FAILED: brackets that are just text"
     $failed = $failed + 1
 }
@@ -1228,6 +1228,41 @@ if $names != "b.h,a.c," || (load $file) != "[\"b.h\"]\n" || (try { glob } catch 
     echo "FAILED: glob in a loop and in the background"
     $failed = $failed + 1
 }
+let $star = "*"
+if (echo *.h) != "b.h" || (echo x *.c y) != "x ./-x.c B.c a.c b.c sp ace.c ü.c y" || (echo ?.h ./[ab].h a[0-9]) != "b.h ./b.h a1" || (echo $globDir/sub/*.c "$globDir"/s*/c.c) != "$globDir/sub/c.c $globDir/sub/c.c" || (echo **/d.c) != "sub/deep/d.c" {
+    echo "FAILED: patterns as arguments"
+    $failed = $failed + 1
+}
+if (echo "sp "*.c a["0"-9]) != "sp ace.c a1" || (echo "*".c \*.c '?' $star.c 2 \* 3 a\?) != "*.c *.c ? *.c 2 * 3 a?" || (echo x\[1] x[[]1]) != "x[1] x[1]" || (try? echo a[0"-"9]) != null {
+    echo "FAILED: quoted patterns"
+    $failed = $failed + 1
+}
+if (type *.h) != "a" || (load b.h*) != "a" || (collect 1 *.h -x *.h) != "1 [\"b.h\", \"-x\", \"b.h\"]" || (shell -c "echo *.h") != "b.h" || (for $f in [1] { echo *.h }) != "b.h" {
+    echo "FAILED: patterns for different kinds of commands"
+    $failed = $failed + 1
+}
+if (try { echo *.none } catch { "$status $message" }) != "1 *.none: No file matches. Use quotes if this is not a pattern" || (try? echo what?) != null || (try { echo a > *.h } catch { $message }) != "*.h: The path of a redirection can not be a pattern" || (load b.h) != "a" {
+    echo "FAILED: pattern errors"
+    $failed = $failed + 1
+}
+echo b > x\[1]
+echo c > a[
+if (load "x[1]") != "b\n" || (load a[) != "c\n" {
+    echo "FAILED: redirection to a file with brackets in its name"
+    $failed = $failed + 1
+}
+delete a[
+if (glob $star.c) != [] || (glob "*"*.c) != [] || (glob \*) != [] || (glob $star".h") != ["b.h"] || (count (glob $star)) != 10 || (glob $globDir/*.h) != ["$globDir/b.h"] {
+    echo "FAILED: glob with quoted parts"
+    $failed = $failed + 1
+}
+pushcd su*
+do { do { echo *.c > $file }& }
+if (pwd) != "$globDir/sub" || (load $file) != "c.c\n" {
+    echo "FAILED: pattern for a directory and in the background"
+    $failed = $failed + 1
+}
+popcd
 popcd
 delete "$globDir/a.c" "$globDir/b.c" "$globDir/b.h" "$globDir/B.c" "$globDir/-x.c" "$globDir/.hidden.c" "$globDir/sp ace.c" "$globDir/ü.c" "$globDir/a1" "$globDir/x[1]"
 delete "$globDir/sub/deep/d.c" "$globDir/sub/deep" "$globDir/sub/c.c" "$globDir/sub" "$globDir/.git/e.c" "$globDir/.git" $globDir

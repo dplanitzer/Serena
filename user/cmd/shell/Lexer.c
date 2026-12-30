@@ -494,12 +494,33 @@ static bool isIdentifierTerminator(char ch, LexerMode mode)
     }
 }
 
+// Returns true if the character has a special meaning in a pattern. See Glob.h
+static bool isPatternCharacter(char ch)
+{
+    switch (ch) {
+        case '*':
+        case '?':
+        case '[':
+        case ']':
+        case '!':
+        case '^':
+        case '-':
+            return true;
+
+        default:
+            return false;
+    }
+}
+
 // Scans an identifier of the form:
 // [^\0x20\0x09|&+-*/%\;$"`'(){}<>=!_a-zA-Z0-9]+
 // 
 // Expects that the current input position is at the first character of the
 // identifier. This first character is accepted no matter what. Even if it would
 // be treated as a terminating character otherwise.
+//
+// An escaped pattern character is an identifier of its own. The interpreter would not be
+// able to tell it from an unescaped one otherwise.
 static bool Lexer_ScanIdentifier(Lexer* _Nonnull self)
 {
     bool isIncomplete = false;
@@ -516,6 +537,15 @@ static bool Lexer_ScanIdentifier(Lexer* _Nonnull self)
         const char ch = self->source[self->sourceIndex];
 
         if (isIdentifierTerminator(ch, self->mode)) {
+            break;
+        }
+        if (ch == '\\' && isPatternCharacter(self->source[self->sourceIndex + 1])) {
+            if (self->textBufferCount == 0) {
+                Lexer_AddCharToTextBuffer(self, self->source[self->sourceIndex + 1]);
+                self->sourceIndex += 2;
+                self->column += 2;
+                self->t.isEscaped = true;
+            }
             break;
         }
 
@@ -615,6 +645,7 @@ static void Lexer_ConsumeToken_DefaultMode(Lexer* _Nonnull self)
     self->t.text = NULL;
     self->t.hasLeadingWhitespace = (c == '#' || isspace((unsigned char)c) || self->sourceIndex == 0);
     self->t.isIncomplete = false;
+    self->t.isEscaped = false;
     
     while (true) {
         const char ch = self->source[self->sourceIndex];
@@ -822,6 +853,7 @@ static void Lexer_ConsumeToken_StringMode(Lexer* _Nonnull self)
     self->t.text = NULL;
     self->t.hasLeadingWhitespace = false;
     self->t.isIncomplete = false;
+    self->t.isEscaped = false;
 
     if (ch == '"' && self->mode == kLexerMode_DoubleQuote) {
         self->sourceIndex++;

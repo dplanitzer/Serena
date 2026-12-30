@@ -381,6 +381,8 @@ A name that starts with a `.` only matches if the pattern has the `.` too. `**` 
 
 * `pattern`: a pattern. Put it in quotes if it contains a space or starts with a `[`
 
+The command receives its patterns as they are. If you write a pattern as a mix of unquoted text and quoted strings or variables, then only the unquoted text is special: `glob $dir/*.c`. A single quoted string or variable is a pattern as a whole: `glob "*.c"`, `glob $pattern`.
+
 ### Example
 
 ```

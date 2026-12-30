@@ -285,6 +285,7 @@ escapedArithmeticExpression
 * A command name is the longest sequence of a commandPrimaryFragment followed by 0 or more command SecondaryFragment instances which are not separated by whitespace
 * There must be whitespace between a command name and an opening parenthesis. `foo(1)` is an error
 * The operators '&&' and '||' end a command. All other operators in a command are plain text and become part of the command parameters
+* A command parameter is a pattern if its IDENTIFIER or ASTERISK tokens contain an unescaped '*', '?' or a '[' with a matching ']'. It is replaced with the paths that match it
 * A single command parameter is the longest sequence of commandSecondaryFragment instances which are not separated by whitespace
 * a string that is enclosed in single or double backticks and that appears as part of a command name forces the resolution of the command name to an external command. Thus none of the internal commands are considered in this case
 * a string that is enclosed in single or double backticks and that appears as part of a command parameter is treated as a plain string with no special semantics

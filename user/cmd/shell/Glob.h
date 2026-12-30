@@ -50,6 +50,17 @@ extern void GlobMatches_Deinit(GlobMatches* _Nonnull self);
 // errors end the search. EINTERRUPTED is returned if the VM should stop.
 extern int Glob_Find(struct VM* _Nonnull vm, const char* _Nonnull pattern, GlobMatches* _Nonnull matches);
 
+// Returns false if the pattern has no wildcards, i.e. it is the path of a single file.
+extern bool Glob_HasWildcard(const char* _Nonnull pattern);
+
+// Turns text into a part of a pattern that only matches this text. The caller has to free
+// the result. Text that isn't quoted keeps its wildcards. Only a '\' is escaped, because this
+// is an ordinary character once the lexer has processed the escape sequences.
+extern char* _Nonnull Glob_CopyEscaped(const char* _Nonnull text, bool isQuoted);
+
+// Does the opposite of Glob_CopyEscaped() in place.
+extern void Glob_RemoveEscapes(char* _Nonnull pattern);
+
 // Returns true if the text 'name' matches the pattern with the length 'patternLength'. '/'
 // and a '.' at the beginning are ordinary characters here.
 extern bool Glob_MatchesName(const char* _Nonnull pattern, size_t patternLength, const char* _Nonnull name);

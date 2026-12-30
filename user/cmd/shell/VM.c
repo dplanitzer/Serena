@@ -208,6 +208,8 @@ static void VM_DeclareCommands(VM* _Nonnull self)
     NameTable_DeclareName(self->nameTable, "uptime", cmd_uptime, false);
     NameTable_DeclareName(self->nameTable, "vars", cmd_vars, false);
     NameTable_DeclareName(self->nameTable, "wait", cmd_wait, false);
+
+    NameTable_GetName(self->nameTable, "glob")->takesPatterns = true;
 }
 
 static void VM_DeclareEnvironmentVariables(VM* _Nonnull self)

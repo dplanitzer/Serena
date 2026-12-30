@@ -66,9 +66,12 @@
 #define ETOOMANYJOBS    -46     /* Limit for the number of background commands reached */
 #define EBKGVAR         -47     /* Background command assigns to a variable of the scope that has started it */
 #define EBKGINPUT       -48     /* $input inside of a background command */
+#define ENOMATCH        -49     /* No file matches a pattern */
+#define ETOOMANYMATCHES -50     /* The value stack is too small for the files that match a pattern */
+#define EREDIRPATTERN   -51     /* The path of a redirection is a pattern */
 
 #define _EFIRST_SHELL   ESYNTAX
-#define _ELAST_SHELL    EBKGINPUT
+#define _ELAST_SHELL    EREDIRPATTERN
 
 extern const char *shell_strerror(int err_no);
 

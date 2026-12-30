@@ -32,6 +32,8 @@ The characters `<` and `>` need quotes if you want to use them in an argument:
 echo "1 > 2"
 ```
 
+The path of the file can not be a [pattern](Language.md).
+
 ## Values
 
 A command that returns a value instead of printing something writes this value to the file:

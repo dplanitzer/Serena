@@ -162,13 +162,7 @@ static Atom* _Nonnull Atom_Create(StackAllocatorRef _Nonnull pAllocator, AtomTyp
 
 Atom* _Nonnull Atom_CreateWithCharacter(StackAllocatorRef _Nonnull pAllocator, AtomType type, char ch, bool hasLeadingWhitespace)
 {
-    Atom* self = Atom_Create(pAllocator, type, 1 + 1, hasLeadingWhitespace);
-
-    self->u.stringLength = 1;
-    char* str = Atom_GetMutableString(self);
-    str[0] = ch;
-    str[1] = '\0';
-    return self;
+    return Atom_CreateWithString(pAllocator, type, &ch, 1, hasLeadingWhitespace);
 }
 
 Atom* _Nonnull Atom_CreateWithString(StackAllocatorRef _Nonnull pAllocator, AtomType type, const char* _Nonnull str, size_t len, bool hasLeadingWhitespace)
@@ -179,6 +173,7 @@ Atom* _Nonnull Atom_CreateWithString(StackAllocatorRef _Nonnull pAllocator, Atom
     char* dst = Atom_GetMutableString(self);
     memcpy(dst, str, len);
     dst[len] = '\0';
+    self->isPattern = (type == kAtom_Identifier && strpbrk(dst, "*?[")) ? true : false;
     return self;
 }
 
@@ -232,6 +227,10 @@ void Atom_Print(Atom* _Nonnull self)
             putchar('"');
             CompoundString_Print(self->u.qstring);
             putchar('"');
+            break;
+
+        case kAtom_EscapedCharacter:
+            iprintf("\\%s", Atom_GetString(self));
             break;
 
         case kAtom_VariableReference:

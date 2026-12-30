@@ -233,6 +233,53 @@ static bool has_wildcard(const char* _Nonnull pattern, size_t len)
 }
 
 
+bool Glob_HasWildcard(const char* _Nonnull pattern)
+{
+    // A set can't contain a '/'. So look at the components one by one
+    while (*pattern != '\0') {
+        const size_t len = strcspn(pattern, "/");
+
+        if (has_wildcard(pattern, len)) {
+            return true;
+        }
+        pattern += len;
+        pattern += strspn(pattern, "/");
+    }
+    return false;
+}
+
+char* _Nonnull Glob_CopyEscaped(const char* _Nonnull text, bool isQuoted)
+{
+    const char* special = (isQuoted) ? "\\*?[]!^-" : "\\";
+    char* pattern = malloc(2 * strlen(text) + 1);
+    char* dst = pattern;
+
+    for (const char* src = text; *src != '\0'; src++) {
+        if (strchr(special, *src)) {
+            *dst++ = '\\';
+        }
+        *dst++ = *src;
+    }
+    *dst = '\0';
+
+    return pattern;
+}
+
+void Glob_RemoveEscapes(char* _Nonnull pattern)
+{
+    const char* src = pattern;
+    char* dst = pattern;
+
+    while (*src != '\0') {
+        if (src[0] == '\\' && src[1] != '\0') {
+            src++;
+        }
+        *dst++ = *src++;
+    }
+    *dst = '\0';
+}
+
+
 ////////////////////////////////////////////////////////////////////////////////
 // MARK: -
 // MARK: Matches
