@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include <serena/filesystem.h>
 #include "asserts.h"
 
 
@@ -27,4 +28,7 @@ void overwrite_file_test(int argc, char *argv[])
     assert_size_eq(1, r);
 
     fclose(fp);
+
+    // The new data has to make it to the disk
+    assert_ok(fs_sync());
 }

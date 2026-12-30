@@ -276,11 +276,6 @@ static void show_msg(const char* _Nonnull msg)
 _Noreturn static void shutdown_system(void)
 {
     // Consoled keeps running because it has to display the message
-#if 1
-    fs_sync();
-    show_msg("It is now safe to turn power to your computer off.\n");
-#else
-    //XXX not yet. Fix fs_sync() to return a status
     if (fs_sync() == 0) {
         show_msg("It is now safe to turn power to your computer off.\n");
     }
@@ -288,7 +283,6 @@ _Noreturn static void shutdown_system(void)
         log_msg("unable to sync the disks: %s", strerror(errno));
         show_msg("Some data could not be written to disk.\n");
     }
-#endif
 
     // Never returns because we are allowed to do this
     (void)host_shutdown(0);

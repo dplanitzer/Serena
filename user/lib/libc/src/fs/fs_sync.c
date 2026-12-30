@@ -4,10 +4,10 @@
 //
 
 #include <serena/_syscall.h>
-#include <serena/process.h>
+#include <serena/filesystem.h>
 
 
-void fs_sync(void)
+int fs_sync(void)
 {
-    (void)_syscall0(SC_fs_sync);
+    return (int)_syscall0(SC_fs_sync);
 }

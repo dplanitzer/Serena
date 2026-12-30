@@ -38,7 +38,11 @@ extern int fs_mount(const char* _Nonnull objectType, const char* _Nonnull object
 extern int fs_unmount(const char* _Nonnull atDirPath, int flags);
 
 
-// Synchronously writes all dirty disk blocks back to disk.
-extern void fs_sync(void);
+// Synchronously writes all cached data of all mounted filesystems to disk. Returns 0 on
+// success. Returns -1 if some data of a mounted filesystem could not be written, either now
+// or earlier, and sets 'errno' to the error of a failed write, e.g. EIO, EROFS, ENOMEDIUM or
+// EDISKCHANGE. All other data is still written in this case. Data that is lost for good is
+// reported until the filesystem is unmounted.
+extern int fs_sync(void);
 
 #endif /* _SERENA_FILESYSTEM_H */

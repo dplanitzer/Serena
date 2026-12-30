@@ -77,6 +77,8 @@ extern errno_t DiskCache_UnmapBlock(DiskCacheRef _Nonnull self, DiskSessionRef _
 extern errno_t DiskCache_PinBlock(DiskCacheRef _Nonnull self, DiskSessionRef _Nonnull s, blkno_t lba);
 extern errno_t DiskCache_UnpinBlock(DiskCacheRef _Nonnull self, DiskSessionRef _Nonnull s, blkno_t lba);
 
+// Writes all dirty blocks of the session to disk. Returns an error if some data could
+// not be written, either now or earlier.
 extern errno_t DiskCache_Sync(DiskCacheRef _Nonnull self, DiskSessionRef _Nonnull s);
 
 #endif /* DiskCache_h */

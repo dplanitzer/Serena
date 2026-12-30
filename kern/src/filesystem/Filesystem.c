@@ -356,10 +356,13 @@ void Filesystem_onRelinquishNode(FilesystemRef _Nonnull self, InodeRef _Nonnull 
 // Note that reading the inode flags without holding the inode lock is fine
 // here. We just use them to decide whether a node is worth locking. We check
 // them again with the inode lock held.
-void Filesystem_syncNodes(FilesystemRef _Nonnull self)
+// Tries to write all nodes back even if some of them fail. Returns the first error.
+errno_t Filesystem_syncNodes(FilesystemRef _Nonnull self)
 {
+    decl_try_err();
+
     if (Filesystem_IsReadOnly(self)) {
-        return;
+        return EOK;
     }
 
     for (size_t i = 0; i < IN_CACHED_HASH_CHAINS_COUNT; i++) {
@@ -389,17 +392,24 @@ void Filesystem_syncNodes(FilesystemRef _Nonnull self)
             budget--;
             mtx_unlock(&self->inLock);
 
+            errno_t err1 = EOK;
             Inode_Lock(pNode);
             if (Inode_IsModified(pNode)) {
-                Inode_Writeback(pNode);
+                err1 = Inode_Writeback(pNode);
             }
             Inode_Unlock(pNode);
-            Filesystem_RelinquishNode(self, pNode);
+            const errno_t err2 = Filesystem_RelinquishNode(self, pNode);
+
+            if (err == EOK) {
+                err = (err1 != EOK) ? err1 : err2;
+            }
 
             mtx_lock(&self->inLock);
         }
         mtx_unlock(&self->inLock);
     }
+
+    return err;
 }
 
 
@@ -627,18 +637,22 @@ errno_t Filesystem_rename(FilesystemRef _Nonnull self, InodeRef _Nonnull _Locked
     return EACCESS;
 }
 
-void Filesystem_sync(FilesystemRef _Nonnull self)
+errno_t Filesystem_sync(FilesystemRef _Nonnull self)
 {
-    Filesystem_SyncNodes(self);
-    Filesystem_OnSync(self);
+    // Write as much as we can and return the first error
+    const errno_t err1 = Filesystem_SyncNodes(self);
+    const errno_t err2 = Filesystem_OnSync(self);
+    const errno_t err3 = (self->container) ? FSContainer_Sync(self->container) : EOK;
 
-    if (self->container) {
-        FSContainer_Sync(self->container);
+    if (err1 != EOK) {
+        return err1;
     }
+    return (err2 != EOK) ? err2 : err3;
 }
 
-void Filesystem_onSync(FilesystemRef _Nonnull self)
+errno_t Filesystem_onSync(FilesystemRef _Nonnull self)
 {
+    return EOK;
 }
 
 

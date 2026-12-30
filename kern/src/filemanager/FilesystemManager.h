@@ -38,7 +38,8 @@ extern errno_t FilesystemManager_GetFilesystemIds(FilesystemManagerRef _Nonnull 
 extern size_t FilesystemManager_GetFilesystemCount(FilesystemManagerRef _Nonnull self);
 
 // Syncs all filesystems and modified blocks to disk. Blocks until the sync is
-// complete.
-extern void FilesystemManager_Sync(FilesystemManagerRef _Nonnull self);
+// complete. A failure does not keep the other filesystems from being synced. Returns
+// the first error.
+extern errno_t FilesystemManager_Sync(FilesystemManagerRef _Nonnull self);
 
 #endif /* FilesystemManager_h */

@@ -841,16 +841,24 @@ catch:
 }
 
 // Synchronously writes all dirty disk blocks belonging to the session 's' to
-// disk. Discards them and returns EROFS if the disk is write-protected.
+// disk. Discards them if the disk is write-protected. Returns EOK if no data of the
+// session was lost. Otherwise returns the first error that we ran into or, if there was
+// none, the error of the first write whose data was lost at some earlier time. Note that
+// a write-protected or removed disk is not an error if there was nothing to write.
+// Does nothing if the session is closed: DiskCache_CloseSession() has already written
+// all data and has returned the error.
 errno_t DiskCache_Sync(DiskCacheRef _Nonnull self, DiskSessionRef _Nonnull s)
 {
     decl_try_err();
 
     mtx_lock(&self->interlock);
     if (!s->isOpen) {
-        throw(ENODEV);
+        throw(EOK);
     }
-    try(_DiskCache_CheckDisk(self, s));
+    if (_DiskCache_CheckDisk(self, s) != EOK) {
+        // The dirty blocks are gone together with the disk
+        throw(s->writeErr);
+    }
 
     if (self->dirtyBlockCount > 0 && !s->isReadOnly) {
         bool done = false;
@@ -900,7 +908,13 @@ errno_t DiskCache_Sync(DiskCacheRef _Nonnull self, DiskSessionRef _Nonnull s)
 
     if (s->isReadOnly) {
         _DiskCache_DiscardDirtyBlocks(self, s, EROFS);
-        err = EROFS;
+        if (s->writeErr != EOK) {
+            // Our caller wants to know that the disk is write-protected
+            err = EROFS;
+        }
+    }
+    else if (err == EOK) {
+        err = s->writeErr;
     }
 
 catch:

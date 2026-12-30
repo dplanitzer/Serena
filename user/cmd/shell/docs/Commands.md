@@ -822,7 +822,7 @@ Writes the provided data to a new file at location 'path'. Any existing data is 
 
 ## `shutdown`
 
-Ends your session and shuts the system down. All programs that are still running in the session are terminated, cached data is written to disk and no one is able to log in anymore. The system shows a message once it is safe to turn off power.
+Ends your session and shuts the system down. All programs that are still running in the session are terminated, cached data is written to disk and no one is able to log in anymore. The system shows a message once it is safe to turn off power. It tells you if some of the data could not be written to disk.
 
 The shell asks you to confirm this first: enter `y` to shut down or `n` to cancel. A shutdown command in a shell script is executed without a confirmation.
 

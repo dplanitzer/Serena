@@ -274,6 +274,5 @@ SYSCALL_2(fs_unmount, const char* _Nonnull atDirPath, int flags)
 
 SYSCALL_0(fs_sync)
 {
-    FilesystemManager_Sync(gFilesystemManager);
-    return EOK;
+    return FilesystemManager_Sync(gFilesystemManager);
 }

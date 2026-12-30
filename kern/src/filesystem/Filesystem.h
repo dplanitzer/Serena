@@ -372,10 +372,10 @@ open_class_funcs(Filesystem, Object,
 
     // Invoked from sync() to flush/sync inodes that are marked as modified/
     // accessed/status changed to the disk cache or disk. The onWritebackNode()
-    // method is invoked for every dirty node.
+    // method is invoked for every dirty node. Returns the first error.
     // Override: Optional
     // Default behavior: calls onWritebackNode() on every dirty node
-    void (*syncNodes)(void* _Nonnull self);
+    errno_t (*syncNodes)(void* _Nonnull self);
 
 
     //
@@ -384,10 +384,12 @@ open_class_funcs(Filesystem, Object,
 
     // Called when the filesystem should flush/sync pending and cached data to
     // disk. This function should only return once all data has been synced.
+    // Returns the first error if some of the data could not be written. All other
+    // data is written nevertheless.
     // Override: Optional
     // Default behavior: invokes syncNodes(), onSync() and then flushes dirty
     //                   disk cache blocks that belong to this filesystem to disk
-    void (*sync)(void* _Nonnull self);
+    errno_t (*sync)(void* _Nonnull self);
 
     // Called after syncNodes() and before dirty disk cache blocks are written
     // to disk. Subclassers may override this method to flush out additional data
@@ -395,7 +397,7 @@ open_class_funcs(Filesystem, Object,
     // Override: Optional
     // Default behavior: invokes syncNodes(), onSync() and then flushes dirty
     //                   disk cache blocks that belong to this filesystem to disk
-    void (*onSync)(void* _Nonnull self);
+    errno_t (*onSync)(void* _Nonnull self);
 );
 
 

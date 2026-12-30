@@ -222,8 +222,9 @@ static FilesystemRef _Nullable _FilesystemManager_CopyNextFilesystem(FilesystemM
 // Note that a filesystem may be stopped while we sync it. That's fine: a stopped
 // filesystem has no acquired inodes left and its container ignores syncs once
 // it is disconnected.
-void FilesystemManager_Sync(FilesystemManagerRef _Nonnull self)
+errno_t FilesystemManager_Sync(FilesystemManagerRef _Nonnull self)
 {
+    decl_try_err();
     fsid_t lastId = 0;
 
     for (;;) {
@@ -233,10 +234,16 @@ void FilesystemManager_Sync(FilesystemManagerRef _Nonnull self)
             break;
         }
 
-        Filesystem_Sync(fs);
+        const errno_t err1 = Filesystem_Sync(fs);
+        if (err == EOK) {
+            err = err1;
+        }
+
         lastId = Filesystem_GetId(fs);
         Object_Release(fs);
     }
+
+    return err;
 }
 
 static void _reap_fs(FilesystemManagerRef _Nonnull self, deque_t* _Nonnull queue, fsentry_t* _Nonnull ep)
@@ -280,7 +287,8 @@ static void _reaper(FilesystemManagerRef _Nonnull self)
 
 static void _do_bg_work(FilesystemManagerRef _Nonnull self)
 {
-    FilesystemManager_Sync(self);
+    // Data that could not be written is reported by the next fs_sync() or fs_unmount()
+    (void)FilesystemManager_Sync(self);
     _reaper(self);
 }
 
