@@ -51,6 +51,7 @@ typedef struct FilesystemManager {
     size_t                  fs_count;       // number of filesystems in 'filesystems'
     deque_t                 reaperQueue;    // deque_t<FSEntry>
     nanotime_t              bgInterval;
+    mtx_t                   syncMtx;        // held while syncing; taken before 'mtx'
 } FilesystemManager;
 
 
@@ -67,6 +68,7 @@ errno_t FilesystemManager_Create(FilesystemManagerRef _Nullable * _Nonnull pOutS
 
     try(kalloc_cleared(sizeof(FilesystemManager), (void**)&self));
     mtx_init(&self->mtx);
+    mtx_init(&self->syncMtx);
     nanotime_from_sec(&self->bgInterval, 30);
 
 catch:
@@ -222,10 +224,14 @@ static FilesystemRef _Nullable _FilesystemManager_CopyNextFilesystem(FilesystemM
 // Note that a filesystem may be stopped while we sync it. That's fine: a stopped
 // filesystem has no acquired inodes left and its container ignores syncs once
 // it is disconnected.
+// Only one sync runs at a time. Otherwise fs_sync() could miss an inode that the
+// background sync has already marked as clean but not yet written to the disk cache.
 errno_t FilesystemManager_Sync(FilesystemManagerRef _Nonnull self)
 {
     decl_try_err();
     fsid_t lastId = 0;
+
+    mtx_lock(&self->syncMtx);
 
     for (;;) {
         FilesystemRef fs = _FilesystemManager_CopyNextFilesystem(self, lastId);
@@ -242,6 +248,8 @@ errno_t FilesystemManager_Sync(FilesystemManagerRef _Nonnull self)
         lastId = Filesystem_GetId(fs);
         Object_Release(fs);
     }
+
+    mtx_unlock(&self->syncMtx);
 
     return err;
 }
