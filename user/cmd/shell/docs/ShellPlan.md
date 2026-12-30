@@ -597,6 +597,38 @@ Open: if there isn't enough memory for one more vcpu then a job may have to wait
   * `job wait` ignores paused jobs. `job wait <number>` is an error if the job is paused.
   * A command that reads from the terminal after `job resume` is stopped by the terminal (`PROC_EVT_BKG_READ`). The shell notices this and shows the job as paused. The shell stays the foreground group while the user enters a line and only turns the hot keys off. The terminal wouldn't know otherwise that a command is in the background.
 
+#### Limits of Builtins in the Background
+
+Builtins and blocks can run in the background. They run on a vcpu inside of the shell process. There are two restrictions.
+
+Some builtins are errors in the background:
+
+* `input` would compete with the prompt for the key presses.
+* `cd`, `pushcd` and `popcd`: a job keeps the directory in which it was started. The change would be lost when the job ends.
+* `exit`, `logout` and `shutdown` end the shell or the session. This is not up to a background command.
+* `job`: see above.
+
+Builtins and blocks can't be paused, resumed or moved to the foreground (Ctrl-Z, `job pause`, `job resume`, `job foreground`):
+
+* The shell can't leave the middle of a block or a script when the user presses Ctrl-Z.
+* `PROC_EVT_STOP` and the background check of the terminal suspend a whole process. The prompt would be suspended together with the builtin.
+* The terminal looks at the process group to find out who is in the background. A builtin has the same group as the prompt, so it never triggers `PROC_EVT_BKG_READ`. This is why the shell itself has to reject `input`.
+* Suspending just the vcpu of the builtin isn't safe. It may hold a lock at that moment, e.g. the one of `malloc()` or of a stdio stream. The prompt would hang as soon as it needs the same lock.
+
+Possible later: cooperative pausing. The interpreter would look for a pause request at the points where it already looks for an interrupt. This would cover blocks and functions too, but a builtin would only pause at its next check. Those points must not hold any locks. Ctrl-Z for a builtin in the foreground is harder, because it runs on the VM of the prompt: the shell would have to turn the running VM into a job and continue the prompt with a new one.
+
+#### Why a Vcpu and Not a Sub-Shell
+
+A big reason why background builtins run on a vcpu of the shell process and not in a sub-shell is memory:
+
+* The shell executable is big (about 144KB at the end of 2026) because it is statically linked. It pulls in good chunks of libc, libdispatch and libflowterm.
+* It is statically linked because there are no shared libraries yet.
+* There is no virtual memory yet either. So the kernel can't share the text segment between several instances of the shell. Every instance has its own copy in RAM, and every copy is relocated independently.
+
+Revisit this once virtual memory and shared libraries are in place, and consider running background builtins in sub-shell processes. It would then no longer matter whether the user puts builtins, external commands or a mix of them in the background: pause, resume, `job foreground` and the background check of the terminal work on processes and would apply to all of them. This would replace the cooperative pausing from above.
+
+To be solved then: there is no `fork()`, so a sub-shell doesn't inherit the state of the shell. The shell would have to hand over the expression and the variables, functions and directory that it needs. Ctrl-Z for a builtin that already runs in the foreground remains a separate problem, since it runs inside of the shell process.
+
 #### Implementation
 
 * **Everything is a work item first.** Every background expression gets its own VM and interpreter and runs on a vcpu of a concurrent dispatch queue, even a single external command. This is one code path instead of two. Spawning a single external command without a vcpu saves memory and is an optimization that may follow later.
