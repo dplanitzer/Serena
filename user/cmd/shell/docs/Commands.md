@@ -648,6 +648,72 @@ Returns the name of the process with id 'pid'.
 
 * `pid`: a process id. This is the process id of the shell by default
 
+## `proc resume`
+
+Lets a suspended process continue. Use `job resume` for a job of the shell.
+
+### Signature
+
+`proc resume <pid>`
+
+### Parameters
+
+* `pid`: a process id
+
+## `proc send`
+
+Sends an event to a process. The process decides how it reacts to the event. The default action applies if it isn't interested in the event. You can only send an event to a process that runs as the same user as you.
+
+### Signature
+
+`proc send <event> <pid>`
+
+### Parameters
+
+* `event`: the name of a process event
+* `pid`: a process id. 0 is the shell
+
+| Event        | Default Action | Meaning                                                              |
+|--------------|----------------|----------------------------------------------------------------------|
+| `interrupt`  | Terminate      | Same as if the user had pressed Ctrl-c                               |
+| `quit`       | Terminate      | The process should quit                                              |
+| `suspend`    | Suspend        | Same as if the user had pressed Ctrl-z                               |
+| `resume`     | Resume         | Resumes the process. The process can not prevent this                |
+| `win-change` | None           | The size of the terminal screen has changed                          |
+| `cpu-limit`  | Terminate      | The process has exceeded its CPU time limit                          |
+| `bkg-read`   | Suspend        | The process has tried to read from the terminal in the background    |
+| `bkg-write`  | Suspend        | The process has tried to write to the terminal in the background     |
+
+### Example
+
+```
+> proc send interrupt 42
+```
+
+## `proc stop`
+
+Stops a process and waits until it has ended. The process is asked to quit first. It is terminated if it is still running after 2 seconds. Ctrl-c ends the waiting. You can not stop the shell itself. Use `exit` instead.
+
+### Signature
+
+`proc stop <pid>`
+
+### Parameters
+
+* `pid`: a process id
+
+## `proc suspend`
+
+Suspends a process. The process can not prevent this, unlike with `proc send suspend`. Use `proc resume` to let it continue. Use `job suspend` for a job of the shell. You can not suspend the shell itself.
+
+### Signature
+
+`proc suspend <pid>`
+
+### Parameters
+
+* `pid`: a process id
+
 ## `proc uid`
 
 Returns the user id of the process with id 'pid'.

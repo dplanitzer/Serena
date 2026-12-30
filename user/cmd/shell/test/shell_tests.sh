@@ -331,6 +331,18 @@ if (proc umask) != (proc umask 0) {
     echo "FAILED: optional integer argument"
     $failed = $failed + 1
 }
+if (try { proc send foo 0 } catch { $message }) != "unknown process event 'foo'" || (try { proc send interrupt } catch { $message }) != "expected a process id" || (try { proc send win-change 0; "ok" } catch { $message }) != "ok" {
+    echo "FAILED: proc send"
+    $failed = $failed + 1
+}
+if (try { proc stop 0 } catch { $message }) != "can not stop the shell" || (try { proc suspend 0 } catch { $message }) != "can not suspend the shell" || (try { proc stop } catch { $message }) != "expected a process id" {
+    echo "FAILED: proc stop and proc suspend"
+    $failed = $failed + 1
+}
+if (try { proc stop 1000000; "ok" } catch { "no" }) != "no" || (try { proc suspend 1000000; "ok" } catch { "no" }) != "no" || (try { proc resume 1000000; "ok" } catch { "no" }) != "no" {
+    echo "FAILED: proc with a process that does not exist"
+    $failed = $failed + 1
+}
 let $oldDir = pwd
 pushcd /System
 if (pwd) != "/System" {

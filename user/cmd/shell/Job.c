@@ -18,9 +18,6 @@
 // The interpreter checks how much is left. So this only limits how deep things may be nested
 #define JOB_STACK_SIZE  (16 * 1024)
 
-// An external command that has not quit after this time is terminated
-#define QUIT_TIMEOUT_MS 2000
-
 
 static dispatch_t   gDispatcher;    // Created by the first job, which can only be started by the main VM
 static atomic_int   gJobCount;      // Jobs that are not done yet

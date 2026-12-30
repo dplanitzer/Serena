@@ -14,6 +14,10 @@
 #include <serena/types.h>
 
 
+// A process that was asked to quit is terminated if it is still running after this time
+#define QUIT_TIMEOUT_MS 2000
+
+
 // An external command that is stopped together with its VM
 typedef struct InterruptProcess {
     struct InterruptProcess* _Nullable  next;
