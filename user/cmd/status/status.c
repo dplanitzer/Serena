@@ -295,6 +295,7 @@ static void main_loop(void)
 {
     nanotime_t interval, now, deadline;
     evm_event_t evt;
+    bool isDone = false;
 
     // Something like a file can't be monitored. We just look at the input whenever we
     // update the screen in this case
@@ -303,16 +304,32 @@ static void main_loop(void)
     nanotime_from_sec(&interval, 1);
     clock_time(CLOCK_MONOTONIC, &deadline);
 
-    while (!should_quit()) {
+    // Look at the input before we draw. If we were resumed in the background, then the
+    // terminal suspends us again here and the output of the other programs stays intact
+    while (!isDone && !should_quit()) {
         clock_time(CLOCK_MONOTONIC, &now);
         if (nanotime_ge(&now, &deadline)) {
+            // Someone else may have turned it on while we were in the background
+            ft_cursor(FT_OFF);
             display_status();
             nanotime_add(&deadline, &now, &interval);
         }
 
-        // Ctrl-C: quit the same way as 'q' does so that we clean up the screen
         if (evm_wait(g_monitor, &evt, 1, 0, NULL, TIMER_ABSTIME, &deadline) == 1 && evt.type == EVM_SRC_PROC) {
-            break;
+            switch (evt.id) {
+                case PROC_EVT_INTERRUPT:
+                    // Ctrl-C: quit the same way as 'q' does so that we clean up the screen
+                    isDone = true;
+                    break;
+
+                case PROC_EVT_CONTINUE:
+                    // We are back from the background. Update the screen right away
+                    clock_time(CLOCK_MONOTONIC, &deadline);
+                    break;
+
+                default:
+                    break;
+            }
         }
     }
 }
@@ -321,9 +338,12 @@ int main(int argc, char* argv[])
 {
     clap_parse(0, params, argc, argv);
 
-    // main_loop() picks the interrupt up
+    // main_loop() picks the events up. There is no need to handle Ctrl-Z: the system
+    // suspends us and the shell cleans up the terminal
     g_monitor = evm_create(0);
-    if (g_monitor == -1 || add_source(EVM_SRC_PROC, PROC_EVT_INTERRUPT) != 0) {
+    if (g_monitor == -1
+        || add_source(EVM_SRC_PROC, PROC_EVT_INTERRUPT) != 0
+        || add_source(EVM_SRC_PROC, PROC_EVT_CONTINUE) != 0) {
         fiprintf(stderr, "%s: %s\n", argv[0], strerror(errno));
         return EXIT_FAILURE;
     }

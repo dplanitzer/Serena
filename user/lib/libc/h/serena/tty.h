@@ -56,7 +56,8 @@ extern pid_t tty_foreground(int fd);
 // Application end: sets the foreground process group of the terminal. The group
 // must belong to the session of the caller. 0 means that there is no foreground
 // process group. Hot keys like Ctrl-C send a process event to the foreground process
-// group. They are ordinary input if there is no foreground process group.
+// group. They are ordinary input if there is no foreground process group. A process in a
+// different group is in the background. See TTY_BKG_READ and TTY_BKG_WRITE below.
 // @Concurrency: Safe
 extern int tty_setforeground(int fd, pid_t pgrp);
 
@@ -92,16 +93,36 @@ extern int tty_sethotkeys(int fd, const tty_hotkey_t* _Nonnull keys, size_t nkey
 // @Concurrency: Safe
 extern int tty_hotkeys(int fd, tty_hotkey_t* _Nonnull keys, size_t nkeys);
 
-// Application end: turns all hot keys off if 'flag' is 0 and on otherwise. All bytes are
-// delivered to the application while the hot keys are off. This doesn't change which
-// key triggers which action. Turning the hot keys off resumes paused output.
-// @Concurrency: Safe
-extern int tty_enablehotkeys(int fd, int flag);
 
-// Application end: returns 1 if the hot keys are enabled, 0 if they are disabled and -1
-// with errno set on an error.
+// Terminal flags:
+// TTY_HOTKEYS      the hot keys are active. All bytes are delivered to the application
+//                  otherwise. This doesn't change which key triggers which action.
+//                  Turning the hot keys off resumes paused output
+// TTY_BKG_READ     a process in the background that tries to read is suspended by a
+//                  PROC_EVT_BKG_READ. It never receives input that is meant for the
+//                  foreground process group
+// TTY_BKG_WRITE    same for a process that tries to write and PROC_EVT_BKG_WRITE. The
+//                  output of background processes is displayed right away otherwise
+//
+// A new terminal has the flags TTY_DFLT_FLAGS: everything except TTY_BKG_WRITE. The events
+// are sent to the process group of the reader or writer. If it has registered the event,
+// then a fd_read() or fd_write() waits until the group is in the foreground. It fails with
+// EAGAIN if the descriptor is in O_NONBLOCK mode. The flags belong to the terminal and stay
+// in effect after the application has exited. An application that changes them should
+// restore them before it exits.
+
+// Application end: returns the current terminal flags. Returns -1 and sets errno on an
+// error.
 // @Concurrency: Safe
-extern int tty_hotkeysenabled(int fd);
+extern tty_flags_t tty_flags(int fd);
+
+// Application end: atomically updates the terminal flags by combining the current flags
+// with 'flags' based on the combination operation 'op': FD_FOP_ADD, FD_FOP_REMOVE or
+// FD_FOP_REPLACE. Flags that are not in TTY_MODMASK are silently ignored. Returns the old
+// flags on success and -1 with errno set on an error. Pass the old flags with
+// FD_FOP_REPLACE to restore them.
+// @Concurrency: Safe
+extern tty_flags_t tty_setflags(int fd, int op, tty_flags_t flags);
 
 
 // Application end: waits until the controller has read all output that was pending

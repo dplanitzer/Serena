@@ -48,7 +48,7 @@ typedef struct Interrupt {
 typedef struct InterruptState {
     pid_t   pgrp;           // Process group of the external commands. 0 if there is none at the moment
     bool    isWaiting;
-    bool    hasStopped;
+    bool    hasStopped;     // They are stopped right now although nobody has paused the job
 } InterruptState;
 
 enum {
@@ -93,6 +93,10 @@ extern void Interrupt_Sleep(Interrupt* _Nonnull self, const nanotime_t* _Nonnull
 // interrupt is raised is stopped right away.
 extern void Interrupt_AddProcess(Interrupt* _Nonnull self, InterruptProcess* _Nonnull proc, pid_t pid, pid_t pgrp);
 extern void Interrupt_RemoveProcess(Interrupt* _Nonnull self, InterruptProcess* _Nonnull proc);
+
+// Lets the external commands in the process group 'pgrp' continue if they are stopped. Does
+// nothing if they are running.
+extern void Interrupt_ContinueStopped(Interrupt* _Nonnull self, pid_t pgrp);
 
 // Raises the interrupt and asks all external commands to quit. Terminates them if 'isForced'
 // is true. Any vcpu may call this.

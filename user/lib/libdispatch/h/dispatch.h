@@ -317,6 +317,21 @@ extern int dispatch_item_on_proc_event(dispatch_t _Nonnull self, int event, disp
 extern int dispatch_item_on_child(dispatch_t _Nonnull self, pid_t pid, dispatch_item_t _Nonnull item);
 
 
+// Convenience functions which execute 'func' every time a signal or an event arrives.
+// They work like the dispatch_item_on_xxx() functions above, except that the item is
+// created, managed and retired by the dispatcher itself. They are meant for simple cases.
+// E.g. a function that stays registered for as long as the process is running.
+//
+// Note that dispatch_cancel() only looks at 'func' and 'arg' to find the registration. It
+// doesn't know about the signal, descriptor, event or child. So use a different 'arg' for
+// every registration of the same function if you want to cancel them one by one. Use the
+// dispatch_item_on_xxx() functions if you need more control than this.
+extern int dispatch_on_signal(dispatch_t _Nonnull self, int signo, dispatch_async_func_t _Nonnull func, void* _Nullable arg);
+extern int dispatch_on_fd(dispatch_t _Nonnull self, int fd, unsigned int events, dispatch_async_func_t _Nonnull func, void* _Nullable arg);
+extern int dispatch_on_proc(dispatch_t _Nonnull self, int event, dispatch_async_func_t _Nonnull func, void* _Nullable arg);
+extern int dispatch_on_child(dispatch_t _Nonnull self, pid_t pid, dispatch_async_func_t _Nonnull func, void* _Nullable arg);
+
+
 // Allocates a signal. If 'signo' is < 0 then the first available signal
 // with lowest priority is allocated. The signal is allocated in the context of
 // the dispatcher 'self'. If 'signo' is a valid signal number in the range of
@@ -367,9 +382,11 @@ extern void dispatch_cancel_item(dispatch_t _Nonnull self, dispatch_item_t _Nonn
 // Cancels the timer or item with the function 'func' and argument 'arg'. 'arg'
 // is only taken into account if it isn't DISPATCH_IGNORE_ARG. This function
 // first checks whether the currently executing item matches the function and
-// argument. Then it checks pending timers and finally pending items. The first
-// timer or item that matches the provided arguments is cancelled and any
-// additional timers/items with matching arguments are not cancelled.
+// argument. Then it checks pending timers, pending items, the items that are
+// waiting for a signal or an event and finally the items that are executing on
+// other workers. The first timer or item that matches the provided arguments is
+// cancelled and any additional timers/items with matching arguments are not
+// cancelled.
 extern void dispatch_cancel(dispatch_t _Nonnull self, int flags, dispatch_item_func_t _Nonnull func, void* _Nullable arg);
 
 // Returns true if the currently executing item is in cancelled state. Expects

@@ -170,14 +170,19 @@ extern int proc_sendevent(int target, pid_t id, int event);
 | `PROC_EVT_CONTINUE` | Resume, always executed | `proc_resume()` |
 | `PROC_EVT_WIN_CHANGE` | Ignore | Nobody, will be the terminal |
 | `PROC_EVT_CPU_LIMIT` | Terminate | Nobody, deferred |
-| `PROC_EVT_BKG_READ` | Suspend | Nobody, deferred |
-| `PROC_EVT_BKG_WRITE` | Suspend | Nobody, deferred |
+| `PROC_EVT_BKG_READ` | Suspend | Terminal |
+| `PROC_EVT_BKG_WRITE` | Suspend | Terminal, if `TTY_BKG_WRITE` is set |
 | `PROC_EVT_LOGOUT_REQUEST` | Ignore | Shell (temporary) |
 | `PROC_EVT_SHUTDOWN_REQUEST` | Ignore | Shell (temporary) |
 
 * `PROC_EVT_CONTINUE` is the counterpart to `PROC_EVT_STOP`. Sending it does the same as calling `proc_resume()`. The process is always resumed, whether a monitor has registered the event or not. The monitors are told in addition, so that a full-screen program can redraw.
 * `PROC_EVT_WIN_CHANGE` is sent by the terminal to the foreground process group when its screen size has really changed. The receiver calls `tty_bounds()` to get the new size. A program that wasn't in the foreground at that time has to check the size when it returns to the foreground.
-* `PROC_EVT_CPU_LIMIT`, `PROC_EVT_BKG_READ` and `PROC_EVT_BKG_WRITE` are defined, but the code that sends them comes later.
+* `PROC_EVT_BKG_READ` and `PROC_EVT_BKG_WRITE` are sent to the process group of a program that tries to read from or write to its terminal while another group is in the foreground. The terminal flags `TTY_BKG_READ` (on by default) and `TTY_BKG_WRITE` (off by default) control this. See `tty_setflags()`.
+  * The program never receives input that is meant for the foreground group, whether it has registered the event or not. The read waits until the group of the program is in the foreground, or fails with `EAGAIN` if the descriptor is non-blocking.
+  * Nothing happens if there is no foreground group. A shell should therefore stay the foreground group while the user enters a line. It turns the hot keys off if it wants to receive all keys.
+  * A program that monitors the terminal is still told that there is input. It finds out that the input isn't meant for it when it reads.
+  * A suspended program that is resumed in the background while it is still inside of the read isn't suspended again right away. It waits, and the event is sent again once there is new input or the foreground group changes.
+* `PROC_EVT_CPU_LIMIT` is defined, but the code that sends it comes later.
 * There is no replacement for `SIG_LOGOUT`. The user `systemd` will eventually end a session by sending `PROC_EVT_QUIT` to every process in it. It then waits for some time and calls `proc_terminate()` on those that are still alive.
 * The two request events replace the `SIG_USER_1` and `SIG_USER_2` signals that the shell sends to the session leader. They go away once message ports exist.
 
@@ -443,6 +448,7 @@ extern int dispatch_item_on_proc_event(dispatch_t _Nonnull self, int event, disp
 extern int dispatch_item_on_child(dispatch_t _Nonnull self, pid_t pid, dispatch_item_t _Nonnull item);
 ```
 
+* `dispatch_on_fd()`, `dispatch_on_proc()`, `dispatch_on_child()` and `dispatch_on_signal()` do the same for a plain function with an argument. The dispatcher owns the item, like it does for `dispatch_async()`. `dispatch_cancel()` finds the registration by its function and argument.
 * The dispatcher creates its monitor when the first of these functions is called.
 * An item never runs twice at the same time. A dispatcher with a `maxConcurrency` of 1 gets this for free, because its only worker doesn't wait for events while it executes an item. All others register their sources as one-shot and enable them again after the item has finished.
 * Child sources are always one-shot. The dispatcher finds out that a child was reaped when it tries to enable the source again, and retires the item.
@@ -575,6 +581,6 @@ See [EventModelPlan.md](EventModelPlan.md).
 
 * **Enabling a source** costs one system call per event, unless several changes are combined. `evm_wait()` could accept a list of changes too. We measure first.
 * **Starvation by work items** in libdispatch, and `evm_pending()`. (Section 9)
-* **Senders** for `PROC_EVT_CPU_LIMIT`, `PROC_EVT_BKG_READ` and `PROC_EVT_BKG_WRITE`. (Section 5)
+* **A sender** for `PROC_EVT_CPU_LIMIT`. (Section 5)
 * **A pipe capacity of 4 KB**, once virtual memory is introduced. (Section 6)
 * **Ending a user session** with `PROC_EVT_QUIT` and `proc_terminate()`. (Section 5)

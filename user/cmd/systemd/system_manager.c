@@ -262,8 +262,9 @@ static void show_msg(const char* _Nonnull msg)
         return;
     }
 
-    // The user may have paused the output. Turning the hot keys off resumes it
-    (void)tty_enablehotkeys(fd, 0);
+    // The user may have paused the output. Turning the hot keys off resumes it. The
+    // other flags could keep us from writing because we are not in the foreground
+    (void)tty_setflags(fd, FD_FOP_REPLACE, 0);
     if (fd_write(fd, msg, strlen(msg)) < 0) {
         log_msg("unable to write to %s: %s", gTermPath, strerror(errno));
     }

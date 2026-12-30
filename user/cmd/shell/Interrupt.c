@@ -57,8 +57,8 @@ static bool pick_up_events(Interrupt* _Nonnull self, int flags, const nanotime_t
     const int n = evm_wait(self->monitor, evts, WAKEUP_CAPACITY, 0, NULL, flags, wtp);
 
     for (int i = 0; i < n; i++) {
-        // Ctrl-Z does nothing while the shell itself is in the foreground
-        if (evts[i].type == EVM_SRC_PROC && evts[i].id != PROC_EVT_STOP) {
+        // The other events only have to be registered. See Foreground_Init()
+        if (evts[i].type == EVM_SRC_PROC && (evts[i].id == PROC_EVT_INTERRUPT || evts[i].id == PROC_EVT_QUIT)) {
             Interrupt_Raise(self);
         }
     }
@@ -181,6 +181,25 @@ void Interrupt_RemoveProcess(Interrupt* _Nonnull self, InterruptProcess* _Nonnul
     (void)mtx_unlock(&self->mutex);
 }
 
+static bool is_stopped(const InterruptProcess* _Nonnull proc)
+{
+    proc_basic_info_t info;
+
+    return (proc_info(proc->pid, PROC_INFO_BASIC, &info) == 0 && info.run_state == PROC_STATE_STOPPED) ? true : false;
+}
+
+void Interrupt_ContinueStopped(Interrupt* _Nonnull self, pid_t pgrp)
+{
+    (void)mtx_lock(&self->mutex);
+    for (const InterruptProcess* proc = self->processes; proc; proc = proc->next) {
+        if (proc->pgrp == pgrp && is_stopped(proc)) {
+            // This resumes the whole group
+            send_job_event(proc, PROC_EVT_CONTINUE);
+        }
+    }
+    (void)mtx_unlock(&self->mutex);
+}
+
 void Interrupt_Stop(Interrupt* _Nonnull self, bool isForced)
 {
     const int level = (isForced) ? kInterrupt_Forced : kInterrupt_Raised;
@@ -252,7 +271,16 @@ void Interrupt_GetState(Interrupt* _Nonnull self, InterruptState* _Nonnull state
     // All commands of a pipe are in the same group
     state->pgrp = (self->processes) ? self->processes->pgrp : 0;
     state->isWaiting = self->isWaiting;
-    state->hasStopped = self->hasStopped;
+    // 'hasStopped' may be out of date if the commands have just continued
+    state->hasStopped = false;
+    if (self->hasStopped && !self->isPaused) {
+        for (const InterruptProcess* proc = self->processes; proc; proc = proc->next) {
+            if (is_stopped(proc)) {
+                state->hasStopped = true;
+                break;
+            }
+        }
+    }
     (void)mtx_unlock(&self->mutex);
 }
 

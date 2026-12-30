@@ -33,6 +33,7 @@ extern void ev_child_test(int argc, char *argv[]);
 extern void ev_child_main_test(int argc, char *argv[]);
 extern void ev_error_test(int argc, char *argv[]);
 extern void ev_fd_test(int argc, char *argv[]);
+extern void ev_func_test(int argc, char *argv[]);
 extern void ev_proc_test(int argc, char *argv[]);
 extern void ev_signal_test(int argc, char *argv[]);
 extern void ev_suspend_test(int argc, char *argv[]);
@@ -69,6 +70,7 @@ static const test_t gTests[] = {
     {"ev_child_main", ev_child_main_test, false},    // executed by ev_child
     {"ev_error", ev_error_test, false},
     {"ev_fd", ev_fd_test, false},
+    {"ev_func", ev_func_test, false},
     {"ev_proc", ev_proc_test, false},
     {"ev_signal", ev_signal_test, false},
     {"ev_suspend", ev_suspend_test, false},

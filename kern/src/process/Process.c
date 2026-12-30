@@ -55,6 +55,11 @@ pid_t Process_GetParentId(ProcessRef _Nonnull self)
     return self->ppid;
 }
 
+pid_t Process_GetProcessGroupId(ProcessRef _Nonnull self)
+{
+    return self->pgrp;
+}
+
 pid_t Process_GetSessionId(ProcessRef _Nonnull self)
 {
     return self->sid;

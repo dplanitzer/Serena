@@ -6,6 +6,7 @@
 #ifndef _KPI_TTY_H
 #define _KPI_TTY_H 1
 
+#include <kpi/fd.h>
 #include <kpi/fs_perms.h>
 #include <kpi/ioctl.h>
 
@@ -44,7 +45,8 @@ IOCMD_MAKE(IOPROTO_TTY, 2, _IOCMD_ACC_RDWR, 0)
 // Sets the foreground process group of the terminal. The group must belong to
 // the session of the caller. 0 means that there is no foreground process group.
 // Hot keys like Ctrl-C send a process event to the foreground process group. They are
-// ordinary input if there is no foreground process group. See tty_hotkey_t.
+// ordinary input if there is no foreground process group. See tty_hotkey_t. All other
+// process groups are in the background. See TTY_BKG_READ and TTY_BKG_WRITE.
 // tty_setforeground(pid_t pgrp)
 #define IOCMD_TTY_SET_FOREGROUND \
 IOCMD_MAKE(IOPROTO_TTY, 3, _IOCMD_ACC_RDWR, 0)
@@ -87,7 +89,7 @@ IOCMD_MAKE(IOPROTO_TTY, 8, _IOCMD_ACC_RDWR, 0)
 // changed them.
 //
 // Hot keys are ordinary input if there is no foreground process group or if they are
-// disabled. There is one exception: the XON hot key always resumes paused output.
+// turned off (see TTY_HOTKEYS). There is one exception: the XON hot key always resumes paused output.
 // The INTERRUPT and QUIT hot keys resume it too. The controller receives a CAN
 // character in place of the output that they discard.
 typedef struct tty_hotkey {
@@ -113,17 +115,42 @@ IOCMD_MAKE(IOPROTO_TTY, 9, _IOCMD_ACC_RDWR, 0)
 #define IOCMD_TTY_GET_HOTKEYS \
 IOCMD_MAKE(IOPROTO_TTY, 10, _IOCMD_ACC_RDWR, 0)
 
-// Turns all hot keys off if 'flag' is 0 and on otherwise. All bytes are ordinary input
-// while the hot keys are off. The assignments of the hot keys don't change. Turning
-// the hot keys off resumes paused output.
-// tty_enablehotkeys(int flag)
-#define IOCMD_TTY_ENABLE_HOTKEYS \
-IOCMD_MAKE(IOPROTO_TTY, 11, _IOCMD_ACC_RDWR, 0)
 
-// Returns 1 if the hot keys are enabled and 0 otherwise.
-// tty_hotkeysenabled(void) -> flag
-#define IOCMD_TTY_HOTKEYS_ENABLED \
-IOCMD_MAKE(IOPROTO_TTY, 12, _IOCMD_ACC_RDWR, 0)
+// Terminal flags. They belong to the terminal and not to the process that has changed
+// them.
+//
+// TTY_HOTKEYS: the hot keys are active. All bytes are ordinary input otherwise. The
+// assignments of the hot keys don't change. Turning the hot keys off resumes paused
+// output.
+//
+// TTY_BKG_READ: a process that isn't in the foreground process group never receives
+// input. Its process group receives a PROC_EVT_BKG_READ when it tries to read, which
+// suspends the group unless it has registered the event. The read then waits until the
+// group is in the foreground, or fails with EAGAIN if the descriptor is in O_NONBLOCK
+// mode. The event is sent again if there is new input and the group is still in the
+// background.
+//
+// TTY_BKG_WRITE: same for a write and PROC_EVT_BKG_WRITE. A write that has already
+// started is always completed.
+//
+// The last two flags have no effect while there is no foreground process group.
+typedef int tty_flags_t;
+
+#define TTY_HOTKEYS     0x01
+#define TTY_BKG_READ    0x02
+#define TTY_BKG_WRITE   0x04
+
+// All flags that can be changed
+#define TTY_MODMASK     (TTY_HOTKEYS | TTY_BKG_READ | TTY_BKG_WRITE)
+
+// The flags of a new terminal
+#define TTY_DFLT_FLAGS  (TTY_HOTKEYS | TTY_BKG_READ)
+
+// Atomically updates the terminal flags and returns the old ones. 'op' is one of the
+// FD_FOP_XXX operations. Flags that are not in TTY_MODMASK are ignored.
+// tty_setflags(int op, tty_flags_t flags) -> old flags
+#define IOCMD_TTY_SETFLAGS \
+IOCMD_MAKE(IOPROTO_TTY, 11, _IOCMD_ACC_RDWR, 0)
 
 
 // Controller end: returns the number of the terminal.

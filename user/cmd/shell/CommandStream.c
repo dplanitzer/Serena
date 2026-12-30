@@ -246,6 +246,11 @@ static bool CommandStream_WaitForEnd(CommandStream* _Nonnull self, proc_childsta
         }
 
         if (ps->state == PROC_STATE_STOPPED) {
+            if (ps->reason == PROC_REASON_EVENT && (ps->u.event == PROC_EVT_BKG_READ || ps->u.event == PROC_EVT_BKG_WRITE)) {
+                // It has used the terminal before we were able to move it to the foreground
+                (void)proc_sendevent(PROC_TARGET_GROUP, self->group->pgrp, PROC_EVT_CONTINUE);
+                continue;
+            }
             if (self->canDetach) {
                 return true;
             }

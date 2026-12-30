@@ -71,12 +71,18 @@ extern bool Terminal_QueryEvents(TerminalRef _Nonnull self, int end, const Event
 // Reads up to 'nBytesToRead' bytes of input. Blocks while no input is available
 // and returns as soon as some is available. Returns 0 bytes if the user has pressed
 // the EOF hot key.
-extern errno_t Terminal_Read(TerminalRef _Nonnull self, void* _Nonnull buf, ssize_t nBytesToRead, bool allowBlocking, ssize_t* _Nonnull nOutBytesRead);
+//
+// 'pgrp' is the process group of the caller. It receives a PROC_EVT_BKG_READ and no input
+// if it is in the background and if TTY_BKG_READ is set.
+extern errno_t Terminal_Read(TerminalRef _Nonnull self, void* _Nonnull buf, ssize_t nBytesToRead, bool allowBlocking, pid_t pgrp, ssize_t* _Nonnull nOutBytesRead);
 
 // Writes 'nBytesToWrite' bytes of output. Blocks while the output buffer is
 // full. The data of a write is never mixed with the data of other writes. This
 // makes sure that an escape sequence stays intact.
-extern errno_t Terminal_Write(TerminalRef _Nonnull self, const void* _Nonnull buf, ssize_t nBytesToWrite, bool allowBlocking, ssize_t* _Nonnull nOutBytesWritten);
+//
+// 'pgrp' is the process group of the caller. It receives a PROC_EVT_BKG_WRITE and nothing
+// is written while it is in the background and if TTY_BKG_WRITE is set.
+extern errno_t Terminal_Write(TerminalRef _Nonnull self, const void* _Nonnull buf, ssize_t nBytesToWrite, bool allowBlocking, pid_t pgrp, ssize_t* _Nonnull nOutBytesWritten);
 
 // Waits until the controller has read all output that is pending right now. Output
 // that is written after this call doesn't extend the wait. Discarded output counts
@@ -94,11 +100,10 @@ extern pid_t Terminal_GetForegroundGroup(TerminalRef _Nonnull self);
 // session 'sid'. There is no foreground process group if 'pgrp' is 0.
 extern errno_t Terminal_SetForegroundGroup(TerminalRef _Nonnull self, pid_t pgrp, pid_t sid);
 
-// Get/set and enable/disable the hot keys. See the IOCMD_TTY_XXX commands.
+// Get/set the hot keys and the flags. See the IOCMD_TTY_XXX commands.
 extern errno_t Terminal_GetHotKeys(TerminalRef _Nonnull self, tty_hotkey_t* _Nonnull keys, size_t nkeys);
 extern errno_t Terminal_SetHotKeys(TerminalRef _Nonnull self, const tty_hotkey_t* _Nonnull keys, size_t nkeys);
-extern bool Terminal_IsHotKeysEnabled(TerminalRef _Nonnull self);
-extern void Terminal_SetHotKeysEnabled(TerminalRef _Nonnull self, bool flag);
+extern errno_t Terminal_SetFlags(TerminalRef _Nonnull self, int op, tty_flags_t flags, tty_flags_t* _Nonnull pOldFlags);
 
 
 //

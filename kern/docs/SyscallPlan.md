@@ -287,4 +287,5 @@ Same test as the baseline. The calls now use the short stubs, except the one wit
 * `Handler.h`: `control()` still returns an `errno_t` and gets an additional out parameter for the result. `sys_fd.c` sets it to 0 before the call.
 * These commands return an integer as their result instead of by reference: `GDC_CREATE_IMAGE`, `HID_CMD_PORT_COUNT`, `IOCMD_DRV_ID`, `IOCMD_TTY_FOREGROUND`, `IOCMD_TTY_HOTKEYS_ENABLED`, `IOCMD_TTY_NUMBER` and `IOCMD_TTY_READ_OUTPUT`.
 * `HID_CMD_PORT_FOR_DEVICE` does not change because -1 is a valid value there. `GDC_CREATE_CMDBUF` does not change because it returns the id as part of a structure.
+* `IOCMD_TTY_HOTKEYS_ENABLED` was later replaced by `IOCMD_TTY_SETFLAGS`, which returns the old flags.
 * libc: `tty_foreground()` returns the process group instead of storing it through a pointer.

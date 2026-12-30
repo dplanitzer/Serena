@@ -377,6 +377,8 @@ int JobScope_AdoptCommand(JobScope* _Nonnull self, struct VM* _Nonnull vm, struc
 void Job_SetPaused(Job* _Nonnull self, bool isPaused)
 {
     Interrupt_SetPaused(&self->vm->interrupt, isPaused);
+    // The user knows about it
+    self->isNewlyPaused = false;
 }
 
 const char* _Nonnull Job_GetStateName(Job* _Nonnull self)
@@ -392,10 +394,27 @@ const char* _Nonnull Job_GetStateName(Job* _Nonnull self)
     }
 }
 
+void JobScope_UpdateStates(JobScope* _Nonnull self)
+{
+    for (Job* job = self->jobs; job; job = job->next) {
+        if (!Job_IsDone(job) && !Job_IsPaused(job)) {
+            Interrupt* interrupt = &job->vm->interrupt;
+            InterruptState state;
+
+            Interrupt_GetState(interrupt, &state);
+            if (state.hasStopped) {
+                Interrupt_AcceptStop(interrupt);
+                job->isNewlyPaused = true;
+            }
+        }
+    }
+}
+
 void JobScope_ReportEnded(JobScope* _Nonnull self)
 {
     Job** pp = &self->jobs;
 
+    JobScope_UpdateStates(self);
     while (*pp) {
         Job* job = *pp;
 
@@ -431,14 +450,30 @@ Job* _Nullable JobScope_GetJob(JobScope* _Nonnull self, int number)
     return job;
 }
 
+// Wakes up the VM with the event monitor 'monitor' when the state of a job changes.
+static void JobScope_SetObserver(JobScope* _Nonnull self, int monitor)
+{
+    for (Job* job = self->jobs; job; job = job->next) {
+        Interrupt_SetObserver(&job->vm->interrupt, monitor);
+    }
+}
+
 void JobScope_WaitForJob(JobScope* _Nonnull self, struct VM* _Nonnull vm, Job* _Nullable job)
 {
-    while ((job) ? !Job_IsDone(job) : JobScope_HasRunningJob(self)) {
+    JobScope_SetObserver(self, vm->interrupt.monitor);
+
+    for (;;) {
+        JobScope_UpdateStates(self);
+        if ((job) ? Job_IsDone(job) || Job_IsPaused(job) : !JobScope_HasRunningJob(self)) {
+            break;
+        }
         if (Interrupt_WasRaised(&vm->interrupt)) {
             break;
         }
         (void)Interrupt_Wait(&vm->interrupt, NULL);
     }
+
+    JobScope_SetObserver(self, -1);
 }
 
 void JobScope_StopJob(JobScope* _Nonnull self, struct VM* _Nonnull vm, Job* _Nonnull job)

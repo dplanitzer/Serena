@@ -329,6 +329,7 @@ void _dispatch_worker_run(dispatch_worker_t _Nonnull self)
                 break;
 
             case _DISPATCH_TYPE_USER_SIGNAL_ITEM:
+            case _DISPATCH_TYPE_CONV_SIGNAL_ITEM:
                 if ((ip->flags & _DISPATCH_ITEM_FLAG_REPEATING) != 0
                     && (ip->flags & _DISPATCH_ITEM_FLAG_CANCELLED) == 0) {
                     if (!_dispatch_rearm_signal_item(q, ip)) {
@@ -341,6 +342,7 @@ void _dispatch_worker_run(dispatch_worker_t _Nonnull self)
                 break;
 
             case _DISPATCH_TYPE_USER_SOURCE_ITEM:
+            case _DISPATCH_TYPE_CONV_SOURCE_ITEM:
                 if ((ip->flags & _DISPATCH_ITEM_FLAG_CANCELLED) != 0
                     || !_dispatch_rearm_source_item(q, ip)) {
                     _dispatch_retire_source_item(q, ip);

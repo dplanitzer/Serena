@@ -373,6 +373,146 @@ void ev_child_test(int argc, char *argv[])
 
 
 ////////////////////////////////////////////////////////////////////////////////
+// MARK: func_test
+
+typedef struct func_arg {
+    int             id;
+    volatile int    runCount;
+} func_arg_t;
+
+static void on_func(void* _Nullable arg)
+{
+    ((func_arg_t*)arg)->runCount++;
+}
+
+static void on_slow_func(void* _Nullable arg)
+{
+    sleep_ms(500);
+    ((func_arg_t*)arg)->runCount++;
+}
+
+static void on_func_readable(void* _Nullable arg)
+{
+    func_arg_t* ap = arg;
+    char ch;
+
+    if (fd_read(ap->id, &ch, 1) == 1) {
+        ap->runCount++;
+    }
+}
+
+static void on_func_child(void* _Nullable arg)
+{
+    func_arg_t* ap = arg;
+    proc_childstate_t ps;
+
+    assert_ok(proc_waitchild(PROC_STATE_ANY, PROC_CHILD_PID, ap->id, PROC_WAIT_NONBLOCKING, &ps));
+    ap->runCount++;
+}
+
+static void check_func(size_t minConcurrency, size_t maxConcurrency)
+{
+    dispatch_t dq = create_dispatcher(minConcurrency, maxConcurrency);
+    func_arg_t a = {0, 0}, b = {0, 0};
+    int fds[2];
+
+    // Process events. Only the function and the argument matter for a cancel
+    assert_ok(dispatch_on_proc(dq, PROC_EVT_WIN_CHANGE, on_func, &a));
+    assert_ok(dispatch_on_proc(dq, PROC_EVT_INTERRUPT, on_func, &b));
+    errno = 0;
+    assert_int_eq(-1, dispatch_on_proc(dq, PROC_EVT_INTERRUPT, on_slow_func, &b));
+    assert_int_eq(EEXIST, errno);
+    errno = 0;
+    assert_int_eq(-1, dispatch_on_proc(dq, PROC_EVT_QUIT, NULL, NULL));
+    assert_int_eq(EINVAL, errno);
+    for (int i = 1; i <= 20; i++) {
+        send_event(PROC_EVT_WIN_CHANGE);
+        wait_for(&a.runCount, i);
+    }
+    send_event(PROC_EVT_INTERRUPT);
+    wait_for(&b.runCount, 1);
+    dispatch_cancel(dq, 0, (dispatch_item_func_t)on_func, &a);
+    send_event(PROC_EVT_WIN_CHANGE);
+    send_event(PROC_EVT_INTERRUPT);
+    wait_for(&b.runCount, 2);
+    sleep_ms(50);
+    assert_int_eq(20, a.runCount);
+    dispatch_cancel(dq, 0, (dispatch_item_func_t)on_func, DISPATCH_IGNORE_ARG);
+
+
+    // Cancel while the function is executing
+    a.runCount = 0;
+    assert_ok(dispatch_on_proc(dq, PROC_EVT_INTERRUPT, on_slow_func, &a));
+    send_event(PROC_EVT_INTERRUPT);
+    sleep_ms(200);
+    dispatch_cancel(dq, 0, (dispatch_item_func_t)on_slow_func, &a);
+    wait_for(&a.runCount, 1);
+    sleep_ms(50);
+    assert_ok(dispatch_on_proc(dq, PROC_EVT_INTERRUPT, on_func, &b));
+    b.runCount = 0;
+    send_event(PROC_EVT_INTERRUPT);
+    wait_for(&b.runCount, 1);
+    assert_int_eq(1, a.runCount);
+
+
+    // Descriptor
+    create_pipe(fds);
+    a.id = fds[0];
+    a.runCount = 0;
+    assert_ok(dispatch_on_fd(dq, fds[0], FD_EVT_READABLE, on_func_readable, &a));
+    for (int i = 0; i < 10; i++) {
+        write_byte(fds[1]);
+    }
+    wait_for(&a.runCount, 10);
+    dispatch_cancel(dq, 0, (dispatch_item_func_t)on_func_readable, &a);
+    write_byte(fds[1]);
+    sleep_ms(100);
+    assert_int_eq(10, a.runCount);
+    assert_ok(fd_close(fds[0]));
+    assert_ok(fd_close(fds[1]));
+
+
+    // Signal
+    const int signo = dispatch_alloc_signal(dq, -1);
+    assert_int_ge(0, signo);
+    a.runCount = 0;
+    assert_ok(dispatch_on_signal(dq, signo, on_func, &a));
+    for (int i = 1; i <= 20; i++) {
+        assert_ok(dispatch_send_signal(dq, signo));
+        wait_for(&a.runCount, i);
+        // Wait until the function is waiting for the next signal
+        sleep_ms(10);
+    }
+    dispatch_cancel(dq, 0, (dispatch_item_func_t)on_func, &a);
+    sleep_ms(50);
+    assert_ok(dispatch_on_signal(dq, signo, on_func, &a));
+    assert_ok(dispatch_send_signal(dq, signo));
+    wait_for(&a.runCount, 21);
+
+
+    // Child. The registration goes away together with the child
+    a.id = spawn_child();
+    a.runCount = 0;
+    assert_ok(dispatch_on_child(dq, a.id, on_func_child, &a));
+    wait_for(&a.runCount, 1);
+
+
+    // Some functions are still registered at this point
+    terminate_and_destroy(dq);
+}
+
+void ev_func_test(int argc, char *argv[])
+{
+    puts("serial");
+    check_func(1, 1);
+    puts("fixed");
+    check_func(4, 4);
+    puts("elastic");
+    check_func(1, 4);
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
 // MARK: busy_test
 
 // An event must be handled while other workers are blocked, as long as the dispatcher

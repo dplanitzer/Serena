@@ -36,6 +36,18 @@ static dispatch_source_t _Nullable _find_source_for_item(dispatch_t _Nonnull _Lo
     return NULL;
 }
 
+// Finds the item no matter whether it is waiting for an event, scheduled or executing
+dispatch_item_t _Nullable _dispatch_find_source_item(dispatch_t _Nonnull _Locked self, dispatch_item_func_t _Nonnull func, void* _Nullable arg)
+{
+    deque_for_each(&self->sources, struct dispatch_source, it,
+        if (_dispatch_item_has_func(it->item, func, arg)) {
+            return it->item;
+        }
+    )
+
+    return NULL;
+}
+
 // Removes the source from the dispatcher and the event monitor and frees it.
 static void _destroy_source(dispatch_t _Nonnull _Locked self, dispatch_source_t _Nonnull source)
 {
@@ -64,7 +76,7 @@ static int _ensure_monitor(dispatch_t _Nonnull _Locked self)
     return 0;
 }
 
-static int _dispatch_item_on_source(dispatch_t _Nonnull _Locked self, int type, int id, unsigned int events, dispatch_item_t _Nonnull item)
+static int _dispatch_item_on_source(dispatch_t _Nonnull _Locked self, int type, int id, unsigned int events, int itemType, int itemFlags, dispatch_item_t _Nonnull item)
 {
     // Ensure that there's at least one worker alive
     if (_dispatch_ensure_worker_capacity(self, _DISPATCH_EWC_SOURCE_ITEM) != 0) {
@@ -113,9 +125,9 @@ static int _dispatch_item_on_source(dispatch_t _Nonnull _Locked self, int type, 
     deque_add_last(&self->sources, &source->source_qe);
 
     item->qe = QUEUE_NODE_INIT;
-    item->type = _DISPATCH_TYPE_USER_SOURCE_ITEM;
+    item->type = itemType;
     item->subtype = (uint8_t)type;
-    item->flags = _DISPATCH_ITEM_FLAG_REPEATING;
+    item->flags = _DISPATCH_ITEM_FLAG_REPEATING | itemFlags;
     item->state = DISPATCH_STATE_IDLE;
     self->armed_source_count++;
 
@@ -233,7 +245,34 @@ static int _dispatch_monitor_source(dispatch_t _Nonnull self, int type, int id, 
         errno = EBUSY;
     }
     else if (_dispatch_isactive(self)) {
-        r = _dispatch_item_on_source(self, type, id, events, item);
+        r = _dispatch_item_on_source(self, type, id, events, _DISPATCH_TYPE_USER_SOURCE_ITEM, 0, item);
+    }
+    mtx_unlock(&self->mutex);
+    return r;
+}
+
+static int _dispatch_monitor_source_func(dispatch_t _Nonnull self, int type, int id, unsigned int events, dispatch_async_func_t _Nonnull func, void* _Nullable arg)
+{
+    int r = -1;
+
+    if (func == NULL) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    mtx_lock(&self->mutex);
+    if (_dispatch_isactive(self)) {
+        dispatch_item_t item = _dispatch_acquire_async_item(self, func, arg);
+
+        if (item) {
+            r = _dispatch_item_on_source(self, type, id, events, _DISPATCH_TYPE_CONV_SOURCE_ITEM, _DISPATCH_ITEM_FLAG_CACHEABLE, item);
+            if (r != 0) {
+                const int saved_errno = errno;
+
+                _dispatch_cache_item(self, item);
+                errno = saved_errno;
+            }
+        }
     }
     mtx_unlock(&self->mutex);
     return r;
@@ -252,4 +291,19 @@ int dispatch_item_on_proc_event(dispatch_t _Nonnull self, int event, dispatch_it
 int dispatch_item_on_child(dispatch_t _Nonnull self, pid_t pid, dispatch_item_t _Nonnull item)
 {
     return _dispatch_monitor_source(self, EVM_SRC_CHILD, pid, 0, item);
+}
+
+int dispatch_on_fd(dispatch_t _Nonnull self, int fd, unsigned int events, dispatch_async_func_t _Nonnull func, void* _Nullable arg)
+{
+    return _dispatch_monitor_source_func(self, EVM_SRC_FD, fd, events, func, arg);
+}
+
+int dispatch_on_proc(dispatch_t _Nonnull self, int event, dispatch_async_func_t _Nonnull func, void* _Nullable arg)
+{
+    return _dispatch_monitor_source_func(self, EVM_SRC_PROC, event, 0, func, arg);
+}
+
+int dispatch_on_child(dispatch_t _Nonnull self, pid_t pid, dispatch_async_func_t _Nonnull func, void* _Nullable arg)
+{
+    return _dispatch_monitor_source_func(self, EVM_SRC_CHILD, pid, 0, func, arg);
 }

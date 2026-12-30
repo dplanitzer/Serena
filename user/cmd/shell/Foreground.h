@@ -14,8 +14,10 @@
 
 // An interactive shell tells its terminal who should receive a Ctrl-C or Ctrl-\ :
 //
-// - nobody while the shell waits for the user to enter a line. The line editor
-//   sees Ctrl-C as an ordinary character
+// - nobody while the shell waits for the user to enter a line. The hot keys are turned
+//   off and the line editor sees Ctrl-C as an ordinary character. The shell is still
+//   the foreground process group. So the terminal suspends a background command that
+//   tries to take the input away from the line editor
 // - the shell while it executes a line. This makes it possible to stop a loop
 // - an external command, which runs in a process group of its own, while the
 //   shell waits for it
@@ -45,7 +47,8 @@ extern void Foreground_End(void);
 
 // Makes the process group 'pgrp' of an external command the foreground process group.
 // Interrupts the group right away if the user has pressed Ctrl-C while the command was
-// loading. Returns the previous group of external commands, or 0 if this was the shell itself.
+// loading. Lets it continue if the terminal has suspended it because it has tried to read
+// too early. Returns the previous group of external commands, or 0 if this was the shell itself.
 extern pid_t Foreground_BeginCommand(pid_t pgrp);
 
 // Makes the process group 'previous' the foreground process group again. Does nothing if
@@ -56,11 +59,11 @@ extern void Foreground_EndCommand(pid_t pgrp, pid_t previous);
 // Foreground_RestoreHotKeys() to turn it off again.
 extern void Foreground_EnableStopKey(void);
 
-// Undoes the changes that a command has made to the hot keys of the terminal.
+// Undoes the changes that a command has made to the hot keys and flags of the terminal.
 extern void Foreground_RestoreHotKeys(void);
 
 // Suspend turns Ctrl-C into an ordinary character for the line editor while a
-// line is executing. Resume makes the shell the foreground process group again.
+// line is executing. Resume goes back to the state before that.
 extern void Foreground_Suspend(void);
 extern void Foreground_Resume(void);
 
