@@ -35,7 +35,7 @@
 static const unsigned char g_default_hotkeys[TTY_HOTKEY_COUNT] = {
     0x03,   // Ctrl-C   TTY_ACTION_INTERRUPT
     0x1c,   // Ctrl-\   TTY_ACTION_QUIT
-    0x1a,   // Ctrl-Z   TTY_ACTION_STOP
+    0x1a,   // Ctrl-Z   TTY_ACTION_SUSPEND
     0x04,   // Ctrl-D   TTY_ACTION_EOF
     0x13,   // Ctrl-S   TTY_ACTION_XOFF
     0x11    // Ctrl-Q   TTY_ACTION_XON
@@ -407,7 +407,7 @@ static bool _notify_background_group(TerminalRef _Nonnull _Locked self, pid_t pg
         // The group was moved to the foreground while we were sending the event. Nobody
         // would let it continue if the event has arrived after that
         mtx_unlock(&self->mtx);
-        (void)ProcessManager_SendEvent(gProcessManager, UID_ROOT, PROC_TARGET_GROUP, pgrp, PROC_EVT_CONTINUE);
+        (void)ProcessManager_SendEvent(gProcessManager, UID_ROOT, PROC_TARGET_GROUP, pgrp, PROC_EVT_RESUME);
         mtx_lock(&self->mtx);
     }
     return false;
@@ -707,10 +707,10 @@ static bool _notify_foreground_group(TerminalRef _Nonnull _Locked self, int acti
     switch (action) {
         case TTY_ACTION_INTERRUPT:  event = PROC_EVT_INTERRUPT; break;
         case TTY_ACTION_QUIT:       event = PROC_EVT_QUIT; break;
-        default:                    event = PROC_EVT_STOP; break;
+        default:                    event = PROC_EVT_SUSPEND; break;
     }
 
-    if (action != TTY_ACTION_STOP) {
+    if (action != TTY_ACTION_SUSPEND) {
         // Discard the output because the user would otherwise have to wait until
         // all of it has been drawn. Do it before we send the event. Someone who
         // reacts to the termination of the group (e.g. the shell) may write to the
@@ -728,7 +728,7 @@ static bool _notify_foreground_group(TerminalRef _Nonnull _Locked self, int acti
     const errno_t err = ProcessManager_SendEvent(gProcessManager, UID_ROOT, PROC_TARGET_GROUP, pgrp, event);
     mtx_lock(&self->mtx);
 
-    if (action != TTY_ACTION_STOP) {
+    if (action != TTY_ACTION_SUSPEND) {
         _output_space_available(self);
     }
 
@@ -761,7 +761,7 @@ void Terminal_WriteInput(TerminalRef _Nonnull self, const void* _Nonnull buf, ss
                 }
                 break;
 
-            case TTY_ACTION_STOP:
+            case TTY_ACTION_SUSPEND:
                 if (_notify_foreground_group(self, action)) {
                     _put_input(self, &p[start], i - start);
                     start = i + 1;

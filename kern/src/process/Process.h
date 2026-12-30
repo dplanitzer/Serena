@@ -111,8 +111,8 @@ _Noreturn extern void Process_Terminate(ProcessRef _Nonnull self, int reason, in
 extern void Process_TriggerTermination(ProcessRef _Nonnull self, int reason, int arg);
 
 // Suspend/resume all vcpus of the process. Do nothing if the process is terminating.
-extern void Process_Stop(ProcessRef _Nonnull self, int reason, int arg, bool notify_parent);
-extern void Process_Continue(ProcessRef _Nonnull self, int reason, int arg, bool notify_parent);
+extern void Process_Suspend(ProcessRef _Nonnull self, int reason, int arg, bool notify_parent);
+extern void Process_Resume(ProcessRef _Nonnull self, int reason, int arg, bool notify_parent);
 
 
 enum {

@@ -16,7 +16,7 @@
 
 #define RUN_PROC_RUNNING        0
 #define RUN_PROC_SLEEPING       1
-#define RUN_PROC_STOPPED        2
+#define RUN_PROC_SUSPENDED      2
 #define RUN_PROC_TERMINATED     3
 
 

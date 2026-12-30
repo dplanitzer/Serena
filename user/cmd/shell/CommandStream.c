@@ -205,7 +205,7 @@ static int CommandStream_CheckState(CommandStream* _Nonnull self, const proc_chi
 }
 
 // Waits until the command of a background VM has terminated. The VM that has brought the job to the
-// foreground wants to know if the command is stopped.
+// foreground wants to know if the command is suspended.
 static int CommandStream_WaitInBackground(CommandStream* _Nonnull self, proc_childstate_t* _Nonnull ps)
 {
     Interrupt* interrupt = &self->vm->interrupt;
@@ -220,14 +220,14 @@ static int CommandStream_WaitInBackground(CommandStream* _Nonnull self, proc_chi
         if (ps->state == PROC_STATE_TERMINATED) {
             break;
         }
-        Interrupt_SetStopped(interrupt, (ps->state == PROC_STATE_STOPPED) ? true : false);
+        Interrupt_SetCommandSuspended(interrupt, (ps->state == PROC_STATE_SUSPENDED) ? true : false);
     }
     Interrupt_SetWaiting(interrupt, false);
 
     return err;
 }
 
-// Waits until the command has terminated. Returns true if it was stopped, e.g. with Ctrl-Z, and
+// Waits until the command has terminated. Returns true if it was suspended, e.g. with Ctrl-Z, and
 // if it should turn into a job.
 static bool CommandStream_WaitForEnd(CommandStream* _Nonnull self, proc_childstate_t* _Nonnull ps, int* _Nonnull pOutErr)
 {
@@ -236,7 +236,7 @@ static bool CommandStream_WaitForEnd(CommandStream* _Nonnull self, proc_childsta
         return false;
     }
 
-    // We don't care about stopped commands if there is no job control
+    // We don't care about suspended commands if there is no job control
     const int wstate = (self->group) ? PROC_STATE_ANY : PROC_STATE_TERMINATED;
 
     for (;;) {
@@ -245,10 +245,10 @@ static bool CommandStream_WaitForEnd(CommandStream* _Nonnull self, proc_childsta
             return false;
         }
 
-        if (ps->state == PROC_STATE_STOPPED) {
+        if (ps->state == PROC_STATE_SUSPENDED) {
             if (ps->reason == PROC_REASON_EVENT && (ps->u.event == PROC_EVT_BKG_READ || ps->u.event == PROC_EVT_BKG_WRITE)) {
                 // It has used the terminal before we were able to move it to the foreground
-                (void)proc_sendevent(PROC_TARGET_GROUP, self->group->pgrp, PROC_EVT_CONTINUE);
+                (void)proc_sendevent(PROC_TARGET_GROUP, self->group->pgrp, PROC_EVT_RESUME);
                 continue;
             }
             if (self->canDetach) {
@@ -256,7 +256,7 @@ static bool CommandStream_WaitForEnd(CommandStream* _Nonnull self, proc_childsta
             }
             if (ps->reason == PROC_REASON_EVENT) {
                 // Ctrl-Z came at the wrong time. We would wait forever
-                (void)proc_sendevent(PROC_TARGET_GROUP, self->group->pgrp, PROC_EVT_CONTINUE);
+                (void)proc_sendevent(PROC_TARGET_GROUP, self->group->pgrp, PROC_EVT_RESUME);
             }
         }
     }
@@ -295,7 +295,7 @@ static int CommandStream_Finish(CommandStream* _Nonnull self, bool canRaise)
     }
 
     if (self->canDetach) {
-        Foreground_EnableStopKey();
+        Foreground_EnableSuspendKey();
     }
     self->isDetached = CommandStream_WaitForEnd(self, &ps, &err);
     if (self->isDetached || self->canDetach || (self->group && !self->group->isBackground && self->group->retainCount == 1)) {
@@ -609,12 +609,12 @@ int CommandStream_Run(Stream* _Nonnull stream, bool canDetach, bool* _Nonnull pO
     return err;
 }
 
-void CommandStream_Continue(Stream* _Nonnull stream)
+void CommandStream_Resume(Stream* _Nonnull stream)
 {
     const CommandStream* self = (const CommandStream*)stream;
 
     if (self->group) {
-        (void)proc_sendevent(PROC_TARGET_GROUP, self->group->pgrp, PROC_EVT_CONTINUE);
+        (void)proc_sendevent(PROC_TARGET_GROUP, self->group->pgrp, PROC_EVT_RESUME);
     }
 }
 

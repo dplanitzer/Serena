@@ -40,7 +40,7 @@ typedef struct Job {
     int                             err;            // Only valid if the job is done. The exception is in the VM
     int                             number;         // Identifies a job of the prompt. 0 for all other jobs
     struct Stream* _Nullable        stream;         // The user has turned this command into a job with Ctrl-Z. The job only waits for it. The vcpu of the job owns the stream
-    bool                            isNewlyPaused;  // The commands were stopped by Ctrl-Z or by the terminal and the user wasn't told about it yet
+    bool                            isNewlySuspended; // The commands were suspended by Ctrl-Z or by the terminal and the user wasn't told about it yet
 } Job;
 
 
@@ -79,38 +79,38 @@ extern void JobScope_StopAll(JobScope* _Nonnull self, struct VM* _Nonnull vm);
 // JobScope_ReportEnded() has told the user about its end.
 //
 
-// Marks the jobs as paused whose external commands were stopped by somebody else. E.g. by
+// Marks the jobs as suspended whose external commands were suspended by somebody else. E.g. by
 // the terminal because they have tried to read from it.
 extern void JobScope_UpdateStates(JobScope* _Nonnull self);
 
 // Prints a line for every job that has ended and removes it. Also tells the user about jobs
-// that were created with Ctrl-Z or that the terminal has stopped.
+// that were created with Ctrl-Z or that the terminal has suspended.
 extern void JobScope_ReportEnded(JobScope* _Nonnull self);
 
 // Returns NULL if there is no such job.
 extern Job* _Nullable JobScope_GetJob(JobScope* _Nonnull self, int number);
 
-// Turns 'stream' into a paused job and takes ownership of it. This is an external command that
-// the user has stopped with Ctrl-Z while it was executing 'expr'. Nobody else may have a reference to the stream.
+// Turns 'stream' into a suspended job and takes ownership of it. This is an external command that
+// the user has suspended with Ctrl-Z while it was executing 'expr'. Nobody else may have a reference to the stream.
 // The caller still owns the stream if this returns an error.
 extern int JobScope_AdoptCommand(JobScope* _Nonnull self, struct VM* _Nonnull vm, struct Script* _Nonnull script, struct Expression* _Nonnull expr, struct Stream* _Nonnull stream);
 
-extern bool Job_IsPaused(Job* _Nonnull self);
+extern bool Job_IsSuspended(Job* _Nonnull self);
 
-// Gives the terminal to the external commands of 'job', lets them continue if they are paused and
+// Gives the terminal to the external commands of 'job', lets them continue if they are suspended and
 // waits until the job has ended. The job is removed in this case and the function returns its
-// error as if the caller had executed the command itself. The job is paused again and the
+// error as if the caller had executed the command itself. The job is suspended again and the
 // function returns 0 if the user presses Ctrl-Z.
 extern int JobScope_RunInForeground(JobScope* _Nonnull self, struct VM* _Nonnull vm, Job* _Nonnull job);
 
-// Pauses the external commands of a job or lets them continue.
-extern void Job_SetPaused(Job* _Nonnull self, bool isPaused);
+// Suspends the external commands of a job or resumes them.
+extern void Job_SetSuspended(Job* _Nonnull self, bool isSuspended);
 
-// Returns the state of the job as a word: running, paused, done, failed or stopped.
+// Returns the state of the job as a word: running, suspended, done, failed or stopped.
 extern const char* _Nonnull Job_GetStateName(Job* _Nonnull self);
 
 // Waits until 'job' has ended. NULL means all jobs that are not
-// paused. Returns early if 'vm' was interrupted or if 'job' is paused.
+// suspended. Returns early if 'vm' was interrupted or if 'job' is suspended.
 extern void JobScope_WaitForJob(JobScope* _Nonnull self, struct VM* _Nonnull vm, Job* _Nullable job);
 
 // Stops 'job' and waits until it has ended.

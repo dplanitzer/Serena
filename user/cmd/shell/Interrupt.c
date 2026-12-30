@@ -18,9 +18,9 @@ void Interrupt_Init(Interrupt* _Nonnull self)
 {
     self->monitor = -1;
     self->hasProcEvents = false;
-    self->isPaused = false;
+    self->isSuspended = false;
     self->isWaiting = false;
-    self->hasStopped = false;
+    self->isCommandSuspended = false;
     self->observer = -1;
     self->processes = NULL;
     atomic_init(&self->level, kInterrupt_None);
@@ -159,8 +159,8 @@ void Interrupt_AddProcess(Interrupt* _Nonnull self, InterruptProcess* _Nonnull p
     if (level != kInterrupt_None) {
         stop_process(pid, level);
     }
-    else if (self->isPaused) {
-        send_job_event(proc, PROC_EVT_STOP);
+    else if (self->isSuspended) {
+        send_job_event(proc, PROC_EVT_SUSPEND);
     }
     wake_up_observer(self);
     (void)mtx_unlock(&self->mutex);
@@ -181,20 +181,20 @@ void Interrupt_RemoveProcess(Interrupt* _Nonnull self, InterruptProcess* _Nonnul
     (void)mtx_unlock(&self->mutex);
 }
 
-static bool is_stopped(const InterruptProcess* _Nonnull proc)
+static bool is_suspended(const InterruptProcess* _Nonnull proc)
 {
     proc_basic_info_t info;
 
-    return (proc_info(proc->pid, PROC_INFO_BASIC, &info) == 0 && info.run_state == PROC_STATE_STOPPED) ? true : false;
+    return (proc_info(proc->pid, PROC_INFO_BASIC, &info) == 0 && info.run_state == PROC_STATE_SUSPENDED) ? true : false;
 }
 
-void Interrupt_ContinueStopped(Interrupt* _Nonnull self, pid_t pgrp)
+void Interrupt_ResumeSuspended(Interrupt* _Nonnull self, pid_t pgrp)
 {
     (void)mtx_lock(&self->mutex);
     for (const InterruptProcess* proc = self->processes; proc; proc = proc->next) {
-        if (proc->pgrp == pgrp && is_stopped(proc)) {
+        if (proc->pgrp == pgrp && is_suspended(proc)) {
             // This resumes the whole group
-            send_job_event(proc, PROC_EVT_CONTINUE);
+            send_job_event(proc, PROC_EVT_RESUME);
         }
     }
     (void)mtx_unlock(&self->mutex);
@@ -208,37 +208,37 @@ void Interrupt_Stop(Interrupt* _Nonnull self, bool isForced)
     atomic_int_store(&self->level, level);
     for (const InterruptProcess* proc = self->processes; proc; proc = proc->next) {
         stop_process(proc->pid, level);
-        if (self->isPaused) {
+        if (self->isSuspended) {
             // It would not be able to react to the event otherwise
-            send_job_event(proc, PROC_EVT_CONTINUE);
+            send_job_event(proc, PROC_EVT_RESUME);
         }
     }
-    self->isPaused = false;
-    self->hasStopped = false;
+    self->isSuspended = false;
+    self->isCommandSuspended = false;
     (void)mtx_unlock(&self->mutex);
 
     Interrupt_WakeUp(self->monitor);
 }
 
-void Interrupt_SetPaused(Interrupt* _Nonnull self, bool isPaused)
+void Interrupt_SetSuspended(Interrupt* _Nonnull self, bool isSuspended)
 {
     (void)mtx_lock(&self->mutex);
-    if (self->isPaused != isPaused) {
-        self->isPaused = isPaused;
-        self->hasStopped = false;
+    if (self->isSuspended != isSuspended) {
+        self->isSuspended = isSuspended;
+        self->isCommandSuspended = false;
 
         for (const InterruptProcess* proc = self->processes; proc; proc = proc->next) {
-            send_job_event(proc, (isPaused) ? PROC_EVT_STOP : PROC_EVT_CONTINUE);
+            send_job_event(proc, (isSuspended) ? PROC_EVT_SUSPEND : PROC_EVT_RESUME);
         }
     }
     (void)mtx_unlock(&self->mutex);
 }
 
-void Interrupt_AcceptStop(Interrupt* _Nonnull self)
+void Interrupt_AcceptSuspension(Interrupt* _Nonnull self)
 {
     (void)mtx_lock(&self->mutex);
-    self->isPaused = true;
-    self->hasStopped = false;
+    self->isSuspended = true;
+    self->isCommandSuspended = false;
     (void)mtx_unlock(&self->mutex);
 }
 
@@ -250,10 +250,10 @@ void Interrupt_SetWaiting(Interrupt* _Nonnull self, bool isWaiting)
     (void)mtx_unlock(&self->mutex);
 }
 
-void Interrupt_SetStopped(Interrupt* _Nonnull self, bool hasStopped)
+void Interrupt_SetCommandSuspended(Interrupt* _Nonnull self, bool isCommandSuspended)
 {
     (void)mtx_lock(&self->mutex);
-    self->hasStopped = hasStopped;
+    self->isCommandSuspended = isCommandSuspended;
     wake_up_observer(self);
     (void)mtx_unlock(&self->mutex);
 }
@@ -271,12 +271,12 @@ void Interrupt_GetState(Interrupt* _Nonnull self, InterruptState* _Nonnull state
     // All commands of a pipe are in the same group
     state->pgrp = (self->processes) ? self->processes->pgrp : 0;
     state->isWaiting = self->isWaiting;
-    // 'hasStopped' may be out of date if the commands have just continued
-    state->hasStopped = false;
-    if (self->hasStopped && !self->isPaused) {
+    // 'isCommandSuspended' may be out of date if the commands have just been resumed
+    state->isCommandSuspended = false;
+    if (self->isCommandSuspended && !self->isSuspended) {
         for (const InterruptProcess* proc = self->processes; proc; proc = proc->next) {
-            if (is_stopped(proc)) {
-                state->hasStopped = true;
+            if (is_suspended(proc)) {
+                state->isCommandSuspended = true;
                 break;
             }
         }

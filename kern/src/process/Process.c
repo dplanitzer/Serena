@@ -452,19 +452,19 @@ errno_t Process_GetInfo(ProcessRef _Nonnull self, int flavor, proc_info_ref _Non
 
 // Suspend all vcpus in the process if the process is currently in running state.
 // Otherwise does nothing. Nesting is not supported.
-void _proc_stop(ProcessRef _Nonnull _Locked self, int reason, int arg, bool notify_parent)
+void _proc_suspend(ProcessRef _Nonnull _Locked self, int reason, int arg, bool notify_parent)
 {
     if (self->run_state != PROC_STATE_RUNNING) {
         return;
     }
 
-    _proc_set_state(self, PROC_STATE_STOPPED, reason, arg);
+    _proc_set_state(self, PROC_STATE_SUSPENDED, reason, arg);
 
 
-    // The vcpu that is triggering the stop may belong to the process. It has to
+    // The vcpu that is triggering the suspension may belong to the process. It has to
     // finish what it is doing first and we're holding the process lock. That's
     // why the suspension of all vcpus, including this one, is deferred until the
-    // vcpu leaves its current system call. A _proc_continue() that happens before
+    // vcpu leaves its current system call. A _proc_resume() that happens before
     // this point simply cancels the suspension.
     deque_for_each(&self->vcpu_queue, deque_node_t, it,
         vcpu_suspend_deferred(vcpu_from_owner_qe(it));
@@ -480,11 +480,11 @@ void _proc_stop(ProcessRef _Nonnull _Locked self, int reason, int arg, bool noti
     }
 }
 
-// Resume all vcpus in the process if the process is currently in stopped state.
+// Resume all vcpus in the process if the process is currently in suspended state.
 // Otherwise does nothing.
-void _proc_continue(ProcessRef _Nonnull _Locked self, int reason, int arg, bool notify_parent)
+void _proc_resume(ProcessRef _Nonnull _Locked self, int reason, int arg, bool notify_parent)
 {
-    if (self->run_state != PROC_STATE_STOPPED) {
+    if (self->run_state != PROC_STATE_SUSPENDED) {
         return;
     }
 
@@ -507,20 +507,20 @@ void _proc_continue(ProcessRef _Nonnull _Locked self, int reason, int arg, bool 
     }
 }
 
-void Process_Stop(ProcessRef _Nonnull self, int reason, int arg, bool notify_parent)
+void Process_Suspend(ProcessRef _Nonnull self, int reason, int arg, bool notify_parent)
 {
     mtx_lock(&self->mtx);
     if (!_proc_is_terminating(self)) {
-        _proc_stop(self, reason, arg, notify_parent);
+        _proc_suspend(self, reason, arg, notify_parent);
     }
     mtx_unlock(&self->mtx);
 }
 
-void Process_Continue(ProcessRef _Nonnull self, int reason, int arg, bool notify_parent)
+void Process_Resume(ProcessRef _Nonnull self, int reason, int arg, bool notify_parent)
 {
     mtx_lock(&self->mtx);
     if (!_proc_is_terminating(self)) {
-        _proc_continue(self, reason, arg, notify_parent);
+        _proc_resume(self, reason, arg, notify_parent);
     }
     mtx_unlock(&self->mtx);
 }

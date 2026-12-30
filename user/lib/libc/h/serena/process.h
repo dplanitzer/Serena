@@ -78,7 +78,7 @@ _Noreturn extern void proc_exit(int status);
 // Terminates, suspends or resumes a process. The process can't intercept this. Use
 // proc_sendevent() to ask a process to quit. Pass PROC_SELF to control the calling
 // process. proc_terminate() returns before the process has terminated.
-// proc_resume() additionally delivers PROC_EVT_CONTINUE to those event monitors that
+// proc_resume() additionally delivers PROC_EVT_RESUME to those event monitors that
 // have registered it.
 // Fail with ESRCH if the process doesn't exist and with EPERM if the caller is neither
 // root nor runs as the same user as the process.

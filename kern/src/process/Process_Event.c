@@ -22,12 +22,12 @@ void Process_Control(ProcessRef _Nonnull self, int op)
             break;
 
         case kProcessControl_Suspend:
-            Process_Stop(self, PROC_REASON_FORCED, 0, true);
+            Process_Suspend(self, PROC_REASON_FORCED, 0, true);
             break;
 
         case kProcessControl_Resume:
-            (void)EventSource_Signal(&self->evt_source, PROC_EVT_CONTINUE);
-            Process_Continue(self, PROC_REASON_FORCED, 0, true);
+            (void)EventSource_Signal(&self->evt_source, PROC_EVT_RESUME);
+            Process_Resume(self, PROC_REASON_FORCED, 0, true);
             break;
 
         default:
@@ -45,9 +45,9 @@ void Process_ReceiveEvent(ProcessRef _Nonnull self, int event)
 {
     const bool isRegistered = EventSource_Signal(&self->evt_source, event);
 
-    if (event == PROC_EVT_CONTINUE) {
-        // A stopped process wouldn't be able to pick up the event
-        Process_Continue(self, PROC_REASON_EVENT, event, true);
+    if (event == PROC_EVT_RESUME) {
+        // A suspended process wouldn't be able to pick up the event
+        Process_Resume(self, PROC_REASON_EVENT, event, true);
         return;
     }
     if (isRegistered) {
@@ -63,10 +63,10 @@ void Process_ReceiveEvent(ProcessRef _Nonnull self, int event)
             Process_TriggerTermination(self, PROC_REASON_EVENT, event);
             break;
 
-        case PROC_EVT_STOP:
+        case PROC_EVT_SUSPEND:
         case PROC_EVT_BKG_READ:
         case PROC_EVT_BKG_WRITE:
-            Process_Stop(self, PROC_REASON_EVENT, event, true);
+            Process_Suspend(self, PROC_REASON_EVENT, event, true);
             break;
 
         default:

@@ -18,7 +18,7 @@ static pid_t    gShellGroup;
 static pid_t    gCommandGroup;      // Group of the external command in the foreground. 0 if it is the shell
 static tty_hotkey_t gHotKeys[TTY_HOTKEY_COUNT];
 static tty_flags_t gFlags;
-static tty_hotkey_t gStopKey = {0x1a, TTY_ACTION_STOP}; // Ctrl-Z
+static tty_hotkey_t gSuspendKey = {0x1a, TTY_ACTION_SUSPEND}; // Ctrl-Z
 
 // NOTE: we ignore the errors of tty_setforeground(). It fails if the terminal was hung
 // up or the group is already gone. There's nothing that we could do about it.
@@ -36,10 +36,10 @@ static bool register_events(void)
     chg[1].op = EVM_OP_ADD;
     chg[1].type = EVM_SRC_PROC;
     chg[1].id = PROC_EVT_QUIT;
-    // Ctrl-Z would stop us if it is pressed at the wrong time and nobody would resume us
+    // Ctrl-Z would suspend us if it is pressed at the wrong time and nobody would resume us
     chg[2].op = EVM_OP_ADD;
     chg[2].type = EVM_SRC_PROC;
-    chg[2].id = PROC_EVT_STOP;
+    chg[2].id = PROC_EVT_SUSPEND;
     // Same if a builtin command in the background uses the terminal while an external
     // command is in the foreground. It has to wait until we are back in the foreground
     chg[3].op = EVM_OP_ADD;
@@ -110,10 +110,10 @@ void Foreground_Init(Interrupt* _Nonnull interrupt)
 
     gShellGroup = info.pgrp;
 
-    // Only turned on if we are able to deal with it. See Foreground_EnableStopKey()
+    // Only turned on if we are able to deal with it. See Foreground_EnableSuspendKey()
     for (int i = 0; i < TTY_HOTKEY_COUNT; i++) {
-        if (gHotKeys[i].action == TTY_ACTION_STOP) {
-            gStopKey.byte = gHotKeys[i].byte;
+        if (gHotKeys[i].action == TTY_ACTION_SUSPEND) {
+            gSuspendKey.byte = gHotKeys[i].byte;
             gHotKeys[i].byte = 0;
             gHotKeys[i].action = TTY_ACTION_NONE;
         }
@@ -156,7 +156,7 @@ pid_t Foreground_BeginCommand(pid_t pgrp)
     if (gIsEnabled) {
         gCommandGroup = pgrp;
         (void)tty_setforeground(FD_STDIN, pgrp);
-        Interrupt_ContinueStopped(gInterrupt, pgrp);
+        Interrupt_ResumeSuspended(gInterrupt, pgrp);
 
         if (Interrupt_IsRaised(gInterrupt)) {
             (void)proc_sendevent(PROC_TARGET_GROUP, pgrp, PROC_EVT_INTERRUPT);
@@ -177,10 +177,10 @@ void Foreground_EndCommand(pid_t pgrp, pid_t previous)
     }
 }
 
-void Foreground_EnableStopKey(void)
+void Foreground_EnableSuspendKey(void)
 {
     if (gIsEnabled) {
-        (void)tty_sethotkeys(FD_STDIN, &gStopKey, 1);
+        (void)tty_sethotkeys(FD_STDIN, &gSuspendKey, 1);
     }
 }
 

@@ -26,7 +26,7 @@ static size_t   g_run_proc_count;
 static const char* g_run_proc_state_name[] = {
     "running",      // RUN_PROC_RUNNING
     "sleeping",     // RUN_PROC_SLEEPING
-    "stopped",      // RUN_PROC_STOPPED
+    "suspended",    // RUN_PROC_SUSPENDED
     "zombie",       // RUN_PROC_TERMINATED
 };
 #define RUN_PROC_STATE_COUNT    (sizeof(g_run_proc_state_name) / sizeof(g_run_proc_state_name[0]))
@@ -116,8 +116,8 @@ static int state_from_basic_info(const proc_basic_info_t* _Nonnull ip)
         case PROC_STATE_RUNNING:
             return (ip->vcpu_waiting_count == ip->vcpu_count) ? RUN_PROC_SLEEPING : RUN_PROC_RUNNING;
 
-        case PROC_STATE_STOPPED:
-            return RUN_PROC_STOPPED;
+        case PROC_STATE_SUSPENDED:
+            return RUN_PROC_SUSPENDED;
 
         case PROC_STATE_TERMINATED:
             return RUN_PROC_TERMINATED;
@@ -164,7 +164,7 @@ static void run_proc_sample(pid_t pid)
     if (rp->state == RUN_PROC_RUNNING) {
         g_info.run_proc_count++;
     }
-    else if (rp->state == RUN_PROC_SLEEPING || rp->state == RUN_PROC_STOPPED) {
+    else if (rp->state == RUN_PROC_SLEEPING || rp->state == RUN_PROC_SUSPENDED) {
         g_info.slp_proc_count++;
     }
     g_info.vcpu_count += basic.vcpu_count;

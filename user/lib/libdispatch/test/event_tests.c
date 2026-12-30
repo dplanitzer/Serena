@@ -354,7 +354,7 @@ static void check_child(size_t minConcurrency, size_t maxConcurrency)
     assert_ok(dispatch_item_on_child(dq, item[0].id, &item[0].super));
     assert_ok(proc_suspend(item[0].id));
     wait_for(&item[0].runCount, 1);
-    assert_int_eq(PROC_STATE_STOPPED, item[0].ps.state);
+    assert_int_eq(PROC_STATE_SUSPENDED, item[0].ps.state);
     assert_ok(proc_terminate(item[0].id));
     wait_for(&item[0].retireCount, 1);
     assert_int_eq(PROC_STATE_TERMINATED, item[0].ps.state);

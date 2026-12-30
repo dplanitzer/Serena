@@ -78,14 +78,14 @@ Process events can't use the process lock, because rule 4 would then be violated
 * All programs that wait for a child set the attribute: `Interpreter.c`, `system_manager.c`, `user_manager.c`, `system.c`, and the tests in `proc_tests.c` and `term_tests.c`.
 * `sig_route()` calls for `SIG_CHILD` are removed, except in `user_manager.c`. It waits for its shell and for logout requests at the same time. The kernel keeps sending `SIG_CHILD` for observed children until step 7.
 
-### Stop and Continue
+### Suspend and Resume
 
 The child sets its state under its own lock, drops the lock, takes the process manager lock and wakes up the parent. The parent holds the process manager lock from the search until it is on the wait queue. A state change is therefore either found by the search or followed by a wakeup.
 
-A vcpu that stops its own process is no longer suspended right in the middle of the stop. This had two bugs:
+A vcpu that suspends its own process is no longer suspended right in the middle of this. This had two bugs:
 
 * A parent that resumed the child very quickly did so before the vcpu was suspended. The vcpu then went to sleep forever.
-* `_proc_continue()` waited for the suspension while holding the lock of the child. The child was able to wait for the process manager lock at this time, while a parent in `proc_waitchild()` held this lock and waited for the lock of the child.
+* `_proc_resume()` waited for the suspension while holding the lock of the child. The child was able to wait for the process manager lock at this time, while a parent in `proc_waitchild()` held this lock and waited for the lock of the child.
 
 All vcpus, including the calling one, are now suspended at the end of their system call (`vcpu_suspend_deferred()`). A resume that happens earlier simply cancels the suspension.
 
@@ -264,7 +264,7 @@ Idea for later: a flag for `evm_wait()` that enables the sources again that the 
 * **Process events:** `kpi/proc_event.h` with `PROC_EVT_XXX` and the targets, and the system call `proc_sendevent()`. A sent event sets a flag in every registration for it. Disabled preemption protects this, so no extra lock is needed.
 * **Reasons:** `PROC_REASON_FORCED` and `PROC_REASON_EVENT`. `signo_causing_termination` is replaced by a reason and an argument.
 * Process control and process events use the existing `perm_check_proc_control()`. The kernel sends its events as root.
-* `proc_resume()` and `PROC_EVT_CONTINUE` are reported even if the process wasn't stopped.
+* `proc_resume()` and `PROC_EVT_RESUME` are reported even if the process wasn't suspended.
 * `Terminal_SetScreenSize()` sends `PROC_EVT_WIN_CHANGE` if the size has changed. It has to drop the terminal lock first, like `_signal_foreground_group()` does.
 
 The terminal still sends the old signals for Ctrl-C and friends. Nothing changes for existing programs.
@@ -276,7 +276,7 @@ The terminal still sends the old signals for Ctrl-C and friends. Nothing changes
 * Every process event with and without a registration. The default action must be right in both cases.
 * An event that is sent while its source is disabled arrives after the enable.
 * Two monitors both receive an event. The default action returns after both registrations are gone.
-* `PROC_EVT_CONTINUE` resumes the process and is reported.
+* `PROC_EVT_RESUME` resumes the process and is reported.
 * Permissions: port of the `sig_send_no_perm` test, and a different user.
 
 ## Step 6: libdispatch

@@ -26,13 +26,13 @@ extern int CommandStream_Create(struct VM* _Nonnull vm, const char* _Nonnull nam
 // Waits until a command without an output stream is done. Writes the input to the command until
 // then.
 //
-// The user may stop the command with Ctrl-Z if 'canDetach' is true and if the shell isn't
+// The user may suspend the command with Ctrl-Z if 'canDetach' is true and if the shell isn't
 // involved in the pipe. The function returns 0 and sets 'pOutIsDetached' to true in this case.
-// The command and the ones to its left are stopped. Call the function again to continue to wait.
+// The command and the ones to its left are suspended. Call the function again to continue to wait.
 extern int CommandStream_Run(Stream* _Nonnull stream, bool canDetach, bool* _Nonnull pOutIsDetached);
 
-// Lets a stopped command and the ones to its left continue.
-extern void CommandStream_Continue(Stream* _Nonnull stream);
+// Lets a suspended command and the ones to its left continue.
+extern void CommandStream_Resume(Stream* _Nonnull stream);
 
 // Moves the command and the ones to its left to the VM 'vm'. Nobody else may use the streams
 // or one of the VMs at the same time.

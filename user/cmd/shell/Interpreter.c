@@ -1629,7 +1629,7 @@ static CommandArithmetic* _Nullable get_detachable_command(const Script* _Nonnul
     }
 }
 
-// Turns the command that the user has stopped with Ctrl-Z into a job.
+// Turns the command that the user has suspended with Ctrl-Z into a job.
 static int Interpreter_AdoptDetachedCommand(InterpreterRef _Nonnull self, Script* _Nonnull script)
 {
     Stream* stream = self->vm->detachedStream;
@@ -1639,8 +1639,8 @@ static int Interpreter_AdoptDetachedCommand(InterpreterRef _Nonnull self, Script
     int err = JobScope_AdoptCommand(self->promptScope, self->vm, script, script->exprs.exprs, stream);
     if (err != 0) {
         // Better than to lose the command
-        fiprintf(stderr, "Error: can not pause the command: %s.\n", shell_strerror(err));
-        CommandStream_Continue(stream);
+        fiprintf(stderr, "Error: can not suspend the command: %s.\n", shell_strerror(err));
+        CommandStream_Resume(stream);
         err = CommandStream_Run(stream, false, &isDetached);
         Stream_Release(stream);
     }

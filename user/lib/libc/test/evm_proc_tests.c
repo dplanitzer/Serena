@@ -324,9 +324,9 @@ void evm_proc_event_test(int argc, char *argv[])
 
 
     // proc_resume() is reported too
-    assert_int_eq(1, update(d2, EVM_OP_ADD, EVM_SRC_PROC, PROC_EVT_CONTINUE));
+    assert_int_eq(1, update(d2, EVM_OP_ADD, EVM_SRC_PROC, PROC_EVT_RESUME));
     assert_ok(proc_resume(PROC_SELF));
-    expect_event(d2, EVM_SRC_PROC, PROC_EVT_CONTINUE);
+    expect_event(d2, EVM_SRC_PROC, PROC_EVT_RESUME);
     assert_ok(fd_close(d2));
 }
 
@@ -341,7 +341,7 @@ static bool is_terminating_event(int event)
 
 static bool is_suspending_event(int event)
 {
-    return event == PROC_EVT_STOP || event == PROC_EVT_BKG_READ || event == PROC_EVT_BKG_WRITE;
+    return event == PROC_EVT_SUSPEND || event == PROC_EVT_BKG_READ || event == PROC_EVT_BKG_WRITE;
 }
 
 // Default actions of the process events
@@ -359,9 +359,9 @@ void evm_proc_dflt_test(int argc, char *argv[])
         }
         else {
             if (is_suspending_event(i)) {
-                expect_state(pid, 0, PROC_STATE_STOPPED, PROC_REASON_EVENT, i);
-                assert_ok(proc_sendevent(PROC_TARGET_PROCESS, pid, PROC_EVT_CONTINUE));
-                expect_state(pid, 0, PROC_STATE_RUNNING, PROC_REASON_EVENT, PROC_EVT_CONTINUE);
+                expect_state(pid, 0, PROC_STATE_SUSPENDED, PROC_REASON_EVENT, i);
+                assert_ok(proc_sendevent(PROC_TARGET_PROCESS, pid, PROC_EVT_RESUME));
+                expect_state(pid, 0, PROC_STATE_RUNNING, PROC_REASON_EVENT, PROC_EVT_RESUME);
             }
             else {
                 delay_ms(100);
@@ -373,8 +373,8 @@ void evm_proc_dflt_test(int argc, char *argv[])
 
         // Registered
         pid = spawn_child("receive", i);
-        expect_state(pid, 0, PROC_STATE_STOPPED, PROC_REASON_FORCED, 0);
-        if (i != PROC_EVT_CONTINUE) {
+        expect_state(pid, 0, PROC_STATE_SUSPENDED, PROC_REASON_FORCED, 0);
+        if (i != PROC_EVT_RESUME) {
             // The child remembers it until it runs again
             assert_ok(proc_sendevent(PROC_TARGET_PROCESS, pid, i));
         }
@@ -385,17 +385,17 @@ void evm_proc_dflt_test(int argc, char *argv[])
 
     // Not registered anymore
     pid = spawn_child("unregister", PROC_EVT_QUIT);
-    expect_state(pid, 0, PROC_STATE_STOPPED, PROC_REASON_FORCED, 0);
+    expect_state(pid, 0, PROC_STATE_SUSPENDED, PROC_REASON_FORCED, 0);
     assert_ok(proc_resume(pid));
     expect_state(pid, 0, PROC_STATE_RUNNING, PROC_REASON_FORCED, 0);
     assert_ok(proc_sendevent(PROC_TARGET_PROCESS, pid, PROC_EVT_QUIT));
     expect_state(pid, 0, PROC_STATE_TERMINATED, PROC_REASON_EVENT, PROC_EVT_QUIT);
 
 
-    // A stopped process can be terminated by an event
+    // A suspended process can be terminated by an event
     pid = spawn_child("hang", 0);
     assert_ok(proc_suspend(pid));
-    expect_state(pid, 0, PROC_STATE_STOPPED, PROC_REASON_FORCED, 0);
+    expect_state(pid, 0, PROC_STATE_SUSPENDED, PROC_REASON_FORCED, 0);
     assert_ok(proc_sendevent(PROC_TARGET_PROCESS, pid, PROC_EVT_INTERRUPT));
     expect_state(pid, 0, PROC_STATE_TERMINATED, PROC_REASON_EVENT, PROC_EVT_INTERRUPT);
 }
@@ -439,9 +439,9 @@ void evm_proc_target_test(int argc, char *argv[])
 
 
     // Parent
-    assert_int_eq(1, update(d, EVM_OP_ADD, EVM_SRC_PROC, PROC_EVT_STOP));
-    pid1 = spawn_child("parent", PROC_EVT_STOP);
-    expect_event(d, EVM_SRC_PROC, PROC_EVT_STOP);
+    assert_int_eq(1, update(d, EVM_OP_ADD, EVM_SRC_PROC, PROC_EVT_SUSPEND));
+    pid1 = spawn_child("parent", PROC_EVT_SUSPEND);
+    expect_event(d, EVM_SRC_PROC, PROC_EVT_SUSPEND);
     expect_state(pid1, 0, PROC_STATE_TERMINATED, PROC_REASON_EXITED, 0);
 
 
@@ -580,7 +580,7 @@ void evm_state_test(int argc, char *argv[])
     assert_ok(proc_suspend(pid));
     assert_int_eq(1, update(d1, EVM_OP_ADD, EVM_SRC_CHILD, pid));
     expect_event(d1, EVM_SRC_CHILD, pid);
-    expect_state(pid, PROC_WAIT_NONBLOCKING, PROC_STATE_STOPPED, PROC_REASON_FORCED, 0);
+    expect_state(pid, PROC_WAIT_NONBLOCKING, PROC_STATE_SUSPENDED, PROC_REASON_FORCED, 0);
     assert_int_eq(1, update(d1, EVM_OP_ENABLE, EVM_SRC_CHILD, pid));
     expect_nothing(d1);
 
@@ -594,7 +594,7 @@ void evm_state_test(int argc, char *argv[])
     expect_nothing(d1);
     assert_int_eq(1, update(d1, EVM_OP_ENABLE, EVM_SRC_CHILD, pid));
     expect_event(d1, EVM_SRC_CHILD, pid);
-    expect_state(pid, PROC_WAIT_NONBLOCKING, PROC_STATE_STOPPED, PROC_REASON_FORCED, 0);
+    expect_state(pid, PROC_WAIT_NONBLOCKING, PROC_STATE_SUSPENDED, PROC_REASON_FORCED, 0);
     assert_int_eq(1, update(d1, EVM_OP_ENABLE, EVM_SRC_CHILD, pid));
 
     // Someone else was faster
@@ -608,7 +608,7 @@ void evm_state_test(int argc, char *argv[])
     assert_ok(proc_suspend(pid));
     expect_event(d1, EVM_SRC_CHILD, pid);
     expect_event(d2, EVM_SRC_CHILD, pid);
-    expect_state(pid, PROC_WAIT_NONBLOCKING, PROC_STATE_STOPPED, PROC_REASON_FORCED, 0);
+    expect_state(pid, PROC_WAIT_NONBLOCKING, PROC_STATE_SUSPENDED, PROC_REASON_FORCED, 0);
     expect_no_state(pid, EAGAIN);
     assert_int_eq(1, update(d1, EVM_OP_ENABLE, EVM_SRC_CHILD, pid));
     assert_int_eq(1, update(d2, EVM_OP_ENABLE, EVM_SRC_CHILD, pid));

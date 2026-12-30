@@ -318,7 +318,7 @@ errno_t ProcessManager_WaitForChildState(ProcessManagerRef _Nonnull self, Proces
     switch (wstate) {
         case PROC_STATE_ANY:
         case PROC_STATE_RUNNING:
-        case PROC_STATE_STOPPED:
+        case PROC_STATE_SUSPENDED:
         case PROC_STATE_TERMINATED:
             break;
 

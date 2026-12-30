@@ -68,10 +68,10 @@ static bool Job_IsDone(Job* _Nonnull self)
     return (atomic_int_load(&self->isDone) != 0) ? true : false;
 }
 
-bool Job_IsPaused(Job* _Nonnull self)
+bool Job_IsSuspended(Job* _Nonnull self)
 {
     // Only the vcpu of the scope changes this
-    return (!Job_IsDone(self) && self->vm->interrupt.isPaused) ? true : false;
+    return (!Job_IsDone(self) && self->vm->interrupt.isSuspended) ? true : false;
 }
 
 // Runs on a worker of the dispatcher
@@ -145,11 +145,11 @@ void JobScope_Init(JobScope* _Nonnull self, JobScope* _Nullable parent)
     self->isPrompt = false;
 }
 
-// A paused job doesn't count because it may never end.
+// A suspended job doesn't count because it may never end.
 static bool JobScope_HasRunningJob(const JobScope* _Nonnull self)
 {
     for (Job* job = self->jobs; job; job = job->next) {
-        if (!Job_IsDone(job) && !Job_IsPaused(job)) {
+        if (!Job_IsDone(job) && !Job_IsSuspended(job)) {
             return true;
         }
     }
@@ -353,11 +353,11 @@ int JobScope_AdoptCommand(JobScope* _Nonnull self, struct VM* _Nonnull vm, struc
     if (err == 0) {
         job->number = JobScope_GetNextNumber(self);
         job->stream = stream;
-        job->isNewlyPaused = true;
+        job->isNewlySuspended = true;
 
-        // The commands are already stopped. So there's no need to stop them again
+        // The commands are already suspended. So there's no need to suspend them again
         CommandStream_MoveToVM(stream, job->vm);
-        job->vm->interrupt.isPaused = true;
+        job->vm->interrupt.isSuspended = true;
 
         if (dispatch_item_async(gDispatcher, DISPATCH_SUBMIT_AWAITABLE, &job->item) != 0) {
             err = errno;
@@ -374,17 +374,17 @@ int JobScope_AdoptCommand(JobScope* _Nonnull self, struct VM* _Nonnull vm, struc
     return 0;
 }
 
-void Job_SetPaused(Job* _Nonnull self, bool isPaused)
+void Job_SetSuspended(Job* _Nonnull self, bool isSuspended)
 {
-    Interrupt_SetPaused(&self->vm->interrupt, isPaused);
+    Interrupt_SetSuspended(&self->vm->interrupt, isSuspended);
     // The user knows about it
-    self->isNewlyPaused = false;
+    self->isNewlySuspended = false;
 }
 
 const char* _Nonnull Job_GetStateName(Job* _Nonnull self)
 {
     if (!Job_IsDone(self)) {
-        return (Job_IsPaused(self)) ? "paused" : "running";
+        return (Job_IsSuspended(self)) ? "suspended" : "running";
     }
 
     switch (self->err) {
@@ -397,14 +397,14 @@ const char* _Nonnull Job_GetStateName(Job* _Nonnull self)
 void JobScope_UpdateStates(JobScope* _Nonnull self)
 {
     for (Job* job = self->jobs; job; job = job->next) {
-        if (!Job_IsDone(job) && !Job_IsPaused(job)) {
+        if (!Job_IsDone(job) && !Job_IsSuspended(job)) {
             Interrupt* interrupt = &job->vm->interrupt;
             InterruptState state;
 
             Interrupt_GetState(interrupt, &state);
-            if (state.hasStopped) {
-                Interrupt_AcceptStop(interrupt);
-                job->isNewlyPaused = true;
+            if (state.isCommandSuspended) {
+                Interrupt_AcceptSuspension(interrupt);
+                job->isNewlySuspended = true;
             }
         }
     }
@@ -419,10 +419,10 @@ void JobScope_ReportEnded(JobScope* _Nonnull self)
         Job* job = *pp;
 
         if (!Job_IsDone(job)) {
-            if (job->isNewlyPaused) {
-                fiprintf(stdout, "Job %d paused: %s\n", job->number, job->expr->text);
+            if (job->isNewlySuspended) {
+                fiprintf(stdout, "Job %d suspended: %s\n", job->number, job->expr->text);
                 fflush(stdout);
-                job->isNewlyPaused = false;
+                job->isNewlySuspended = false;
             }
             pp = &job->next;
             continue;
@@ -464,7 +464,7 @@ void JobScope_WaitForJob(JobScope* _Nonnull self, struct VM* _Nonnull vm, Job* _
 
     for (;;) {
         JobScope_UpdateStates(self);
-        if ((job) ? Job_IsDone(job) || Job_IsPaused(job) : !JobScope_HasRunningJob(self)) {
+        if ((job) ? Job_IsDone(job) || Job_IsSuspended(job) : !JobScope_HasRunningJob(self)) {
             break;
         }
         if (Interrupt_WasRaised(&vm->interrupt)) {
@@ -534,13 +534,13 @@ int JobScope_RunInForeground(JobScope* _Nonnull self, struct VM* _Nonnull vm, Jo
     Interrupt* interrupt = &job->vm->interrupt;
     InterruptState state;
     pid_t pgrp = 0;
-    bool isStopKeyEnabled = false;
-    bool isPaused = false;
+    bool isSuspendKeyEnabled = false;
+    bool isSuspended = false;
 
     Interrupt_GetState(interrupt, &state);
-    if (state.hasStopped) {
-        // Somebody else has stopped the commands while the job was in the background
-        Interrupt_AcceptStop(interrupt);
+    if (state.isCommandSuspended) {
+        // Somebody else has suspended the commands while the job was in the background
+        Interrupt_AcceptSuspension(interrupt);
     }
     Interrupt_SetObserver(interrupt, vm->interrupt.monitor);
 
@@ -551,7 +551,7 @@ int JobScope_RunInForeground(JobScope* _Nonnull self, struct VM* _Nonnull vm, Jo
             // The job may execute one command after the other. E.g. 'foo (bar)'
             if (pgrp != 0) {
                 Foreground_RestoreHotKeys();
-                isStopKeyEnabled = false;
+                isSuspendKeyEnabled = false;
                 Foreground_EndCommand(pgrp, 0);
             }
             pgrp = state.pgrp;
@@ -561,9 +561,9 @@ int JobScope_RunInForeground(JobScope* _Nonnull self, struct VM* _Nonnull vm, Jo
             // This may have picked up a wake up. So look at the state again
             continue;
         }
-        if (Job_IsPaused(job)) {
+        if (Job_IsSuspended(job)) {
             // The commands own the terminal now
-            Job_SetPaused(job, false);
+            Job_SetSuspended(job, false);
             continue;
         }
         if (Interrupt_WasRaised(&vm->interrupt)) {
@@ -571,20 +571,20 @@ int JobScope_RunInForeground(JobScope* _Nonnull self, struct VM* _Nonnull vm, Jo
             JobScope_StopJob(self, vm, job);
             break;
         }
-        if (state.hasStopped) {
-            isPaused = true;
+        if (state.isCommandSuspended) {
+            isSuspended = true;
             break;
         }
 
-        // Nobody would notice that the command has stopped if the job doesn't wait for it
-        if (pgrp != 0 && state.isWaiting != isStopKeyEnabled) {
+        // Nobody would notice that the command was suspended if the job doesn't wait for it
+        if (pgrp != 0 && state.isWaiting != isSuspendKeyEnabled) {
             if (state.isWaiting) {
-                Foreground_EnableStopKey();
+                Foreground_EnableSuspendKey();
             }
             else {
                 Foreground_RestoreHotKeys();
             }
-            isStopKeyEnabled = state.isWaiting;
+            isSuspendKeyEnabled = state.isWaiting;
         }
 
         (void)Interrupt_Wait(&vm->interrupt, NULL);
@@ -597,9 +597,9 @@ int JobScope_RunInForeground(JobScope* _Nonnull self, struct VM* _Nonnull vm, Jo
         Foreground_EndCommand(pgrp, 0);
     }
 
-    if (isPaused) {
-        Interrupt_AcceptStop(interrupt);
-        job->isNewlyPaused = true;
+    if (isSuspended) {
+        Interrupt_AcceptSuspension(interrupt);
+        job->isNewlySuspended = true;
         // The command may have changed the terminal
         ft_reset();
         return 0;

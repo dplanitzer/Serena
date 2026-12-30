@@ -16,9 +16,9 @@
 enum {
     kJob_Foreground,
     kJob_List,
-    kJob_Pause,
     kJob_Resume,
     kJob_Stop,
+    kJob_Suspend,
     kJob_Wait
 };
 
@@ -36,13 +36,13 @@ static ARG_DECL(params,
 
     ARG_COMMAND("list", cmd, kJob_List, "", "Prints the number, the state and the text of all jobs."),
 
-    ARG_COMMAND("pause", cmd, kJob_Pause, "<number>", "Pauses a job. This has to be an external command or a pipe of external commands."),
-        ARG_REQUIRED_POSITIONAL_INT(number, "expected the number of a job"),
-
-    ARG_COMMAND("resume", cmd, kJob_Resume, "<number>", "Lets a paused job continue in the background."),
+    ARG_COMMAND("resume", cmd, kJob_Resume, "<number>", "Lets a suspended job continue in the background."),
         ARG_REQUIRED_POSITIONAL_INT(number, "expected the number of a job"),
 
     ARG_COMMAND("stop", cmd, kJob_Stop, "<number>", "Stops a job."),
+        ARG_REQUIRED_POSITIONAL_INT(number, "expected the number of a job"),
+
+    ARG_COMMAND("suspend", cmd, kJob_Suspend, "<number>", "Suspends a job. This has to be an external command or a pipe of external commands."),
         ARG_REQUIRED_POSITIONAL_INT(number, "expected the number of a job"),
 
     ARG_COMMAND("wait", cmd, kJob_Wait, "[number]", "Waits until a job or all jobs have ended."),
@@ -53,7 +53,7 @@ static ARG_DECL(params,
 static void list_jobs(VM* _Nonnull vm, const JobScope* _Nonnull scope)
 {
     for (Job* job = scope->jobs; job; job = job->next) {
-        fiprintf(vm->out, "%3d  %-7s  %s\n", job->number, Job_GetStateName(job), job->expr->text);
+        fiprintf(vm->out, "%3d  %-9s  %s\n", job->number, Job_GetStateName(job), job->expr->text);
     }
 }
 
@@ -109,18 +109,12 @@ int cmd_job(VM* _Nonnull vm, Frame* _Nonnull f)
             list_jobs(vm, scope);
             break;
 
-        case kJob_Pause:
-            if (check_external(f, interpreter, job)) {
-                Job_SetPaused(job, true);
-            }
-            break;
-
         case kJob_Resume:
-            if (Job_IsPaused(job)) {
-                Job_SetPaused(job, false);
+            if (Job_IsSuspended(job)) {
+                Job_SetSuspended(job, false);
             }
             else {
-                Frame_SetError(f, "job %d is not paused", args.number);
+                Frame_SetError(f, "job %d is not suspended", args.number);
             }
             break;
 
@@ -128,10 +122,16 @@ int cmd_job(VM* _Nonnull vm, Frame* _Nonnull f)
             JobScope_StopJob(scope, vm, job);
             break;
 
+        case kJob_Suspend:
+            if (check_external(f, interpreter, job)) {
+                Job_SetSuspended(job, true);
+            }
+            break;
+
         case kJob_Wait:
-            if (job && Job_IsPaused(job)) {
+            if (job && Job_IsSuspended(job)) {
                 // We would wait forever
-                Frame_SetError(f, "job %d is paused", args.number);
+                Frame_SetError(f, "job %d is suspended", args.number);
             }
             else {
                 JobScope_WaitForJob(scope, vm, job);

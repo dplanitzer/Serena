@@ -51,8 +51,8 @@ typedef struct proc_ctx {
 
 
 // Process run state
-#define PROC_STATE_RUNNING      0       /* This means that either at least one vcpu is in running state or that all vcpus are waiting for something and the process is not stopped */
-#define PROC_STATE_STOPPED      1       /* Process is stopped */
+#define PROC_STATE_RUNNING      0       /* This means that either at least one vcpu is in running state or that all vcpus are waiting for something and the process is not suspended */
+#define PROC_STATE_SUSPENDED    1       /* Process is suspended */
 #define PROC_STATE_TERMINATED   2       /* Process has terminated and parent processes hasn't reaped it yet */
 
 // Process flags

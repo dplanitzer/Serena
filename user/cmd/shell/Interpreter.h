@@ -49,7 +49,7 @@ extern int Interpreter_ExecuteBackground(InterpreterRef _Nonnull self, Script* _
 // this isn't obvious, e.g. because the name of the command is in a variable.
 extern bool Interpreter_IsExternalCommand(InterpreterRef _Nonnull self, const struct Expression* _Nonnull expr);
 
-// Tells the user which jobs have ended or were paused with Ctrl-Z since the last call. A job is
+// Tells the user which jobs have ended or were suspended with Ctrl-Z since the last call. A job is
 // a background command that was started at the prompt.
 extern void Interpreter_ReportJobs(InterpreterRef _Nonnull self);
 

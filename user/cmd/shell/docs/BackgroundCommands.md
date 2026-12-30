@@ -90,23 +90,23 @@ Use the [job](Commands.md) command to manage the jobs:
 
 * `job list` prints the number, the state and the text of all jobs
 * `job wait 1` waits until job 1 has ended. `job wait` waits for all jobs. Press Ctrl-C to stop the waiting. This doesn't stop the jobs
-* `job pause 1` pauses job 1 and `job resume 1` lets it continue. This only works with an external command or a pipe of external commands
+* `job suspend 1` suspends job 1 and `job resume 1` lets it continue. This only works with an external command or a pipe of external commands
 * `job foreground 1` brings job 1 to the foreground
-* `job stop 1` stops job 1. This also works if the job is paused
+* `job stop 1` stops job 1. This also works if the job is suspended
 
-Press Ctrl-z to pause the command for which the shell is currently waiting. It turns into a paused job and you get the prompt back. Use `job resume` to let it continue in the background or `job foreground` to return to it:
+Press Ctrl-z to suspend the command for which the shell is currently waiting. It turns into a suspended job and you get the prompt back. Use `job resume` to let it continue in the background or `job foreground` to return to it:
 
 ```
 > copy big.adf /backup
-Job 1 paused: copy big.adf /backup
+Job 1 suspended: copy big.adf /backup
 > job resume 1
 ```
 
 Ctrl-z only works if the whole line is an external command or a pipe of external commands. It has no effect on a builtin command, a block or a line with more than one expression.
 
-A command in the background never receives what you type. It is paused again if it tries to read from the terminal, and you are told about it before the next prompt. Use `job foreground` to return to such a command. Everything that a command prints in the background shows up right away.
+A command in the background never receives what you type. It is suspended again if it tries to read from the terminal, and you are told about it before the next prompt. Use `job foreground` to return to such a command. Everything that a command prints in the background shows up right away.
 
-`job foreground` gives the terminal to the job, lets it continue if it is paused and waits for it. Everything works as if you had just started the command: Ctrl-c stops it and Ctrl-z pauses it again. The job has to be an external command or a pipe of external commands. A command that you have started with `&` still can not read what you type, since it reads its input from `/dev/null`.
+`job foreground` gives the terminal to the job, lets it continue if it is suspended and waits for it. Everything works as if you had just started the command: Ctrl-c stops it and Ctrl-z suspends it again. The job has to be an external command or a pipe of external commands. A command that you have started with `&` still can not read what you type, since it reads its input from `/dev/null`.
 
 The `job` command only works at the prompt. A script doesn't need it because every scope waits for its own background commands. All jobs are stopped when you exit the shell.
 

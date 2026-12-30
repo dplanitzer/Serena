@@ -36,11 +36,11 @@ typedef struct Interrupt {
     int                             monitor;            // -1 if nobody is able to wake up this VM
     bool                            hasProcEvents;      // The monitor receives process events. Each one raises the interrupt
     atomic_int                      level;              // One of kInterrupt_XXX
-    bool                            isPaused;           // External commands are stopped until this is false again. See Interrupt_SetPaused()
-    bool                            isWaiting;          // Background VM: it waits for the end of an external command and notices if the command is stopped
-    bool                            hasStopped;         // Background VM: the external command was stopped, e.g. with Ctrl-Z
+    bool                            isSuspended;        // External commands are suspended until this is false again. See Interrupt_SetSuspended()
+    bool                            isWaiting;          // Background VM: it waits for the end of an external command and notices if the command is suspended
+    bool                            isCommandSuspended; // Background VM: the external command was suspended, e.g. with Ctrl-Z
     int                             observer;           // Event monitor of the VM that has brought this job to the foreground. -1 if there is none
-    mtx_t                           mutex;              // Protects everything from 'isPaused' on
+    mtx_t                           mutex;              // Protects everything from 'isSuspended' on
     InterruptProcess* _Nullable     processes;
 } Interrupt;
 
@@ -48,7 +48,7 @@ typedef struct Interrupt {
 typedef struct InterruptState {
     pid_t   pgrp;           // Process group of the external commands. 0 if there is none at the moment
     bool    isWaiting;
-    bool    hasStopped;     // They are stopped right now although nobody has paused the job
+    bool    isCommandSuspended; // They are suspended right now although nobody has suspended the job
 } InterruptState;
 
 enum {
@@ -94,27 +94,27 @@ extern void Interrupt_Sleep(Interrupt* _Nonnull self, const nanotime_t* _Nonnull
 extern void Interrupt_AddProcess(Interrupt* _Nonnull self, InterruptProcess* _Nonnull proc, pid_t pid, pid_t pgrp);
 extern void Interrupt_RemoveProcess(Interrupt* _Nonnull self, InterruptProcess* _Nonnull proc);
 
-// Lets the external commands in the process group 'pgrp' continue if they are stopped. Does
+// Lets the external commands in the process group 'pgrp' continue if they are suspended. Does
 // nothing if they are running.
-extern void Interrupt_ContinueStopped(Interrupt* _Nonnull self, pid_t pgrp);
+extern void Interrupt_ResumeSuspended(Interrupt* _Nonnull self, pid_t pgrp);
 
 // Raises the interrupt and asks all external commands to quit. Terminates them if 'isForced'
 // is true. Any vcpu may call this.
 extern void Interrupt_Stop(Interrupt* _Nonnull self, bool isForced);
 
-// Stops all external commands for the time being, or lets them continue. This includes the
+// Suspends all external commands or resumes them. This includes the
 // processes that belong to their process groups and commands that are added later. The VM itself
-// doesn't stop. Interrupt_Stop() ends the pause. Only the vcpu that owns the job may call this.
-extern void Interrupt_SetPaused(Interrupt* _Nonnull self, bool isPaused);
+// isn't suspended. Interrupt_Stop() ends the suspension. Only the vcpu that owns the job may call this.
+extern void Interrupt_SetSuspended(Interrupt* _Nonnull self, bool isSuspended);
 
-// Tells the interrupt that the external commands were stopped by somebody else and that the job is
-// paused from now on.
-extern void Interrupt_AcceptStop(Interrupt* _Nonnull self);
+// Tells the interrupt that the external commands were suspended by somebody else and that the job is
+// suspended from now on.
+extern void Interrupt_AcceptSuspension(Interrupt* _Nonnull self);
 
 // The VM of a background command calls these functions while it waits for an external command.
-// See 'isWaiting' and 'hasStopped'.
+// See 'isWaiting' and 'isCommandSuspended'.
 extern void Interrupt_SetWaiting(Interrupt* _Nonnull self, bool isWaiting);
-extern void Interrupt_SetStopped(Interrupt* _Nonnull self, bool hasStopped);
+extern void Interrupt_SetCommandSuspended(Interrupt* _Nonnull self, bool isCommandSuspended);
 
 // Another VM calls these functions to watch the external commands of a job. The VM with the event
 // monitor 'monitor' is woken up when the state changes. -1 ends this.

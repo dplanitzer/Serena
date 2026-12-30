@@ -433,11 +433,11 @@ void proc_child_test(int argc, char *argv[])
         (void)spawn_child("exit", 0, false);
         (void)spawn_child("hang", 0, true);
         (void)spawn_child("hang", 0, false);
-        const pid_t stopped = spawn_child("hang", 0, true);
+        const pid_t suspended = spawn_child("hang", 0, true);
         proc_childstate_t ps;
 
-        assert_ok(proc_suspend(stopped));
-        assert_ok(proc_waitchild(PROC_STATE_STOPPED, PROC_CHILD_PID, stopped, 0, &ps));
+        assert_ok(proc_suspend(suspended));
+        assert_ok(proc_waitchild(PROC_STATE_SUSPENDED, PROC_CHILD_PID, suspended, 0, &ps));
         delay_ms(500);
         assert_true(proc_exists(zombie));
         proc_exit(0);
@@ -534,8 +534,8 @@ void proc_stop_test(int argc, char *argv[])
     pid_t pid = spawn_child("hang", 0, true);
     for (int i = 0; i < STOP_COUNT; i++) {
         assert_ok(proc_suspend(pid));
-        assert_ok(proc_waitchild(PROC_STATE_STOPPED, PROC_CHILD_PID, pid, 0, &ps));
-        assert_int_eq(PROC_STATE_STOPPED, ps.state);
+        assert_ok(proc_waitchild(PROC_STATE_SUSPENDED, PROC_CHILD_PID, pid, 0, &ps));
+        assert_int_eq(PROC_STATE_SUSPENDED, ps.state);
         assert_ok(proc_resume(pid));
         assert_ok(proc_waitchild(PROC_STATE_RUNNING, PROC_CHILD_PID, pid, 0, &ps));
         assert_int_eq(PROC_STATE_RUNNING, ps.state);
@@ -549,13 +549,13 @@ void proc_stop_test(int argc, char *argv[])
     // stuck
     pid = spawn_child("stop", STOP_COUNT, true);
     for (int i = 0; i < STOP_COUNT; i++) {
-        assert_ok(proc_waitchild(PROC_STATE_STOPPED, PROC_CHILD_PID, pid, 0, &ps));
+        assert_ok(proc_waitchild(PROC_STATE_SUSPENDED, PROC_CHILD_PID, pid, 0, &ps));
         assert_ok(proc_resume(pid));
     }
     expect_exit(pid, 0);
 
 
-    // A stopped process can be terminated
+    // A suspended process can be terminated
     pid = spawn_child("hang", 0, false);
     assert_ok(proc_suspend(pid));
     assert_ok(proc_terminate(pid));

@@ -585,18 +585,18 @@ Open: if there isn't enough memory for one more vcpu then a job may have to wait
   * `job list`: number, state and text of all jobs
   * `job wait [number]`: waits for one job or for all of them. Ctrl-C stops the waiting and not the jobs
   * `job stop <number>`
-  * `job foreground <number>`: external commands only. The vcpu of the job keeps waiting for the commands. It tells the foreground VM if they are stopped. The foreground VM owns the terminal and only switches the foreground group and the hot keys. The end of the job counts as the end of a normal foreground command: there's no `done` line and a failure is an exception. Full screen programs like `snake` and `status` redraw the screen when they receive `PROC_EVT_CONTINUE`
-  * `job pause <number>`, `job resume <number>`: external commands only
+  * `job foreground <number>`: external commands only. The vcpu of the job keeps waiting for the commands. It tells the foreground VM if they are suspended. The foreground VM owns the terminal and only switches the foreground group and the hot keys. The end of the job counts as the end of a normal foreground command: there's no `done` line and a failure is an exception. Full screen programs like `snake` and `status` redraw the screen when they receive `PROC_EVT_RESUME`
+  * `job suspend <number>`, `job resume <number>`: external commands only
 * `job` only works at the prompt. It is an error in a script and in the background: `job wait` would return right away there, since the background commands belong to other scopes.
 * The number of a new job is the highest number that is in use plus 1.
 * A loop at the prompt may start more than 16 jobs. The line for a job that has ended is printed when the loop starts the next one. The shell would have to keep the ended jobs in memory otherwise.
 * `exit` stops all jobs.
-* Ctrl-Z comes last. It turns a foreground command into a paused job. This only works if the whole line is an external command or a pipe of external commands: the shell can't leave the middle of a block or a script. Ctrl-Z does nothing in all other cases.
+* Ctrl-Z comes last. It turns a foreground command into a suspended job. This only works if the whole line is an external command or a pipe of external commands: the shell can't leave the middle of a block or a script. Ctrl-Z does nothing in all other cases.
   * The command keeps its processes and streams. They move to the VM of a new job, which only waits for them. The shell doesn't need a VM and a vcpu for every foreground command this way.
-  * The hot key is only turned on while the shell waits for such a command. The interactive shell itself ignores `PROC_EVT_STOP`.
-  * `job pause`, `job resume` and Ctrl-Z apply to the whole process group. So they reach the commands that a script has started.
-  * `job wait` ignores paused jobs. `job wait <number>` is an error if the job is paused.
-  * A command that reads from the terminal after `job resume` is stopped by the terminal (`PROC_EVT_BKG_READ`). The shell notices this and shows the job as paused. The shell stays the foreground group while the user enters a line and only turns the hot keys off. The terminal wouldn't know otherwise that a command is in the background.
+  * The hot key is only turned on while the shell waits for such a command. The interactive shell itself ignores `PROC_EVT_SUSPEND`.
+  * `job suspend`, `job resume` and Ctrl-Z apply to the whole process group. So they reach the commands that a script has started.
+  * `job wait` ignores suspended jobs. `job wait <number>` is an error if the job is suspended.
+  * A command that reads from the terminal after `job resume` is suspended by the terminal (`PROC_EVT_BKG_READ`). The shell notices this and shows the job as suspended. The shell stays the foreground group while the user enters a line and only turns the hot keys off. The terminal wouldn't know otherwise that a command is in the background.
 
 #### Limits of Builtins in the Background
 
@@ -609,14 +609,14 @@ Some builtins are errors in the background:
 * `exit`, `logout` and `shutdown` end the shell or the session. This is not up to a background command.
 * `job`: see above.
 
-Builtins and blocks can't be paused, resumed or moved to the foreground (Ctrl-Z, `job pause`, `job resume`, `job foreground`):
+Builtins and blocks can't be suspended, resumed or moved to the foreground (Ctrl-Z, `job suspend`, `job resume`, `job foreground`):
 
 * The shell can't leave the middle of a block or a script when the user presses Ctrl-Z.
-* `PROC_EVT_STOP` and the background check of the terminal suspend a whole process. The prompt would be suspended together with the builtin.
+* `PROC_EVT_SUSPEND` and the background check of the terminal suspend a whole process. The prompt would be suspended together with the builtin.
 * The terminal looks at the process group to find out who is in the background. A builtin has the same group as the prompt, so it never triggers `PROC_EVT_BKG_READ`. This is why the shell itself has to reject `input`.
 * Suspending just the vcpu of the builtin isn't safe. It may hold a lock at that moment, e.g. the one of `malloc()` or of a stdio stream. The prompt would hang as soon as it needs the same lock.
 
-Possible later: cooperative pausing. The interpreter would look for a pause request at the points where it already looks for an interrupt. This would cover blocks and functions too, but a builtin would only pause at its next check. Those points must not hold any locks. Ctrl-Z for a builtin in the foreground is harder, because it runs on the VM of the prompt: the shell would have to turn the running VM into a job and continue the prompt with a new one.
+Possible later: cooperative suspension. The interpreter would look for a suspend request at the points where it already looks for an interrupt. This would cover blocks and functions too, but a builtin would only be suspended at its next check. Those points must not hold any locks. Ctrl-Z for a builtin in the foreground is harder, because it runs on the VM of the prompt: the shell would have to turn the running VM into a job and continue the prompt with a new one.
 
 #### Why a Vcpu and Not a Sub-Shell
 
@@ -626,7 +626,7 @@ A big reason why background builtins run on a vcpu of the shell process and not 
 * It is statically linked because there are no shared libraries yet.
 * There is no virtual memory yet either. So the kernel can't share the text segment between several instances of the shell. Every instance has its own copy in RAM, and every copy is relocated independently.
 
-Revisit this once virtual memory and shared libraries are in place, and consider running background builtins in sub-shell processes. It would then no longer matter whether the user puts builtins, external commands or a mix of them in the background: pause, resume, `job foreground` and the background check of the terminal work on processes and would apply to all of them. This would replace the cooperative pausing from above.
+Revisit this once virtual memory and shared libraries are in place, and consider running background builtins in sub-shell processes. It would then no longer matter whether the user puts builtins, external commands or a mix of them in the background: suspend, resume, `job foreground` and the background check of the terminal work on processes and would apply to all of them. This would replace the cooperative suspension from above.
 
 To be solved then: there is no `fork()`, so a sub-shell doesn't inherit the state of the shell. The shell would have to hand over the expression and the variables, functions and directory that it needs. Ctrl-Z for a builtin that already runs in the foreground remains a separate problem, since it runs inside of the shell process.
 
@@ -647,7 +647,7 @@ To be solved then: there is no `fork()`, so a sub-shell doesn't inherit the stat
 1. **Preparation**, no visible change: atomic retain counts, interrupt object per VM, directory per VM, stack size in libdispatch.
 2. **`&` and scopes:** jobs, waiting, failures, stopping. Works in scripts and at the prompt.
 3. **`job`** and the messages at the prompt.
-4. **Pause, resume and Ctrl-Z.**
+4. **Suspend, resume and Ctrl-Z.**
 5. **`job foreground`**
 
 ### Decisions

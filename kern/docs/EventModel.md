@@ -166,8 +166,8 @@ extern int proc_sendevent(int target, pid_t id, int event);
 |---|---|---|
 | `PROC_EVT_INTERRUPT` | Terminate | Terminal, shell |
 | `PROC_EVT_QUIT` | Terminate | Terminal |
-| `PROC_EVT_STOP` | Suspend | Terminal |
-| `PROC_EVT_CONTINUE` | Resume, always executed | `proc_resume()` |
+| `PROC_EVT_SUSPEND` | Suspend | Terminal |
+| `PROC_EVT_RESUME` | Resume, always executed | `proc_resume()` |
 | `PROC_EVT_WIN_CHANGE` | Ignore | Nobody, will be the terminal |
 | `PROC_EVT_CPU_LIMIT` | Terminate | Nobody, deferred |
 | `PROC_EVT_BKG_READ` | Suspend | Terminal |
@@ -175,7 +175,7 @@ extern int proc_sendevent(int target, pid_t id, int event);
 | `PROC_EVT_LOGOUT_REQUEST` | Ignore | Shell (temporary) |
 | `PROC_EVT_SHUTDOWN_REQUEST` | Ignore | Shell (temporary) |
 
-* `PROC_EVT_CONTINUE` is the counterpart to `PROC_EVT_STOP`. Sending it does the same as calling `proc_resume()`. The process is always resumed, whether a monitor has registered the event or not. The monitors are told in addition, so that a full-screen program can redraw.
+* `PROC_EVT_RESUME` is the counterpart to `PROC_EVT_SUSPEND`. Sending it does the same as calling `proc_resume()`. The process is always resumed, whether a monitor has registered the event or not. The monitors are told in addition, so that a full-screen program can redraw.
 * `PROC_EVT_WIN_CHANGE` is sent by the terminal to the foreground process group when its screen size has really changed. The receiver calls `tty_bounds()` to get the new size. A program that wasn't in the foreground at that time has to check the size when it returns to the foreground.
 * `PROC_EVT_BKG_READ` and `PROC_EVT_BKG_WRITE` are sent to the process group of a program that tries to read from or write to its terminal while another group is in the foreground. The terminal flags `TTY_BKG_READ` (on by default) and `TTY_BKG_WRITE` (off by default) control this. See `tty_setflags()`.
   * The program never receives input that is meant for the foreground group, whether it has registered the event or not. The read waits until the group of the program is in the foreground, or fails with `EAGAIN` if the descriptor is non-blocking.
@@ -189,10 +189,10 @@ extern int proc_sendevent(int target, pid_t id, int event);
 ### Delivery
 
 * An event monitor is the only way to receive process events. There are no routes to a vcpu.
-* The default action is executed if no monitor in the process has registered the event. A registration that is currently disabled still counts as registered. `PROC_EVT_CONTINUE` is the only exception.
+* The default action is executed if no monitor in the process has registered the event. A registration that is currently disabled still counts as registered. `PROC_EVT_RESUME` is the only exception.
 * Every monitor that has registered the event receives it. Monitors do not steal events from each other. Libraries that were written independently can therefore listen for the same event in the same application.
 * An event is a single bit per registration. Sending an event that hasn't been picked up yet has no effect.
-* A process that has handled `PROC_EVT_STOP` and still wants to stop calls `proc_suspend()` on itself.
+* A process that has handled `PROC_EVT_SUSPEND` and still wants to be suspended calls `proc_suspend()` on itself.
 
 ### C Library
 

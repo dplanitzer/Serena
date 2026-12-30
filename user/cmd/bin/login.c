@@ -80,7 +80,7 @@ static void reset_terminal(void)
     static const tty_hotkey_t default_keys[TTY_HOTKEY_COUNT] = {
         {0x03, TTY_ACTION_INTERRUPT},   // Ctrl-C
         {0x1c, TTY_ACTION_QUIT},        // Ctrl-Backslash
-        {0x1a, TTY_ACTION_STOP},        // Ctrl-Z
+        {0x1a, TTY_ACTION_SUSPEND},     // Ctrl-Z
         {0x04, TTY_ACTION_EOF},         // Ctrl-D
         {0x13, TTY_ACTION_XOFF},        // Ctrl-S
         {0x11, TTY_ACTION_XON}          // Ctrl-Q

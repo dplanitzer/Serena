@@ -141,7 +141,7 @@ static int wait_for_session_end(int monitor, pid_t shellPid)
             exitCode = SESSION_EXIT_LOGOUT;
         }
         else if (!has_shell_terminated(shellPid, &exitCode)) {
-            // The shell was only stopped or continued
+            // The shell was only suspended or resumed
             continue;
         }
 

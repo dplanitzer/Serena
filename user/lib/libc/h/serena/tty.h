@@ -66,7 +66,7 @@ extern int tty_setforeground(int fd, pid_t pgrp);
 // the application as input. A new terminal has these hot keys:
 // Ctrl-C   TTY_ACTION_INTERRUPT    sends PROC_EVT_INTERRUPT to the foreground process group
 // Ctrl-\   TTY_ACTION_QUIT         sends PROC_EVT_QUIT to the foreground process group
-// Ctrl-Z   TTY_ACTION_STOP         sends PROC_EVT_STOP to the foreground process group
+// Ctrl-Z   TTY_ACTION_SUSPEND      sends PROC_EVT_SUSPEND to the foreground process group
 // Ctrl-D   TTY_ACTION_EOF          a read() returns 0 (end of file)
 // Ctrl-S   TTY_ACTION_XOFF         pauses the output
 // Ctrl-Q   TTY_ACTION_XON          resumes the output

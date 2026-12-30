@@ -443,7 +443,7 @@ The user may press Ctrl-d to cancel the input. The command returns `null` in thi
 
 ## `job foreground`
 
-Brings a job to the foreground: gives it the terminal, lets it continue if it is paused and waits until it has ended. Ctrl-c stops the job and Ctrl-z pauses it again. The job has to be an external command or a pipe of external commands. This command fails if the job fails.
+Brings a job to the foreground: gives it the terminal, lets it continue if it is suspended and waits until it has ended. Ctrl-c stops the job and Ctrl-z suspends it again. The job has to be an external command or a pipe of external commands. This command fails if the job fails.
 
 ### Signature
 
@@ -455,27 +455,15 @@ Brings a job to the foreground: gives it the terminal, lets it continue if it is
 
 ## `job list`
 
-Prints the number, the state and the text of all jobs. A job is a [background command](BackgroundCommands.md) that was started at the prompt. The state is one of `running`, `paused`, `done`, `failed` and `stopped`. The `job` commands only work at the prompt.
+Prints the number, the state and the text of all jobs. A job is a [background command](BackgroundCommands.md) that was started at the prompt. The state is one of `running`, `suspended`, `done`, `failed` and `stopped`. The `job` commands only work at the prompt.
 
 ### Signature
 
 `job list`
 
-## `job pause`
-
-Pauses a job. The job has to be an external command or a pipe of external commands. Use `job resume` to let it continue.
-
-### Signature
-
-`job pause <number>`
-
-### Parameters
-
-* `number`: the number of the job
-
 ## `job resume`
 
-Lets a paused job continue in the background.
+Lets a suspended job continue in the background.
 
 ### Signature
 
@@ -497,9 +485,21 @@ Stops a job and waits until it has ended. An external command is asked to quit f
 
 * `number`: the number of the job
 
+## `job suspend`
+
+Suspends a job. The job has to be an external command or a pipe of external commands. Use `job resume` to let it continue.
+
+### Signature
+
+`job suspend <number>`
+
+### Parameters
+
+* `number`: the number of the job
+
 ## `job wait`
 
-Waits until a job has ended. Waits for all jobs that are not paused if there is no number. Ctrl-c stops the waiting and not the jobs. A job that fails doesn't cause this command to fail. The shell prints the error of the job before the next prompt.
+Waits until a job has ended. Waits for all jobs that are not suspended if there is no number. Ctrl-c stops the waiting and not the jobs. A job that fails doesn't cause this command to fail. The shell prints the error of the job before the next prompt.
 
 ### Signature
 

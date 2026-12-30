@@ -200,7 +200,7 @@ _Noreturn void _proc_relinquish_detached_vcpu(vcpu_t _Nonnull vp)
 void Process_DiscardUnstartedVirtualProcessors(ProcessRef _Nonnull self)
 {
     mtx_lock(&self->mtx);
-    assert(self->pid == 0 && self->run_state == PROC_STATE_STOPPED);
+    assert(self->pid == 0 && self->run_state == PROC_STATE_SUSPENDED);
 
     while (!deque_empty(&self->vcpu_queue)) {
         vcpu_t vp = vcpu_from_owner_qe(self->vcpu_queue.first);

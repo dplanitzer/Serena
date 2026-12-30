@@ -156,7 +156,7 @@ extern void _proc_release_fs_state(ProcessRef _Nonnull self);
 extern errno_t Process_CreateUserChild(ProcessRef _Nonnull self, const proc_spawnattr_t* _Nonnull attr, FileHierarchyRef _Nullable ovrFh, ProcessRef _Nullable * _Nonnull pOutChild);
 
 // Returns the vcpus of a process that has never been started (not registered
-// and still in the initial stopped state) to the vcpu pool. Used to clean up if
+// and still in the initial suspended state) to the vcpu pool. Used to clean up if
 // the registration of a new process fails after its first exec.
 extern void Process_DiscardUnstartedVirtualProcessors(ProcessRef _Nonnull self);
 
@@ -201,11 +201,11 @@ extern void _proc_set_state(ProcessRef _Nonnull _Locked self, int state, int rea
 // nor the process manager lock.
 extern void _proc_notify_parent(ProcessRef _Nonnull self);
 
-// Stop/continue the process. Both functions temporarily drop 'mtx' if they
-// notify the parent. A vcpu that stops its own process is suspended at the end
+// Suspend/resume the process. Both functions temporarily drop 'mtx' if they
+// notify the parent. A vcpu that suspends its own process is suspended at the end
 // of its current system call.
-extern void _proc_stop(ProcessRef _Nonnull _Locked self, int reason, int arg, bool notify_parent);
-extern void _proc_continue(ProcessRef _Nonnull _Locked self, int reason, int arg, bool notify_parent);
+extern void _proc_suspend(ProcessRef _Nonnull _Locked self, int reason, int arg, bool notify_parent);
+extern void _proc_resume(ProcessRef _Nonnull _Locked self, int reason, int arg, bool notify_parent);
 
 // Tells a vcpu of the process to terminate the process. Does nothing if this has
 // already happened.

@@ -47,7 +47,7 @@ These keys work while a command is running:
 |Keys to Press | Description                                                    |
 |--------------|----------------------------------------------------------------|
 | Ctrl-d       | Tell the command that its input has ended                      |
-| Ctrl-z       | Pause the command and turn it into a [job](BackgroundCommands.md) |
+| Ctrl-z       | Suspend the command and turn it into a [job](BackgroundCommands.md) |
 | Ctrl-s       | Pause the output                                               |
 | Ctrl-q       | Resume the output                                              |
 

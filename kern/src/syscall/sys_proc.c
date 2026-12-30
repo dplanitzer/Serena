@@ -64,7 +64,7 @@ SYSCALL_7(proc_spawn, int wd, const char* _Nonnull path, const char* _Nullable *
                         // start out suspended and then resume is more of an
                         // implementation detail than something that the parent
                         // cares about when they didn't ask for a suspended spawn.
-                        Process_Continue(cp, _PROC_REASON_NONE, 0, false);
+                        Process_Resume(cp, _PROC_REASON_NONE, 0, false);
                     }
                 }
                 else {

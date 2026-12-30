@@ -536,7 +536,7 @@ static void write_input(int ctl, const char* _Nonnull str)
 
 void term_hotkeys_test(int argc, char *argv[])
 {
-    // interrupt, quit, stop, eof, xoff, xon
+    // interrupt, quit, suspend, eof, xoff, xon
     static const char* default_keys = "\003\034\032\004\023\021";
     char path[16], buf[16];
     tty_hotkey_t keys[TTY_HOTKEY_COUNT];
@@ -569,7 +569,7 @@ void term_hotkeys_test(int argc, char *argv[])
     set_hotkey(app, 0, TTY_ACTION_NONE);
     expect_hotkeys(app, ".\034.\004\023\021");
     set_hotkey(app, 0x03, TTY_ACTION_INTERRUPT);
-    set_hotkey(app, 0x1a, TTY_ACTION_STOP);
+    set_hotkey(app, 0x1a, TTY_ACTION_SUSPEND);
     expect_hotkeys(app, default_keys);
 
     expect_invalid_hotkey(app, 0, TTY_ACTION_EOF);
@@ -665,7 +665,7 @@ void term_hotkeys_test(int argc, char *argv[])
     // We have to be able to read while the child is in the foreground
     assert_int_eq(TTY_DFLT_FLAGS, tty_setflags(app, FD_FOP_REMOVE, TTY_BKG_READ));
 
-    // Ctrl-Z stops the child and discards nothing
+    // Ctrl-Z suspends the child and discards nothing
     assert_int_eq(O_NONBLOCK, fd_setflags(app, FD_FOP_REMOVE, O_NONBLOCK));
     const pid_t pid = start_child(ctl, app);
     while (tty_read_output(ctl, &NANOTIME_ZERO, buf, sizeof(buf)) > 0) {
@@ -674,9 +674,9 @@ void term_hotkeys_test(int argc, char *argv[])
 
     assert_ssize_eq(2, fd_write(app, "ab", 2));
     write_input(ctl, "x\032y");
-    assert_ok(proc_waitchild(PROC_STATE_STOPPED, PROC_CHILD_PID, pid, 0, &ps));
+    assert_ok(proc_waitchild(PROC_STATE_SUSPENDED, PROC_CHILD_PID, pid, 0, &ps));
     assert_int_eq(PROC_REASON_EVENT, ps.reason);
-    assert_int_eq(PROC_EVT_STOP, ps.u.event);
+    assert_int_eq(PROC_EVT_SUSPEND, ps.u.event);
     expect_input(app, "xy");
     expect_output(ctl, "ab");
     assert_ok(proc_resume(pid));
@@ -887,12 +887,12 @@ void term_bkg_test(int argc, char *argv[])
     do {
         // Skip the state changes that we have caused
         assert_ok(proc_waitchild(PROC_STATE_ANY, PROC_CHILD_PID, pid2, 0, &ps));
-    } while (ps.state != PROC_STATE_STOPPED || ps.reason != PROC_REASON_EVENT);
+    } while (ps.state != PROC_STATE_SUSPENDED || ps.reason != PROC_REASON_EVENT);
     assert_int_eq(PROC_EVT_BKG_READ, ps.u.event);
     write_input(ctl, "x");
     expect_input(app, "x");
     assert_ok(tty_setforeground(app, pid2));
-    assert_ok(proc_sendevent(PROC_TARGET_PROCESS, pid2, PROC_EVT_CONTINUE));
+    assert_ok(proc_sendevent(PROC_TARGET_PROCESS, pid2, PROC_EVT_RESUME));
     write_input(ctl, "y");
     assert_ok(proc_waitchild(PROC_STATE_TERMINATED, PROC_CHILD_PID, pid2, 0, &ps));
     assert_int_eq(PROC_REASON_EXITED, ps.reason);

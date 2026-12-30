@@ -86,7 +86,7 @@ extern errno_t ProcessManager_ValidateProcessGroup(ProcessManagerRef _Nonnull se
 // Sends the process event 'event' to one or multiple processes on behalf of the user
 // 'uid'. 'target' is one of the PROC_TARGET_XXX values except for PROC_TARGET_PARENT.
 // The kernel sends events as UID_ROOT. Must not be called while holding a lock that is
-// needed to look at or stop a process.
+// needed to look at or suspend a process.
 extern errno_t ProcessManager_SendEvent(ProcessManagerRef _Nonnull self, uid_t uid, int target, pid_t id, int event);
 
 #endif /* ProcessManager_h */

@@ -73,12 +73,12 @@ static const table_column_t g_table_cols[] = {
     },
     {
         .title = "STATE",
-        .width = 8,
+        .width = 9,
         .align = TABLE_ALIGN_LEFT
     },
     {
         .title = "UID",
-        .width = 8,
+        .width = 7,
         .align = TABLE_ALIGN_RIGHT
     },
     {
@@ -322,7 +322,7 @@ static void main_loop(void)
                     isDone = true;
                     break;
 
-                case PROC_EVT_CONTINUE:
+                case PROC_EVT_RESUME:
                     // We are back from the background. Update the screen right away
                     clock_time(CLOCK_MONOTONIC, &deadline);
                     break;
@@ -343,7 +343,7 @@ int main(int argc, char* argv[])
     g_monitor = evm_create(0);
     if (g_monitor == -1
         || add_source(EVM_SRC_PROC, PROC_EVT_INTERRUPT) != 0
-        || add_source(EVM_SRC_PROC, PROC_EVT_CONTINUE) != 0) {
+        || add_source(EVM_SRC_PROC, PROC_EVT_RESUME) != 0) {
         fiprintf(stderr, "%s: %s\n", argv[0], strerror(errno));
         return EXIT_FAILURE;
     }

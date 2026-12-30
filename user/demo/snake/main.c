@@ -69,7 +69,7 @@ static int prev_dx, prev_dy;
 static int score;
 static int game_state;
 static bool game_paused;
-static bool is_stopped;         // Ctrl-Z was pressed. The screen belongs to someone else until we receive PROC_EVT_CONTINUE
+static bool is_suspended;       // Ctrl-Z was pressed. The screen belongs to someone else until we receive PROC_EVT_RESUME
 static int draw_flags;
 
 
@@ -499,8 +499,8 @@ static _Noreturn void quit(void)
 
 static void game_loop(void* ctx)
 {
-    if (is_stopped) {
-        // We have just been resumed and on_continue() is about to run
+    if (is_suspended) {
+        // We have just been resumed and on_resume() is about to run
         return;
     }
 
@@ -541,23 +541,23 @@ static void on_interrupt(void* ctx)
 // We are running again. This may still be in the background, where the terminal suspends us as
 // soon as game_loop() tries to read the input. So don't draw anything here. The player continues
 // the game with the space key
-static void on_continue(void* ctx)
+static void on_resume(void* ctx)
 {
-    is_stopped = false;
+    is_suspended = false;
     game_paused = true;
     draw_flags |= DRAW_FULL_FRAME;
 }
 
 // Ctrl-Z. The game is about to go to the background. Leave the terminal in a clean state
 // and then do what the system would have done
-static void on_stop(void* ctx)
+static void on_suspend(void* ctx)
 {
-    is_stopped = true;
+    is_suspended = true;
     move_below_info();
     ft_reset();
 
     if (proc_suspend(PROC_SELF) != 0) {
-        on_continue(NULL);
+        on_resume(NULL);
     }
 }
 
@@ -568,8 +568,8 @@ static void setup_events(void)
     dispatch_t main_queue = dispatch_main_queue();
 
     (void) dispatch_on_proc(main_queue, PROC_EVT_INTERRUPT, on_interrupt, NULL);
-    (void) dispatch_on_proc(main_queue, PROC_EVT_CONTINUE, on_continue, NULL);
-    (void) dispatch_on_proc(main_queue, PROC_EVT_STOP, on_stop, NULL);
+    (void) dispatch_on_proc(main_queue, PROC_EVT_RESUME, on_resume, NULL);
+    (void) dispatch_on_proc(main_queue, PROC_EVT_SUSPEND, on_suspend, NULL);
 }
 
 

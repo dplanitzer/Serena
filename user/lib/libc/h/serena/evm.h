@@ -68,7 +68,7 @@ __CPP_BEGIN
 // 'id' is a PROC_EVT_XXX code. The default action of the event isn't executed anymore
 // once at least one monitor has registered it. This is also true while the registration
 // is disabled. An event that arrives in the meantime is delivered after the enable. The
-// only exception is PROC_EVT_CONTINUE, which always resumes the process.
+// only exception is PROC_EVT_RESUME, which always resumes the process.
 // There's nothing to read here. So an event is reported once and not until something was
 // done about it. It is also reported just once if it was sent again before the delivery.
 //

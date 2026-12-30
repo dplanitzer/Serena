@@ -55,9 +55,9 @@ extern pid_t Foreground_BeginCommand(pid_t pgrp);
 // another group than 'pgrp' is in the foreground.
 extern void Foreground_EndCommand(pid_t pgrp, pid_t previous);
 
-// Turns Ctrl-Z on. It stops the commands of the foreground process group. Call
+// Turns Ctrl-Z on. It suspends the commands of the foreground process group. Call
 // Foreground_RestoreHotKeys() to turn it off again.
-extern void Foreground_EnableStopKey(void);
+extern void Foreground_EnableSuspendKey(void);
 
 // Undoes the changes that a command has made to the hot keys and flags of the terminal.
 extern void Foreground_RestoreHotKeys(void);

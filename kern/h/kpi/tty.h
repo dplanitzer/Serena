@@ -76,7 +76,7 @@ IOCMD_MAKE(IOPROTO_TTY, 8, _IOCMD_ACC_RDWR, 0)
 #define TTY_ACTION_NONE         0   // The byte is ordinary input
 #define TTY_ACTION_INTERRUPT    1   // Ctrl-C: sends PROC_EVT_INTERRUPT to the foreground process group. Discards all pending input and output
 #define TTY_ACTION_QUIT         2   // Ctrl-\: sends PROC_EVT_QUIT to the foreground process group. Discards all pending input and output
-#define TTY_ACTION_STOP         3   // Ctrl-Z: sends PROC_EVT_STOP to the foreground process group. Discards nothing
+#define TTY_ACTION_SUSPEND      3   // Ctrl-Z: sends PROC_EVT_SUSPEND to the foreground process group. Discards nothing
 #define TTY_ACTION_EOF          4   // Ctrl-D: read() returns the input that comes before it and the next read() returns 0
 #define TTY_ACTION_XOFF         5   // Ctrl-S: pauses the output
 #define TTY_ACTION_XON          6   // Ctrl-Q: resumes the output
