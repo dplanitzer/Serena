@@ -845,8 +845,9 @@ catch:
 // session was lost. Otherwise returns the first error that we ran into or, if there was
 // none, the error of the first write whose data was lost at some earlier time. Note that
 // a write-protected or removed disk is not an error if there was nothing to write.
-// Does nothing if the session is closed: DiskCache_CloseSession() has already written
-// all data and has returned the error.
+// Does nothing if the session is closed: DiskCache_CloseSession() writes all data and
+// returns the error to its caller.
+// Waits for dirty blocks that are locked. So the caller must not have a block mapped.
 errno_t DiskCache_Sync(DiskCacheRef _Nonnull self, DiskSessionRef _Nonnull s)
 {
     decl_try_err();
@@ -879,10 +880,12 @@ errno_t DiskCache_Sync(DiskCacheRef _Nonnull self, DiskSessionRef _Nonnull s)
             deque_for_each_reversed(&self->lruChain, deque_node_t, it,
                 DiskBlockRef pb = DiskBlockFromLruChainPointer(it);
 
-                if (!DiskBlock_IsContentLocked(pb) && (pb->flags.isDirty && !pb->flags.isPinned)
+                if (pb->flags.isDirty && !pb->flags.isPinned
                     && pb->sessionId == s->sessionId) {
                     // Take a use reference while we write the block since
-                    // we drop the interlock while waiting for the write
+                    // we drop the interlock while waiting for the write. This
+                    // waits for the block if someone is modifying it or if it
+                    // is already being written, e.g. by the background sync
                     pb->useCount++;
                     const errno_t err1 = _DiskCache_SyncBlock(self, s, pb);
                     _DiskCache_PutBlock(self, pb);
