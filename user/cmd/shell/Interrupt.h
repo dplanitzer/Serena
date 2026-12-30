@@ -41,6 +41,7 @@ typedef struct Interrupt {
     bool                            hasProcEvents;      // The monitor receives process events. Each one raises the interrupt
     atomic_int                      level;              // One of kInterrupt_XXX
     bool                            isSuspended;        // External commands are suspended until this is false again. See Interrupt_SetSuspended()
+    bool                            wasSeenSuspended;   // At least one command was really suspended since 'isSuspended' was set. See Interrupt_CheckSuspension()
     bool                            isWaiting;          // Background VM: it waits for the end of an external command and notices if the command is suspended
     bool                            isCommandSuspended; // Background VM: the external command was suspended, e.g. with Ctrl-Z
     int                             observer;           // Event monitor of the VM that has brought this job to the foreground. -1 if there is none
@@ -114,6 +115,12 @@ extern void Interrupt_SetSuspended(Interrupt* _Nonnull self, bool isSuspended);
 // Tells the interrupt that the external commands were suspended by somebody else and that the job is
 // suspended from now on.
 extern void Interrupt_AcceptSuspension(Interrupt* _Nonnull self);
+
+// Finds out whether somebody else has resumed the commands, e.g. with 'proc resume'. The job is no
+// longer suspended if this is the case. Commands that were asked to suspend but have not done so
+// yet still count as suspended. Returns true if the job is suspended. Only the vcpu that owns the job
+// may call this.
+extern bool Interrupt_CheckSuspension(Interrupt* _Nonnull self);
 
 // The VM of a background command calls these functions while it waits for an external command.
 // See 'isWaiting' and 'isCommandSuspended'.

@@ -354,7 +354,7 @@ int JobScope_AdoptCommand(JobScope* _Nonnull self, struct VM* _Nonnull vm, struc
 
         // The commands are already suspended. So there's no need to suspend them again
         CommandStream_MoveToVM(stream, job->vm);
-        job->vm->interrupt.isSuspended = true;
+        Interrupt_AcceptSuspension(&job->vm->interrupt);
 
         if (dispatch_item_async(gDispatcher, DISPATCH_SUBMIT_AWAITABLE, &job->item) != 0) {
             err = errno;
@@ -394,7 +394,7 @@ const char* _Nonnull Job_GetStateName(Job* _Nonnull self)
 void JobScope_UpdateStates(JobScope* _Nonnull self)
 {
     for (Job* job = self->jobs; job; job = job->next) {
-        if (!Job_IsDone(job) && !Job_IsSuspended(job)) {
+        if (!Job_IsDone(job) && !Interrupt_CheckSuspension(&job->vm->interrupt)) {
             Interrupt* interrupt = &job->vm->interrupt;
             InterruptState state;
 

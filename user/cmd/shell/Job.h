@@ -79,7 +79,8 @@ extern void JobScope_StopAll(JobScope* _Nonnull self, struct VM* _Nonnull vm);
 // JobScope_ReportEnded() has told the user about its end.
 //
 
-// Marks the jobs as suspended whose external commands were suspended by somebody else. E.g. by
+// Marks the jobs as running whose external commands were resumed by somebody else, and marks the
+// jobs as suspended whose external commands were suspended by somebody else. E.g. by
 // the terminal because they have tried to read from it.
 extern void JobScope_UpdateStates(JobScope* _Nonnull self);
 

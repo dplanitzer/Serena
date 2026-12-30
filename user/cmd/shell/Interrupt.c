@@ -13,12 +13,15 @@
 // A VM checks for itself why it was woken up. So it doesn't matter if the queue overflows
 #define WAKEUP_CAPACITY 4
 
+static bool is_suspended(const InterruptProcess* _Nonnull proc);
+
 
 void Interrupt_Init(Interrupt* _Nonnull self)
 {
     self->monitor = -1;
     self->hasProcEvents = false;
     self->isSuspended = false;
+    self->wasSeenSuspended = false;
     self->isWaiting = false;
     self->isCommandSuspended = false;
     self->observer = -1;
@@ -161,6 +164,7 @@ void Interrupt_AddProcess(Interrupt* _Nonnull self, InterruptProcess* _Nonnull p
     }
     else if (self->isSuspended) {
         send_job_event(proc, PROC_EVT_SUSPEND);
+        self->wasSeenSuspended = is_suspended(proc);
     }
     wake_up_observer(self);
     (void)mtx_unlock(&self->mutex);
@@ -181,11 +185,17 @@ void Interrupt_RemoveProcess(Interrupt* _Nonnull self, InterruptProcess* _Nonnul
     (void)mtx_unlock(&self->mutex);
 }
 
-static bool is_suspended(const InterruptProcess* _Nonnull proc)
+// Returns the run state of the command. A command that is already gone counts as terminated.
+static int get_run_state(const InterruptProcess* _Nonnull proc)
 {
     proc_basic_info_t info;
 
-    return (proc_info(proc->pid, PROC_INFO_BASIC, &info) == 0 && info.run_state == PROC_STATE_SUSPENDED) ? true : false;
+    return (proc_info(proc->pid, PROC_INFO_BASIC, &info) == 0) ? info.run_state : PROC_STATE_TERMINATED;
+}
+
+static bool is_suspended(const InterruptProcess* _Nonnull proc)
+{
+    return (get_run_state(proc) == PROC_STATE_SUSPENDED) ? true : false;
 }
 
 void Interrupt_ResumeSuspended(Interrupt* _Nonnull self, pid_t pgrp)
@@ -214,6 +224,7 @@ void Interrupt_Stop(Interrupt* _Nonnull self, bool isForced)
         }
     }
     self->isSuspended = false;
+    self->wasSeenSuspended = false;
     self->isCommandSuspended = false;
     (void)mtx_unlock(&self->mutex);
 
@@ -230,6 +241,14 @@ void Interrupt_SetSuspended(Interrupt* _Nonnull self, bool isSuspended)
         for (const InterruptProcess* proc = self->processes; proc; proc = proc->next) {
             send_job_event(proc, (isSuspended) ? PROC_EVT_SUSPEND : PROC_EVT_RESUME);
         }
+        // A command that handles the event may suspend itself later
+        self->wasSeenSuspended = false;
+        for (const InterruptProcess* proc = self->processes; isSuspended && proc; proc = proc->next) {
+            if (is_suspended(proc)) {
+                self->wasSeenSuspended = true;
+                break;
+            }
+        }
     }
     (void)mtx_unlock(&self->mutex);
 }
@@ -238,8 +257,41 @@ void Interrupt_AcceptSuspension(Interrupt* _Nonnull self)
 {
     (void)mtx_lock(&self->mutex);
     self->isSuspended = true;
+    self->wasSeenSuspended = true;
     self->isCommandSuspended = false;
     (void)mtx_unlock(&self->mutex);
+}
+
+bool Interrupt_CheckSuspension(Interrupt* _Nonnull self)
+{
+    bool hasRunning = false;
+    bool hasSuspended = false;
+
+    (void)mtx_lock(&self->mutex);
+    if (self->isSuspended) {
+        for (const InterruptProcess* proc = self->processes; proc; proc = proc->next) {
+            const int state = get_run_state(proc);
+
+            if (state == PROC_STATE_SUSPENDED) {
+                hasSuspended = true;
+            }
+            else if (state == PROC_STATE_RUNNING) {
+                hasRunning = true;
+            }
+        }
+
+        if (hasSuspended) {
+            self->wasSeenSuspended = true;
+        }
+        else if (hasRunning && self->wasSeenSuspended) {
+            self->isSuspended = false;
+            self->wasSeenSuspended = false;
+        }
+    }
+    const bool isSuspended = self->isSuspended;
+    (void)mtx_unlock(&self->mutex);
+
+    return isSuspended;
 }
 
 void Interrupt_SetWaiting(Interrupt* _Nonnull self, bool isWaiting)
