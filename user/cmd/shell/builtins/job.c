@@ -88,6 +88,8 @@ int cmd_job(VM* _Nonnull vm, Frame* _Nonnull f)
     JobScope* scope = interpreter->promptScope;
     Job* job = NULL;
 
+    JobScope_UpdateStates(scope);
+
     if (args.number != ALL_JOBS) {
         job = JobScope_GetJob(scope, args.number);
         if (job == NULL) {

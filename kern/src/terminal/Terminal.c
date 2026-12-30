@@ -43,22 +43,22 @@ static const unsigned char g_default_hotkeys[TTY_HOTKEY_COUNT] = {
 
 final_class_ivars(Terminal, Object,
     mtx_t           mtx;
-    cnd_t           inputCnd;       // Input is available
+    cnd_t           inputCnd;       // Input is available or the foreground group or the flags have changed
     cnd_t           outputCnd;      // Output is available
-    cnd_t           writerCnd;      // Output was read or discarded or the active writer is done
+    cnd_t           writerCnd;      // Output was read or discarded or the active writer is done or the foreground group or the flags have changed
     cbuf_t          input;
     cbuf_t          output;
     EventSource     applicationSource;  // Observed by those who monitor the application end
     EventSource     controllerSource;   // Observed by those who monitor the controller end
     unsigned int    outputReadCount;    // Number of output bytes that were read or discarded so far. Wraps around
     int             num;                // Constant
-    pid_t           foregroundGroup;    // 0 -> none
+    pid_t           foregroundGroup;    // 0 -> none. See _set_foreground_group()
+    tty_flags_t     flags;              // TTY_XXX
     tty_bounds_t    screen;
     unsigned char   hotKeys[TTY_HOTKEY_COUNT];  // The byte that triggers action i+1; 0 -> none
     bool            isWriterActive; // Writes are serialized since a write drops 'mtx' while it waits for space
     bool            isHungUp;
-    bool            isHotKeysEnabled;
-    bool            isOutputPaused; // XOFF. Only true while the hot keys are enabled and there is an XON hot key
+    bool            isOutputPaused; // XOFF. Only true while the hot keys are turned on and there is an XON hot key
 );
 
 
@@ -79,7 +79,7 @@ errno_t Terminal_Create(int num, TerminalRef _Nullable * _Nonnull pOutSelf)
     self->screen.columns = DEFAULT_COLUMNS;
     self->screen.rows = DEFAULT_ROWS;
     memcpy(self->hotKeys, g_default_hotkeys, sizeof(self->hotKeys));
-    self->isHotKeysEnabled = true;
+    self->flags = TTY_DFLT_FLAGS;
     try(cbuf_init(&self->input, INPUT_BUFFER_SIZE));
     try(cbuf_init(&self->output, OUTPUT_BUFFER_SIZE));
 
@@ -217,7 +217,7 @@ static bool is_hot_key_byte(unsigned char byte)
 
 static bool _is_hot_keys_active(TerminalRef _Nonnull _Locked self)
 {
-    return self->isHotKeysEnabled && self->foregroundGroup != 0;
+    return (self->flags & TTY_HOTKEYS) != 0 && self->foregroundGroup != 0;
 }
 
 // Returns the action that 'byte' triggers right now.
@@ -304,23 +304,113 @@ errno_t Terminal_SetHotKeys(TerminalRef _Nonnull self, const tty_hotkey_t* _Nonn
     return err;
 }
 
-bool Terminal_IsHotKeysEnabled(TerminalRef _Nonnull self)
-{
-    mtx_lock(&self->mtx);
-    const bool r = self->isHotKeysEnabled;
-    mtx_unlock(&self->mtx);
 
-    return r;
+////////////////////////////////////////////////////////////////////////////////
+// MARK: -
+// MARK: Flags and Foreground Group
+
+// Wakes up everyone who may have to wait because of being in the background.
+static void _wakeup_applications(TerminalRef _Nonnull _Locked self)
+{
+    cnd_broadcast(&self->inputCnd);
+    cnd_broadcast(&self->writerCnd);
 }
 
-void Terminal_SetHotKeysEnabled(TerminalRef _Nonnull self, bool flag)
+errno_t Terminal_SetFlags(TerminalRef _Nonnull self, int op, tty_flags_t flags, tty_flags_t* _Nonnull pOldFlags)
 {
+    decl_try_err();
+    const tty_flags_t mod_flags = flags & TTY_MODMASK;
+
     mtx_lock(&self->mtx);
-    self->isHotKeysEnabled = flag;
-    if (!flag) {
-        _resume_output(self);
+
+    const tty_flags_t old_flags = self->flags;
+    tty_flags_t new_flags = old_flags;
+
+    switch (op) {
+        case _FD_FOP_NOP:
+            break;
+
+        case FD_FOP_ADD:
+            new_flags |= mod_flags;
+            break;
+
+        case FD_FOP_REMOVE:
+            new_flags &= ~mod_flags;
+            break;
+
+        case FD_FOP_REPLACE:
+            new_flags = mod_flags;
+            break;
+
+        default:
+            err = EINVAL;
+            break;
     }
+
+    if (new_flags != old_flags) {
+        self->flags = new_flags;
+        if ((new_flags & TTY_HOTKEYS) == 0) {
+            _resume_output(self);
+        }
+        _wakeup_applications(self);
+    }
+
     mtx_unlock(&self->mtx);
+
+    *pOldFlags = old_flags;
+    return err;
+}
+
+static void _set_foreground_group(TerminalRef _Nonnull _Locked self, pid_t pgrp)
+{
+    if (self->foregroundGroup != pgrp) {
+        self->foregroundGroup = pgrp;
+        _wakeup_applications(self);
+    }
+}
+
+// Returns true if the process group 'pgrp' may not read (TTY_BKG_READ) or write
+// (TTY_BKG_WRITE) right now because it is in the background.
+static bool _is_background_group(TerminalRef _Nonnull _Locked self, pid_t pgrp, tty_flags_t flag)
+{
+    return (self->flags & flag) != 0 && self->foregroundGroup != 0 && self->foregroundGroup != pgrp && !self->isHungUp;
+}
+
+// Tells the process group 'pgrp' that it is in the background and has tried to read
+// (TTY_BKG_READ) or write (TTY_BKG_WRITE). Returns false if the group is no longer in the
+// background. Note that this function temporarily drops the terminal lock.
+static bool _notify_background_group(TerminalRef _Nonnull _Locked self, pid_t pgrp, tty_flags_t flag)
+{
+    const pid_t fg = self->foregroundGroup;
+    const int event = (flag == TTY_BKG_READ) ? PROC_EVT_BKG_READ : PROC_EVT_BKG_WRITE;
+
+    // Don't hold our lock while sending the event. See _notify_foreground_group(). The
+    // event takes effect when the caller returns to user space
+    mtx_unlock(&self->mtx);
+    const bool isGone = (ProcessManager_ValidateProcessGroup(gProcessManager, fg, 0) == ESRCH) ? true : false;
+    if (!isGone) {
+        (void)ProcessManager_SendEvent(gProcessManager, UID_ROOT, PROC_TARGET_GROUP, pgrp, event);
+    }
+    mtx_lock(&self->mtx);
+
+    // No one would be able to use the terminal if the foreground process group has
+    // terminated and nobody has selected a new one
+    if (isGone && self->foregroundGroup == fg) {
+        _set_foreground_group(self, 0);
+    }
+
+    if (_is_background_group(self, pgrp, flag)) {
+        return true;
+    }
+
+    if (!isGone) {
+        // The group was moved to the foreground while we were sending the event. Nobody
+        // would let it continue if the event has arrived after that
+        mtx_unlock(&self->mtx);
+        (void)ProcessManager_SendEvent(gProcessManager, UID_ROOT, PROC_TARGET_GROUP, pgrp, PROC_EVT_CONTINUE);
+        mtx_lock(&self->mtx);
+    }
+    return false;
 }
 
 
@@ -367,7 +457,7 @@ static ssize_t _get_input(TerminalRef _Nonnull _Locked self, void* _Nonnull buf,
     return (ssize_t)cbuf_gets(&self->input, buf, count);
 }
 
-errno_t Terminal_Read(TerminalRef _Nonnull self, void* _Nonnull buf, ssize_t nBytesToRead, bool allowBlocking, ssize_t* _Nonnull nOutBytesRead)
+errno_t Terminal_Read(TerminalRef _Nonnull self, void* _Nonnull buf, ssize_t nBytesToRead, bool allowBlocking, pid_t pgrp, ssize_t* _Nonnull nOutBytesRead)
 {
     decl_try_err();
     ssize_t nBytesRead = 0;
@@ -377,9 +467,18 @@ errno_t Terminal_Read(TerminalRef _Nonnull self, void* _Nonnull buf, ssize_t nBy
         mtx_lock(&self->mtx);
 
         for (;;) {
-            nBytesRead = _get_input(self, buf, nBytesToRead, &isEof);
-            if (nBytesRead > 0 || isEof || self->isHungUp) {
-                break;
+            // Check this every time. We may have lost the foreground while we were
+            // waiting and the input is meant for someone else now
+            if (_is_background_group(self, pgrp, TTY_BKG_READ)) {
+                if (!_notify_background_group(self, pgrp, TTY_BKG_READ)) {
+                    continue;
+                }
+            }
+            else {
+                nBytesRead = _get_input(self, buf, nBytesToRead, &isEof);
+                if (nBytesRead > 0 || isEof || self->isHungUp) {
+                    break;
+                }
             }
 
             if (!allowBlocking) {
@@ -399,7 +498,7 @@ errno_t Terminal_Read(TerminalRef _Nonnull self, void* _Nonnull buf, ssize_t nBy
     return err;
 }
 
-errno_t Terminal_Write(TerminalRef _Nonnull self, const void* _Nonnull buf, ssize_t nBytesToWrite, bool allowBlocking, ssize_t* _Nonnull nOutBytesWritten)
+errno_t Terminal_Write(TerminalRef _Nonnull self, const void* _Nonnull buf, ssize_t nBytesToWrite, bool allowBlocking, pid_t pgrp, ssize_t* _Nonnull nOutBytesWritten)
 {
     decl_try_err();
     ssize_t nBytesWritten = 0;
@@ -414,10 +513,19 @@ errno_t Terminal_Write(TerminalRef _Nonnull self, const void* _Nonnull buf, ssiz
                 break;
             }
 
-            // Wait for our turn before we write the first byte
-            if (!amWriter && !self->isWriterActive) {
-                self->isWriterActive = true;
-                amWriter = true;
+            // Wait for our turn before we write the first byte. A write that has already
+            // started is completed even if we lose the foreground. The other writers
+            // would have to wait for us otherwise
+            if (!amWriter) {
+                if (_is_background_group(self, pgrp, TTY_BKG_WRITE)) {
+                    if (!_notify_background_group(self, pgrp, TTY_BKG_WRITE)) {
+                        continue;
+                    }
+                }
+                else if (!self->isWriterActive) {
+                    self->isWriterActive = true;
+                    amWriter = true;
+                }
             }
 
             if (amWriter) {
@@ -523,7 +631,7 @@ errno_t Terminal_SetForegroundGroup(TerminalRef _Nonnull self, pid_t pgrp, pid_t
 
     if (err == EOK) {
         mtx_lock(&self->mtx);
-        self->foregroundGroup = pgrp;
+        _set_foreground_group(self, pgrp);
         mtx_unlock(&self->mtx);
     }
 
@@ -626,7 +734,7 @@ static bool _notify_foreground_group(TerminalRef _Nonnull _Locked self, int acti
 
     if (err == ESRCH) {
         if (self->foregroundGroup == pgrp) {
-            self->foregroundGroup = 0;
+            _set_foreground_group(self, 0);
         }
         return false;
     }

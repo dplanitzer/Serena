@@ -20,6 +20,7 @@
 #include <ext/string.h>
 #include <ext/nanotime.h>
 #include <serena/proc_event.h>
+#include <serena/process.h>
 
 
 #define INFO_HEIGHT 5
@@ -53,7 +54,6 @@ enum {
 
 static ft_event_t event;
 static nanotime_t game_loop_delay;
-static struct dispatch_item interrupt_item;
 
 static int playfield_x, playfield_y;
 static int playfield_width, playfield_height;
@@ -69,6 +69,7 @@ static int prev_dx, prev_dy;
 static int score;
 static int game_state;
 static bool game_paused;
+static bool is_stopped;         // Ctrl-Z was pressed. The screen belongs to someone else until we receive PROC_EVT_CONTINUE
 static int draw_flags;
 
 
@@ -293,8 +294,18 @@ static void input(void)
     }
 }
 
+// Returns the text that is shown to the right of the score
+static const char* _Nonnull pause_text(void)
+{
+    return (game_paused) ? "(paused)" : "        ";
+}
+
 static void draw_full_frame(void)
 {
+    // Someone else may have changed this while we were in the background
+    ft_cursor(FT_OFF);
+    ft_mousecntl(FT_ENABLED);
+
     ft_cls();
 
     // Playfield
@@ -303,7 +314,7 @@ static void draw_full_frame(void)
     ft_drawrect(&ft_rectstyle_hflat, playfield_width + 2, playfield_height + 2);
 
     // Info (limit height to INFO_HEIGHT)
-    ft_iprintf("\n\nScore: %d\n\n", score);
+    ft_iprintf("\n\nScore: %d  %s\n\n", score, pause_text());
     ft_puts("Press W, A, S, D to move the snake.\n");
     ft_puts("Press SPACE to pause/resume the game and ESC to quit.");
 
@@ -359,7 +370,7 @@ static void draw_delta_frame(int flags)
         // covers the old one
         ft_fgcolor(&ft_ansi_green);
         ft_moveto(SCORE_X, playfield_height + 4);
-        ft_iprintf("%d  %s", score, (game_paused) ? "(paused)" : "        ");
+        ft_iprintf("%d  %s", score, pause_text());
     }
 }
 
@@ -382,6 +393,14 @@ static void draw(void)
     ft_flush();
 }
 
+// Moves the cursor below the info area so that the shell prompt doesn't overwrite the
+// playfield
+static void move_below_info(void)
+{
+    ft_moveto(1, playfield_y + playfield_height + 2 + INFO_HEIGHT);
+    ft_putc('\n');
+}
+
 // Prints 'msg' framed by a line of spaces above and below in the center of the
 // playfield. This keeps the message readable while most of the playfield stays
 // visible.
@@ -399,10 +418,7 @@ static void draw_game_over_message(const char* _Nonnull msg)
     ft_moveto(x, y + 2);
     ft_iprintf("%*s", w, "");
 
-    // Move the cursor below the info area so that the shell prompt doesn't
-    // overwrite the playfield
-    ft_moveto(1, playfield_y + playfield_height + 2 + INFO_HEIGHT);
-    ft_putc('\n');
+    move_below_info();
     ft_flush();
 }
 
@@ -483,6 +499,11 @@ static _Noreturn void quit(void)
 
 static void game_loop(void* ctx)
 {
+    if (is_stopped) {
+        // We have just been resumed and on_continue() is about to run
+        return;
+    }
+
     input();
     logic();
     draw();
@@ -508,23 +529,53 @@ static void game_loop(void* ctx)
 }
 
 
-// Ctrl-C. Runs on the main queue and thus never at the same time as game_loop()
-static void on_interrupt(dispatch_item_t _Nonnull item)
+// The process event handlers run on the main queue and thus never at the same time as
+// game_loop()
+
+// Ctrl-C
+static void on_interrupt(void* ctx)
 {
     quit();
 }
 
-// Ctrl-C simply terminates the game without cleaning up the screen if this fails
-static void setup_interrupt(void)
+// We are running again. This may still be in the background, where the terminal suspends us as
+// soon as game_loop() tries to read the input. So don't draw anything here. The player continues
+// the game with the space key
+static void on_continue(void* ctx)
 {
-    interrupt_item.func = on_interrupt;
-    (void) dispatch_item_on_proc_event(dispatch_main_queue(), PROC_EVT_INTERRUPT, &interrupt_item);
+    is_stopped = false;
+    game_paused = true;
+    draw_flags |= DRAW_FULL_FRAME;
+}
+
+// Ctrl-Z. The game is about to go to the background. Leave the terminal in a clean state
+// and then do what the system would have done
+static void on_stop(void* ctx)
+{
+    is_stopped = true;
+    move_below_info();
+    ft_reset();
+
+    if (proc_suspend(PROC_SELF) != 0) {
+        on_continue(NULL);
+    }
+}
+
+// Ctrl-C and Ctrl-Z simply terminate or suspend the game without cleaning up the screen if
+// this fails
+static void setup_events(void)
+{
+    dispatch_t main_queue = dispatch_main_queue();
+
+    (void) dispatch_on_proc(main_queue, PROC_EVT_INTERRUPT, on_interrupt, NULL);
+    (void) dispatch_on_proc(main_queue, PROC_EVT_CONTINUE, on_continue, NULL);
+    (void) dispatch_on_proc(main_queue, PROC_EVT_STOP, on_stop, NULL);
 }
 
 
 int main(int argc, char *argv[])
 {
-    setup_interrupt();
+    setup_events();
     setup();
 
     if (dispatch_repeating(dispatch_main_queue(), 0, &NANOTIME_ZERO, &game_loop_delay, game_loop, NULL) != 0) {

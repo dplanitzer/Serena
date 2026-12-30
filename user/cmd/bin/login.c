@@ -88,9 +88,9 @@ static void reset_terminal(void)
 
     // Turning the hot keys off resumes paused output
     (void)tty_setforeground(FD_STDIN, 0);
-    (void)tty_enablehotkeys(FD_STDIN, 0);
+    (void)tty_setflags(FD_STDIN, FD_FOP_REMOVE, TTY_HOTKEYS);
     (void)tty_sethotkeys(FD_STDIN, default_keys, TTY_HOTKEY_COUNT);
-    (void)tty_enablehotkeys(FD_STDIN, 1);
+    (void)tty_setflags(FD_STDIN, FD_FOP_REPLACE, TTY_DFLT_FLAGS);
     (void)tty_discard(FD_STDIN, TTY_DISCARD_INPUT);
 
     ft_reset();

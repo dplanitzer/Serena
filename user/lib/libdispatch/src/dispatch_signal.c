@@ -26,6 +26,22 @@ static void _dispatch_enable_signal(dispatch_t _Nonnull _Locked self, int signo,
     _dispatch_wakeup_all_workers(self);
 }
 
+// Looks at the signal monitors that are waiting for their signal
+dispatch_item_t _Nullable _dispatch_find_signal_item(dispatch_t _Nonnull _Locked self, dispatch_item_func_t _Nonnull func, void* _Nullable arg)
+{
+    if (self->sigtraps) {
+        for (int signo = SIG_MIN; signo <= SIG_MAX; signo++) {
+            queue_for_each(&self->sigtraps[signo].monitors, struct dispatch_item, it,
+                if (_dispatch_item_has_func(it, func, arg)) {
+                    return it;
+                }
+            )
+        }
+    }
+
+    return NULL;
+}
+
 // Removes the signal monitor 'item' from its signal trap (idle state) or from
 // the work queue of a worker (scheduled state) and retires it.
 void _dispatch_withdraw_signal_item(dispatch_t _Nonnull self, dispatch_item_t _Nonnull item)
@@ -103,7 +119,7 @@ bool _dispatch_rearm_signal_item(dispatch_t _Nonnull _Locked self, dispatch_item
     }
 }
 
-static int _dispatch_item_on_signal(dispatch_t _Nonnull _Locked self, int signo, dispatch_item_t _Nonnull item)
+static int _dispatch_item_on_signal(dispatch_t _Nonnull _Locked self, int signo, int itemType, int itemFlags, dispatch_item_t _Nonnull item)
 {
     // Ensure that there's at least one worker alive
     if (_dispatch_ensure_worker_capacity(self, _DISPATCH_EWC_TIMER) != 0) {
@@ -122,9 +138,9 @@ static int _dispatch_item_on_signal(dispatch_t _Nonnull _Locked self, int signo,
     }
 
     item->qe = QUEUE_NODE_INIT;
-    item->type = _DISPATCH_TYPE_USER_SIGNAL_ITEM;
+    item->type = itemType;
     item->subtype = (uint8_t)signo;
-    item->flags = _DISPATCH_ITEM_FLAG_REPEATING;
+    item->flags = _DISPATCH_ITEM_FLAG_REPEATING | itemFlags;
     item->state = DISPATCH_STATE_IDLE;
 
     dispatch_sigtrap_t stp = &self->sigtraps[signo];
@@ -228,7 +244,31 @@ int dispatch_item_on_signal(dispatch_t _Nonnull self, int signo, dispatch_item_t
         errno = EBUSY;
     }
     else if (_dispatch_isactive(self)) {
-        r = _dispatch_item_on_signal(self, signo, item);
+        r = _dispatch_item_on_signal(self, signo, _DISPATCH_TYPE_USER_SIGNAL_ITEM, 0, item);
+    }
+    mtx_unlock(&self->mutex);
+    return r;
+}
+
+int dispatch_on_signal(dispatch_t _Nonnull self, int signo, dispatch_async_func_t _Nonnull func, void* _Nullable arg)
+{
+    int r = -1;
+
+    if (signo < SIG_MIN || signo > SIG_MAX || signo == _SIG_DISPATCH || func == NULL) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    mtx_lock(&self->mutex);
+    if (_dispatch_isactive(self)) {
+        dispatch_item_t item = _dispatch_acquire_async_item(self, func, arg);
+
+        if (item) {
+            r = _dispatch_item_on_signal(self, signo, _DISPATCH_TYPE_CONV_SIGNAL_ITEM, _DISPATCH_ITEM_FLAG_CACHEABLE, item);
+            if (r != 0) {
+                _dispatch_cache_item(self, item);
+            }
+        }
     }
     mtx_unlock(&self->mutex);
     return r;

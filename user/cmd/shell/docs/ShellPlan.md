@@ -584,7 +584,7 @@ Open: if there isn't enough memory for one more vcpu then a job may have to wait
   * `job list`: number, state and text of all jobs
   * `job wait [number]`: waits for one job or for all of them. Ctrl-C stops the waiting and not the jobs
   * `job stop <number>`
-  * `job foreground <number>`: external commands only. The vcpu of the job keeps waiting for the commands. It tells the foreground VM if they are stopped. The foreground VM owns the terminal and only switches the foreground group and the hot keys. The end of the job counts as the end of a normal foreground command: there's no `done` line and a failure is an exception. Open: full screen programs like `snake` have to redraw the screen when they continue
+  * `job foreground <number>`: external commands only. The vcpu of the job keeps waiting for the commands. It tells the foreground VM if they are stopped. The foreground VM owns the terminal and only switches the foreground group and the hot keys. The end of the job counts as the end of a normal foreground command: there's no `done` line and a failure is an exception. Full screen programs like `snake` and `status` redraw the screen when they receive `PROC_EVT_CONTINUE`
   * `job pause <number>`, `job resume <number>`: external commands only
 * `job` only works at the prompt. It is an error in a script and in the background: `job wait` would return right away there, since the background commands belong to other scopes.
 * The number of a new job is the highest number that is in use plus 1.
@@ -595,7 +595,7 @@ Open: if there isn't enough memory for one more vcpu then a job may have to wait
   * The hot key is only turned on while the shell waits for such a command. The interactive shell itself ignores `PROC_EVT_STOP`.
   * `job pause`, `job resume` and Ctrl-Z apply to the whole process group. So they reach the commands that a script has started.
   * `job wait` ignores paused jobs. `job wait <number>` is an error if the job is paused.
-  * Open: a command that reads from the terminal competes with the prompt after `job resume`. The kernel does not stop it because it doesn't send `PROC_EVT_BKG_READ` yet.
+  * A command that reads from the terminal after `job resume` is stopped by the terminal (`PROC_EVT_BKG_READ`). The shell notices this and shows the job as paused. The shell stays the foreground group while the user enters a line and only turns the hot keys off. The terminal wouldn't know otherwise that a command is in the background.
 
 #### Implementation
 

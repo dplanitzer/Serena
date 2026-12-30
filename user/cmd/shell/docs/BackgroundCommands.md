@@ -102,7 +102,9 @@ Job 1 paused: copy big.adf /backup
 > job resume 1
 ```
 
-Ctrl-z only works if the whole line is an external command or a pipe of external commands. It has no effect on a builtin command, a block or a line with more than one expression. Don't use `job resume` with a command that reads what you type: it would take the key presses away from the shell.
+Ctrl-z only works if the whole line is an external command or a pipe of external commands. It has no effect on a builtin command, a block or a line with more than one expression.
+
+A command in the background never receives what you type. It is paused again if it tries to read from the terminal, and you are told about it before the next prompt. Use `job foreground` to return to such a command. Everything that a command prints in the background shows up right away.
 
 `job foreground` gives the terminal to the job, lets it continue if it is paused and waits for it. Everything works as if you had just started the command: Ctrl-c stops it and Ctrl-z pauses it again. The job has to be an external command or a pipe of external commands. A command that you have started with `&` still can not read what you type, since it reads its input from `/dev/null`.
 

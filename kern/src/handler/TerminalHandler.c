@@ -42,7 +42,7 @@ errno_t TerminalHandler_read(TerminalHandlerRef _Nonnull self, fd_flags_t slotFl
         return EBADF;
     }
 
-    return Terminal_Read(self->term, buf, nBytesToRead, (slotFlags & O_NONBLOCK) == 0, nOutBytesRead);
+    return Terminal_Read(self->term, buf, nBytesToRead, (slotFlags & O_NONBLOCK) == 0, Process_GetProcessGroupId(Process_GetCurrent()), nOutBytesRead);
 }
 
 errno_t TerminalHandler_write(TerminalHandlerRef _Nonnull self, fd_flags_t slotFlags, const void* _Nonnull buf, ssize_t nBytesToWrite, ssize_t* _Nonnull nOutBytesWritten)
@@ -53,7 +53,7 @@ errno_t TerminalHandler_write(TerminalHandlerRef _Nonnull self, fd_flags_t slotF
         return EBADF;
     }
 
-    return Terminal_Write(self->term, buf, nBytesToWrite, (slotFlags & O_NONBLOCK) == 0, nOutBytesWritten);
+    return Terminal_Write(self->term, buf, nBytesToWrite, (slotFlags & O_NONBLOCK) == 0, Process_GetProcessGroupId(Process_GetCurrent()), nOutBytesWritten);
 }
 
 errno_t TerminalHandler_control(TerminalHandlerRef _Nonnull self, int cmd, va_list ap, int* _Nonnull pOutResult)
@@ -140,24 +140,15 @@ errno_t TerminalHandler_control(TerminalHandlerRef _Nonnull self, int cmd, va_li
             return Terminal_GetHotKeys(self->term, keys, nkeys);
         }
 
-        case IOCMD_TTY_ENABLE_HOTKEYS: {
+        case IOCMD_TTY_SETFLAGS: {
             if (!Handler_HasCommandAccess(self, cmd)) {
                 return EBADF;
             }
 
-            const int flag = va_arg(ap, int);
+            const int op = va_arg(ap, int);
+            const tty_flags_t flags = va_arg(ap, tty_flags_t);
 
-            Terminal_SetHotKeysEnabled(self->term, (flag != 0) ? true : false);
-            return EOK;
-        }
-
-        case IOCMD_TTY_HOTKEYS_ENABLED: {
-            if (!Handler_HasCommandAccess(self, cmd)) {
-                return EBADF;
-            }
-
-            *pOutResult = (Terminal_IsHotKeysEnabled(self->term)) ? 1 : 0;
-            return EOK;
+            return Terminal_SetFlags(self->term, op, flags, pOutResult);
         }
 
         default:

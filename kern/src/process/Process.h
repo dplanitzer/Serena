@@ -37,6 +37,7 @@ extern void Process_Release(ProcessRef _Nullable self);
 
 extern pid_t Process_GetId(ProcessRef _Nonnull self);
 extern pid_t Process_GetParentId(ProcessRef _Nonnull self);
+extern pid_t Process_GetProcessGroupId(ProcessRef _Nonnull self);
 extern pid_t Process_GetSessionId(ProcessRef _Nonnull self);
 extern uid_t Process_GetUserId(ProcessRef _Nonnull self);
 extern gid_t Process_GetGroupId(ProcessRef _Nonnull self);

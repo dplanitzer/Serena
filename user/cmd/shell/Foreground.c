@@ -17,6 +17,7 @@ static Interrupt* _Weak gInterrupt; // Receives PROC_EVT_INTERRUPT and PROC_EVT_
 static pid_t    gShellGroup;
 static pid_t    gCommandGroup;      // Group of the external command in the foreground. 0 if it is the shell
 static tty_hotkey_t gHotKeys[TTY_HOTKEY_COUNT];
+static tty_flags_t gFlags;
 static tty_hotkey_t gStopKey = {0x1a, TTY_ACTION_STOP}; // Ctrl-Z
 
 // NOTE: we ignore the errors of tty_setforeground(). It fails if the terminal was hung
@@ -26,7 +27,7 @@ static tty_hotkey_t gStopKey = {0x1a, TTY_ACTION_STOP}; // Ctrl-Z
 // Ctrl-\ does the same as Ctrl-C while the shell itself is in the foreground
 static bool register_events(void)
 {
-    evm_change_t chg[3];
+    evm_change_t chg[5];
 
     memset(chg, 0, sizeof(chg));
     chg[0].op = EVM_OP_ADD;
@@ -39,12 +40,21 @@ static bool register_events(void)
     chg[2].op = EVM_OP_ADD;
     chg[2].type = EVM_SRC_PROC;
     chg[2].id = PROC_EVT_STOP;
+    // Same if a builtin command in the background uses the terminal while an external
+    // command is in the foreground. It has to wait until we are back in the foreground
+    chg[3].op = EVM_OP_ADD;
+    chg[3].type = EVM_SRC_PROC;
+    chg[3].id = PROC_EVT_BKG_READ;
+    chg[4].op = EVM_OP_ADD;
+    chg[4].type = EVM_SRC_PROC;
+    chg[4].id = PROC_EVT_BKG_WRITE;
 
-    return (evm_cntl(gInterrupt->monitor, chg, 3) == 3) ? true : false;
+    return (evm_cntl(gInterrupt->monitor, chg, 5) == 5) ? true : false;
 }
 
 
-// Undoes the changes that a command has made to the hot keys of the terminal.
+// Undoes the changes that a command has made to the hot keys and flags of the terminal.
+// Turns the hot keys on.
 static void restore_hotkeys(void)
 {
     tty_hotkey_t keys[2 * TTY_HOTKEY_COUNT];
@@ -59,7 +69,20 @@ static void restore_hotkeys(void)
         keys[TTY_HOTKEY_COUNT + i] = gHotKeys[i];
     }
     (void)tty_sethotkeys(FD_STDIN, keys, 2 * TTY_HOTKEY_COUNT);
-    (void)tty_enablehotkeys(FD_STDIN, 1);
+    (void)tty_setflags(FD_STDIN, FD_FOP_REPLACE, gFlags | TTY_HOTKEYS);
+}
+
+// Turns the hot keys off so that the line editor receives all keys.
+static void begin_line_editing(void)
+{
+    (void)tty_setflags(FD_STDIN, FD_FOP_REMOVE, TTY_HOTKEYS);
+    (void)tty_setforeground(FD_STDIN, gShellGroup);
+}
+
+static void end_line_editing(void)
+{
+    (void)tty_setforeground(FD_STDIN, (gCommandGroup != 0) ? gCommandGroup : gShellGroup);
+    (void)tty_setflags(FD_STDIN, FD_FOP_ADD, TTY_HOTKEYS);
 }
 
 
@@ -67,7 +90,9 @@ void Foreground_Init(Interrupt* _Nonnull interrupt)
 {
     proc_basic_info_t info;
 
-    if (tty_foreground(FD_STDIN) < 0
+    gFlags = tty_flags(FD_STDIN);
+    if (gFlags < 0
+        || tty_foreground(FD_STDIN) < 0
         || proc_info(proc_self(), PROC_INFO_BASIC, &info) != 0
         || tty_hotkeys(FD_STDIN, gHotKeys, TTY_HOTKEY_COUNT) != 0) {
         return;
@@ -112,14 +137,14 @@ void Foreground_Begin(void)
         // arrived late
         Interrupt_Clear(gInterrupt);
         gCommandGroup = 0;
-        (void)tty_setforeground(FD_STDIN, gShellGroup);
+        end_line_editing();
     }
 }
 
 void Foreground_End(void)
 {
     if (gIsEnabled) {
-        (void)tty_setforeground(FD_STDIN, 0);
+        begin_line_editing();
         Interrupt_Clear(gInterrupt);
     }
 }
@@ -131,6 +156,7 @@ pid_t Foreground_BeginCommand(pid_t pgrp)
     if (gIsEnabled) {
         gCommandGroup = pgrp;
         (void)tty_setforeground(FD_STDIN, pgrp);
+        Interrupt_ContinueStopped(gInterrupt, pgrp);
 
         if (Interrupt_IsRaised(gInterrupt)) {
             (void)proc_sendevent(PROC_TARGET_GROUP, pgrp, PROC_EVT_INTERRUPT);
@@ -168,13 +194,13 @@ void Foreground_RestoreHotKeys(void)
 void Foreground_Suspend(void)
 {
     if (gIsEnabled) {
-        (void)tty_setforeground(FD_STDIN, 0);
+        begin_line_editing();
     }
 }
 
 void Foreground_Resume(void)
 {
     if (gIsEnabled) {
-        (void)tty_setforeground(FD_STDIN, (gCommandGroup != 0) ? gCommandGroup : gShellGroup);
+        end_line_editing();
     }
 }

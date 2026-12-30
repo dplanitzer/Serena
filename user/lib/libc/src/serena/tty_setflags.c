@@ -7,7 +7,7 @@
 #include <serena/tty.h>
 
 
-int tty_hotkeysenabled(int fd)
+tty_flags_t tty_setflags(int fd, int op, tty_flags_t flags)
 {
-    return fd_cntl(fd, IOCMD_TTY_HOTKEYS_ENABLED);
+    return fd_cntl(fd, IOCMD_TTY_SETFLAGS, op, flags);
 }

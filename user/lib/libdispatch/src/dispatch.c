@@ -331,7 +331,7 @@ static void _dispatch_drain_items(dispatch_t _Nonnull _Locked self)
 
         // The item never ran: retire it in cancelled state
         cip->flags |= _DISPATCH_ITEM_FLAG_CANCELLED;
-        if (cip->type == _DISPATCH_TYPE_USER_SOURCE_ITEM) {
+        if (_dispatch_is_source_item(cip)) {
             _dispatch_retire_source_item(self, cip);
         }
         else {
@@ -444,6 +444,18 @@ static dispatch_item_t _Nullable _dispatch_find_item(dispatch_t _Nonnull self, d
     return NULL;
 }
 
+// Looks at the items that are executing on any of the workers
+static dispatch_item_t _Nullable _dispatch_find_executing_item(dispatch_t _Nonnull _Locked self, dispatch_item_func_t _Nonnull func, void* _Nullable arg)
+{
+    deque_for_each(&self->workers, struct dispatch_worker, it,
+        if (it->current_item && _dispatch_item_has_func(it->current_item, func, arg)) {
+            return it->current_item;
+        }
+    )
+
+    return NULL;
+}
+
 bool _dispatch_item_has_func(dispatch_item_t _Nonnull item, dispatch_item_func_t _Nonnull func, void* _Nullable arg)
 {
     bool hasFunc;
@@ -452,6 +464,8 @@ bool _dispatch_item_has_func(dispatch_item_t _Nonnull item, dispatch_item_func_t
     switch (item->type) {
         case _DISPATCH_TYPE_CONV_ITEM:
         case _DISPATCH_TYPE_CONV_TIMER:
+        case _DISPATCH_TYPE_CONV_SIGNAL_ITEM:
+        case _DISPATCH_TYPE_CONV_SOURCE_ITEM:
             hasFunc = func == (dispatch_item_func_t)((dispatch_conv_item_t)item)->func;
             hasArg = (arg == DISPATCH_IGNORE_ARG) || (((dispatch_conv_item_t)item)->arg == arg);
             break;
@@ -503,6 +517,19 @@ dispatch_item_t _Nullable _dispatch_acquire_cached_conv_item(dispatch_t _Nonnull
     return ip;
 }
 
+// Returns an item that calls 'func' with 'arg'. The caller has to set the type and flags.
+dispatch_item_t _Nullable _dispatch_acquire_async_item(dispatch_t _Nonnull _Locked self, dispatch_async_func_t _Nonnull func, void* _Nullable arg)
+{
+    dispatch_conv_item_t item = (dispatch_conv_item_t)_dispatch_acquire_cached_conv_item(self, _async_adapter_func);
+
+    if (item) {
+        item->func = (int (*)(void*))func;
+        item->arg = arg;
+    }
+
+    return (dispatch_item_t)item;
+}
+
 void _dispatch_cache_item(dispatch_t _Nonnull _Locked self, dispatch_item_t _Nonnull item)
 {
     if (self->item_cache_count < _DISPATCH_MAX_CONV_ITEM_CACHE_COUNT) {
@@ -536,7 +563,7 @@ bool _dispatch_item_isbusy(dispatch_item_t _Nonnull item)
     return (item->state == DISPATCH_STATE_SCHEDULED
             || item->state == DISPATCH_STATE_EXECUTING
             || (item->state == DISPATCH_STATE_IDLE
-                && (item->type == _DISPATCH_TYPE_USER_SIGNAL_ITEM || item->type == _DISPATCH_TYPE_USER_SOURCE_ITEM))) ? true : false;
+                && (_dispatch_is_signal_item(item) || _dispatch_is_source_item(item)))) ? true : false;
 }
 
 int dispatch_item_async(dispatch_t _Nonnull self, int flags, dispatch_item_t _Nonnull item)
@@ -673,12 +700,12 @@ static void _dispatch_do_cancel_item(dispatch_t _Nonnull self, dispatch_item_t _
     switch (item->state) {
         case DISPATCH_STATE_IDLE:
             // A signal monitor waits in idle state for its signal
-            if (item->type == _DISPATCH_TYPE_USER_SIGNAL_ITEM) {
+            if (_dispatch_is_signal_item(item)) {
                 item->flags |= _DISPATCH_ITEM_FLAG_CANCELLED;
                 _dispatch_withdraw_signal_item(self, item);
             }
             // Same for an item that waits for an event
-            else if (item->type == _DISPATCH_TYPE_USER_SOURCE_ITEM) {
+            else if (_dispatch_is_source_item(item)) {
                 item->flags |= _DISPATCH_ITEM_FLAG_CANCELLED;
                 _dispatch_withdraw_source_item(self, item);
             }
@@ -701,10 +728,12 @@ static void _dispatch_do_cancel_item(dispatch_t _Nonnull self, dispatch_item_t _
                     break;
                 
                 case _DISPATCH_TYPE_USER_SIGNAL_ITEM:
+                case _DISPATCH_TYPE_CONV_SIGNAL_ITEM:
                     _dispatch_withdraw_signal_item(self, item);
                     break;
 
                 case _DISPATCH_TYPE_USER_SOURCE_ITEM:
+                case _DISPATCH_TYPE_CONV_SOURCE_ITEM:
                     _dispatch_withdraw_source_item(self, item);
                     break;
 
@@ -742,6 +771,17 @@ void dispatch_cancel(dispatch_t _Nonnull self, int flags, dispatch_item_func_t _
         dispatch_timer_t timer = _dispatch_find_timer(self, func, arg);
         dispatch_item_t item = (timer) ? timer->item : _dispatch_find_item(self, func, arg);
 
+        if (item == NULL) {
+            item = _dispatch_find_signal_item(self, func, arg);
+        }
+        if (item == NULL) {
+            item = _dispatch_find_source_item(self, func, arg);
+        }
+        if (item == NULL) {
+            // A repeating item would survive if it happens to execute on another worker
+            // right now
+            item = _dispatch_find_executing_item(self, func, arg);
+        }
         if (item) {
             _dispatch_do_cancel_item(self, item);
         }

@@ -35,7 +35,7 @@
 #endif
 
 
-// fd_setflags() operation modes
+// fd_setflags() and tty_setflags() operation modes
 #define _FD_FOP_NOP     0
 #define FD_FOP_REPLACE  1
 #define FD_FOP_ADD      2

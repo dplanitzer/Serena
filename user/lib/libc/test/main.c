@@ -201,10 +201,12 @@ extern void strtol_test(int argc, char *argv[]);
 extern void synch_test(int argc, char *argv[]);
 
 // time
+extern void term_bkg_test(int argc, char *argv[]);
 extern void term_child_test(int argc, char *argv[]);
 extern void term_hotkeys_test(int argc, char *argv[]);
 extern void term_int_test(int argc, char *argv[]);
 extern void term_perms_test(int argc, char *argv[]);
+extern void term_reader_test(int argc, char *argv[]);
 extern void term_test(int argc, char *argv[]);
 extern void time_test(int argc, char *argv[]);
 
@@ -398,10 +400,12 @@ static const test_t gTests[] = {
     {"synch", synch_test, false},
 
     {"term", term_test, false},
+    {"term_bkg", term_bkg_test, false},
     {"term_child", term_child_test, true},
     {"term_hotkeys", term_hotkeys_test, false},
     {"term_int", term_int_test, false},
     {"term_perms", term_perms_test, false},
+    {"term_reader", term_reader_test, false},    // executed by term_bkg
     {"time", time_test, false},
 
     {"tgmath", tgmath_test, false},

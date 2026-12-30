@@ -134,6 +134,14 @@ extern vcpu_key_t __os_dispatch_key;
 #define _DISPATCH_TYPE_CONV_ITEM        0x04    // cacheable, dispatcher owned
 #define _DISPATCH_TYPE_CONV_TIMER       0x05    // cacheable, dispatcher owned
 #define _DISPATCH_TYPE_USER_SOURCE_ITEM 0x06    // user owned
+#define _DISPATCH_TYPE_CONV_SIGNAL_ITEM 0x07    // cacheable, dispatcher owned
+#define _DISPATCH_TYPE_CONV_SOURCE_ITEM 0x08    // cacheable, dispatcher owned
+
+#define _dispatch_is_signal_item(__item) \
+((__item)->type == _DISPATCH_TYPE_USER_SIGNAL_ITEM || (__item)->type == _DISPATCH_TYPE_CONV_SIGNAL_ITEM)
+
+#define _dispatch_is_source_item(__item) \
+((__item)->type == _DISPATCH_TYPE_USER_SOURCE_ITEM || (__item)->type == _DISPATCH_TYPE_CONV_SOURCE_ITEM)
 
 
 // Dispatcher state
@@ -197,6 +205,7 @@ extern void _dispatch_retire_item(dispatch_t _Nonnull _Locked self, dispatch_ite
 extern void _dispatch_zombify_item(dispatch_t _Nonnull _Locked self, dispatch_item_t _Nonnull item);
 extern void _dispatch_cache_item(dispatch_t _Nonnull _Locked self, dispatch_item_t _Nonnull item);
 extern dispatch_item_t _Nullable _dispatch_acquire_cached_conv_item(dispatch_t _Nonnull _Locked self, dispatch_item_func_t func);
+extern dispatch_item_t _Nullable _dispatch_acquire_async_item(dispatch_t _Nonnull _Locked self, dispatch_async_func_t _Nonnull func, void* _Nullable arg);
 extern void _dispatch_wakeup_all_workers(dispatch_t _Nonnull self);
 extern int _dispatch_ensure_worker_capacity(dispatch_t _Nonnull self, int reason);
 extern bool _dispatch_has_waiting_worker(dispatch_t _Nonnull _Locked self);
@@ -215,6 +224,7 @@ extern void _dispatch_withdraw_timer_for_item(dispatch_t _Nonnull self, dispatch
 extern void _dispatch_drain_timers(dispatch_t _Nonnull _Locked self);
 extern void _dispatch_retire_timer(dispatch_t _Nonnull _Locked self, dispatch_timer_t _Nonnull timer);
 
+extern dispatch_item_t _Nullable _dispatch_find_signal_item(dispatch_t _Nonnull _Locked self, dispatch_item_func_t _Nonnull func, void* _Nullable arg);
 extern void _dispatch_withdraw_signal_item(dispatch_t _Nonnull self, dispatch_item_t _Nonnull item);
 extern void _dispatch_retire_signal_item(dispatch_t _Nonnull self, dispatch_item_t _Nonnull item);
 extern int _dispatch_submit_items_for_signals(dispatch_t _Nonnull _Locked self, sigset_t sigs);
@@ -222,6 +232,7 @@ extern bool _dispatch_rearm_signal_item(dispatch_t _Nonnull _Locked self, dispat
 extern void _dispatch_drain_signal_items(dispatch_t _Nonnull _Locked self);
 extern sigset_t _dispatch_armed_sigs(dispatch_t _Nonnull _Locked self);
 
+extern dispatch_item_t _Nullable _dispatch_find_source_item(dispatch_t _Nonnull _Locked self, dispatch_item_func_t _Nonnull func, void* _Nullable arg);
 extern int _dispatch_submit_item_for_event(dispatch_t _Nonnull _Locked self, const evm_event_t* _Nonnull evt);
 extern bool _dispatch_rearm_source_item(dispatch_t _Nonnull _Locked self, dispatch_item_t _Nonnull item);
 extern void _dispatch_retire_source_item(dispatch_t _Nonnull _Locked self, dispatch_item_t _Nonnull item);

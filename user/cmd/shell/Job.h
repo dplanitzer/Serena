@@ -40,7 +40,7 @@ typedef struct Job {
     int                             err;            // Only valid if the job is done. The exception is in the VM
     int                             number;         // Identifies a job of the prompt. 0 for all other jobs
     struct Stream* _Nullable        stream;         // The user has turned this command into a job with Ctrl-Z. The job only waits for it. The vcpu of the job owns the stream
-    bool                            isNewlyPaused;  // The user has pressed Ctrl-Z and wasn't told about the result yet
+    bool                            isNewlyPaused;  // The commands were stopped by Ctrl-Z or by the terminal and the user wasn't told about it yet
 } Job;
 
 
@@ -79,8 +79,12 @@ extern void JobScope_StopAll(JobScope* _Nonnull self, struct VM* _Nonnull vm);
 // JobScope_ReportEnded() has told the user about its end.
 //
 
+// Marks the jobs as paused whose external commands were stopped by somebody else. E.g. by
+// the terminal because they have tried to read from it.
+extern void JobScope_UpdateStates(JobScope* _Nonnull self);
+
 // Prints a line for every job that has ended and removes it. Also tells the user about jobs
-// that were created with Ctrl-Z.
+// that were created with Ctrl-Z or that the terminal has stopped.
 extern void JobScope_ReportEnded(JobScope* _Nonnull self);
 
 // Returns NULL if there is no such job.
@@ -106,7 +110,7 @@ extern void Job_SetPaused(Job* _Nonnull self, bool isPaused);
 extern const char* _Nonnull Job_GetStateName(Job* _Nonnull self);
 
 // Waits until 'job' has ended. NULL means all jobs that are not
-// paused. Returns early if 'vm' was interrupted.
+// paused. Returns early if 'vm' was interrupted or if 'job' is paused.
 extern void JobScope_WaitForJob(JobScope* _Nonnull self, struct VM* _Nonnull vm, Job* _Nullable job);
 
 // Stops 'job' and waits until it has ended.
