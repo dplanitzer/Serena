@@ -5,20 +5,45 @@
 
 #include "AmiPaddle.h"
 #include "AmiPotgo.h"
+#include <hal/irq.h>
 #include <hal/hw/m68k-amiga/chipset.h>
 
 
+// Position of a paddle that is exactly in the middle
+#define CENTER_POSITION 128
+
+// State of a paddle pair, packed into a long word:
+//
+// bits 31-24   Y position (0 - 255)
+// bits 23-16   X position (0 - 255)
+// bits 15-0    JOYxDAT button bits
+#define PADDLE_STATE(__x, __y, __buttons) \
+((((uint32_t)(__y)) << 24) | (((uint32_t)(__x)) << 16) | ((uint32_t)(__buttons)))
+
+// Shared with the interrupt handler. Keep in sync with AmiPaddle_asm.s
+struct paddle_input {
+    volatile const uint16_t* _Nonnull   potdat;     // POTxDAT register of the port
+    volatile const uint16_t* _Nonnull   joydat;     // JOYxDAT register of the port
+    IOHIDDeviceRef _Nonnull             device;     // device to signal
+    volatile uint32_t                   state;      // averaged position and buttons
+    uint16_t                            sumX;
+    uint16_t                            sumY;
+    uint8_t                             frames;     // number of samples that are still missing for the next average; 0 -> counters haven't been started yet
+    uint8_t                             reserved;
+};
+
+
 final_class_ivars(AmiPaddle, IOHIDDevice,
-    int16_t smoothedX;
-    int16_t smoothedY;
-    int16_t sumX;
-    int16_t sumY;
-    int8_t  sampleCount;    // How many samples to average to produce a smoothed value
-    int8_t  sampleIndex;    // Current sample in the range 0..<sampleCount
-    int8_t  port;
+    struct paddle_input input;
+    irq_handler_t       vblHandler;
+    int8_t              port;
 );
 
 IOCATS_DEF(g_cats, IOHID_ANALOG_JOYSTICK);
+
+
+// Implemented in AmiPaddle_asm.s
+extern void _AmiPaddle_OnVerticalBlank(struct paddle_input* _Nonnull self);
 
 
 errno_t AmiPaddle_Create(int port, IODriverRef _Nullable * _Nonnull pOutSelf)
@@ -40,82 +65,76 @@ catch:
 
 errno_t AmiPaddle_start(AmiPaddleRef _Nonnull self)
 {
-    self->sampleCount = 4;
-    self->sampleIndex = 0;
-    self->sumX = 0;
-    self->sumY = 0;
-    self->smoothedX = 0;
-    self->smoothedY = 0;
+    struct paddle_input* ip = &self->input;
 
-    // Connect the proportional pins of our port to the pot counters and start
-    // the first measurement
+    ip->potdat = (self->port == 0) ? &hw_chips->pot0dat : &hw_chips->pot1dat;
+    ip->joydat = (self->port == 0) ? &hw_chips->joy0dat : &hw_chips->joy1dat;
+    ip->device = (IOHIDDeviceRef)self;
+    ip->state = PADDLE_STATE(CENTER_POSITION, CENTER_POSITION, 0);
+    ip->sumX = 0;
+    ip->sumY = 0;
+    ip->frames = 0;
+
+
+    // Connect the proportional pins of our port to the pot counters
     AmiPotgo_SetPortMode(self->port, kAmiPotgo_Analog);
-    AmiPotgo_StartCounters();
+
+
+    // Has to run before the VBL handler of AmiPotgo because that one resets the
+    // counters
+    self->vblHandler.id = IRQ_ID_VBLANK;
+    self->vblHandler.priority = IRQ_PRI_HIGHEST + 8;
+    self->vblHandler.enabled = true;
+    self->vblHandler.func = (irq_handler_func_t)_AmiPaddle_OnVerticalBlank;
+    self->vblHandler.arg = ip;
+
+    irq_add_handler(&self->vblHandler);
+    AmiPotgo_AcquireCounters();
 
     return EOK;
 }
 
+bool AmiPaddle_stop(AmiPaddleRef _Nonnull self)
+{
+    AmiPotgo_ReleaseCounters();
+    irq_remove_handler(&self->vblHandler);
+
+    return true;
+}
+
 void AmiPaddle_getReport(AmiPaddleRef _Nonnull self, IOHIDReport* _Nonnull report)
 {
-    // The paddle positions are in the POTxDAT counters. The paddle fire buttons
-    // are connected to the left and right joystick direction lines (JOYxDAT).
+    // The state is read with a single instruction. No need to disable interrupts
+    const uint32_t state = self->input.state;
+    const int16_t x = (int16_t)((state >> 16) & 0xff) - CENTER_POSITION;
+    const int16_t y = (int16_t)((state >> 24) & 0xff) - CENTER_POSITION;
+    uint32_t buttons = 0;
+
+
+    // The paddle fire buttons are connected to the left and right joystick direction
+    // lines.
     // See Amiga Hardware Reference Manual, "Reading Proportional Controllers".
-    register const uint16_t potdat = (self->port == 0) ? hw_chips->pot0dat : hw_chips->pot1dat;
-    register const uint16_t joydat = (self->port == 0) ? hw_chips->joy0dat : hw_chips->joy1dat;
-
-    // Return the smoothed value
-    const int16_t x = self->smoothedX;
-    const int16_t y = self->smoothedY;
-    uint8_t buttons = 0;
-    
-    
-    // Sum up to 'sampleCount' samples and then compute the smoothed out value
-    // as the average of 'sampleCount' samples.
-    if (self->sampleIndex == self->sampleCount) {
-        self->smoothedX = (self->sumX / self->sampleCount) << 8;
-        self->smoothedY = (self->sumY / self->sampleCount) << 8;
-        self->sampleIndex = 0;
-        self->sumX = 0;
-        self->sumY = 0;
-    } else {
-        self->sampleIndex++;
-        
-        // X axis
-        const int16_t xval = (int16_t)(potdat & 0x00ff);
-        self->sumX += (xval - 128);
-        
-        
-        // Y axis
-        const int16_t yval = (int16_t)((potdat >> 8) & 0x00ff);
-        self->sumY += (yval - 128);
-    }
-
-    
     // Left fire button
-    if ((joydat & (1 << 9)) != 0) {
+    if ((state & (1 << 9)) != 0) {
         buttons |= 0x01;
     }
-    
-    
+
+
     // Right fire button
-    if ((joydat & (1 << 1)) != 0) {
+    if ((state & (1 << 1)) != 0) {
         buttons |= 0x02;
     }
-    
-    
-    // Restart the counter for the next frame. This keeps the pin configuration
-    // of the other port intact
-    AmiPotgo_StartCounters();
-    
-    
+
+
     report->type = kIOHIDReportType_GamePad;
-    report->data.joy.x = x;
-    report->data.joy.y = y;
+    report->data.joy.x = x * 256;
+    report->data.joy.y = y * 256;
     report->data.joy.buttons = buttons;
 }
 
 
 class_func_defs(AmiPaddle, IOHIDDevice,
 override_func_def(start, AmiPaddle, IODriver)
+override_func_def(stop, AmiPaddle, IODriver)
 override_func_def(getReport, AmiPaddle, IOHIDDevice)
 );

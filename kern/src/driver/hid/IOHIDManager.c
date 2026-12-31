@@ -776,8 +776,8 @@ IOCATS_DEF(g_gamepad_cats, IOHID_ANALOG_JOYSTICK, IOHID_DIGITAL_JOYSTICK);
 IOCATS_DEF(g_pointing_device_cats, IOHID_MOUSE, IOHID_TRACKBALL, IOHID_LIGHTPEN,
     IOHID_STYLUS);
 
-//XXX temporary. Devices that do not signal by themselves yet: paddle and light pen
-IOCATS_DEF(g_polled_cats, IOHID_ANALOG_JOYSTICK, IOHID_LIGHTPEN);
+//XXX temporary. Devices that do not signal by themselves yet: light pen
+IOCATS_DEF(g_polled_cats, IOHID_LIGHTPEN);
 
 
 // Called when an input device has a new report available. Marks the device and

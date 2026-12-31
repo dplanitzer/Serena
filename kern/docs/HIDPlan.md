@@ -1,6 +1,6 @@
 # HID Input: Design and Implementation Plan
 
-**Status:** 2026-12-31. Step 1 is done. Step 2 is implemented, but not built and tested yet.
+**Status:** 2026-12-31. Steps 1 and 2 are done. Step 3 is implemented, but not built and tested yet.
 
 Today the vcpu of the `IOHIDManager` wakes up on every vertical blank (VBL) and asks every input device for a report, even if nobody has touched anything. This plan turns this around: a device tells the manager that it has a new report, and the manager sleeps until then. The mouse, joystick, paddle and light pen drivers sample their hardware in a VBL interrupt handler of their own.
 
@@ -204,13 +204,10 @@ After every step:
 
 The paddle and light pen need real hardware for a final test. An emulator doesn't reproduce the jitter.
 
-## Open Observations
+## Observations
 
-Seen by the user after step 1 with the mouse and joystick emulation of WinUAE. They are looked at after step 5. `ctest hid` counts the ports from 0, WinUAE from 1: port 1 of `ctest` is Port 2 of WinUAE.
-
-* Port 1 set to none: the mouse still worked at first. Later it stopped, as the user had expected. Note that the system sets up a mouse in port 0 when it boots.
-* Joystick plugged in and port 1 set to paddle: only about every second change of the direction creates a motion event. The mouse cursor moves by a pixel or two too. This would fit a joystick in port 0, where the mouse driver reads it.
-* Port 1 set to joystick with the same joystick: no events. This would fit too.
+* Paddle selected but none connected (WinUAE, PAL): moving a mouse in the other port created motion events with the positions -20480 and -20224. Nothing stops the counters in this case. They count the 304 lines after the 8 reset lines of a PAL frame, wrap past 255 and end at 48. The mouse shifted the time of the read by a line. Fixed by step 3, because the counters are now read at the same time in every frame.
+* The same wrap can happen to a real paddle on a PAL machine if its resistance is so high that it needs more than 255 lines. It can't on NTSC (262 lines per frame). The hardware doesn't tell us, so we can't detect it.
 
 ## Main Risks
 
