@@ -77,7 +77,7 @@ void IOSleep(mseconds_t ms)
     preempt_restore(sps);
 }
 
-errno_t IOAcquireVirtualProcessor(vcpu_func_t _Nonnull func, void* _Nullable arg, int qos, int priority, vcpu_t _Nullable * _Nullable pOutVp)
+errno_t IOAcquireVirtualProcessor(vcpu_func_t _Nonnull func, void* _Nullable arg, int qos, int priority, unsigned int flags, vcpu_t _Nullable * _Nullable pOutVp)
 {
     decl_try_err();
     vcpu_attr_t attr;
@@ -92,8 +92,16 @@ errno_t IOAcquireVirtualProcessor(vcpu_func_t _Nonnull func, void* _Nullable arg
     attr.flags = 0;
 
     err = Process_AcquireVirtualProcessor(gKernelProcess, func, arg, &attr, 0, &vp, NULL);
-    if (err == EOK && pOutVp) {
-        *pOutVp = vp;
+    if (err == EOK) {
+        // The new vcpu may access '*pOutVp'. So set it before the vcpu starts to
+        // run. That's why we don't use _VCPU_RESUMED
+        if (pOutVp) {
+            *pOutVp = vp;
+        }
+
+        if ((flags & IO_ACQUIRE_RESUMED) == IO_ACQUIRE_RESUMED) {
+            IOResumeVirtualProcessor(vp);
+        }
     }
 
     return err;

@@ -55,16 +55,8 @@ static void IOSynchronousDiskDevice_deinit(IOSynchronousDiskDeviceRef _Nonnull s
 
 errno_t IOSynchronousDiskDevice_start(IOSynchronousDiskDeviceRef _Nonnull self)
 {
-    decl_try_err();
-    vcpu_t vp;
-
     // Note that the disk syncer relies on that we run at a higher priority than it
-    err = IOAcquireVirtualProcessor((vcpu_func_t)_io_loop, self, VCPU_QOS_URGENT, VCPU_PRI_NORMAL, &vp);
-    if (err == EOK) {
-        IOResumeVirtualProcessor(vp);
-    }
-
-    return err;
+    return IOAcquireVirtualProcessor((vcpu_func_t)_io_loop, self, VCPU_QOS_URGENT, VCPU_PRI_NORMAL, IO_ACQUIRE_RESUMED, NULL);
 }
 
 bool IOSynchronousDiskDevice_stop(IOSynchronousDiskDeviceRef _Nonnull self)

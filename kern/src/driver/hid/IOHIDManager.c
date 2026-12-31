@@ -87,8 +87,7 @@ errno_t IOHIDManager_Start(IOHIDManagerRef _Nonnull self)
     decl_try_err();
 
     // Create the event vcpu
-    try(IOAcquireVirtualProcessor((vcpu_func_t)_reports_collector_loop, self, VCPU_QOS_REALTIME, VCPU_PRI_HIGHEST - 1, &self->reportsCollector));
-    IOResumeVirtualProcessor(self->reportsCollector);
+    try(IOAcquireVirtualProcessor((vcpu_func_t)_reports_collector_loop, self, VCPU_QOS_REALTIME, VCPU_PRI_HIGHEST - 1, IO_ACQUIRE_RESUMED, &self->reportsCollector));
 
 
     // Enable VBL interrupts

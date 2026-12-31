@@ -66,20 +66,13 @@ static void _timer_loop(void* _Nullable ctx)
 
 errno_t IOTimer_StartService(void)
 {
-    decl_try_err();
-    vcpu_t vp;
-
     mtx_init(&g_mtx);
     cnd_init(&g_queue_cnd);
     cnd_init(&g_done_cnd);
     g_queue = DEQUE_INIT;
     g_executing = NULL;
 
-    try(IOAcquireVirtualProcessor(_timer_loop, NULL, VCPU_QOS_REALTIME, VCPU_PRI_NORMAL, &vp));
-    IOResumeVirtualProcessor(vp);
-
-catch:
-    return err;
+    return IOAcquireVirtualProcessor(_timer_loop, NULL, VCPU_QOS_REALTIME, VCPU_PRI_NORMAL, IO_ACQUIRE_RESUMED, NULL);
 }
 
 

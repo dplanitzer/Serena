@@ -395,8 +395,7 @@ errno_t _gdcInitCopper(void)
 
     wq_init(&g_copper_wq);
 
-    try(IOAcquireVirtualProcessor((vcpu_func_t)copper_manager, NULL, VCPU_QOS_URGENT, VCPU_PRI_NORMAL, &g_copper_vp));
-    IOResumeVirtualProcessor(g_copper_vp);
+    try(IOAcquireVirtualProcessor((vcpu_func_t)copper_manager, NULL, VCPU_QOS_URGENT, VCPU_PRI_NORMAL, IO_ACQUIRE_RESUMED, &g_copper_vp));
 
     
     // Initialize the Copper scheduler

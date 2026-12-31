@@ -92,17 +92,10 @@ catch:
 
 errno_t FilesystemManager_Start(FilesystemManagerRef _Nonnull self)
 {
-    decl_try_err();
-
     // Urgent because the data should get to the disk as soon as possible. The syncer
     // spends most of its time waiting for the disk. The lowest priority makes sure that
     // the disk drivers that do the actual work go first
-    err = IOAcquireVirtualProcessor((vcpu_func_t)_syncer_loop, self, VCPU_QOS_URGENT, VCPU_PRI_LOWEST, &self->syncer);
-    if (err == EOK) {
-        IOResumeVirtualProcessor(self->syncer);
-    }
-
-    return err;
+    return IOAcquireVirtualProcessor((vcpu_func_t)_syncer_loop, self, VCPU_QOS_URGENT, VCPU_PRI_LOWEST, IO_ACQUIRE_RESUMED, &self->syncer);
 }
 
 

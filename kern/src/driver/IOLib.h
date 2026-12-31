@@ -24,15 +24,24 @@ extern void IODelay(useconds_t us);
 extern void IOSleep(mseconds_t ms);
 
 
+// Resume the new virtual processor before IOAcquireVirtualProcessor() returns.
+#define IO_ACQUIRE_RESUMED  1
+
 // Acquires a virtual processor for IO work. 'qos' is the quality of service
 // level, 'priority' is the priority, 'func' the function that will be invoked
 // on the acquired vcpu and 'arg' is the argument that will be passed to the
 // new vcpu. The virtual processor will be relinquished when 'func' returns.
-extern errno_t IOAcquireVirtualProcessor(vcpu_func_t _Nonnull func, void* _Nullable arg, int qos, int priority, vcpu_t _Nullable * _Nullable pOutVp);
+//
+// The new vcpu is suspended by default and you have to call IOResumeVirtualProcessor()
+// to start it. Pass IO_ACQUIRE_RESUMED in 'flags' to start it right away. Only do this
+// if the data on which the vcpu depends is already initialized. '*pOutVp' is set
+// before the vcpu starts to run. 'pOutVp' may only be NULL if IO_ACQUIRE_RESUMED is
+// passed since there would be no way to resume the vcpu otherwise.
+extern errno_t IOAcquireVirtualProcessor(vcpu_func_t _Nonnull func, void* _Nullable arg, int qos, int priority, unsigned int flags, vcpu_t _Nullable * _Nullable pOutVp);
 
-// Resume the I/O virtual processor 'vcpu'. Call this function on a newly acquired
-// virtual processor after you've finished initializing the data on which the
-// vcpu will depend.
+// Resume the I/O virtual processor 'vcpu'. Call this function on a virtual processor
+// that was acquired without IO_ACQUIRE_RESUMED after you've finished initializing the
+// data on which the vcpu will depend.
 extern void IOResumeVirtualProcessor(vcpu_t _Nonnull vcpu);
 
 #endif /* IOLib_h */
