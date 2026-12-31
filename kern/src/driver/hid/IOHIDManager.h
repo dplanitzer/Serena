@@ -34,6 +34,13 @@ extern errno_t IOHIDManager_Create(IOHIDManagerRef _Nullable * _Nonnull pOutSelf
 extern errno_t IOHIDManager_Start(IOHIDManagerRef _Nonnull self);
 
 
+// Tells the HID manager that the input device with the driver id 'driverId' has a
+// new report available. The HID manager will call getReport() on the device soon.
+// Does nothing if the device isn't connected to the HID manager. May be called from
+// the interrupt context. Drivers should use IOHIDDevice_Signal() instead.
+extern void IOHIDManager_Signal(IOHIDManagerRef _Nonnull self, did_t driverId);
+
+
 // Configuring the keyboard
 extern void IOHIDManager_GetKeyRepeatDelays(IOHIDManagerRef _Nonnull self, nanotime_t* _Nullable pInitialDelay, nanotime_t* _Nullable pRepeatDelay);
 // Returns EINVAL if a delay is outside of the range documented in evs.h.

@@ -3,6 +3,7 @@
 // Copyright (c) 2025 Dietmar Planitzer
 //
 
+#include <errno.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -89,6 +90,17 @@ static const char* _hid_device_type_string(int type)
     }
 }
 
+// Selects the type of the device that is connected to the second game port.
+static void _select_port_device(int fd, int type)
+{
+    if (fd_cntl(fd, HID_CMD_SET_PORT_DEVICE, 1, type) == 0) {
+        printf("port #1: %s\n", _hid_device_type_string(type));
+    }
+    else {
+        printf("port #1: %s: %s\n", _hid_device_type_string(type), strerror(errno));
+    }
+}
+
 void hid_test(int argc, char *argv[])
 {
     hid_cursor_t cursor;
@@ -119,6 +131,7 @@ void hid_test(int argc, char *argv[])
     // Event loop
     printf("Press '1' to toggle mouse cursor visibility.\n");
     printf("Press '2' to hide mouse cursor until move.\n");
+    printf("Press '3' to '7' to set port #1 to: none, mouse, light pen, paddle, joystick.\n");
     printf("Press 'q' to quit.\n\n");
 
     cursor.type = HID_STRUCTURE_TYPE_CURSOR;
@@ -161,6 +174,17 @@ void hid_test(int argc, char *argv[])
 
                         case KEY_2:
                             assert_int_ge(0, fd_cntl(fd, HID_CMD_OBSCURE_CURSOR));
+                            break;
+
+                        case KEY_3:
+                        case KEY_4:
+                        case KEY_5:
+                        case KEY_6:
+                        case KEY_7:
+                            // The key codes and the port types are consecutive numbers
+                            if (!evt.data.key.isRepeat) {
+                                _select_port_device(fd, HID_PORT_NONE + (evt.data.key.keyCode - KEY_3));
+                            }
                             break;
 
                         default:

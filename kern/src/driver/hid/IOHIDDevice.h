@@ -96,6 +96,17 @@ open_class_funcs(IOHIDDevice, IODriver,
 
 
 //
+// Subclassers
+//
+
+// Tells the HID manager that the device has a new report available. The HID manager
+// calls getReport() some time later. Several signals may be combined into a single
+// getReport() call. Should only be called if the state of the device has changed.
+// May be called from the interrupt context.
+extern void IOHIDDevice_Signal(IOHIDDeviceRef _Nonnull self);
+
+
+//
 // Methods for use by the HID system.
 //
 

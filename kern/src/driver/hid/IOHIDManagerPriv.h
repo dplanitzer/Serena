@@ -22,8 +22,8 @@
 #include <sched/vcpu.h>
 
 
-#define SIGVBL  0
-#define SIGSCR  1
+#define SIGRPT  0   /* at least one HID device has a report available */
+#define SIGSCR  1   /* the screen configuration has changed */
 
 
 // Size of the event queue. Must be a power of 2. Every key press takes up two
@@ -43,10 +43,27 @@ typedef struct hid_rect {
 } hid_rect_t;
 
 
+// Connection to a HID input device. 'id' and 'isPending' are shared with the
+// interrupt context: IOHIDManager_Signal() uses them to find a device and to mark
+// it.
+typedef struct hid_slot {
+    IOHIDDeviceRef _Nullable    drv;
+    volatile did_t              id;         // irq state: id of 'drv'; 0 -> slot is free
+    volatile bool               isPending;  // irq state: 'drv' has a report available
+} hid_slot_t;
+
+
+// A device that contributes to the state of the logical pointing device
+typedef struct pointing_device {
+    hid_slot_t  slot;
+    uint32_t    buttons;    // buttons that are down according to the last report
+} pointing_device_t;
+
+
 // State of the logical pointing device (mouse)
 typedef struct logical_mouse {
-    IOHIDDeviceRef _Nullable    drv[MAX_POINTING_DEVICES];
-    int16_t                     drvCount;
+    pointing_device_t           dev[MAX_POINTING_DEVICES];
+    int16_t                     devCount;
     uint32_t                    buttons;
     int16_t                     x;
     int16_t                     y;
@@ -55,10 +72,10 @@ typedef struct logical_mouse {
 
 // State of a gamepad/joystick device
 typedef struct gamepad_state {
-    IOHIDDeviceRef _Nullable    drv;
-    int16_t                     x;        // int16_t.min -> 100% left, 0 -> resting, int16_t.max -> 100% right
-    int16_t                     y;        // int16_t.min -> 100% up, 0 -> resting, int16_t.max -> 100% down
-    uint32_t                    buttons;  // Button #0 -> 0, Button #1 -> 1, ...
+    hid_slot_t  slot;
+    int16_t     x;          // int16_t.min -> 100% left, 0 -> resting, int16_t.max -> 100% right
+    int16_t     y;          // int16_t.min -> 100% up, 0 -> resting, int16_t.max -> 100% down
+    uint32_t    buttons;    // Button #0 -> 0, Button #1 -> 1, ...
 } gamepad_state_t;
 
 
@@ -76,7 +93,7 @@ final_class_ivars(IOHIDManager, Object,
 
 
     // HID devices and (conditionally) GamePort bus
-    IOHIDDeviceRef _Nullable    kb;
+    hid_slot_t                  kb;
 //XXX fix me: can't have preprocessor checks in a class ivar section...
 //#if __IOGPBUS__ > 0
     IOGPBusRef _Nullable        gamePortBus;
