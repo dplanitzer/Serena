@@ -1,6 +1,6 @@
 # HID Input: Design and Implementation Plan
 
-**Status:** 2026-12-31. Steps 1 and 2 are done. Step 3 is implemented, but not built and tested yet.
+**Status:** 2026-12-31. Steps 1 to 3 are done. Step 4 is implemented, but not built and tested yet.
 
 Today the vcpu of the `IOHIDManager` wakes up on every vertical blank (VBL) and asks every input device for a report, even if nobody has touched anything. This plan turns this around: a device tells the manager that it has a new report, and the manager sleeps until then. The mouse, joystick, paddle and light pen drivers sample their hardware in a VBL interrupt handler of their own.
 
@@ -141,6 +141,7 @@ The handler is written in assembly.
 HRM p. 238-239: the pen freezes the beam counters. They stay frozen until line 20, so a VBL handler can simply read the position. The counters hold a value of at least `$10500` if the pen didn't trigger.
 
 * `getBeamPosition()` reads `VPOSR` as a long word twice in a row, without waiting for a scanline. Two different values mean that the counters are running, because the handler was more than 20 lines late. The sample then counts as "not triggered". The horizontal counter advances every 280 ns, so two reads can't return the same value by accident.
+* It returns a screen position. Today it returns the raw beam position, which is off by the origin and the scale of the display window. The conversion uses the same numbers as the sprites.
 * The function is documented as callable from an interrupt handler.
 * The handler averages 4 frames. As today, there is a position if the pen has triggered in at least half of them.
 * It signals if the average position has changed, if the pen starts or stops to see the beam, or if a button has changed.

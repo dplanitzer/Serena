@@ -187,13 +187,28 @@ errno_t gdcEnumDisplayModes(int index, gd_display_mode_t* _Nonnull pOutMode)
     return EOK;
 }
 
-// Returns true if the current display mode is interlaced. Note that BPLCON0 is
-// write-only and can't be used for this.
-bool gdcIsInterlaced(void)
+// Converts a video beam position to a position on the screen. The result is outside
+// of the screen if the beam position is outside of the display window. 'isLongFrame'
+// tells which field the beam was drawing. Matters only if the display mode is
+// interlaced.
+// May be called from the interrupt context. Thus it does not require that the gdc
+// lock is held. The video configurations are constant.
+void gdcConvertBeamToScreen(int16_t* _Nonnull x, int16_t* _Nonnull y, bool isLongFrame)
 {
     const video_conf_t* vc = g_cur_video_config;
 
-    return (vc && (vc->flags & VCFLAG_LACE) != 0);
+    if (vc == NULL) {
+        return;
+    }
+
+    // Reverses what _calc_sprite_ctl() does. Note that the position may be negative
+    *x = (*x - vc->hSprOrigin) * (1 << vc->hSprScale);
+    *y = (*y - vc->vSprOrigin) * (1 << vc->vSprScale);
+
+    if ((vc->flags & VCFLAG_LACE) != 0 && isLongFrame) {
+        // long frame (odd field) is offset in Y by one
+        *y += 1;
+    }
 }
 
 bool gdcGetFrontBuffer(gd_image_data_t* _Nonnull pOutData, int* _Nonnull pOutWidth, int* _Nonnull pOutHeight)

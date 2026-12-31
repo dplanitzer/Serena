@@ -6,7 +6,6 @@
 #include "AmiBeamDevice.h"
 #include "gdc.h"
 #include <hal/hw/m68k-amiga/chipset.h>
-#include <hal/hw/m68k-amiga/cia8520.h>
 #include <kpi/hid.h>
 
 IOCATS_DEF(g_cats, IOHID_BEAM);
@@ -44,58 +43,36 @@ void AmiBeamDevice_onLastClose(IODriverRef _Nonnull _Locked self)
     gdcUnlock();
 }
 
-// Waits until the CIA B TOD counter (counts horizontal syncs) has advanced.
-// Only reads the low byte: reading the high byte would latch the counter until
-// the next read of the low byte.
-static void _wait_for_next_scanline(void)
-{
-    const uint8_t ol = hw_cia_b->todlo;
-
-    while (hw_cia_b->todlo == ol) {
-    }
-}
-
 // Reads VPOSR:VHPOSR as one long word
 static uint32_t _read_vposr_long(void)
 {
     return *((volatile uint32_t*)&hw_chips->vposr);
 }
 
+// The light pen latches the beam counters when it sees the beam. They stay frozen
+// until line 20 of the next frame. If the pen doesn't see the beam then the counters
+// are frozen at the end of the frame.
+// See Amiga Hardware Reference Manual, "Reading the Light Pen Registers".
 bool AmiBeamDevice_getBeamPosition(AmiBeamDeviceRef _Nonnull self, int16_t* _Nonnull x, int16_t* _Nonnull y)
 {
-    bool r = false;
-
-    // Read VPOSR:VHPOSR first time
     const uint32_t posr0 = _read_vposr_long();
-
-
-    // Wait for "scanline" microseconds
-    _wait_for_next_scanline();
-
-
-    // Read VPOSR:VHPOSR a second time
     const uint32_t posr1 = _read_vposr_long();
 
-
-
-    // Check whether the light pen triggered: the latched value doesn't change
-    // and (V8..V0, H8..H1) is below V=261.
-    // See Amiga Hardware Reference Manual, "Reading the Light Pen Registers".
-    if (posr0 == posr1) {
-        if ((posr0 & 0x0001ffff) < 0x10500) {
-            *x = (posr0 & 0x000000ff) << 1;
-            *y = (posr0 & 0x1ff00) >> 8;
-
-            // Bit 31 is the LOF (long frame) bit of VPOSR
-            if (gdcIsInterlaced() && ((posr0 & 0x80000000) != 0)) {
-                // long frame (odd field) is offset in Y by one
-                *y += 1;
-            }
-            r = true;
-        }
+    // The counters are running if the two values are different: we got called too
+    // late. The horizontal counter advances every 280ns. So there is always a
+    // difference in this case.
+    // The light pen hasn't triggered if (V8..V0, H8..H1) is not below V=261
+    if (posr0 != posr1 || (posr0 & 0x0001ffff) >= 0x10500) {
+        return false;
     }
 
-    return r;
+    *x = (posr0 & 0x000000ff) << 1;
+    *y = (posr0 & 0x0001ff00) >> 8;
+
+    // Bit 31 is the LOF (long frame) bit of VPOSR
+    gdcConvertBeamToScreen(x, y, (posr0 & 0x80000000) != 0);
+
+    return true;
 }
 
 
