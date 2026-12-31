@@ -31,7 +31,7 @@ enum {
 
 
 // Stores the state of a single floppy drive.
-final_class_ivars(AFDDevice, DiskDriver,
+final_class_ivars(AFDDevice, IOSynchronousDiskDevice,
 
     // Track buffer. Holds the MFM encoded track #tbTrackNo. The disk DMA reads
     // from and writes to this buffer. Sectors are decoded and encoded one by one

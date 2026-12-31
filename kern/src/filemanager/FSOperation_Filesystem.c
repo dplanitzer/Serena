@@ -9,7 +9,7 @@
 #include "FileHierarchy.h"
 #include "FilesystemManager.h"
 #include <string.h>
-#include <driver/disk/DiskDriver.h>
+#include <driver/disk/IODiskDriver.h>
 #include <filesystem/DiskContainer.h>
 #include <filesystem/serenafs/SerenaFS.h>
 #include <handler/Handler.h>
@@ -32,7 +32,7 @@ static errno_t create_disk_fs(FSOperationRef _Nonnull self, InodeRef _Nonnull _L
 
 
     // Get the disk driver that is associated with the inode
-    DiskDriverRef disk = dynamiccast(Inode_GetResource(driverNode), DiskDriver);
+    IODiskDriverRef disk = dynamiccast(Inode_GetResource(driverNode), IODiskDriver);
     if (disk == NULL) {
         throw(ENODEV);
     }

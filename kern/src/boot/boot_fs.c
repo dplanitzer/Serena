@@ -5,7 +5,7 @@
 
 #include <driver/IOLib.h>
 #include <driver/IORegistry.h>
-#include <driver/disk/DiskDriver.h>
+#include <driver/disk/IODiskDriver.h>
 #include <filemanager/FileHierarchy.h>
 #include <filemanager/FilesystemManager.h>
 #include <filesystem/DiskContainer.h>
@@ -31,13 +31,13 @@ IOCATS_DEF(g_fd_cats,  IODISK_FLOPPY);
 
 // Finds a RAM or ROM disk to boot from and returns a strong reference to the
 // driver if found; NULL otherwise.
-static DiskDriverRef _Nullable get_boot_mem_driver(void)
+static IODiskDriverRef _Nullable get_boot_mem_driver(void)
 {
-    DiskDriverRef drv = NULL;
+    IODiskDriverRef drv = NULL;
 
-    drv = (DiskDriverRef) IORegistry_CopyBestMatchingDriver(gIORegistry, g_ram_cats);
+    drv = (IODiskDriverRef) IORegistry_CopyBestMatchingDriver(gIORegistry, g_ram_cats);
     if (drv == NULL) {
-        drv = (DiskDriverRef) IORegistry_CopyBestMatchingDriver(gIORegistry, g_rom_cats);
+        drv = (IODiskDriverRef) IORegistry_CopyBestMatchingDriver(gIORegistry, g_rom_cats);
     }
 
     return drv;
@@ -46,8 +46,8 @@ static DiskDriverRef _Nullable get_boot_mem_driver(void)
 // Sorts floppy drivers by descending boot priority
 static int comp_by_boot_pri(const void* _Nonnull p0, const void* _Nonnull p1)
 {
-    const int pri0 = DiskDriver_GetBootPriority(*(DiskDriverRef const *)p0);
-    const int pri1 = DiskDriver_GetBootPriority(*(DiskDriverRef const *)p1);
+    const int pri0 = IODiskDriver_GetBootPriority(*(IODiskDriverRef const *)p0);
+    const int pri1 = IODiskDriver_GetBootPriority(*(IODiskDriverRef const *)p1);
 
     if (pri0 < pri1) return 1;
     if (pri0 > pri1) return -1;
@@ -79,7 +79,7 @@ static errno_t check_bootable(FilesystemRef _Nonnull fs)
 
 // Starts the filesystem on 'disk' if we can boot from it. SerenaFS is the only FS
 // we support at this time for booting. Returns a strong reference to the filesystem.
-static errno_t start_boot_fs(DiskDriverRef _Nonnull disk, FilesystemRef _Nullable * _Nonnull pOutFs)
+static errno_t start_boot_fs(IODiskDriverRef _Nonnull disk, FilesystemRef _Nullable * _Nonnull pOutFs)
 {
     decl_try_err();
     FSContainerRef fsContainer = NULL;
@@ -116,14 +116,14 @@ catch:
 // '*diskId' and updates '*diskId' to the id of that disk. Returns false if
 // there's no disk, the disk is the one we've already seen, or the drive can not
 // be opened right now.
-static bool has_new_disk(DiskDriverRef _Nonnull disk, uint32_t* _Nonnull diskId)
+static bool has_new_disk(IODiskDriverRef _Nonnull disk, uint32_t* _Nonnull diskId)
 {
     disk_info_t info;
     bool r = false;
 
     if (IODriver_Open(disk, O_RDWR) == EOK) {
         // Opening the drive has sensed the disk
-        if (DiskDriver_GetDiskInfo(disk, &info) == EOK
+        if (IODiskDriver_GetDiskInfo(disk, &info) == EOK
             && info.diskId != *diskId) {
             *diskId = info.diskId;
             r = true;
@@ -139,7 +139,7 @@ static bool has_new_disk(DiskDriverRef _Nonnull disk, uint32_t* _Nonnull diskId)
 // that we haven't tried yet. Drives are tried in the order of 'drives'.
 // 'diskIds' holds the id of the disk we tried last for each drive. Returns a strong
 // reference to the filesystem on success and NULL otherwise.
-static FilesystemRef _Nullable boot_from_floppies(DiskDriverRef _Nonnull * _Nullable drives, size_t count, uint32_t* _Nonnull diskIds)
+static FilesystemRef _Nullable boot_from_floppies(IODiskDriverRef _Nonnull * _Nullable drives, size_t count, uint32_t* _Nonnull diskIds)
 {
     FilesystemRef fs = NULL;
 
@@ -166,18 +166,18 @@ FilesystemRef _Nullable create_boot_filesystem(bt_screen_t* _Nonnull bscr)
 {
     IOIterator iter;
     bool hasIter = false;
-    DiskDriverRef* drives = NULL;
+    IODiskDriverRef* drives = NULL;
     size_t count = 0;
     uint32_t diskIds[MAX_BOOT_FLOPPY_DRIVES];
     FilesystemRef fs = NULL;
 
     if (IORegistry_CopyMatchingDrivers(gIORegistry, g_fd_cats, &iter) == EOK) {
         hasIter = true;
-        drives = (DiskDriverRef*)iter.drivers;
+        drives = (IODiskDriverRef*)iter.drivers;
         count = (iter.count < MAX_BOOT_FLOPPY_DRIVES) ? iter.count : MAX_BOOT_FLOPPY_DRIVES;
 
         // Sort by descending boot priority
-        qsort(drives, iter.count, sizeof(DiskDriverRef), comp_by_boot_pri);
+        qsort(drives, iter.count, sizeof(IODiskDriverRef), comp_by_boot_pri);
     }
     for (size_t i = 0; i < MAX_BOOT_FLOPPY_DRIVES; i++) {
         diskIds[i] = 0;
@@ -190,7 +190,7 @@ FilesystemRef _Nullable create_boot_filesystem(bt_screen_t* _Nonnull bscr)
 
     // The ROM/RAM disk
     if (fs == NULL) {
-        DiskDriverRef memDisk = get_boot_mem_driver();
+        IODiskDriverRef memDisk = get_boot_mem_driver();
 
         if (memDisk) {
             start_boot_fs(memDisk, &fs);

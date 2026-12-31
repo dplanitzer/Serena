@@ -28,9 +28,9 @@ errno_t DiskOp_Create(blkcnt_t clusterSize, DiskCacheRef _Nonnull cache, DiskOp*
     err = kalloc(op_size, (void*)&p);
     if (err == EOK) {
         p->qe = QUEUE_NODE_INIT;
-        p->completion.f = (IOCompletionFunc)_on_disk_op_done;
-        p->completion.ctx = cache;
-        p->completion.arg = p;
+        p->req.completion.f = (IOCompletionFunc)_on_disk_op_done;
+        p->req.completion.ctx = cache;
+        p->req.completion.arg = p;
         p->cnt = 0;
         p->iov = (iovec_t*)(((char*)p) + sizeof(DiskOp) + blk_size);
     }
@@ -139,7 +139,7 @@ static bool _DiskCache_AcquireClusterNeighbor(DiskCacheRef _Nonnull _Locked self
 // _DiskCache_DoIO() remains responsible for unlocking and putting 'pBlock'.
 static void _DiskCache_AbortDiskOp(DiskCacheRef _Nonnull _Locked self, DiskOp* _Nonnull dop, DiskBlockRef _Nonnull pBlock, errno_t err)
 {
-    if (dop->type == kIODiskCommand_Write && err == EROFS) {
+    if (dop->req.type == kIODiskRequest_Write && err == EROFS) {
         // The disk is write-protected. Whoever started the write discards the
         // dirty blocks of the session
         dop->session->isReadOnly = true;
@@ -177,19 +177,16 @@ static errno_t _DiskCache_SubmitDiskOp(DiskCacheRef _Nonnull _Locked self, DiskO
 {
     decl_try_err();
     DiskSessionRef s = dop->session;
-    DiskDriverRef disk = s->disk;
+    IODiskDriverRef disk = s->disk;
 
     // Compute the byte offset in off_t: blkno_t and size_t are 32 bit wide and
     // the product would wrap around for disks >= 4GB
-    const off_t offset = (off_t)lba * (off_t)s->s2bFactor * (off_t)s->sectorSize;
+    dop->req.offset = (off_t)lba * (off_t)s->s2bFactor * (off_t)s->sectorSize;
+    dop->req.iov = dop->iov;
+    dop->req.iovcnt = dop->cnt;
 
     mtx_unlock(&self->interlock);
-    if (dop->type == kIODiskCommand_Read) {
-        err = DiskDriver_ReadAsync(disk, dop->iov, dop->cnt, offset, &dop->completion);
-    }
-    else {
-        err = DiskDriver_WriteAsync(disk, dop->iov, dop->cnt, offset, &dop->completion);
-    }
+    err = IODiskDriver_Submit(disk, &dop->req);
     mtx_lock(&self->interlock);
 
     if (err != EOK) {
@@ -218,7 +215,7 @@ static errno_t _DiskCache_StartReadOp(DiskCacheRef _Nonnull _Locked self, DiskSe
     blkcnt_t n = 0;
     DiskBlockRef pOther;
 
-    p->type = kIODiskCommand_Read;
+    p->req.type = kIODiskRequest_Read;
 
 
     // Neighbors below 'pBlock'. These are collected in descending LBA order
@@ -321,7 +318,7 @@ static errno_t _DiskCache_StartWriteOp(DiskCacheRef _Nonnull _Locked self, DiskS
     }
 
 
-    p->type = kIODiskCommand_Write;
+    p->req.type = kIODiskRequest_Write;
     p->cnt = 0;
 
     for (blkno_t lba = lbaRunStart; lba < lbaRunEnd; lba++) {
@@ -456,7 +453,7 @@ static void _DiskCache_OnBlockRequestDone(DiskCacheRef _Locked _Nonnull self, Di
     const bool isAsync = pBlock->flags.async ? true : false;
 
     switch (type) {
-        case kIODiskCommand_Read:
+        case kIODiskRequest_Read:
             ASSERT_LOCKED_EXCLUSIVE(pBlock);
             // Holding the exclusive lock here
             if (status == EOK) {
@@ -464,7 +461,7 @@ static void _DiskCache_OnBlockRequestDone(DiskCacheRef _Locked _Nonnull self, Di
             }
             break;
 
-        case kIODiskCommand_Write:
+        case kIODiskRequest_Write:
             ASSERT_LOCKED_SHARED(pBlock);
             if (status == EOK && pBlock->flags.isDirty) {
                 pBlock->flags.isDirty = 0;
@@ -506,7 +503,7 @@ static void _on_disk_op_done(DiskCacheRef _Nullable self, DiskOp* _Nullable dop,
     bool isFirstFailure = true;
 
     mtx_lock(&self->interlock);
-    if (dop->type == kIODiskCommand_Write && err == EROFS) {
+    if (dop->req.type == kIODiskRequest_Write && err == EROFS) {
         // The disk is write-protected. Whoever started the write discards the
         // dirty blocks of the session
         dop->session->isReadOnly = true;
@@ -526,7 +523,7 @@ static void _on_disk_op_done(DiskCacheRef _Nullable self, DiskOp* _Nullable dop,
             blkErr = (err != EOK) ? err : EIO;
         }
 
-        if (dop->type == kIODiskCommand_Read) {
+        if (dop->req.type == kIODiskRequest_Read) {
             // The driver never got to the blocks after the first failed one
             pBlock->flags.isUnreadable = (blkErr == EIO && isFirstFailure) ? 1 : 0;
         }
@@ -534,7 +531,7 @@ static void _on_disk_op_done(DiskCacheRef _Nullable self, DiskOp* _Nullable dop,
             isFirstFailure = false;
         }
 
-        _DiskCache_OnBlockRequestDone(self, pBlock, dop->type, blkErr);
+        _DiskCache_OnBlockRequestDone(self, pBlock, dop->req.type, blkErr);
     }
 
     _DiskCache_RelinquishDiskOp(self, dop);

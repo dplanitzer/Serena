@@ -8,7 +8,7 @@
 
 #include "DiskCache.h"
 #include "DiskBlock.h"
-#include <driver/disk/DiskDriver.h>
+#include <driver/disk/IODiskDriver.h>
 #include <ext/hash.h>
 #include <ext/queue.h>
 #include <sched/cnd.h>
@@ -160,7 +160,7 @@ enum {
 
 typedef struct DiskSession {
     deque_node_t            qe;                 // Protected by Interlock. Links the open sessions of a disk cache
-    DiskDriverRef _Nullable disk;
+    IODiskDriverRef _Nullable disk;
     int                     sessionId;
     uint32_t                diskId;             // Id of the disk that was in the drive when the session was opened
     blkcnt_t                blockCount;         // Number of blocks on the disk
@@ -219,9 +219,8 @@ extern errno_t _DiskCache_DoIO(DiskCacheRef _Nonnull _Locked self, DiskSessionRe
 
 typedef struct DiskOp {
     queue_node_t            qe;
-    IOCompletion            completion;
+    IODiskRequest           req;
     DiskSessionRef _Nonnull session;
-    int                     type;
     int                     cnt;
     iovec_t* _Nonnull       iov;
     DiskBlockRef _Nonnull   blk[];

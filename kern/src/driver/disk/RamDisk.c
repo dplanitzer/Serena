@@ -21,7 +21,7 @@ typedef struct DiskExtent {
 #define MAX_NAME_LENGTH 8
 
 // All ivars are protected by the dispatch queue
-final_class_ivars(RamDisk, DiskDriver,
+final_class_ivars(RamDisk, IOSynchronousDiskDevice,
     queue_t       extents;            // Sorted ascending by 'firstSectorIndex'
     blkcnt_t    extentSectorCount;  // How many blocks an extent stores
     scnt_t      sectorCount;
@@ -47,7 +47,7 @@ errno_t RamDisk_Create(const char* _Nonnull name, size_t sectorSize, scnt_t sect
     drvi.platter = DISK_DIAM_UNKNOWN;
     drvi.flags = DRIVE_FLAG_FIXED;
 
-    try(DiskDriver_Create(class(RamDisk), 0, g_cats, &drvi, (IODriverRef*)&self));
+    try(IOSynchronousDiskDevice_Create(class(RamDisk), g_cats, &drvi, (IODriverRef*)&self));
     self->extentSectorCount = __min(extentSectorCount, sectorCount);
     self->sectorCount = sectorCount;
     self->sectorShift = log2_ceil_sz(sectorSize);
@@ -67,8 +67,13 @@ void RamDisk_deinit(RamDiskRef _Nonnull self)
     )
 }
 
-errno_t RamDisk_start(RamDiskRef _Nonnull self)
+void RamDisk_doSenseDisk(RamDiskRef _Nonnull self)
 {
+    // The disk never changes
+    if (!IOSynchronousDiskDevice_IsDiskChangePending(self)) {
+        return;
+    }
+
     SensedDisk info;
     info.sectorsPerTrack = self->sectorCount;
     info.heads = 1;
@@ -76,12 +81,10 @@ errno_t RamDisk_start(RamDiskRef _Nonnull self)
     info.sectorSize = self->sectorSize;
     info.sectorsPerRdwr = 1;
     info.flags = 0;
-    DiskDriver_NoteSensedDisk((DiskDriverRef)self, &info);
-
-    return EOK;
+    IOSynchronousDiskDevice_NoteSensedDisk((IOSynchronousDiskDeviceRef)self, &info);
 }
 
-errno_t RamDisk_getDFSInfo(RamDiskRef _Nonnull self, IODFSInfo* _Nonnull info)
+errno_t RamDisk_getDriverDFSInfo(RamDiskRef _Nonnull self, IODFSInfo* _Nonnull info)
 {
     strncpy(info->name, self->name, kIODFSMaxName);
     info->func = IODiskHandler_Create;
@@ -191,11 +194,11 @@ errno_t RamDisk_doFormatDisk(RamDiskRef _Nonnull self, char fillByte)
 }
 
 
-class_func_defs(RamDisk, DiskDriver,
+class_func_defs(RamDisk, IOSynchronousDiskDevice,
 override_func_def(deinit, RamDisk, Object)
-override_func_def(start, RamDisk, IODriver)
-override_func_def(getDFSInfo, RamDisk, IODriver)
-override_func_def(getSector, RamDisk, DiskDriver)
-override_func_def(putSector, RamDisk, DiskDriver)
-override_func_def(doFormatDisk, RamDisk, DiskDriver)
+override_func_def(getDriverDFSInfo, RamDisk, IODiskDevice)
+override_func_def(getSector, RamDisk, IOSynchronousDiskDevice)
+override_func_def(putSector, RamDisk, IOSynchronousDiskDevice)
+override_func_def(doFormatDisk, RamDisk, IOSynchronousDiskDevice)
+override_func_def(doSenseDisk, RamDisk, IOSynchronousDiskDevice)
 );

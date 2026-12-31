@@ -12,7 +12,7 @@
 
 #define MAX_NAME_LENGTH 8
 
-final_class_ivars(RomDisk, DiskDriver,
+final_class_ivars(RomDisk, IOSynchronousDiskDevice,
     const char* _Nonnull    diskImage;
     scnt_t                  sectorCount;
     scnt_t                  imageSectorCount;   // Sectors stored in 'diskImage'; sectors past that read as zero
@@ -38,7 +38,7 @@ errno_t RomDisk_Create(const char* _Nonnull name, const void* _Nonnull pImage, s
     drvi.platter = DISK_DIAM_UNKNOWN;
     drvi.flags = DRIVE_FLAG_READ_ONLY | DRIVE_FLAG_FIXED;
 
-    try(DiskDriver_Create(class(RomDisk), 0, g_cats, &drvi, (IODriverRef*)&self));
+    try(IOSynchronousDiskDevice_Create(class(RomDisk), g_cats, &drvi, (IODriverRef*)&self));
     self->diskImage = pImage;
     self->sectorCount = sectorCount;
     self->imageSectorCount = imageSectorCount;
@@ -61,8 +61,13 @@ void RomDisk_deinit(RomDiskRef _Nonnull self)
 }
 
 
-errno_t RomDisk_start(RomDiskRef _Nonnull self)
+void RomDisk_doSenseDisk(RomDiskRef _Nonnull self)
 {
+    // The disk never changes
+    if (!IOSynchronousDiskDevice_IsDiskChangePending(self)) {
+        return;
+    }
+
     SensedDisk info;
     info.sectorsPerTrack = self->sectorCount;
     info.heads = 1;
@@ -70,12 +75,10 @@ errno_t RomDisk_start(RomDiskRef _Nonnull self)
     info.sectorSize = self->sectorSize;
     info.sectorsPerRdwr = 1;
     info.flags = DISK_FLAG_READ_ONLY;
-    DiskDriver_NoteSensedDisk((DiskDriverRef)self, &info);
-
-    return EOK;
+    IOSynchronousDiskDevice_NoteSensedDisk((IOSynchronousDiskDeviceRef)self, &info);
 }
 
-errno_t RomDisk_getDFSInfo(RomDiskRef _Nonnull self, IODFSInfo* _Nonnull info)
+errno_t RomDisk_getDriverDFSInfo(RomDiskRef _Nonnull self, IODFSInfo* _Nonnull info)
 {
     strncpy(info->name, self->name, kIODFSMaxName);
     info->func = IODiskHandler_Create;
@@ -98,9 +101,9 @@ errno_t RomDisk_getSector(RomDiskRef _Nonnull self, const chs_t* _Nonnull chs, u
 }
 
 
-class_func_defs(RomDisk, DiskDriver,
+class_func_defs(RomDisk, IOSynchronousDiskDevice,
 override_func_def(deinit, RomDisk, Object)
-override_func_def(start, RomDisk, IODriver)
-override_func_def(getDFSInfo, RomDisk, IODriver)
-override_func_def(getSector, RomDisk, DiskDriver)
+override_func_def(getDriverDFSInfo, RomDisk, IODiskDevice)
+override_func_def(getSector, RomDisk, IOSynchronousDiskDevice)
+override_func_def(doSenseDisk, RomDisk, IOSynchronousDiskDevice)
 );
