@@ -459,6 +459,12 @@ invoke_0(doClose, IODriver, __self)
 invoke_0(doIsOpen, IODriver, __self)
 
 
+#define IODriver_Super_AttachProvider(__selfClass, __provider) \
+super_n(attachProvider, IODriver, __selfClass, self, __provider)
+
+#define IODriver_Super_DetachProvider(__selfClass, __provider) \
+super_n(detachProvider, IODriver, __selfClass, self, __provider)
+
 #define IODriver_Super_DoOpen(__selfClass, __flags) \
 super_n(doOpen, IODriver, __selfClass, self, __flags)
 

@@ -82,9 +82,11 @@ IOCMD_MAKE(IOPROTO_DISK, 4, _IOCMD_ACC_WR, 0)
 
 // Checks whether a disk was inserted into the drive and updates the drive state
 // accordingly. Opening a disk drive does this automatically. So you only need to
-// call this function if you've received a EDISKCHANGE error from any of the other
-// disk related calls and you want to continue with the new disk without closing
-// and reopening the drive. Returns EOK even if there is no disk in the drive. Use
+// call this function if you've received a EDISKCHANGE or ENOMEDIUM error from any of
+// the other disk related calls and you want to continue with a new disk without
+// closing and reopening the drive. Note that an empty drive doesn't notice a new
+// disk on its own: all disk related calls continue to return ENOMEDIUM until you
+// call this function. Returns EOK even if there is no disk in the drive. Use
 // IOCMD_DISK_MEDIA to find out whether there is one.
 // sense_disk(void)
 #define IOCMD_DISK_SENSE \

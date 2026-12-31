@@ -151,11 +151,6 @@ struct vcpu {
 
     // Process
     struct Process* _Nullable _Weak proc;                   // Process owning this VP. Note that sched_irq.c assumes that this field is never NULL while the vcpu is acquired and active 
-
-    // kdispatch
-    void* _Nullable _Weak           dispatch_worker;        // kdispatch_worker if this VP is part of a dispatcher
-
-    // Process
     struct vcpu* _Nullable          id_next;                // Next VP in the same chain of the vcpu id table of the process
 };
 
@@ -163,9 +158,6 @@ struct vcpu {
 #define vcpu_from_owner_qe(__ptr) \
 (vcpu_t) (((uint8_t*)__ptr) - offsetof(struct vcpu, owner_qe))
 
-
-// Returns a new and unique vcpu group id.
-extern vcpuid_t new_vcpu_groupid(void);
 
 // Returns the required minimum kernel stack size.
 extern size_t min_vcpu_kernel_stack_size(void);

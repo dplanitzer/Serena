@@ -17,7 +17,7 @@
 //#define __FORCE_WRITES_SYNC 1
 
 
-errno_t DiskCache_OpenSession(DiskCacheRef _Nonnull self, DiskDriverRef _Nonnull disk, const disk_info_t* _Nonnull info, DiskSessionRef _Nullable * _Nonnull pOutSession)
+errno_t DiskCache_OpenSession(DiskCacheRef _Nonnull self, IODiskDriverRef _Nonnull disk, const disk_info_t* _Nonnull info, DiskSessionRef _Nullable * _Nonnull pOutSession)
 {
     decl_try_err();
     size_t s2bFactor, trailPadSize;
@@ -120,14 +120,15 @@ blkcnt_t DiskCache_GetBlockCount(DiskCacheRef _Nonnull self, DiskSessionRef _Non
 // disk.
 errno_t _DiskCache_GetDiskError(DiskCacheRef _Nonnull _Locked self, DiskSessionRef _Nonnull s)
 {
-    if (!s->isDiskLost) {
-        if (DiskDriver_GetCurrentDiskId(s->disk) == s->diskId) {
-            return EOK;
-        }
+    const errno_t err = IODiskDriver_CheckDisk(s->disk, s->diskId);
+
+    if (err != EOK) {
         s->isDiskLost = true;
+        return err;
     }
 
-    return (DiskDriver_HasDisk(s->disk) || DiskDriver_IsDiskChangePending(s->disk)) ? EDISKCHANGE : ENOMEDIUM;
+    // The driver never reuses the id of a disk
+    return (s->isDiskLost) ? EDISKCHANGE : EOK;
 }
 
 // Must be called before modified data of the session 's' is thrown away because

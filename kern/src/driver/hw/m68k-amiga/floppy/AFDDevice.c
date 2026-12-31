@@ -29,7 +29,7 @@ errno_t AFDDevice_Create(int drive, DriveState ds, const DriveParams* _Nonnull p
 
     dinf.platter = (params->driveType == kDriveType_5_25) ? DISK_DIAM_5_25 : DISK_DIAM_3_5;
     dinf.flags = 0;
-    try(DiskDriver_Create(class(AFDDevice), 0, g_cats, &dinf, (IODriverRef*)&self));
+    try(IOSynchronousDiskDevice_Create(class(AFDDevice), g_cats, &dinf, (IODriverRef*)&self));
 
     self->drive = drive;
     self->driveState = ds;
@@ -44,6 +44,9 @@ errno_t AFDDevice_Create(int drive, DriveState ds, const DriveParams* _Nonnull p
     self->flags.shouldResetDiskChangeStepInward = 0;
     self->flags.isOnline = 0;
 
+    self->motorOffTime = NANOTIME_INF;
+    self->diskCheckTime = NANOTIME_INF;
+
 catch:
     *pOutDisk = self;
     return err;
@@ -53,11 +56,13 @@ static void AFDDevice_deinit(AFDDeviceRef _Nonnull self)
 {
     // Note that we're detached from our provider (the floppy bus) at this point.
     // So we must not touch the drive hardware anymore.
-    kdispatch_cancel(DiskDriver_GetDispatchQueue(self), 0, (kdispatch_item_func_t)AFDDevice_MotorOff, self);
-    kdispatch_cancel(DiskDriver_GetDispatchQueue(self), 0, (kdispatch_item_func_t)AFDDevice_CheckDiskChange, self);
-
     kfree(self->trackBuffer);
     self->trackBuffer = NULL;
+}
+
+void AFDDevice_willStop(AFDDeviceRef _Nonnull self)
+{
+    AFDDevice_MotorOff(self);
 }
 
 int AFDDevice_getBootPriority(AFDDeviceRef _Nonnull self)
@@ -117,8 +122,12 @@ static errno_t AFDDevice_DetectDensity(AFDDeviceRef _Nonnull self)
     return (params != self->params) ? AFDDevice_SetParams(self, params) : EOK;
 }
 
-static void _AFDDevice_doSenseDisk(AFDDeviceRef _Nonnull self)
+// Figures out which disk is in the drive. 'isReset' is true if the drive was just
+// reset. We don't know whether the disk is still the same in this case because the
+// search for track 0 may have cleared the disk change line of the drive.
+static void _AFDDevice_doSenseDisk(AFDDeviceRef _Nonnull self, bool isReset)
 {
+    const bool isChangePending = isReset || IOSynchronousDiskDevice_IsDiskChangePending(self);
     bool hasPhysDiskChange = false;
 
     self->tbTrackNo = -1;
@@ -129,14 +138,14 @@ static void _AFDDevice_doSenseDisk(AFDDeviceRef _Nonnull self)
         AFDDevice_ResetDriveDiskChange(self);
         hasPhysDiskChange = true;
     }
-    else if (DiskDriver_HasDisk(self)) {
+    else if (!isChangePending && IOSynchronousDiskDevice_HasDisk(self)) {
         // Same disk, but an emulator can change the write protection of a disk
         // without ejecting it
-        DiskDriver_NoteDiskReadOnly((DiskDriverRef)self, ((curStatus & kDriveStatus_IsReadOnly) == kDriveStatus_IsReadOnly) ? true : false);
+        IOSynchronousDiskDevice_NoteDiskReadOnly((IOSynchronousDiskDeviceRef)self, ((curStatus & kDriveStatus_IsReadOnly) == kDriveStatus_IsReadOnly) ? true : false);
     }
 
 
-    if (hasPhysDiskChange || DiskDriver_IsDiskChangePending(self)) {
+    if (hasPhysDiskChange || isChangePending) {
         const uint8_t status = AFDBus_GetStatus(IODriver_GetProvider(self), self->driveState);
         const unsigned int hasDisk = ((status & kDriveStatus_DiskChanged) == 0) ? 1 : 0;
 
@@ -164,38 +173,89 @@ static void _AFDDevice_doSenseDisk(AFDDeviceRef _Nonnull self)
             info.cylinders = self->params->cylinders;
             info.sectorsPerTrack = self->sectorsPerTrack;
             info.sectorsPerRdwr = self->sectorsPerTrack;
-            DiskDriver_NoteSensedDisk((DiskDriverRef)self, &info);
+            IOSynchronousDiskDevice_NoteSensedDisk((IOSynchronousDiskDeviceRef)self, &info);
         }
         else {
-            DiskDriver_NoteSensedDisk((DiskDriverRef)self, NULL);
+            IOSynchronousDiskDevice_NoteSensedDisk((IOSynchronousDiskDeviceRef)self, NULL);
         }
-        AFDDevice_SetDiskChangeCounter(self);
     }
 }
 
-void AFDDevice_doSenseDisk(AFDDeviceRef _Nonnull self, IOSenseDiskCommand* _Nonnull req)
+void AFDDevice_doSenseDisk(AFDDeviceRef _Nonnull self)
 {
-    // Give an offline drive another chance. It may have been connected in the
+    // A drive starts out offline and is reset by the first sense. Also give a drive
+    // that went offline later another chance. It may have been connected in the
     // meantime. We don't know what state the drive is in, so turn its motor off
-    // first. We also have to mark the disk as changed because looking for track 0
-    // may clear the disk change line of the drive and we would then not notice
-    // that there is a disk in the drive.
+    // first.
     if (!self->flags.isOnline) {
         self->driveState = AFDBus_ResetDrive(IODriver_GetProvider(self), self->drive);
-        DiskDriver_NoteDiskChanged((DiskDriverRef)self);
         AFDDevice_Reset(self);
         return;
     }
 
-    _AFDDevice_doSenseDisk(self);
+    _AFDDevice_doSenseDisk(self, false);
+}
+
+// Sets '*pOutTime' to the current time plus 'ms' milliseconds
+static void _time_after_ms(nanotime_t* _Nonnull pOutTime, mseconds_t ms)
+{
+    nanotime_t now, dly;
+
+    clock_gettime(g_mono_clock, &now);
+    nanotime_from_ms(&dly, ms);
+    nanotime_add(pOutTime, &now, &dly);
+}
+
+// Returns true if we have to check regularly whether the disk was changed. This is
+// only necessary while somebody is using the drive and there's a disk that can be
+// removed. A new disk can't be used without sensing it first and this finds the disk
+// on its own. So there's no point in checking an empty drive or a drive for which a
+// disk change is already pending.
+static bool AFDDevice_NeedsDiskCheck(AFDDeviceRef _Nonnull self)
+{
+    return self->flags.isOnline
+        && IOSynchronousDiskDevice_HasDisk(self)
+        && !IOSynchronousDiskDevice_IsDiskChangePending(self)
+        && IODriver_IsOpen(self);
+}
+
+void AFDDevice_doTimedWork(AFDDeviceRef _Nonnull self, nanotime_t* _Nonnull pOutDeadline)
+{
+    nanotime_t now;
+
+    clock_gettime(g_mono_clock, &now);
+
+    if (nanotime_le(&self->motorOffTime, &now)) {
+        AFDDevice_MotorOff(self);
+    }
+
+
+    // We are called after every request. So this picks up that the drive was opened
+    // because an open always senses the disk. A close doesn't wake us up. We notice
+    // it when the next check is due
+    bool needsCheck = AFDDevice_NeedsDiskCheck(self);
+    bool doSchedule = nanotime_eq(&self->diskCheckTime, &NANOTIME_INF);
+
+    if (needsCheck && nanotime_le(&self->diskCheckTime, &now)) {
+        AFDDevice_CheckDiskChange(self);
+        needsCheck = AFDDevice_NeedsDiskCheck(self);
+        doSchedule = true;
+    }
+
+    if (!needsCheck) {
+        self->diskCheckTime = NANOTIME_INF;
+    }
+    else if (doSchedule) {
+        _time_after_ms(&self->diskCheckTime, 800);
+    }
+
+
+    *pOutDeadline = nanotime_lt(&self->motorOffTime, &self->diskCheckTime) ? self->motorOffTime : self->diskCheckTime;
 }
 
 static void AFDDevice_Reset(AFDDeviceRef _Nonnull self)
 {
     decl_try_err();
-    nanotime_t interval;
-
-    nanotime_from_ms(&interval, 800);
 
     self->tbTrackNo = -1;
     self->head = -1;
@@ -212,12 +272,7 @@ static void AFDDevice_Reset(AFDDeviceRef _Nonnull self)
     }
     if (err == EOK) {
         self->flags.isOnline = 1;
-        _AFDDevice_doSenseDisk(self);
-
-        // Sensing the disk takes the drive offline if the drive is gone
-        if (self->flags.isOnline) {
-            kdispatch_repeating(DiskDriver_GetDispatchQueue(self), 0, &NANOTIME_ZERO, &interval, (kdispatch_async_func_t)AFDDevice_CheckDiskChange, self);
-        }
+        _AFDDevice_doSenseDisk(self, true);
     }
     else {
         self->flags.isOnline = 0;
@@ -225,12 +280,7 @@ static void AFDDevice_Reset(AFDDeviceRef _Nonnull self)
     }
 }
 
-errno_t AFDDevice_start(AFDDeviceRef _Nonnull self)
-{
-    return kdispatch_async(DiskDriver_GetDispatchQueue(self), (kdispatch_async_func_t)AFDDevice_Reset, self);
-}
-
-errno_t AFDDevice_getDFSInfo(AFDDeviceRef _Nonnull self, IODFSInfo* _Nonnull info)
+errno_t AFDDevice_getDriverDFSInfo(AFDDeviceRef _Nonnull self, IODFSInfo* _Nonnull info)
 {
     info->name[0] = 'f';
     info->name[1] = 'd';
@@ -249,54 +299,28 @@ errno_t AFDDevice_getDFSInfo(AFDDeviceRef _Nonnull self, IODFSInfo* _Nonnull inf
 static void AFDDevice_OnHardwareLost(AFDDeviceRef _Nonnull self)
 {
     AFDDevice_MotorOff(self);
-    kdispatch_cancel(DiskDriver_GetDispatchQueue(self), 0, (kdispatch_item_func_t)AFDDevice_CheckDiskChange, self);
     self->tbTrackNo = -1;
-    DiskDriver_NoteSensedDisk((DiskDriverRef)self, NULL);
+    IOSynchronousDiskDevice_NoteSensedDisk((IOSynchronousDiskDeviceRef)self, NULL);
     self->flags.isOnline = 0;
 }
 
+// Checks whether the disk was removed or replaced since the last access
 static void AFDDevice_CheckDiskChange(AFDDeviceRef _Nonnull self)
 {
-    if (DiskDriver_IsDiskChangePending(self)) {
-        return;
+    if ((AFDBus_GetStatus(IODriver_GetProvider(self), self->driveState) & kDriveStatus_DiskChanged) != 0) {
+        AFDDevice_ResetDriveDiskChange(self);
+
+        const uint8_t status = AFDBus_GetStatus(IODriver_GetProvider(self), self->driveState);
+        const bool hasDisk = ((status & kDriveStatus_DiskChanged) == 0) ? true : false;
+
+        IOSynchronousDiskDevice_NoteDiskChanged((IOSynchronousDiskDeviceRef)self, hasDisk);
     }
-
-    self->flags.dkCount--;
-    if (self->flags.dkCount == 0) {
-        self->flags.dkCount = self->flags.dkCountMax;
-
-        if ((AFDBus_GetStatus(IODriver_GetProvider(self), self->driveState) & kDriveStatus_DiskChanged) != 0) {
-            AFDDevice_ResetDriveDiskChange(self);
-
-            const uint8_t status = AFDBus_GetStatus(IODriver_GetProvider(self), self->driveState);
-            const unsigned int hasDisk = ((status & kDriveStatus_DiskChanged) == 0) ? 1 : 0;
-
-            if (hasDisk) {
-                DiskDriver_NoteDiskChanged((DiskDriverRef)self);
-            }
-            else {
-                DiskDriver_NoteSensedDisk((DiskDriverRef)self, NULL);
-            }
-            AFDDevice_SetDiskChangeCounter(self);
-        }
-    }
-}
-
-static void AFDDevice_SetDiskChangeCounter(AFDDeviceRef _Nonnull self)
-{
-    self->flags.dkCountMax = (DiskDriver_HasDisk(self)) ? 1 : 5;
-    self->flags.dkCount = self->flags.dkCountMax;
 }
 
 
 ////////////////////////////////////////////////////////////////////////////////
 // Motor Control
 ////////////////////////////////////////////////////////////////////////////////
-
-static void AFDDevice_CancelDelayedMotorOff(AFDDeviceRef _Nonnull self)
-{
-    kdispatch_cancel(DiskDriver_GetDispatchQueue(self), 0, (kdispatch_item_func_t)AFDDevice_MotorOff, self);
-}
 
 // Turns the drive motor off.
 static void AFDDevice_MotorOff(AFDDeviceRef _Nonnull self)
@@ -308,11 +332,11 @@ static void AFDDevice_MotorOff(AFDDeviceRef _Nonnull self)
         AFDBus_SetMotor(IODriver_GetProvider(self), &self->driveState, false);
     }
     self->flags.motorState = kMotor_Off;
-
-    AFDDevice_CancelDelayedMotorOff(self);
+    self->motorOffTime = NANOTIME_INF;
 }
 
-// Turns the drive motor on and schedules an auto-motor-off in 4 seconds.
+// Turns the drive motor on and makes sure that it is turned off 4 seconds after the
+// last call of this function.
 static void AFDDevice_MotorOn(AFDDeviceRef _Nonnull self)
 {
     if (self->flags.motorState == kMotor_Off) {
@@ -320,11 +344,7 @@ static void AFDDevice_MotorOn(AFDDeviceRef _Nonnull self)
         self->flags.motorState = kMotor_SpinningUp;
     }
 
-    AFDDevice_CancelDelayedMotorOff(self);
-    
-    nanotime_t dly; 
-    nanotime_from_sec(&dly, 4);
-    kdispatch_after(DiskDriver_GetDispatchQueue(self), 0, &dly, (kdispatch_async_func_t)AFDDevice_MotorOff, self);
+    _time_after_ms(&self->motorOffTime, 4000);
 }
 
 // Waits until the drive is ready (motor is spinning at full speed). This function
@@ -501,10 +521,17 @@ static errno_t AFDDevice_PrepareIO(AFDDeviceRef _Nonnull self, const chs_t* _Non
 {
     decl_try_err();
 
-    // Make sure we still got the drive hardware and that the disk hasn't changed
-    // on us
+    // Make sure we still got the drive hardware
     if (!self->flags.isOnline) {
         return ENODEV;
+    }
+
+
+    // Make sure that the disk hasn't changed on us. We have to do this before we
+    // seek because the first step clears the disk change line if there's already
+    // a new disk in the drive. We would then read from or write to the wrong disk
+    if ((AFDBus_GetStatus(IODriver_GetProvider(self), self->driveState) & kDriveStatus_DiskChanged) != 0) {
+        return EDISKCHANGE;
     }
 
 
@@ -558,8 +585,9 @@ static errno_t AFDDevice_DoSyncIO(AFDDeviceRef _Nonnull self, bool bWrite)
 }
 
 // Invoked at the end of a disk I/O operation. Potentially translates the provided
-// internal error code to an external one and kicks of disk-change related flow
-// control and initiates a delayed motor-off operation.
+// internal error code to an external one. Figures out whether the drive is empty
+// or has a new disk in it after a disk change. Our superclass and the disk driver
+// learn about a disk change and the write protection from the returned error.
 static errno_t AFDDevice_FinalizeIO(AFDDeviceRef _Nonnull self, errno_t err)
 {
     // Drop the track buffer on any error. A failed write leaves data in the
@@ -577,7 +605,6 @@ static errno_t AFDDevice_FinalizeIO(AFDDeviceRef _Nonnull self, errno_t err)
         case EROFS:
             // Write to a write-protected disk. The write protection may have
             // been turned on after the disk was sensed
-            DiskDriver_NoteDiskReadOnly((DiskDriverRef)self, true);
             break;
 
         case ETIMEDOUT:
@@ -596,14 +623,11 @@ static errno_t AFDDevice_FinalizeIO(AFDDeviceRef _Nonnull self, errno_t err)
             AFDDevice_MotorOff(self);
             AFDDevice_ResetDriveDiskChange(self);
             const uint8_t status = AFDBus_GetStatus(IODriver_GetProvider(self), self->driveState);
-            if ((status & kDriveStatus_DiskChanged) == 0) {
-                DiskDriver_NoteDiskChanged((DiskDriverRef)self);
-            }
-            else {
-                DiskDriver_NoteSensedDisk((DiskDriverRef)self, NULL);
+            const bool hasDisk = ((status & kDriveStatus_DiskChanged) == 0) ? true : false;
+
+            if (!hasDisk) {
                 err = ENOMEDIUM;
             }
-            AFDDevice_SetDiskChangeCounter(self);
             break;
 
         default:
@@ -1037,15 +1061,16 @@ errno_t AFDDevice_doFormatTrack(AFDDeviceRef _Nonnull self, const chs_t* chs, ch
 }
 
 
-class_func_defs(AFDDevice, DiskDriver,
+class_func_defs(AFDDevice, IOSynchronousDiskDevice,
 override_func_def(deinit, AFDDevice, Object)
-override_func_def(getBootPriority, AFDDevice, DiskDriver)
-override_func_def(start, AFDDevice, IODriver)
-override_func_def(getDFSInfo, AFDDevice, IODriver)
-override_func_def(getSector, AFDDevice, DiskDriver)
-override_func_def(beginTrackWrite, AFDDevice, DiskDriver)
-override_func_def(endTrackWrite, AFDDevice, DiskDriver)
-override_func_def(putSector, AFDDevice, DiskDriver)
-override_func_def(doFormatTrack, AFDDevice, DiskDriver)
-override_func_def(doSenseDisk, AFDDevice, DiskDriver)
+override_func_def(willStop, AFDDevice, IOSynchronousDiskDevice)
+override_func_def(doTimedWork, AFDDevice, IOSynchronousDiskDevice)
+override_func_def(getBootPriority, AFDDevice, IODiskDevice)
+override_func_def(getDriverDFSInfo, AFDDevice, IODiskDevice)
+override_func_def(getSector, AFDDevice, IOSynchronousDiskDevice)
+override_func_def(beginTrackWrite, AFDDevice, IOSynchronousDiskDevice)
+override_func_def(endTrackWrite, AFDDevice, IOSynchronousDiskDevice)
+override_func_def(putSector, AFDDevice, IOSynchronousDiskDevice)
+override_func_def(doFormatTrack, AFDDevice, IOSynchronousDiskDevice)
+override_func_def(doSenseDisk, AFDDevice, IOSynchronousDiskDevice)
 );

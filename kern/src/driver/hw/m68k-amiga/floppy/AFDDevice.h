@@ -6,7 +6,7 @@
 #ifndef AFDDevice_h
 #define AFDDevice_h
 
-#include <driver/disk/DiskDriver.h>
+#include <driver/disk/IOSynchronousDiskDevice.h>
 
 // Stores the state of a single floppy drive.
 // Note that:
@@ -20,7 +20,7 @@
 extern const char* const kFloppyDrive0Name;
 
 
-final_class(AFDDevice, DiskDriver);
+final_class(AFDDevice, IOSynchronousDiskDevice);
 
 extern bool AFDDevice_HasDisk(AFDDeviceRef _Nonnull self);
 

@@ -31,7 +31,7 @@ enum {
 
 
 // Stores the state of a single floppy drive.
-final_class_ivars(AFDDevice, DiskDriver,
+final_class_ivars(AFDDevice, IOSynchronousDiskDevice,
 
     // Track buffer. Holds the MFM encoded track #tbTrackNo. The disk DMA reads
     // from and writes to this buffer. Sectors are decoded and encoded one by one
@@ -61,14 +61,15 @@ final_class_ivars(AFDDevice, DiskDriver,
     int8_t                  drive;                              // drive number that this fd object represents
     DriveState              driveState;                         // current drive hardware state as maintained by the floppy controller
 
+    nanotime_t              motorOffTime;                       // when to turn the motor off; NANOTIME_INF if the motor is off
+    nanotime_t              diskCheckTime;                      // when to check for a disk change; NANOTIME_INF if no check is needed
+
     struct __fdFlags {
         unsigned int    wasMostRecentSeekInward:1;
         unsigned int    motorState:2;
         unsigned int    shouldResetDiskChangeStepInward:1;  // tells the reset-disk-change function in which direction to step to trigger a reset of the disk change hardware bit
         unsigned int    isOnline:1;                         // true if a drive is connected
-        unsigned int    dkCount:4;
-        unsigned int    dkCountMax:4;
-        unsigned int    reserved:19;
+        unsigned int    reserved:27;
     }                       flags;
 );
 
@@ -83,15 +84,12 @@ static void AFDDevice_OnHardwareLost(AFDDeviceRef _Nonnull self);
 static void AFDDevice_MotorOn(AFDDeviceRef _Nonnull self);
 static void AFDDevice_MotorOff(AFDDeviceRef _Nonnull self);
 static errno_t AFDDevice_WaitForDiskReady(AFDDeviceRef _Nonnull self);
-static void AFDDevice_DelayedMotorOff(AFDDeviceRef _Nonnull self);
-static void AFDDevice_CancelDelayedMotorOff(AFDDeviceRef _Nonnull self);
 
 static errno_t AFDDevice_SeekToTrack_0(AFDDeviceRef _Nonnull self);
 static void AFDDevice_SeekTo(AFDDeviceRef _Nonnull self, int cylinder, int head);
 
 static void AFDDevice_ResetDriveDiskChange(AFDDeviceRef _Nonnull self);
 static void AFDDevice_CheckDiskChange(AFDDeviceRef _Nonnull self);
-static void AFDDevice_SetDiskChangeCounter(AFDDeviceRef _Nonnull self);
 
 static errno_t AFDDevice_PrepareIO(AFDDeviceRef _Nonnull self, const chs_t* _Nonnull chs);
 static errno_t AFDDevice_DoSyncIO(AFDDeviceRef _Nonnull self, bool bWrite);

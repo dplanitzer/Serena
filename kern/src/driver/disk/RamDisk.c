@@ -20,8 +20,8 @@ typedef struct DiskExtent {
 
 #define MAX_NAME_LENGTH 8
 
-// All ivars are protected by the dispatch queue
-final_class_ivars(RamDisk, DiskDriver,
+// All ivars are only accessed on the I/O vcpu
+final_class_ivars(RamDisk, IOSynchronousDiskDevice,
     queue_t       extents;            // Sorted ascending by 'firstSectorIndex'
     blkcnt_t    extentSectorCount;  // How many blocks an extent stores
     scnt_t      sectorCount;
@@ -47,7 +47,7 @@ errno_t RamDisk_Create(const char* _Nonnull name, size_t sectorSize, scnt_t sect
     drvi.platter = DISK_DIAM_UNKNOWN;
     drvi.flags = DRIVE_FLAG_FIXED;
 
-    try(DiskDriver_Create(class(RamDisk), 0, g_cats, &drvi, (IODriverRef*)&self));
+    try(IOSynchronousDiskDevice_Create(class(RamDisk), g_cats, &drvi, (IODriverRef*)&self));
     self->extentSectorCount = __min(extentSectorCount, sectorCount);
     self->sectorCount = sectorCount;
     self->sectorShift = log2_ceil_sz(sectorSize);
@@ -67,8 +67,13 @@ void RamDisk_deinit(RamDiskRef _Nonnull self)
     )
 }
 
-errno_t RamDisk_start(RamDiskRef _Nonnull self)
+void RamDisk_doSenseDisk(RamDiskRef _Nonnull self)
 {
+    // The disk never changes
+    if (!IOSynchronousDiskDevice_IsDiskChangePending(self)) {
+        return;
+    }
+
     SensedDisk info;
     info.sectorsPerTrack = self->sectorCount;
     info.heads = 1;
@@ -76,12 +81,10 @@ errno_t RamDisk_start(RamDiskRef _Nonnull self)
     info.sectorSize = self->sectorSize;
     info.sectorsPerRdwr = 1;
     info.flags = 0;
-    DiskDriver_NoteSensedDisk((DiskDriverRef)self, &info);
-
-    return EOK;
+    IOSynchronousDiskDevice_NoteSensedDisk((IOSynchronousDiskDeviceRef)self, &info);
 }
 
-errno_t RamDisk_getDFSInfo(RamDiskRef _Nonnull self, IODFSInfo* _Nonnull info)
+errno_t RamDisk_getDriverDFSInfo(RamDiskRef _Nonnull self, IODFSInfo* _Nonnull info)
 {
     strncpy(info->name, self->name, kIODFSMaxName);
     info->func = IODiskHandler_Create;
@@ -131,24 +134,27 @@ errno_t RamDisk_getSector(RamDiskRef _Nonnull self, const chs_t* _Nonnull chs, u
         memcpy(data, &pExtent->data[(chs->s - pExtent->firstSectorIndex) << self->sectorShift], secSize);
     }
     else {
-        // Request for a sector that hasn't been written to yet -> return zeros
+        // Request for a sector that hasn't been written to yet -> return the fill byte
         memset(data, self->fillByte, secSize);
     }
 
     return EOK;
 }
 
-// Adds a new extent after 'pPrevExtent' and before 'pPrevExtent'->next. All data
-// in the newly allocated extent is cleared. 'firstSectorIndex' is the index of the
-// first sector in the newly allocated extent. Remember that we allocate extents
-// on demand which means that the end of 'pPrevExtent' is not necessarily the
-// beginning of the new extent in terms of sector numbers.
+// Adds a new extent after 'pPrevExtent' and before 'pPrevExtent'->next. All sectors
+// in the newly allocated extent are filled with the fill byte because this is what a
+// read of a sector returns that hasn't been written to yet. 'firstSectorIndex' is
+// the index of the first sector in the newly allocated extent. Remember that we
+// allocate extents on demand which means that the end of 'pPrevExtent' is not
+// necessarily the beginning of the new extent in terms of sector numbers.
 static errno_t RamDisk_AddExtentAfter_Locked(RamDiskRef _Nonnull self, blkno_t firstSectorIndex, DiskExtent* _Nullable pPrevExtent, DiskExtent* _Nullable * _Nonnull pOutExtent)
 {
     decl_try_err();
     DiskExtent* pExtent = NULL;
+    const size_t dataSize = self->extentSectorCount << self->sectorShift;
 
-    try(kalloc_cleared(sizeof(DiskExtent) - 1 + (self->extentSectorCount << self->sectorShift), (void**)&pExtent));
+    try(kalloc(sizeof(DiskExtent) - 1 + dataSize, (void**)&pExtent));
+    memset(pExtent->data, self->fillByte, dataSize);
     queue_insert(&self->extents, &pExtent->node, (pPrevExtent) ? &pPrevExtent->node : NULL);
     pExtent->firstSectorIndex = firstSectorIndex;
 
@@ -166,12 +172,33 @@ errno_t RamDisk_putSector(RamDiskRef _Nonnull self, const chs_t* _Nonnull chs, c
     
     if (pExtent == NULL) {
         // Extent doesn't exist yet for the range intersected by 'ba'. Allocate
-        // it and make sure all the data in there is cleared out.
+        // it. All its other sectors start out with the fill byte.
         err = RamDisk_AddExtentAfter_Locked(self, (chs->s / self->extentSectorCount) * self->extentSectorCount, pPrevExtent, &pExtent);
     }
 
     if (pExtent) {
         memcpy(&pExtent->data[(chs->s - pExtent->firstSectorIndex) << self->sectorShift], data, secSize);
+    }
+
+    return err;
+}
+
+errno_t RamDisk_LoadImage(RamDiskRef _Nonnull self, const void* _Nonnull image, scnt_t sectorCount)
+{
+    decl_try_err();
+    const uint8_t* sp = image;
+    chs_t chs;
+
+    if (sectorCount > self->sectorCount) {
+        return EINVAL;
+    }
+
+    // See RamDisk_doSenseDisk(): all sectors are on a single track
+    chs.c = 0;
+    chs.h = 0;
+    for (chs.s = 0; chs.s < sectorCount && err == EOK; chs.s++) {
+        err = RamDisk_putSector(self, &chs, sp, self->sectorSize);
+        sp += self->sectorSize;
     }
 
     return err;
@@ -191,11 +218,11 @@ errno_t RamDisk_doFormatDisk(RamDiskRef _Nonnull self, char fillByte)
 }
 
 
-class_func_defs(RamDisk, DiskDriver,
+class_func_defs(RamDisk, IOSynchronousDiskDevice,
 override_func_def(deinit, RamDisk, Object)
-override_func_def(start, RamDisk, IODriver)
-override_func_def(getDFSInfo, RamDisk, IODriver)
-override_func_def(getSector, RamDisk, DiskDriver)
-override_func_def(putSector, RamDisk, DiskDriver)
-override_func_def(doFormatDisk, RamDisk, DiskDriver)
+override_func_def(getDriverDFSInfo, RamDisk, IODiskDevice)
+override_func_def(getSector, RamDisk, IOSynchronousDiskDevice)
+override_func_def(putSector, RamDisk, IOSynchronousDiskDevice)
+override_func_def(doFormatDisk, RamDisk, IOSynchronousDiskDevice)
+override_func_def(doSenseDisk, RamDisk, IOSynchronousDiskDevice)
 );

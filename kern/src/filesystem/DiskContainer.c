@@ -4,19 +4,19 @@
 //
 
 #include "DiskContainer.h"
-#include <driver/disk/DiskDriver.h>
+#include <driver/disk/IODiskDriver.h>
 #include <filesystem/Filesystem.h>
 #include <kpi/file.h>
 #include <process/Process.h>
 
 final_class_ivars(DiskContainer, FSContainer,
-    DiskDriverRef _Nonnull  driver;
-    DiskCacheRef _Nonnull   diskCache;
-    DiskSessionRef _Nonnull session;
+    IODiskDriverRef _Nonnull driver;
+    DiskCacheRef _Nonnull    diskCache;
+    DiskSessionRef _Nonnull  session;
 );
 
 
-errno_t DiskContainer_Create(DiskDriverRef _Nonnull disk, fd_flags_t oflags, FSContainerRef _Nullable * _Nonnull pOutSelf)
+errno_t DiskContainer_Create(IODiskDriverRef _Nonnull disk, fd_flags_t oflags, FSContainerRef _Nullable * _Nonnull pOutSelf)
 {
     decl_try_err();
     struct DiskContainer* self = NULL;
@@ -30,7 +30,7 @@ errno_t DiskContainer_Create(DiskDriverRef _Nonnull disk, fd_flags_t oflags, FSC
         return err;
     }
 
-    try(DiskDriver_GetDiskInfo(disk, &info));
+    try(IODiskDriver_GetDiskInfo(disk, &info));
 
     if ((info.flags & DISK_FLAG_READ_ONLY) == DISK_FLAG_READ_ONLY) {
         flags |= FS_FLAG_READ_ONLY;
@@ -119,7 +119,7 @@ errno_t DiskContainer_getInfo(DiskContainerRef _Nonnull self, int flavor, fs_inf
 {
     switch (flavor) {
         case FS_INFO_DISK:
-            return DiskDriver_GetDiskInfo(self->driver, pOutInfo);
+            return IODiskDriver_GetDiskInfo(self->driver, pOutInfo);
 
         default:
             return EINVAL;

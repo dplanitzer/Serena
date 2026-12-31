@@ -19,7 +19,9 @@ extern errno_t FilesystemManager_Create(FilesystemManagerRef _Nullable * _Nonnul
 extern errno_t FilesystemManager_Start(FilesystemManagerRef _Nonnull self);
 
 
-// Registers the given filesystem.
+// Registers the given filesystem. The filesystem manager takes out its own strong
+// reference on the filesystem and holds on to it until the filesystem is deregistered.
+// The caller keeps its reference and is still responsible for releasing it.
 extern errno_t FilesystemManager_RegisterFilesystem(FilesystemManagerRef _Nonnull self, FilesystemRef _Nonnull fs);
 
 // Deregister the given filesystem. This means that we tell the filesystem to

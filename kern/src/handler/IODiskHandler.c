@@ -4,7 +4,7 @@
 //
 
 #include "IODiskHandler.h"
-#include <driver/disk/DiskDriver.h>
+#include <driver/disk/IODiskDriver.h>
 
 
 errno_t IODiskHandler_Create(InodeRef _Nonnull ip, fd_flags_t flags, HandlerRef _Nullable * _Nonnull pOutHandler)
@@ -30,7 +30,7 @@ errno_t IODiskHandler_read(struct IODiskHandler* _Nonnull self, fd_flags_t slotF
 {
     decl_try_err();
     const fd_flags_t flags = Handler_GetFlags(self);
-    DiskDriverRef drv = IODriverHandler_GetDriver(self);
+    IODiskDriverRef drv = IODriverHandler_GetDriver(self);
 
     if ((flags & O_RDONLY) == 0) {
         return EBADF;
@@ -38,7 +38,7 @@ errno_t IODiskHandler_read(struct IODiskHandler* _Nonnull self, fd_flags_t slotF
 
 
     mtx_lock(&self->mtx);
-    err = DiskDriver_Read(drv, flags, &self->offset, pBuffer, nBytesToRead, nOutBytesRead);
+    err = IODiskDriver_Read(drv, &self->offset, pBuffer, nBytesToRead, nOutBytesRead);
     mtx_unlock(&self->mtx);
 
     return err;
@@ -48,7 +48,7 @@ errno_t IODiskHandler_write(struct IODiskHandler* _Nonnull self, fd_flags_t slot
 {
     decl_try_err();
     const fd_flags_t flags = Handler_GetFlags(self);
-    DiskDriverRef drv = IODriverHandler_GetDriver(self);
+    IODiskDriverRef drv = IODriverHandler_GetDriver(self);
 
     if ((flags & O_WRONLY) == 0) {
         return EBADF;
@@ -56,7 +56,7 @@ errno_t IODiskHandler_write(struct IODiskHandler* _Nonnull self, fd_flags_t slot
 
 
     mtx_lock(&self->mtx);
-    err = DiskDriver_Write(drv, flags, &self->offset, pBuffer, nBytesToWrite, nOutBytesWritten);
+    err = IODiskDriver_Write(drv, &self->offset, pBuffer, nBytesToWrite, nOutBytesWritten);
     mtx_unlock(&self->mtx);
 
     return err;
@@ -65,12 +65,12 @@ errno_t IODiskHandler_write(struct IODiskHandler* _Nonnull self, fd_flags_t slot
 errno_t IODiskHandler_seek(struct IODiskHandler* _Nonnull self, off_t offset, off_t* _Nullable pOutNewPos, int whence)
 {
     decl_try_err();
-    DiskDriverRef drv = IODriverHandler_GetDriver(self);
+    IODiskDriverRef drv = IODriverHandler_GetDriver(self);
     off_t endPos = 0ll;
 
     mtx_lock(&self->mtx);
     if (whence == SEEK_END) {
-        endPos = DiskDriver_GetSeekableSize(drv);
+        endPos = IODiskDriver_GetSeekableSize(drv);
     }
 
     err = do_seek(offset, whence, endPos, &self->offset);
@@ -85,7 +85,7 @@ errno_t IODiskHandler_seek(struct IODiskHandler* _Nonnull self, off_t offset, of
 
 errno_t IODiskHandler_control(struct IODiskHandler* _Nonnull self, int cmd, va_list ap, int* _Nonnull pOutResult)
 {
-    DiskDriverRef drv = IODriverHandler_GetDriver(self);
+    IODiskDriverRef drv = IODriverHandler_GetDriver(self);
 
     switch (cmd) {
         case IOCMD_DISK_DRIVE: {
@@ -95,7 +95,7 @@ errno_t IODiskHandler_control(struct IODiskHandler* _Nonnull self, int cmd, va_l
 
             drive_info_t* info = va_arg(ap, drive_info_t*);
             
-            return DiskDriver_GetDriveInfo(drv, info);
+            return IODiskDriver_GetDriveInfo(drv, info);
         }
 
         case IOCMD_DISK_MEDIA: {
@@ -105,7 +105,7 @@ errno_t IODiskHandler_control(struct IODiskHandler* _Nonnull self, int cmd, va_l
 
             disk_info_t* info = va_arg(ap, disk_info_t*);
         
-            return DiskDriver_GetDiskInfo(drv, info);
+            return IODiskDriver_GetDiskInfo(drv, info);
         }
 
         case IOCMD_DISK_FORMAT: {
@@ -115,7 +115,7 @@ errno_t IODiskHandler_control(struct IODiskHandler* _Nonnull self, int cmd, va_l
 
             const char fillByte = va_arg(ap, int);
 
-            const errno_t err = DiskDriver_FormatDisk(drv, fillByte);
+            const errno_t err = IODiskDriver_FormatDisk(drv, fillByte);
             return err;
         }
 
@@ -128,7 +128,7 @@ errno_t IODiskHandler_control(struct IODiskHandler* _Nonnull self, int cmd, va_l
             const char fillByte = va_arg(ap, int);
 
             mtx_lock(&self->mtx);
-            err = DiskDriver_FormatTrack(drv, &self->offset, fillByte);
+            err = IODiskDriver_FormatTrack(drv, &self->offset, fillByte);
             mtx_unlock(&self->mtx);
             return err;
         }
@@ -138,7 +138,7 @@ errno_t IODiskHandler_control(struct IODiskHandler* _Nonnull self, int cmd, va_l
                 return EBADF;
             }
 
-            return DiskDriver_SenseDisk(drv);
+            return IODiskDriver_SenseDisk(drv);
 
         default:
             return Handler_Super_Control(IODiskHandler, cmd, ap, pOutResult);

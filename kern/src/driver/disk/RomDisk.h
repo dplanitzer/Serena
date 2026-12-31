@@ -6,7 +6,7 @@
 #ifndef RomDisk_h
 #define RomDisk_h
 
-#include "DiskDriver.h"
+#include "IOSynchronousDiskDevice.h"
 
 
 // A RomDisk object manages a virtual disk that stores the sectors in read-only
@@ -15,7 +15,7 @@
 // create it. You can instruct the ROM disk to take ownership of this memory
 // region which means that the RomDisk will call free() on the provided memory
 // pointer when the RomDisk is deallocated.
-final_class(RomDisk, DiskDriver);
+final_class(RomDisk, IOSynchronousDiskDevice);
 
 
 // Creates a new ROM disk instance with 'sectorCount' sectors of size

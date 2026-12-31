@@ -518,7 +518,7 @@ Repeats are therefore never queued. A program that stops reading costs one timer
 
 ### Kernel Timers
 
-A simple timer service replaces the timers of `kdispatch`, which will be removed in the future. A dedicated high-priority vcpu manages the timer queue and executes the callbacks.
+A simple timer service replaces the timers of `kdispatch`, which has been removed in the meantime. A dedicated high-priority vcpu manages the timer queue and executes the callbacks.
 
 ```c
 typedef void (*IOTimerFunc)(void* _Nullable context);
@@ -575,7 +575,7 @@ See [EventModelPlan.md](EventModelPlan.md).
 * Message ports. They will be descriptors and will work with the monitor without changes to the model.
 * Vertical blank and frame events from the graphics driver. They are useful for games and can be added as a descriptor event.
 * Edge triggering, source priorities and the cancel signal.
-* The removal of `kdispatch`.
+* The removal of `kdispatch`. This was done later, see [DiskDriverPlan.md](DiskDriverPlan.md).
 
 ## 12. Deferred Points
 

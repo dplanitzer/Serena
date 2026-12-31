@@ -8,7 +8,6 @@
 #include <hal/irq.h>
 #include <kern/kernlib.h>
 #include <kern/log.h>
-#include <kdispatch/kdispatch.h>
 #include <process/ProcessManager.h>
 #include <sched/vcpu.h>
 
@@ -164,15 +163,10 @@ _Noreturn void _fatalException(void* _Nonnull ksp)
     char* sp = (is_user) ? (char*)sa->b.usp : ksp;
     char* stk_base = (is_user) ? vp->user_stack.base : vp->kernel_stack.base;
     char* stk_initial = (is_user) ? (char*)stk_getinitialsp(&vp->user_stack) : (char*)stk_getinitialsp(&vp->kernel_stack);
-    kdispatch_t dq = kdispatch_current_queue();
 
-    static char dq_nam[KDISPATCH_MAX_NAME_LENGTH + 1];
     static char proc_name[32 + 1];
 
-    // Neither function takes a lock. The lock may be held by the crashed vcpu
-    if (dq) {
-        kdispatch_name(dq, dq_nam, KDISPATCH_MAX_NAME_LENGTH + 1);
-    }
+    // Doesn't take the process lock. The lock may be held by the crashed vcpu
     Process_GetNameUnlocked(vp->proc, proc_name, sizeof(proc_name));
 
 
@@ -191,8 +185,7 @@ _Noreturn void _fatalException(void* _Nonnull ksp)
         "FAULT @ %08lx  \n"
         "\n"
         "VCPU %08lx id=%u grp=%u  \n"
-        "PROC %08lx id=%d name=\"%s\"  \n"
-        "DISP %08lx name=\"%s\"  ",
+        "PROC %08lx id=%d name=\"%s\"  ",
         excpt_frame_getvecnum(efp),
         excpt_frame_getformat(efp),
         (is_user) ? "USR" : "KERN",
@@ -206,8 +199,7 @@ _Noreturn void _fatalException(void* _Nonnull ksp)
         (unsigned long)efp,
         (unsigned long)vp->excpt_state.fault_addr,
         (unsigned long)vp, vp->id, vp->group_id,
-        (unsigned long)vp->proc, Process_GetId(vp->proc), proc_name,
-        (unsigned long)dq, (dq) ? dq_nam : ""
+        (unsigned long)vp->proc, Process_GetId(vp->proc), proc_name
     );
 
 

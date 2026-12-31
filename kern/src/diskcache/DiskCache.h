@@ -48,7 +48,7 @@ extern size_t DiskCache_GetBlockSize(DiskCacheRef _Nonnull self);
 // sync and the block is discarded if its space is needed for another block.
 // The caller must free the session with DiskCache_DestroySession() once it is no
 // longer needed.
-extern errno_t DiskCache_OpenSession(DiskCacheRef _Nonnull self, DiskDriverRef _Nonnull disk, const disk_info_t* _Nonnull info, DiskSessionRef _Nullable * _Nonnull pOutSession);
+extern errno_t DiskCache_OpenSession(DiskCacheRef _Nonnull self, IODiskDriverRef _Nonnull disk, const disk_info_t* _Nonnull info, DiskSessionRef _Nullable * _Nonnull pOutSession);
 
 // Writes all dirty blocks to disk and closes the session. The session is closed
 // in any case. It stays allocated: all calls on a closed session return ENODEV.
