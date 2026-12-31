@@ -8,7 +8,6 @@
 
 #include <driver/IODriver.h>
 #include <kpi/hid.h>
-#include <sched/vcpu.h>
 
 
 // HID report types
@@ -62,36 +61,39 @@ typedef struct IOHIDReport {
 
 
 
-// An input driver manages a specific input device and translates actions on the
-// input device into events that it the posts to the HID manager.
+// An input driver manages a specific input device. It detects changes to the state
+// of the device and tells the HID manager about them. The HID manager then asks the
+// driver for a report and turns it into events.
+//
+// The HID manager never polls a device. It is the job of the driver to notice that
+// something has changed:
+//
+// - a driver installs an interrupt handler in its start() override and removes it
+//   again in its stop() override. This is the interrupt of the device itself or the
+//   vertical blank interrupt if the hardware has to be sampled.
+// - the interrupt handler updates the state that is kept by the driver and it calls
+//   IOHIDDevice_Signal() if the state is different from the previous one. It should do
+//   as little work as possible and it must not signal if nothing has changed.
+// - the HID manager calls getReport() on its own virtual processor. This function
+//   creates a report from the state that is kept by the driver.
 //
 open_class(IOHIDDevice, IODriver,
 );
 open_class_funcs(IOHIDDevice, IODriver,
 
-    // Fills in the provided report structure with a report of the current HID
-    // state of the device. If an input driver manages a queue of reports
-    // internally then the override of this method should dequeue the oldest
-    // queued report. Return a null report if no reports are queued. If an input
-    // driver is an immediate mode driver (it does not queue reports) then the
-    // override of this method should generate a report that reflects the current
-    // state of the HID hardware.
+    // Fills in the provided report structure with the HID state of the device. Called
+    // by the HID manager after the driver has called IOHIDDevice_Signal() and once
+    // right after the HID manager has connected to the driver. This function shares
+    // its data with the interrupt handler of the driver and has to protect it
+    // accordingly.
+    // A keyboard driver manages a queue of reports. It should dequeue and return the
+    // oldest one. The HID manager calls this function until it returns a null report,
+    // which means that the queue is empty. All other drivers return a report that
+    // reflects the most recent state. The function is called just once in this case,
+    // even if the driver has signaled several times in the meantime.
     // Override: required
     // Default: returns a null report
     void (*getReport)(void* _Nonnull self, IOHIDReport* _Nonnull report);
-
-    // Sets the kernel virtual processor that should receive signal 'signo'
-    // every time the state of the HID hardware changes in the sense that the
-    // state change corresponds to a new HID report. Input drivers do not generate
-    // signals by default; the HID manager will call this method to enable or
-    // disable signalling as needed. A driver should only generate signals when
-    // the 'vp' parameter is not NULL. A NULL 'vp' parameter indicates that
-    // signal generation should be disabled. A driver may not support this
-    // feature (it's purely passively report only). Such a driver should return
-    // ENOTSUP.
-    // Override: optional
-    // Default behavior: ENOTSUP
-    errno_t (*setReportTarget)(void* _Nonnull self, vcpu_t _Nullable vp, int signo);
 );
 
 
@@ -112,8 +114,5 @@ extern void IOHIDDevice_Signal(IOHIDDeviceRef _Nonnull self);
 
 #define IOHIDDevice_GetReport(__self, __report) \
 invoke_n(getReport, IOHIDDevice, __self, __report)
-
-#define IOHIDDevice_SetReportTarget(__self, __vp, __signo) \
-invoke_n(setReportTarget, IOHIDDevice, __self, __vp, __signo)
 
 #endif /* IOHIDDevice_h */
