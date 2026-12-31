@@ -19,8 +19,11 @@ open_class(IOHIDBeamDevice, IODriver,
 );
 open_class_funcs(IOHIDBeamDevice, IODriver,
 
-    // Returns the current position of the video beam and true if the beam was
-    // triggered by a light pen; false otherwise.
+    // Returns true and the screen position at which the light pen has seen the video
+    // beam. Returns false and leaves 'x' and 'y' undefined if the light pen hasn't
+    // seen the beam since the last frame. The position may be outside of the screen.
+    // Must be called from a vertical blank interrupt handler. An override must be
+    // short and it must not take any locks.
     // Override: Required
     // Default: Does nothing
     bool (*getBeamPosition)(void* _Nonnull self, int16_t* _Nonnull x, int16_t* _Nonnull y);

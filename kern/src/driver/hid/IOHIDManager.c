@@ -21,7 +21,6 @@
 IOHIDManagerRef gIOHIDManager;
 
 extern const uint8_t gUSBHIDKeyFlags[256];
-void _vbl_handler(IOHIDManagerRef _Nonnull self);
 static void _collect_framebuffer_size(IOHIDManagerRef _Nonnull self);
 static void _reports_collector_loop(IOHIDManagerRef _Nonnull self);
 static void _key_repeat_due(IOHIDManagerRef _Nonnull self);
@@ -37,7 +36,7 @@ errno_t IOHIDManager_Create(IOHIDManagerRef _Nullable * _Nonnull pOutSelf)
     mtx_init(&self->mtx);
     wq_init(&self->reportsWaitQueue);
 
-    self->reportSigs = sig_bit(SIGVBL) | sig_bit(SIGSCR);
+    self->reportSigs = sig_bit(SIGRPT) | sig_bit(SIGSCR);
     self->report.type = kIOHIDReportType_None;
 
     self->keyFlags = gUSBHIDKeyFlags;
@@ -63,13 +62,6 @@ errno_t IOHIDManager_Create(IOHIDManagerRef _Nullable * _Nonnull pOutSelf)
     cnd_init(&self->evqCnd);
     try(IOTimer_Create((IOTimerFunc)_key_repeat_due, self, &self->evqRepeatTimer));
 
-
-    self->vblHandler.id = IRQ_ID_VBLANK;
-    self->vblHandler.priority = IRQ_PRI_HIGHEST + 8;
-    self->vblHandler.enabled = true;
-    self->vblHandler.func = (irq_handler_func_t)_vbl_handler;
-    self->vblHandler.arg = self;
-
     *pOutSelf = self;
     return EOK;
 
@@ -88,10 +80,6 @@ errno_t IOHIDManager_Start(IOHIDManagerRef _Nonnull self)
 
     // Create the event vcpu
     try(IOAcquireVirtualProcessor((vcpu_func_t)_reports_collector_loop, self, VCPU_QOS_REALTIME, VCPU_PRI_HIGHEST - 1, IO_ACQUIRE_RESUMED, &self->reportsCollector));
-
-
-    // Enable VBL interrupts
-    irq_add_handler(&self->vblHandler);
 
 catch:
     return err;
@@ -714,7 +702,7 @@ static void _post_mouse_event(IOHIDManagerRef _Nonnull _Locked self, bool hasPos
 // to the event queue.
 static void _post_gamepad_event(IOHIDManagerRef _Nonnull _Locked self, gamepad_state_t* _Nonnull gp, const IOHIDReport* _Nonnull report)
 {
-    did_t did = IODriver_GetId(gp->drv);
+    did_t did = gp->slot.id;
 
     // Generate button up/down events
     const uint32_t oldButtons = gp->buttons;
@@ -777,25 +765,109 @@ IOCATS_DEF(g_pointing_device_cats, IOHID_MOUSE, IOHID_TRACKBALL, IOHID_LIGHTPEN,
     IOHID_STYLUS);
 
 
+// Called when an input device has a new report available. Marks the device and
+// wakes up the reports collector. Does nothing if the device isn't connected. The
+// collector picks up the state of a device right after it has been connected, so
+// it's fine to lose a signal that comes in before that.
+// @Entry Condition: may be called from the interrupt context
+void IOHIDManager_Signal(IOHIDManagerRef _Nonnull self, did_t driverId)
+{
+    hid_slot_t* slot = NULL;
+
+    // 0 marks a free slot
+    if (driverId == 0) {
+        return;
+    }
+
+    const unsigned sim = irq_disable();
+    if (self->kb.id == driverId) {
+        slot = &self->kb;
+    }
+    for (int i = 0; i < MAX_POINTING_DEVICES && slot == NULL; i++) {
+        if (self->mouse.dev[i].slot.id == driverId) {
+            slot = &self->mouse.dev[i].slot;
+        }
+    }
+    for (int i = 0; i < MAX_GAME_PADS && slot == NULL; i++) {
+        if (self->gamepad[i].slot.id == driverId) {
+            slot = &self->gamepad[i].slot;
+        }
+    }
+
+    if (slot) {
+        slot->isPending = true;
+        vcpu_send_signal(self->reportsCollector, SIGRPT);
+    }
+    irq_restore(sim);
+}
+
+// Returns true if the device has a report available and removes the mark. Must be
+// called before getting the report: a change that comes in while we are getting
+// the report marks the device again and thus it isn't lost.
+static bool _take_pending(hid_slot_t* _Nonnull slot)
+{
+    if (slot->isPending) {
+        slot->isPending = false;
+        return true;
+    }
+    else {
+        return false;
+    }
+}
+
+// Opens the input driver and assigns it to the free slot 'slot'. Marks the device
+// to ensure that we pick up its current state.
+static errno_t _connect_slot(IOHIDManagerRef _Nonnull _Locked self, hid_slot_t* _Nonnull slot, IODriverRef _Nonnull driver)
+{
+    const errno_t err = IODriver_Open(driver, O_RDWR);
+
+    if (err == EOK) {
+        slot->drv = Object_Retain(driver);
+
+        const unsigned sim = irq_disable();
+        slot->id = IODriver_GetId(driver);
+        slot->isPending = true;
+        irq_restore(sim);
+
+        vcpu_send_signal(self->reportsCollector, SIGRPT);
+    }
+
+    return err;
+}
+
+// Frees the slot and closes the input driver that was assigned to it.
+static void _disconnect_slot(IOHIDManagerRef _Nonnull _Locked self, hid_slot_t* _Nonnull slot)
+{
+    IODriverRef driver = (IODriverRef)slot->drv;
+
+    const unsigned sim = irq_disable();
+    slot->id = 0;
+    slot->isPending = false;
+    irq_restore(sim);
+    slot->drv = NULL;
+
+    IODriver_Close(driver);
+    Object_Release(driver);
+}
+
 // Connects the given HID input driver or framebuffer to the HID manager by
 // opening a channel to it.
 static void _connect_driver(IOHIDManagerRef _Nonnull _Locked self, IODriverRef _Nonnull driver)
 {
     decl_try_err();
 
-    if (self->kb == NULL && IODriver_HasCategory(driver, IOHID_KEYBOARD)) {
-        err = IODriver_Open(driver, O_RDWR);
-        if (err == EOK) {
-            self->kb = Object_Retain(driver);
-        }
+    if (self->kb.drv == NULL && IODriver_HasCategory(driver, IOHID_KEYBOARD)) {
+        (void)_connect_slot(self, &self->kb, driver);
     }
-    else if (self->mouse.drvCount < MAX_POINTING_DEVICES && IODriver_HasSomeCategories(driver, g_pointing_device_cats)) {
+    else if (self->mouse.devCount < MAX_POINTING_DEVICES && IODriver_HasSomeCategories(driver, g_pointing_device_cats)) {
         for (int i = 0; i < MAX_POINTING_DEVICES; i++) {
-            if (self->mouse.drv[i] == NULL) {
-                err = IODriver_Open(driver, O_RDWR);
+            pointing_device_t* pd = &self->mouse.dev[i];
+
+            if (pd->slot.drv == NULL) {
+                pd->buttons = 0;
+                err = _connect_slot(self, &pd->slot, driver);
                 if (err == EOK) {
-                    self->mouse.drv[i] = Object_Retain(driver);
-                    self->mouse.drvCount++;
+                    self->mouse.devCount++;
                 }
                 break;
             }
@@ -805,13 +877,12 @@ static void _connect_driver(IOHIDManagerRef _Nonnull _Locked self, IODriverRef _
         for (int i = 0; i < MAX_GAME_PADS; i++) {
             gamepad_state_t* gp = &self->gamepad[i];
 
-            if (gp->drv == NULL) {
-                err = IODriver_Open(driver, O_RDWR);
+            if (gp->slot.drv == NULL) {
+                gp->x = 0;
+                gp->y = 0;
+                gp->buttons = 0;
+                err = _connect_slot(self, &gp->slot, driver);
                 if (err == EOK) {
-                    gp->drv = Object_Retain(driver);
-                    gp->x = 0;
-                    gp->y = 0;
-                    gp->buttons = 0;
                     self->gamepadCount++;
                 }
                 break;
@@ -850,10 +921,8 @@ static void _disconnect_driver(IOHIDManagerRef _Nonnull _Locked self, IODriverRe
     }
 #endif
 
-    if ((IODriverRef)self->kb == driver) {
-        IODriver_Close(driver);
-        Object_Release(driver);
-        self->kb = NULL;
+    if ((IODriverRef)self->kb.drv == driver) {
+        _disconnect_slot(self, &self->kb);
         return;
     }
     
@@ -868,13 +937,15 @@ static void _disconnect_driver(IOHIDManagerRef _Nonnull _Locked self, IODriverRe
     }
 
     for (int i = 0; i < MAX_POINTING_DEVICES; i++) {
-        IOHIDDeviceRef cdp = self->mouse.drv[i];
+        pointing_device_t* pd = &self->mouse.dev[i];
 
-        if ((IODriverRef)cdp == driver) {
-            IODriver_Close(cdp);
-            Object_Release(cdp);
-            self->mouse.drv[i] = NULL;
-            self->mouse.drvCount--;
+        if ((IODriverRef)pd->slot.drv == driver) {
+            _disconnect_slot(self, &pd->slot);
+            pd->buttons = 0;
+            self->mouse.devCount--;
+
+            // Release the buttons that were held down on this device
+            vcpu_send_signal(self->reportsCollector, SIGRPT);
             break;
         }
     }
@@ -882,10 +953,8 @@ static void _disconnect_driver(IOHIDManagerRef _Nonnull _Locked self, IODriverRe
     for (int i = 0; i < MAX_GAME_PADS; i++) {
         gamepad_state_t* gp = &self->gamepad[i];
 
-        if ((IODriverRef)gp->drv == driver) {
-            IODriver_Close(driver);
-            Object_Release(driver);
-            gp->drv = NULL;
+        if ((IODriverRef)gp->slot.drv == driver) {
+            _disconnect_slot(self, &gp->slot);
             self->gamepadCount--;
             break;
         }
@@ -913,56 +982,42 @@ static void _matching_driver(IOHIDManagerRef _Nonnull self, IODriverRef _Nonnull
 }
 
 
-void _vbl_handler(IOHIDManagerRef _Nonnull self)
+static void _collect_keyboard_reports(IOHIDManagerRef _Nonnull _Locked self)
 {
-    vcpu_send_signal(self->reportsCollector, SIGVBL);
-}
-
-
-static bool _collect_keyboard_reports(IOHIDManagerRef _Nonnull self)
-{
-    bool r = false;
-
-    if (self->kb == NULL) {
-        return false;
+    if (!_take_pending(&self->kb)) {
+        return;
     }
 
     for (;;) {
-        IOHIDDevice_GetReport(self->kb, &self->report);
+        IOHIDDevice_GetReport(self->kb.drv, &self->report);
                 
         if (self->report.type == kIOHIDReportType_None) {
             break;
         }
 
         _post_key_event(self, &self->report);
-        r = true;
     }
-
-    return r;
 }
 
-static bool _collect_pointing_device_reports(IOHIDManagerRef _Nonnull self)
+static void _collect_pointing_device_reports(IOHIDManagerRef _Nonnull _Locked self)
 {
-    if (self->mouse.drvCount == 0) {
-        return false;
-    }
-
     const int16_t oldX = self->mouse.x;
     const int16_t oldY = self->mouse.y;
     const uint32_t oldButtonsDown = self->mouse.buttons;
     uint32_t newButtons = 0;
 
-    // Collect reports from all devices that control the logical mouse and compute
-    // the new logical mouse state
+    // Collect the available reports from the devices that control the logical mouse
+    // and compute the new logical mouse state. A button of the logical mouse is down
+    // as long as it is down on at least one of the devices
     // Visit all slots because a disconnect may leave a hole in the array
     for (int i = 0; i < MAX_POINTING_DEVICES; i++) {
-        IOHIDDeviceRef d = self->mouse.drv[i];
+        pointing_device_t* pd = &self->mouse.dev[i];
 
-        if (d) {
+        if (_take_pending(&pd->slot)) {
             int16_t dx, dy;
             uint32_t bt;
 
-            IOHIDDevice_GetReport(d, &self->report);
+            IOHIDDevice_GetReport(pd->slot.drv, &self->report);
 
             switch (self->report.type) {
                 case kIOHIDReportType_Mouse:
@@ -980,7 +1035,7 @@ static bool _collect_pointing_device_reports(IOHIDManagerRef _Nonnull self)
                 default:
                     dx = 0;
                     dy = 0;
-                    bt = 0;
+                    bt = pd->buttons;
                     break;
             }
 
@@ -992,8 +1047,10 @@ static bool _collect_pointing_device_reports(IOHIDManagerRef _Nonnull self)
                 self->mouse.x = __min(__max(mx, self->screenBounds.l), self->screenBounds.r - 1);
                 self->mouse.y = __min(__max(my, self->screenBounds.t), self->screenBounds.b - 1);
             }
-            newButtons |= bt;
+            pd->buttons = bt;
         }
+
+        newButtons |= pd->buttons;
     }
     self->mouse.buttons = newButtons;
 
@@ -1017,26 +1074,22 @@ static bool _collect_pointing_device_reports(IOHIDManagerRef _Nonnull self)
 
     // Post mouse events
     _post_mouse_event(self, hasPositionChange, hasButtonsChange, oldButtonsDown);
-
-    return true;
 }
 
-static bool _collect_gamepad_reports(IOHIDManagerRef _Nonnull self)
+static void _collect_gamepad_reports(IOHIDManagerRef _Nonnull _Locked self)
 {
-    bool r = false;
-
     // Visit all slots because a disconnect may leave a hole in the array
     for (int i = 0; i < MAX_GAME_PADS; i++) {
         gamepad_state_t* gp = &self->gamepad[i];
 
-        if (gp->drv) {
-            IOHIDDevice_GetReport(gp->drv, &self->report);
-            _post_gamepad_event(self, gp, &self->report);
-            r = true;
+        if (_take_pending(&gp->slot)) {
+            IOHIDDevice_GetReport(gp->slot.drv, &self->report);
+
+            if (self->report.type != kIOHIDReportType_None) {
+                _post_gamepad_event(self, gp, &self->report);
+            }
         }
     }
-
-    return r;
 }
 
 static void _collect_framebuffer_size(IOHIDManagerRef _Nonnull self)
@@ -1091,14 +1144,16 @@ static void _reports_collector_loop(IOHIDManagerRef _Nonnull self)
             _collect_framebuffer_size(self);
         }
 
-        if ((sigs & sig_bit(SIGVBL)) != 0) {
-            bool r = false;
+        if ((sigs & sig_bit(SIGRPT)) != 0) {
+            const uint16_t oldWriteIdx = self->evqWriteIdx;
 
-            r |= _collect_keyboard_reports(self);
-            r |= _collect_pointing_device_reports(self);
-            r |= _collect_gamepad_reports(self);
+            _collect_keyboard_reports(self);
+            _collect_pointing_device_reports(self);
+            _collect_gamepad_reports(self);
 
-            if (r) {
+            // Not every report leads to an event. Only wake up the readers if there
+            // is something to read
+            if (self->evqWriteIdx != oldWriteIdx) {
                 _events_available(self);
             }
         }

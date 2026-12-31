@@ -3,7 +3,6 @@
 // Copyright (c) 2025 Dietmar Planitzer
 //
 
-#include <driver/hid/IOHIDManager.h>
 #include <handler/IOHIDHandler.h>
 #include <handler/LogHandler.h>
 #include <handler/NullHandler.h>
@@ -35,9 +34,6 @@ errno_t init_pseudo_devices(void)
     en.perms = fs_perms_from_octal(0640);
     try(devfs_add(&en, NULL));
 
-
-    try(IOHIDManager_Create(&gIOHIDManager));
-    try(IOHIDManager_Start(gIOHIDManager));
 
     en.name = "hid";
     en.resource = NULL;

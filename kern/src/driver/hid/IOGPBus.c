@@ -134,10 +134,10 @@ static errno_t IOGPBus_SetPortDevice_Locked(IOGPBusRef _Nonnull _Locked self, in
             break;
 
         case HID_PORT_LIGHT_PEN:
-            if (port != 0) {
-                // Only port #0 supports light pens on the Amiga
-                return EINVAL;
-            }
+            // Which port supports a light pen depends on the Amiga model and the
+            // setting of a jumper on the motherboard. So we allow it on all ports.
+            // See Amiga Hardware Reference Manual, "Reading a Light Pen".
+            break;
 
         default:
             return EINVAL;

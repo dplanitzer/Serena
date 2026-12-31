@@ -4,6 +4,7 @@
 //
 
 #include "IOHIDDevice.h"
+#include "IOHIDManager.h"
 
 
 //
@@ -16,12 +17,18 @@ void IOHIDDevice_getReport(IOHIDDeviceRef _Nonnull self, IOHIDReport* _Nonnull r
     report->type = kIOHIDReportType_None;
 }
 
-errno_t IOHIDDevice_setReportTarget(IOHIDDeviceRef _Nonnull self, vcpu_t _Nullable vp, int signo)
+
+//
+// MARK: -
+// Subclassers
+//
+
+void IOHIDDevice_Signal(IOHIDDeviceRef _Nonnull self)
 {
-    return ENOTSUP;
+    IOHIDManager_Signal(gIOHIDManager, IODriver_GetId(self));
 }
+
 
 class_func_defs(IOHIDDevice, IODriver,
 func_def(getReport, IOHIDDevice)
-func_def(setReportTarget, IOHIDDevice)
 );

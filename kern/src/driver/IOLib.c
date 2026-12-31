@@ -12,6 +12,7 @@
 #include <sched/waitqueue.h>
 #include <kern/devfs.h>
 #include <process/kerneld.h>
+#include <driver/hid/IOHIDManager.h>
 
 #ifdef MACHINE_AMIGA
 #include <driver/hw/m68k-amiga/AmiExpert.h>
@@ -36,6 +37,12 @@ errno_t IOInit(void)
     // Create devfs and the I/O registry
     try(devfs_init());
     IORegistry_Init();
+
+
+    // The HID manager has to exist before the platform expert creates the first
+    // HID device. HID devices signal the HID manager from their interrupt handlers
+    try(IOHIDManager_Create(&gIOHIDManager));
+    try(IOHIDManager_Start(gIOHIDManager));
 
 
 #ifdef MACHINE_AMIGA

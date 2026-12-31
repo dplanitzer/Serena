@@ -4,12 +4,13 @@
 //
 
 #include "AmiJoystick.h"
-#include "AmiPotgo.h"
+#include "AmiPort.h"
 #include <hal/hw/m68k-amiga/chipset.h>
 #include <hal/hw/m68k-amiga/cia8520.h>
 
 
 final_class_ivars(AmiJoystick, IOHIDDevice,
+    ami_port_t  input;
     uint16_t    right_button_mask;
     uint8_t     fire_button_mask;
     int8_t      port;
@@ -37,14 +38,6 @@ catch:
 
 errno_t AmiJoystick_start(AmiJoystickRef _Nonnull self)
 {
-    // Switch bit 7 and 6 to input
-    hw_cia_a->ddra &= 0x3f;
-    
-    // Configure the proportional pins of our port as pulled-up inputs for the
-    // second fire button
-    AmiPotgo_SetPortMode(self->port, kAmiPotgo_Buttons);
-
-
     if (self->port == 0) {
         self->right_button_mask = POTGORF_DATLY;
         self->fire_button_mask = CIAA_PRAF_FIR0;
@@ -54,28 +47,39 @@ errno_t AmiJoystick_start(AmiJoystickRef _Nonnull self)
         self->fire_button_mask = CIAA_PRAF_FIR1;
     }
 
+    // The 4 direction switches are in bits 0, 1, 8 and 9 of JOYxDAT
+    const uint32_t mask = AMIPORT_STATE(0x0303, self->right_button_mask | self->fire_button_mask);
+    AmiPort_Start(&self->input, self->port, mask, (IOHIDDeviceRef)self);
+
     return EOK;
+}
+
+bool AmiJoystick_stop(AmiJoystickRef _Nonnull self)
+{
+    AmiPort_Stop(&self->input);
+    return true;
 }
 
 void AmiJoystick_getReport(AmiJoystickRef _Nonnull self, IOHIDReport* _Nonnull report)
 {
-    register const uint16_t joydat = (self->port == 0) ? hw_chips->joy0dat : hw_chips->joy1dat;
+    const uint32_t state = AmiPort_GetState(&self->input);
+    const uint16_t joydat = AMIPORT_STATE_JOYDAT(state);
     int16_t x = 0, y = 0;
-    uint8_t buttons = 0;
+    uint32_t buttons = 0;
 
-    
+
     // Left fire button
-    if ((hw_cia_a->pra & self->fire_button_mask) == 0) {
+    if ((state & self->fire_button_mask) == 0) {
         buttons |= 0x01;
     }
-    
-    
+
+
     // Right fire button
-    if ((hw_chips->potinp & self->right_button_mask) == 0) {
+    if ((state & self->right_button_mask) == 0) {
         buttons |= 0x02;
     }
 
-    
+
     // X axis
     // See Amiga Hardware Reference Manual, Table 8-3: bit 1 is the right switch,
     // bit 9 the left switch.
@@ -89,7 +93,7 @@ void AmiJoystick_getReport(AmiJoystickRef _Nonnull self, IOHIDReport* _Nonnull r
     // Y axis
     // Bit 1 XOR bit 0 is the back (down) switch, bit 9 XOR bit 8 the forward
     // (up) switch.
-    register const uint16_t joydat_xor = joydat ^ (joydat >> 1);
+    const uint16_t joydat_xor = joydat ^ (joydat >> 1);
     if ((joydat_xor & (1 << 0)) != 0) {
         y = INT16_MAX;  // down
     } else if ((joydat_xor & (1 << 8)) != 0) {
@@ -106,5 +110,6 @@ void AmiJoystick_getReport(AmiJoystickRef _Nonnull self, IOHIDReport* _Nonnull r
 
 class_func_defs(AmiJoystick, IOHIDDevice,
 override_func_def(start, AmiJoystick, IODriver)
+override_func_def(stop, AmiJoystick, IODriver)
 override_func_def(getReport, AmiJoystick, IOHIDDevice)
 );

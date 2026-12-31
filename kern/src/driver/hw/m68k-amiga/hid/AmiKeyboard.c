@@ -96,6 +96,8 @@ void AmiKeyboard_OnKeyboardInterrupt(AmiKeyboardRef _Nonnull self, int key)
     if (_cbuf_put(&self->keyQueue, (char)key) == 0) {
         self->dropCount++;
     }
+
+    IOHIDDevice_Signal((IOHIDDeviceRef)self);
 }
 
 

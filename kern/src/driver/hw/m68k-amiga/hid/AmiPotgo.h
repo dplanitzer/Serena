@@ -23,8 +23,14 @@ enum {
 // Configures the proportional pins of game port 'port' (0 or 1) for 'mode'.
 extern void AmiPotgo_SetPortMode(int port, int mode);
 
-// Resets the proportional counters and starts a new measurement. Does not
-// change the pin configuration of either port.
-extern void AmiPotgo_StartCounters(void);
+// Resets the proportional counters and starts a new measurement on every vertical
+// blank, until all users have released the counters again. There is just one start
+// bit and it resets the counters of both ports. That's why a port driver must not
+// start them on its own.
+// The counters are started after the vertical blank handlers of the input devices
+// have run (priority IRQ_PRI_HIGHEST + 8). So such a handler can simply read the
+// result of the measurement that was started in the previous frame.
+extern void AmiPotgo_AcquireCounters(void);
+extern void AmiPotgo_ReleaseCounters(void);
 
 #endif /* AmiPotgo_h */
