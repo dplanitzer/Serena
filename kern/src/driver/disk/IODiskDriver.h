@@ -33,10 +33,11 @@
 // return ENOMEDIUM in this case.
 //
 // All read, write and format requests fail with EDISKCHANGE after the disk was
-// replaced with another one. This is the case until the driver is closed and opened
-// again or until the client that has it open calls IODiskDriver_SenseDisk(). This
-// ensures that a client (e.g. a mounted filesystem) never accidentally accesses a
-// different disk than the one it started out with.
+// replaced with another one and with ENOMEDIUM after it was removed. This is the case
+// until the driver is closed and opened again or until the client that has it open
+// calls IODiskDriver_SenseDisk(). This ensures that a client (e.g. a mounted
+// filesystem) never accidentally accesses a different disk than the one it started
+// out with.
 //
 // A client that caches disk data must not hand out this data anymore once the
 // disk is gone. It can detect this by calling IODiskDriver_CheckDisk() with the id
@@ -106,6 +107,6 @@ extern errno_t IODiskDriver_CheckDisk(IODiskDriverRef _Nonnull self, uint32_t di
 
 extern void IODiskDriver_NoteSensedDisk(IODiskDriverRef _Nonnull self, const SensedDisk* _Nullable info);
 extern void IODiskDriver_NoteDiskReadOnly(IODiskDriverRef _Nonnull self, bool isReadOnly);
-extern void IODiskDriver_NoteDiskChanged(IODiskDriverRef _Nonnull self);
+extern void IODiskDriver_NoteDiskChanged(IODiskDriverRef _Nonnull self, bool hasDisk);
 
 #endif /* IODiskDriver_h */

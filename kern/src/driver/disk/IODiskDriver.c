@@ -152,10 +152,16 @@ void IODiskDriver_NoteDiskReadOnly(IODiskDriverRef _Nonnull self, bool isReadOnl
     mtx_unlock(&self->stateLock);
 }
 
-void IODiskDriver_NoteDiskChanged(IODiskDriverRef _Nonnull self)
+void IODiskDriver_NoteDiskChanged(IODiskDriverRef _Nonnull self, bool hasDisk)
 {
     mtx_lock(&self->stateLock);
-    self->isDiskChangePending = true;
+    if (hasDisk) {
+        self->isDiskChangePending = true;
+    }
+    else {
+        self->hasDisk = false;
+        self->isDiskChangePending = false;
+    }
     mtx_unlock(&self->stateLock);
 }
 
@@ -292,11 +298,28 @@ static errno_t _prepare_format_track(IODiskDriverRef _Nonnull self, IODiskReques
     return EOK;
 }
 
-// Called by the device when it is done with a request. The device has already told
-// us about a change of the disk state. The request belongs to the client again
-// after the completion was called. So don't access it anymore.
+// Called by the device when it is done with a request. Updates our state first so that
+// the client already sees the new state when its completion is called.
 static void _on_request_done(IODiskRequest* _Nonnull req)
 {
+    switch (req->err) {
+        case EDISKCHANGE:
+            IODiskDriver_NoteDiskChanged(req->driver, true);
+            break;
+
+        case ENOMEDIUM:
+            IODiskDriver_NoteDiskChanged(req->driver, false);
+            break;
+
+        case EROFS:
+            IODiskDriver_NoteDiskReadOnly(req->driver, true);
+            break;
+
+        default:
+            break;
+    }
+
+    // The request belongs to the client again after this. So don't access it anymore
     req->completion.f(req->completion.ctx, req->completion.arg, req->err, req->rlen);
 }
 

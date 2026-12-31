@@ -87,11 +87,11 @@ void IODiskDevice_NoteDiskReadOnly(IODiskDeviceRef _Nonnull self, bool isReadOnl
     mtx_unlock(&self->driverLock);
 }
 
-void IODiskDevice_NoteDiskChanged(IODiskDeviceRef _Nonnull self)
+void IODiskDevice_NoteDiskChanged(IODiskDeviceRef _Nonnull self, bool hasDisk)
 {
     mtx_lock(&self->driverLock);
     if (self->driver) {
-        IODiskDriver_NoteDiskChanged(self->driver);
+        IODiskDriver_NoteDiskChanged(self->driver, hasDisk);
     }
     mtx_unlock(&self->driverLock);
 }

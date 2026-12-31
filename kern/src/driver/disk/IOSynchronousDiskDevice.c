@@ -91,11 +91,26 @@ void IOSynchronousDiskDevice_NoteSensedDisk(IOSynchronousDiskDeviceRef _Nonnull 
     IODiskDevice_NoteSensedDisk((IODiskDeviceRef)self, info);
 }
 
-void IOSynchronousDiskDevice_NoteDiskChanged(IOSynchronousDiskDeviceRef _Nonnull self)
+// Remembers that the disk is gone. 'hasDisk' is true if there's another disk in the
+// drive. All requests fail from now on until the next sense disk request. We can
+// not rely on the hardware for this: e.g. a floppy drive forgets about the disk
+// change once we've looked at it.
+static void _lose_disk(IOSynchronousDiskDeviceRef _Nonnull self, bool hasDisk)
 {
-    self->flags.isDiskChangeActive = 1;
+    if (hasDisk) {
+        self->flags.isDiskChangeActive = 1;
+    }
+    else {
+        _forget_disk(self);
+        self->flags.isDiskChangeActive = 0;
+    }
+}
 
-    IODiskDevice_NoteDiskChanged((IODiskDeviceRef)self);
+void IOSynchronousDiskDevice_NoteDiskChanged(IOSynchronousDiskDeviceRef _Nonnull self, bool hasDisk)
+{
+    _lose_disk(self, hasDisk);
+
+    IODiskDevice_NoteDiskChanged((IODiskDeviceRef)self, hasDisk);
 }
 
 
@@ -314,6 +329,14 @@ static void _execute_command(IODiskCommand* _Nonnull cmd)
                 break;
         }
     }
+
+
+    // The request has detected a disk change. The driver finds out about this from
+    // the error
+    if (err == EDISKCHANGE || err == ENOMEDIUM) {
+        _lose_disk(self, (err == EDISKCHANGE) ? true : false);
+    }
+
 
     // The request is gone after this. The dispatch queue retires 'cmd' once we've
     // returned

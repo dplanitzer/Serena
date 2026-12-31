@@ -91,7 +91,7 @@ static void AFDDevice_SeekTo(AFDDeviceRef _Nonnull self, int cylinder, int head)
 
 static void AFDDevice_ResetDriveDiskChange(AFDDeviceRef _Nonnull self);
 static void AFDDevice_CheckDiskChange(AFDDeviceRef _Nonnull self);
-static void AFDDevice_SetDiskChangeCounter(AFDDeviceRef _Nonnull self);
+static void AFDDevice_SetDiskChangeCounter(AFDDeviceRef _Nonnull self, bool hasDisk);
 
 static errno_t AFDDevice_PrepareIO(AFDDeviceRef _Nonnull self, const chs_t* _Nonnull chs);
 static errno_t AFDDevice_DoSyncIO(AFDDeviceRef _Nonnull self, bool bWrite);

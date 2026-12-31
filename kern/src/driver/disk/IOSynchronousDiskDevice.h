@@ -28,10 +28,19 @@
 // disk. A subclass must override doSenseDisk(), determine the disk geometry there
 // and then call IOSynchronousDiskDevice_NoteSensedDisk().
 //
-// If a disk is removed from the drive or replaced with a different disk then
-// the subclass should call IOSynchronousDiskDevice_NoteDiskChanged() as soon as it
-// detects this situation. All still queued and future read/write/format requests
-// fail with an EDISKCHANGE error until the next sense disk request.
+// A method that detects a disk change while it executes a request should just return
+// EDISKCHANGE if there is a new disk in the drive and ENOMEDIUM if the drive is
+// empty. It must check for a disk change before it does anything that would hide the
+// change. E.g. the first step of a seek clears the disk change line of a floppy
+// drive. A write to a write-protected disk should return EROFS.
+//
+// A subclass should call IOSynchronousDiskDevice_NoteDiskChanged() if it detects
+// a disk change at any other time, e.g. because it polls the drive.
+//
+// All still queued and future read/write/format requests fail in both cases until
+// the next sense disk request. This class takes care of it. Requests are executed
+// in the order in which they were submitted. So all requests that were submitted
+// before the sense disk request, and thus were meant for the old disk, fail.
 //
 // Note that a subclass must call the functions of this class rather than the
 // equally named functions of IODiskDevice since this class has to know about the
@@ -143,18 +152,21 @@ invoke_n(createDispatchQueue, IOSynchronousDiskDevice, __self, __pOutQueue)
 
 
 // Must be called by a subclass in its doSenseDisk() override to indicate whether
-// a disk is in the drive or no disk is in the drive. May also be called when the
-// subclass detects that the drive is empty. Must be called on the dispatch queue.
+// a disk is in the drive or no disk is in the drive. Must be called on the dispatch
+// queue.
 extern void IOSynchronousDiskDevice_NoteSensedDisk(IOSynchronousDiskDeviceRef _Nonnull self, const SensedDisk* _Nullable info);
 
-// Must be called by a subclass when it has detected that the disk that's loaded
-// into the drive has been replaced. All requests fail with EDISKCHANGE until the
-// next sense disk request. Must be called on the dispatch queue.
-extern void IOSynchronousDiskDevice_NoteDiskChanged(IOSynchronousDiskDeviceRef _Nonnull self);
+// Must be called by a subclass when it has detected that the disk was removed or
+// replaced while it was not executing a request. 'hasDisk' is true if there is a new
+// disk in the drive and false if the drive is empty. All requests fail with
+// EDISKCHANGE or ENOMEDIUM until the next sense disk request. Must be called on the
+// dispatch queue. Must not be called while executing a request: return an error
+// instead.
+extern void IOSynchronousDiskDevice_NoteDiskChanged(IOSynchronousDiskDeviceRef _Nonnull self, bool hasDisk);
 
 // Updates the write-protect status of the disk that is currently in the drive.
-// Does not start a new disk id since this is still the same disk. Must be called on
-// the dispatch queue.
+// Does not start a new disk id since this is still the same disk. Must be called by
+// a subclass in its doSenseDisk() override if the disk is still the same.
 #define IOSynchronousDiskDevice_NoteDiskReadOnly(__self, __isReadOnly) \
 IODiskDevice_NoteDiskReadOnly((IODiskDeviceRef)(__self), __isReadOnly)
 

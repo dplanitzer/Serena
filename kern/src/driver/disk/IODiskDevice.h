@@ -44,21 +44,31 @@ typedef struct SensedDisk {
 //
 // Disk Sensing
 //
-// The device is the only one who knows whether there is a disk in the drive. It
-// tells the driver about it by calling:
-// - IODiskDevice_NoteSensedDisk() when it executes a sense disk request and it
-//   has found a new disk or no disk at all
-// - IODiskDevice_NoteDiskChanged() when it detects that the disk was changed
-// - IODiskDevice_NoteDiskReadOnly() when the write protection has changed
-// All these functions must be called from the execution context on which the device
-// completes requests and before it completes the request that is affected. This
-// guarantees that the client that gets the error sees the new state too. They
-// must not be called from an interrupt handler.
+// The device is the only one who detects a disk change. The driver never asks the
+// hardware. It learns about the state of the drive like this:
+// - a request that runs into a disk change completes with EDISKCHANGE if there is
+//   a new disk in the drive and with ENOMEDIUM if the drive is empty. A write to a
+//   write-protected disk completes with EROFS. The driver updates its state before
+//   it calls the completion of the client. So the device must not call any of the
+//   functions below in this case
+// - the device calls IODiskDevice_NoteDiskChanged() if it detects a disk change at
+//   any other time, e.g. because it polls the drive or because of an interrupt
+// - the device calls IODiskDevice_NoteSensedDisk() before it completes a sense disk
+//   request if it has found a new disk or no disk at all. If the disk is still the
+//   same then it calls IODiskDevice_NoteDiskReadOnly() instead
 //
-// The device must fail all read, write and format requests with EDISKCHANGE from
-// the time it has detected a disk change until the next sense disk request. This
-// ensures that a request that was meant for the old disk never gets executed on the
-// new disk.
+// These are the rules that a device has to follow:
+// - a disk change is sticky. The device must fail all read, write and format
+//   requests from the time it has detected the change until the next sense disk
+//   request. The hardware may not remember the change
+// - a sense disk request must fail all requests that were submitted before it if a
+//   disk change is pending. They were meant for the old disk. A device that executes
+//   requests in the order of their submission does this automatically
+// - the device must check for a disk change before every operation that could hide
+//   the change
+// - completions and the functions above must be called from a single vcpu and in the
+//   order in which things happened. A request that has failed can otherwise mark the
+//   next disk as changed. They must not be called from an interrupt handler
 open_class(IODiskDevice, IODriver,
     mtx_t                       driverLock;             // protects 'driver'
     IODiskDriverRef _Nullable   driver;                 // weak; set while the driver is attached to us
@@ -129,8 +139,9 @@ extern void IODiskDevice_NoteSensedDisk(IODiskDeviceRef _Nonnull self, const Sen
 // Tells the driver whether the disk that is currently in the drive is write-protected.
 extern void IODiskDevice_NoteDiskReadOnly(IODiskDeviceRef _Nonnull self, bool isReadOnly);
 
-// Tells the driver that the disk was replaced with another one.
-extern void IODiskDevice_NoteDiskChanged(IODiskDeviceRef _Nonnull self);
+// Tells the driver that the disk was removed or replaced with another one. 'hasDisk'
+// is true if there is a new disk in the drive and false if the drive is empty.
+extern void IODiskDevice_NoteDiskChanged(IODiskDeviceRef _Nonnull self, bool hasDisk);
 
 
 // Creates a disk device instance. 'driverCats' are the categories of the driver
