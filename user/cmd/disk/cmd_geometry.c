@@ -31,7 +31,8 @@ int cmd_geometry(const char* _Nonnull path)
     }
 
     if (isRawDisk) {
-        const int fd = fs_open(NULL, path, O_RDONLY);
+        // Works even if the disk is mounted
+        const int fd = fs_open(NULL, path, O_INFONLY);
 
         if (fd < 0) {
             return -1;
@@ -76,9 +77,12 @@ int cmd_geometry(const char* _Nonnull path)
 
         print_table(labels, values, sizeof(labels) / sizeof(labels[0]));
     }
-    else if (errno == ENOMEDIUM) {
+    else if (errno == ENOMEDIUM || errno == EDISKCHANGE) {
+        // A drive that is in use and has lost its disk continues to return ENOMEDIUM
+        // even if there is a new disk in it. So we can't tell whether it is empty
+        const char* status = (errno == ENOMEDIUM) ? "no disk in drive, or the disk was removed while in use" : "disk was changed while in use";
         const char* labels[] = { "Disk", "Status" };
-        const char* values[] = { path, "no disk in drive" };
+        const char* values[] = { path, status };
 
         print_table(labels, values, sizeof(labels) / sizeof(labels[0]));
     }

@@ -96,6 +96,13 @@ extern errno_t IODiskDriver_SenseDisk(IODiskDriverRef _Nonnull self);
 extern errno_t IODiskDriver_GetDriveInfo(IODiskDriverRef _Nonnull self, drive_info_t* _Nonnull pOutInfo);
 extern errno_t IODiskDriver_GetDiskInfo(IODiskDriverRef _Nonnull self, disk_info_t* _Nonnull pOutInfo);
 
+// Same as IODiskDriver_GetDiskInfo() but for a caller that hasn't opened the driver.
+// Returns what the driver knows if some other client has it open. Never senses the
+// disk in this case because this would make a new disk available to a client that
+// started out with a different one. Senses the disk if nobody has the driver open. An
+// open that happens in the meantime waits until this is done.
+extern errno_t IODiskDriver_QueryDiskInfo(IODiskDriverRef _Nonnull self, disk_info_t* _Nonnull pOutInfo);
+
 // Returns EOK if the disk with the id 'diskId' is still in the drive. Otherwise
 // returns ENOMEDIUM if the drive is empty and EDISKCHANGE if it contains another
 // disk. This is a cheap check that doesn't wait for ongoing I/O.

@@ -15,6 +15,7 @@ errno_t IODriverHandler_Create(Class* _Nonnull pClass, int type, InodeRef _Nonnu
     decl_try_err();
     IODriverRef drv;
     struct IODriverHandler* self = NULL;
+    const bool isInfoOnly = ((flags & O_INFONLY) == O_INFONLY) ? true : false;
 
     // The inode only gives us a weak reference to the driver. Take our own
     // strong reference while the inode is locked.
@@ -22,7 +23,9 @@ errno_t IODriverHandler_Create(Class* _Nonnull pClass, int type, InodeRef _Nonnu
     drv = Object_Retain(Inode_GetResource(ip));
     Inode_Unlock(ip);
 
-    err = IODriver_Open(drv, flags);
+    if (!isInfoOnly) {
+        err = IODriver_Open(drv, flags);
+    }
     if (err == EOK) {
         err = Handler_Create(pClass, type, flags, (HandlerRef*)&self);
         if (err == EOK) {
@@ -30,7 +33,9 @@ errno_t IODriverHandler_Create(Class* _Nonnull pClass, int type, InodeRef _Nonnu
             self->driver = drv;
         }
         else {
-            IODriver_Close(drv);
+            if (!isInfoOnly) {
+                IODriver_Close(drv);
+            }
             self = NULL;
         }
     }
@@ -45,7 +50,9 @@ errno_t IODriverHandler_Create(Class* _Nonnull pClass, int type, InodeRef _Nonnu
 
 void IODriverHandler_deinit(struct IODriverHandler* _Nonnull self)
 {
-    IODriver_Close(self->driver);
+    if (!Handler_IsInfoOnly(self)) {
+        IODriver_Close(self->driver);
+    }
     Object_Release(self->driver);
     self->driver = NULL;
 

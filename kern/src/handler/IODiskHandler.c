@@ -68,6 +68,11 @@ errno_t IODiskHandler_seek(struct IODiskHandler* _Nonnull self, off_t offset, of
     IODiskDriverRef drv = IODriverHandler_GetDriver(self);
     off_t endPos = 0ll;
 
+    if (Handler_IsInfoOnly(self)) {
+        return EBADF;
+    }
+
+
     mtx_lock(&self->mtx);
     if (whence == SEEK_END) {
         endPos = IODiskDriver_GetSeekableSize(drv);
@@ -105,7 +110,7 @@ errno_t IODiskHandler_control(struct IODiskHandler* _Nonnull self, int cmd, va_l
 
             disk_info_t* info = va_arg(ap, disk_info_t*);
         
-            return IODiskDriver_GetDiskInfo(drv, info);
+            return (Handler_IsInfoOnly(self)) ? IODiskDriver_QueryDiskInfo(drv, info) : IODiskDriver_GetDiskInfo(drv, info);
         }
 
         case IOCMD_DISK_FORMAT: {

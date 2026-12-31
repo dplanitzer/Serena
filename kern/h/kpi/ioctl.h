@@ -122,8 +122,11 @@ static const iocat_t __name[] = { IOCAT_END }
 #define _IOCMD_ACC_WR   0x02
 #define _IOCMD_ACC_RDWR (_IOCMD_ACC_RD | _IOCMD_ACC_WR)
 
-#define _IOCMD_FLAG_1   0x01
-#define _IOCMD_FLAG_2   0x02
+// The command only returns information about the driver or its device. It neither
+// changes any state nor gives access to user data. So it may also be used if the
+// driver was opened with O_INFONLY.
+#define _IOCMD_FLAG_INFO    0x01
+#define _IOCMD_FLAG_2       0x02
 
 
 #define IOCMD_MAKE(__protocol, __action, __accessmode, __flags) \
@@ -144,9 +147,15 @@ static const iocat_t __name[] = { IOCAT_END }
 
 // Returns the access mode that is required to be able to use the action. The
 // driver handler returns EBADF if the handler wasn't opened with at least one
-// of the access modes specified by the access mode mask.
+// of the access modes specified by the access mode mask. The only exception are
+// information commands, see IOCMD_IS_INFO().
 #define IOCMD_ACCESSMODE(__cmd) \
 (((__cmd) >> 2) & 0x3)
+
+// Returns true if the command may also be used if the driver was opened with
+// O_INFONLY.
+#define IOCMD_IS_INFO(__cmd) \
+(((__cmd) & _IOCMD_FLAG_INFO) != 0)
 
 
 // Well-known driver protocols
@@ -167,7 +176,7 @@ static const iocat_t __name[] = { IOCAT_END }
 // boot cycle.
 // get_id(void) -> id
 #define IOCMD_DRV_ID \
-IOCMD_MAKE(IOPROTO_DRV, 1, _IOCMD_ACC_RD, 0)
+IOCMD_MAKE(IOPROTO_DRV, 1, _IOCMD_ACC_RD, _IOCMD_FLAG_INFO)
 
 // Returns a copy of the I/O categories to which the driver conforms. The
 // categories are returned in the buffer 'cats' with byte size sizeof(iocat_t) *
@@ -177,6 +186,6 @@ IOCMD_MAKE(IOPROTO_DRV, 1, _IOCMD_ACC_RD, 0)
 // one. The returned I/O categories string is terminated by IOCAT_END.
 // get_categories(iocat_t* _Nonnull cats, size_t bufsiz)
 #define IOCMD_DRV_CATEGORIES \
-IOCMD_MAKE(IOPROTO_DRV, 2, _IOCMD_ACC_RD, 0)
+IOCMD_MAKE(IOPROTO_DRV, 2, _IOCMD_ACC_RD, _IOCMD_FLAG_INFO)
 
 #endif /* _KPI_IOCTL_H */

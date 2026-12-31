@@ -14,6 +14,11 @@ errno_t PseudoHandler_Create(Class* _Nonnull pClass, int type, InodeRef _Nonnull
     decl_try_err();
     struct PseudoHandler* self;
 
+    // There is no driver that could provide information
+    if ((flags & O_INFONLY) == O_INFONLY) {
+        return EINVAL;
+    }
+
     err = Handler_Create(pClass, type, flags, (HandlerRef*)&self);
     if (err == EOK) {
         self->ino = Inode_Reacquire(ip);

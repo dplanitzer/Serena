@@ -139,7 +139,7 @@ Prints the globally unique filesystem id of the filesystem on which the current 
 
 ## `disk geometry`
 
-Prints information about the geometry of the disk on which a filesystem is stored. The command prints information for the disk that holds the current working directory by default. Specify a path to a disk drive instead to print the geometry of this disk drive and specify a path to filesystem instead to print geometry information about the disk holding this filesystem.
+Prints information about the geometry of the disk on which a filesystem is stored. The command prints information for the disk that holds the current working directory by default. Specify a path to a disk drive instead to print the geometry of this disk drive and specify a path to filesystem instead to print geometry information about the disk holding this filesystem. The command works for a disk drive even if its disk is mounted or in use by another program.
 
 ### Signature
 

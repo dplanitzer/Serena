@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ext/nanotime.h>
+#include <kpi/disk.h>
 #include <kpi/gd_core.h>
 #include <machine/vcpu_state.h>
 #include <serena/_syscall.h>
@@ -17,6 +18,7 @@
 #include <serena/exception.h>
 #include <serena/fd.h>
 #include <serena/file.h>
+#include <serena/filesystem.h>
 #include <serena/process.h>
 #include <serena/signal.h>
 #include <serena/tty.h>
@@ -408,4 +410,81 @@ void fd_cntl_test(int argc, char *argv[])
     assert_int_eq(EBADF, errno);
 
     assert_ok(fd_close(fd));
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// fd_infonly_test
+
+static void assert_open_fails(const char* _Nonnull path, fd_flags_t oflags, int expectedErr)
+{
+    errno = 0;
+    assert_int_eq(-1, fs_open(NULL, path, oflags));
+    assert_int_eq(expectedErr, errno);
+}
+
+// The boot disk is mounted and thus in use. O_INFONLY must work anyway but it must not
+// give access to the data on the disk
+void fd_infonly_test(int argc, char *argv[])
+{
+    static char buf[512];
+    char path[32];
+    fs_attr_t attr;
+    drive_info_t drive;
+    disk_info_t disk;
+    iocat_t cats[IOCAT_MAX];
+
+    assert_ok(fs_attr(NULL, "/", &attr));
+    assert_ok(fs_property(attr.fsid, FS_PROP_DISKPATH, path, sizeof(path)));
+    assert_open_fails(path, O_RDONLY, EBUSY);
+
+
+    // More than one client at the same time is fine
+    const int fd = fs_open(NULL, path, O_INFONLY);
+    assert_int_ge(0, fd);
+    const int fd2 = fs_open(NULL, path, O_INFONLY);
+    assert_int_ge(0, fd2);
+    assert_ok(fd_close(fd2));
+    assert_int_eq(O_INFONLY, fd_flags(fd));
+
+
+    // Information commands
+    assert_int_ge(1, fd_cntl(fd, IOCMD_DRV_ID));
+    assert_int_eq(0, fd_cntl(fd, IOCMD_DRV_CATEGORIES, cats, (size_t)IOCAT_MAX));
+    assert_int_eq(0, fd_cntl(fd, IOCMD_DISK_DRIVE, &drive));
+    assert_int_eq(0, fd_cntl(fd, IOCMD_DISK_MEDIA, &disk));
+    assert_true(disk.sectorSize > 0);
+    assert_true(disk.sectorsPerDisk > 0);
+
+
+    // Everything else is off limits
+    errno = 0;
+    assert_int_eq(-1, fd_read(fd, buf, sizeof(buf)));
+    assert_int_eq(EBADF, errno);
+    errno = 0;
+    assert_int_eq(-1, fd_write(fd, buf, 0));
+    assert_int_eq(EBADF, errno);
+    errno = 0;
+    assert_true(fd_seek(fd, 0ll, SEEK_SET) == -1ll);
+    assert_int_eq(EBADF, errno);
+    errno = 0;
+    assert_int_eq(-1, fd_cntl(fd, IOCMD_DISK_SENSE));
+    assert_int_eq(EBADF, errno);
+
+
+    // The access mode can't be changed later on
+    (void)fd_setflags(fd, FD_FOP_ADD, O_RDWR);
+    assert_int_eq(O_INFONLY, fd_flags(fd));
+
+    // Closing it doesn't close the disk of the filesystem
+    assert_ok(fd_close(fd));
+    assert_open_fails(path, O_RDONLY, EBUSY);
+
+
+    // Can't be combined with an access mode and only works for drivers
+    assert_open_fails(path, O_INFONLY | O_RDONLY, EINVAL);
+    assert_open_fails(path, O_INFONLY | O_WRONLY, EINVAL);
+    assert_open_fails(path, O_INFONLY | O_TRUNC, EINVAL);
+    assert_open_fails("/dev/null", O_INFONLY, EINVAL);
+    assert_open_fails("/Users/admin/ctest", O_INFONLY, EINVAL);
 }

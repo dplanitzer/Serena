@@ -22,6 +22,9 @@
 #define O_APPEND        0x0010
 #define O_NONBLOCK      0x0020
 #define O_PERSISTEXEC   0x0040
+// Opens a driver to get information about it. Can't be used to read or write data and
+// can't be combined with O_RDONLY, O_WRONLY or O_TRUNC. See fs_open()
+#define O_INFONLY       0x0080
 #if defined(__KERNEL__)
 #define O_EXONLY        0x10000
 #define O_USERSPACE     0x20000
@@ -31,7 +34,7 @@
 #define O_ACCMASK   (O_RDONLY | O_WRONLY | O_RDWR)
 #define O_MODMASK   (O_APPEND | O_NONBLOCK | O_PERSISTEXEC)
 #if defined(__KERNEL__)
-#define O_USERMASK  (O_ACCMASK | O_MODMASK | O_EXCL | O_TRUNC)
+#define O_USERMASK  (O_ACCMASK | O_MODMASK | O_EXCL | O_TRUNC | O_INFONLY)
 #endif
 
 

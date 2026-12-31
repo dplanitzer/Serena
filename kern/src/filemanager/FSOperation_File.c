@@ -24,6 +24,16 @@ errno_t _FSOperation_OpenFile(FSOperationRef _Nonnull self, InodeRef _Nonnull _L
     }
 
 
+    // Opening a driver for information doesn't give access to its data. So this
+    // requires no permissions, just like getting the attributes of a file
+    if ((oflags & O_INFONLY) == O_INFONLY) {
+        if ((oflags & (O_RDWR | O_TRUNC)) != 0 || Inode_GetFileType(pFile) != FS_FTYPE_DEV) {
+            return EINVAL;
+        }
+        return EOK;
+    }
+
+
     // Calculate the desired access mode
     if ((oflags & O_RDWR) == 0) {
         return EACCESS;
@@ -67,6 +77,11 @@ errno_t FSOperation_CreateFile(FSOperationRef _Nonnull self, const char* _Nonnul
     InodeRef ip = NULL;
 
     *pOutHandler = NULL;
+
+    // A driver can't be created
+    if ((oflags & O_INFONLY) == O_INFONLY) {
+        return EINVAL;
+    }
 
     try(FileHierarchy_AcquireNodeForPath(self->fileHierarchy, kPathResolution_PredecessorOfTarget, path, self->rootDirectory, self->workingDirectory, self->ruid, self->rgid, &r));
 

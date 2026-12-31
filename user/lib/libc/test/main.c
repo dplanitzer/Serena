@@ -100,6 +100,7 @@ extern void syscall_state_test(int argc, char *argv[]);
 extern void syscall_stubs_test(int argc, char *argv[]);
 extern void syscall_args_test(int argc, char *argv[]);
 extern void fd_cntl_test(int argc, char *argv[]);
+extern void fd_infonly_test(int argc, char *argv[]);
 
 // malloc
 extern void malloc_test(int argc, char *argv[]);
@@ -295,6 +296,7 @@ static const test_t gTests[] = {
     {"fd_exec", fd_exec_test, false},
     {"fd_exec_child", fd_exec_child_test, false},     // executed by fd_exec
     {"fd_flags", fd_flags_test, false},
+    {"fd_infonly", fd_infonly_test, false},
     {"fd_share", fd_share_test, false},
     {"fd_share_child", fd_share_child_test, false},   // executed by fd_share
 

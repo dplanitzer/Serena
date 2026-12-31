@@ -20,6 +20,11 @@ __CPP_BEGIN
 // addition to 'O_WRONLY' to force the system to always append any newly written
 // data to the file. The file position is disregarded by the write function(s) in
 // this case.
+// Pass 'O_INFONLY' instead of 'O_RDONLY'/'O_WRONLY' to get information about a driver
+// with the help of fd_cntl(). This works even if the driver is already in use by
+// someone else and it requires no permissions for the driver. However, all functions
+// that access data and all driver commands that aren't information commands fail with
+// EBADF. EINVAL is returned if 'path' doesn't name a driver.
 // @Concurrency: Safe
 extern int fs_open(dir_t _Nullable wd, const char* _Nonnull path, fd_flags_t oflags);
 

@@ -145,14 +145,19 @@ open_class_funcs(Handler, Object,
 #define Handler_GetFlags(/*_Nonnull*/ __self) \
 ((fd_flags_t)atomic_int_load(&((HandlerRef)(__self))->flags))
 
+// Returns true if the handler was opened with O_INFONLY.
+#define Handler_IsInfoOnly(/*_Nonnull*/ __self) \
+((Handler_GetFlags(__self) & O_INFONLY) == O_INFONLY)
+
 // Returns true if the handler was opened with an access mode that allows the
-// execution of the I/O command 'cmd' (see IOCMD_ACCESSMODE()). A control()
+// execution of the I/O command 'cmd' (see IOCMD_ACCESSMODE()). A handler that was
+// opened with O_INFONLY only allows information commands. A control()
 // override should check this in every case of its command switch, i.e. after
 // it has recognized the command. Unknown commands must still return
 // ENOTIOCTLCMD and not EBADF, so that user space can detect whether a handler
 // supports a command.
 #define Handler_HasCommandAccess(/*_Nonnull*/ __self, __cmd) \
-((Handler_GetFlags(__self) & IOCMD_ACCESSMODE(__cmd)) != 0)
+((Handler_GetFlags(__self) & IOCMD_ACCESSMODE(__cmd)) != 0 || (Handler_IsInfoOnly(__self) && IOCMD_IS_INFO(__cmd)))
 
 // Updates the handler flags. Note that only a subset of the flags are modifiable
 // (O_MODMASK without O_SLOTMASK). All other flags are ignored.

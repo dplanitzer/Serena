@@ -4,6 +4,7 @@
 //
 
 #include "IODiskDriver.h"
+#include <kpi/fd.h>
 #include <sched/sem.h>
 
 
@@ -196,6 +197,30 @@ errno_t IODiskDriver_GetDiskInfo(IODiskDriverRef _Nonnull self, disk_info_t* _No
         *pOutInfo = self->diskInfo;
     }
     mtx_unlock(&self->stateLock);
+
+    return err;
+}
+
+errno_t IODiskDriver_QueryDiskInfo(IODiskDriverRef _Nonnull self, disk_info_t* _Nonnull pOutInfo)
+{
+    decl_try_err();
+    IODriverRef super = (IODriverRef)self;
+
+    // The driver lock keeps everyone from opening or closing the driver
+    mtx_lock(&super->mtx);
+    if (IODriver_DoIsOpen(self)) {
+        err = IODiskDriver_GetDiskInfo(self, pOutInfo);
+    }
+    else {
+        err = IODriver_Open(self->device, O_RDONLY);
+
+        if (err == EOK) {
+            (void)IODiskDriver_SenseDisk(self);
+            err = IODiskDriver_GetDiskInfo(self, pOutInfo);
+            IODriver_Close(self->device);
+        }
+    }
+    mtx_unlock(&super->mtx);
 
     return err;
 }
