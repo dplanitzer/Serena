@@ -3,7 +3,7 @@
 // Copyright (c) 2024 Dietmar Planitzer
 //
 
-#include "RamDisk.h"
+#include "IORAMDiskDevice.h"
 #include <string.h>
 #include <ext/bit.h>
 #include <ext/math.h>
@@ -21,7 +21,7 @@ typedef struct DiskExtent {
 #define MAX_NAME_LENGTH 8
 
 // All ivars are only accessed on the I/O vcpu
-final_class_ivars(RamDisk, IOSynchronousDiskDevice,
+final_class_ivars(IORAMDiskDevice, IOSynchronousDiskDevice,
     queue_t       extents;            // Sorted ascending by 'firstSectorIndex'
     blkcnt_t    extentSectorCount;  // How many blocks an extent stores
     scnt_t      sectorCount;
@@ -34,10 +34,10 @@ final_class_ivars(RamDisk, IOSynchronousDiskDevice,
 IOCATS_DEF(g_cats, IODISK_RAMDISK);
 
 
-errno_t RamDisk_Create(const char* _Nonnull name, size_t sectorSize, scnt_t sectorCount, scnt_t extentSectorCount, RamDiskRef _Nullable * _Nonnull pOutSelf)
+errno_t IORAMDiskDevice_Create(const char* _Nonnull name, size_t sectorSize, scnt_t sectorCount, scnt_t extentSectorCount, IORAMDiskDeviceRef _Nullable * _Nonnull pOutSelf)
 {
     decl_try_err();
-    RamDiskRef self = NULL;
+    IORAMDiskDeviceRef self = NULL;
 
     if (!ispow2_sz(sectorSize) || sectorCount == 0 || extentSectorCount == 0) {
         throw(EINVAL);
@@ -47,7 +47,7 @@ errno_t RamDisk_Create(const char* _Nonnull name, size_t sectorSize, scnt_t sect
     drvi.platter = DISK_DIAM_UNKNOWN;
     drvi.flags = DRIVE_FLAG_FIXED;
 
-    try(IOSynchronousDiskDevice_Create(class(RamDisk), g_cats, &drvi, (IODriverRef*)&self));
+    try(IOSynchronousDiskDevice_Create(class(IORAMDiskDevice), g_cats, &drvi, (IODriverRef*)&self));
     self->extentSectorCount = __min(extentSectorCount, sectorCount);
     self->sectorCount = sectorCount;
     self->sectorShift = log2_ceil_sz(sectorSize);
@@ -60,14 +60,14 @@ catch:
     return err;
 }
 
-void RamDisk_deinit(RamDiskRef _Nonnull self)
+void IORAMDiskDevice_deinit(IORAMDiskDeviceRef _Nonnull self)
 {
     queue_for_each(&self->extents, DiskExtent, it,
         kfree(it);
     )
 }
 
-void RamDisk_doSenseDisk(RamDiskRef _Nonnull self)
+void IORAMDiskDevice_doSenseDisk(IORAMDiskDeviceRef _Nonnull self)
 {
     // The disk never changes
     if (!IOSynchronousDiskDevice_IsDiskChangePending(self)) {
@@ -84,7 +84,7 @@ void RamDisk_doSenseDisk(RamDiskRef _Nonnull self)
     IOSynchronousDiskDevice_NoteSensedDisk((IOSynchronousDiskDeviceRef)self, &info);
 }
 
-errno_t RamDisk_getDriverDFSInfo(RamDiskRef _Nonnull self, IODFSInfo* _Nonnull info)
+errno_t IORAMDiskDevice_getDriverDFSInfo(IORAMDiskDeviceRef _Nonnull self, IODFSInfo* _Nonnull info)
 {
     strncpy(info->name, self->name, kIODFSMaxName);
     info->func = IODiskHandler_Create;
@@ -99,7 +99,7 @@ errno_t RamDisk_getDriverDFSInfo(RamDiskRef _Nonnull self, IODFSInfo* _Nonnull i
 // extent is returned if it exists. Also returns the disk extent that exists and
 // is closest to the given sector index and whose 'firstSectorIndex' is <= the
 // given sector index. 
-static DiskExtent* _Nullable RamDisk_GetDiskExtentForSectorIndex_Locked(RamDiskRef _Nonnull self, blkno_t lba, DiskExtent* _Nullable * _Nullable pOutDiskExtentBeforeSectorIndex)
+static DiskExtent* _Nullable IORAMDiskDevice_GetDiskExtentForSectorIndex_Locked(IORAMDiskDeviceRef _Nonnull self, blkno_t lba, DiskExtent* _Nullable * _Nullable pOutDiskExtentBeforeSectorIndex)
 {
     DiskExtent* pPrevExtent = NULL;
     DiskExtent* pExtent = NULL;
@@ -125,9 +125,9 @@ static DiskExtent* _Nullable RamDisk_GetDiskExtentForSectorIndex_Locked(RamDiskR
     return pExtent;
 }
 
-errno_t RamDisk_getSector(RamDiskRef _Nonnull self, const chs_t* _Nonnull chs, uint8_t* _Nonnull data, size_t secSize)
+errno_t IORAMDiskDevice_getSector(IORAMDiskDeviceRef _Nonnull self, const chs_t* _Nonnull chs, uint8_t* _Nonnull data, size_t secSize)
 {
-    DiskExtent* pExtent = RamDisk_GetDiskExtentForSectorIndex_Locked(self, chs->s, NULL);
+    DiskExtent* pExtent = IORAMDiskDevice_GetDiskExtentForSectorIndex_Locked(self, chs->s, NULL);
 
     if (pExtent) {
         // Request for a sector that was previously written to -> return the sector
@@ -147,7 +147,7 @@ errno_t RamDisk_getSector(RamDiskRef _Nonnull self, const chs_t* _Nonnull chs, u
 // the index of the first sector in the newly allocated extent. Remember that we
 // allocate extents on demand which means that the end of 'pPrevExtent' is not
 // necessarily the beginning of the new extent in terms of sector numbers.
-static errno_t RamDisk_AddExtentAfter_Locked(RamDiskRef _Nonnull self, blkno_t firstSectorIndex, DiskExtent* _Nullable pPrevExtent, DiskExtent* _Nullable * _Nonnull pOutExtent)
+static errno_t IORAMDiskDevice_AddExtentAfter_Locked(IORAMDiskDeviceRef _Nonnull self, blkno_t firstSectorIndex, DiskExtent* _Nullable pPrevExtent, DiskExtent* _Nullable * _Nonnull pOutExtent)
 {
     decl_try_err();
     DiskExtent* pExtent = NULL;
@@ -163,17 +163,17 @@ catch:
     return err;
 }
 
-errno_t RamDisk_putSector(RamDiskRef _Nonnull self, const chs_t* _Nonnull chs, const uint8_t* _Nonnull data, size_t secSize)
+errno_t IORAMDiskDevice_putSector(IORAMDiskDeviceRef _Nonnull self, const chs_t* _Nonnull chs, const uint8_t* _Nonnull data, size_t secSize)
 {
     decl_try_err();
 
     DiskExtent* pPrevExtent;
-    DiskExtent* pExtent = RamDisk_GetDiskExtentForSectorIndex_Locked(self, chs->s, &pPrevExtent);
+    DiskExtent* pExtent = IORAMDiskDevice_GetDiskExtentForSectorIndex_Locked(self, chs->s, &pPrevExtent);
     
     if (pExtent == NULL) {
         // Extent doesn't exist yet for the range intersected by 'ba'. Allocate
         // it. All its other sectors start out with the fill byte.
-        err = RamDisk_AddExtentAfter_Locked(self, (chs->s / self->extentSectorCount) * self->extentSectorCount, pPrevExtent, &pExtent);
+        err = IORAMDiskDevice_AddExtentAfter_Locked(self, (chs->s / self->extentSectorCount) * self->extentSectorCount, pPrevExtent, &pExtent);
     }
 
     if (pExtent) {
@@ -183,7 +183,7 @@ errno_t RamDisk_putSector(RamDiskRef _Nonnull self, const chs_t* _Nonnull chs, c
     return err;
 }
 
-errno_t RamDisk_LoadImage(RamDiskRef _Nonnull self, const void* _Nonnull image, scnt_t sectorCount)
+errno_t IORAMDiskDevice_LoadImage(IORAMDiskDeviceRef _Nonnull self, const void* _Nonnull image, scnt_t sectorCount)
 {
     decl_try_err();
     const uint8_t* sp = image;
@@ -193,11 +193,11 @@ errno_t RamDisk_LoadImage(RamDiskRef _Nonnull self, const void* _Nonnull image, 
         return EINVAL;
     }
 
-    // See RamDisk_doSenseDisk(): all sectors are on a single track
+    // See IORAMDiskDevice_doSenseDisk(): all sectors are on a single track
     chs.c = 0;
     chs.h = 0;
     for (chs.s = 0; chs.s < sectorCount && err == EOK; chs.s++) {
-        err = RamDisk_putSector(self, &chs, sp, self->sectorSize);
+        err = IORAMDiskDevice_putSector(self, &chs, sp, self->sectorSize);
         sp += self->sectorSize;
     }
 
@@ -205,7 +205,7 @@ errno_t RamDisk_LoadImage(RamDiskRef _Nonnull self, const void* _Nonnull image, 
 }
 
 
-errno_t RamDisk_doFormatDisk(RamDiskRef _Nonnull self, char fillByte)
+errno_t IORAMDiskDevice_doFormatDisk(IORAMDiskDeviceRef _Nonnull self, char fillByte)
 {
     queue_for_each(&self->extents, DiskExtent, it,
         kfree(it);
@@ -218,11 +218,11 @@ errno_t RamDisk_doFormatDisk(RamDiskRef _Nonnull self, char fillByte)
 }
 
 
-class_func_defs(RamDisk, IOSynchronousDiskDevice,
-override_func_def(deinit, RamDisk, Object)
-override_func_def(getDriverDFSInfo, RamDisk, IODiskDevice)
-override_func_def(getSector, RamDisk, IOSynchronousDiskDevice)
-override_func_def(putSector, RamDisk, IOSynchronousDiskDevice)
-override_func_def(doFormatDisk, RamDisk, IOSynchronousDiskDevice)
-override_func_def(doSenseDisk, RamDisk, IOSynchronousDiskDevice)
+class_func_defs(IORAMDiskDevice, IOSynchronousDiskDevice,
+override_func_def(deinit, IORAMDiskDevice, Object)
+override_func_def(getDriverDFSInfo, IORAMDiskDevice, IODiskDevice)
+override_func_def(getSector, IORAMDiskDevice, IOSynchronousDiskDevice)
+override_func_def(putSector, IORAMDiskDevice, IOSynchronousDiskDevice)
+override_func_def(doFormatDisk, IORAMDiskDevice, IOSynchronousDiskDevice)
+override_func_def(doSenseDisk, IORAMDiskDevice, IOSynchronousDiskDevice)
 );

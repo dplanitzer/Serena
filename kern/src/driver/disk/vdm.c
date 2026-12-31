@@ -6,8 +6,8 @@
 #include "vdm.h"
 #include <ext/limits.h>
 #include <driver/IOPlatformExpert.h>
-#include <driver/disk/RamDisk.h>
-#include <driver/disk/RomDisk.h>
+#include <driver/disk/IORAMDiskDevice.h>
+#include <driver/disk/IOROMDiskDevice.h>
 
 
 errno_t vdm_create_disk(int type, const char* _Nonnull name, size_t sectorSize, scnt_t sectorCount, const void* _Nullable image, scnt_t imageSectorCount)
@@ -25,14 +25,14 @@ errno_t vdm_create_disk(int type, const char* _Nonnull name, size_t sectorSize, 
 
     switch (type) {
         case VDM_TYPE_RAM:
-            err = RamDisk_Create(name, sectorSize, sectorCount, 128, (RamDiskRef*)&dp);
+            err = IORAMDiskDevice_Create(name, sectorSize, sectorCount, 128, (IORAMDiskDeviceRef*)&dp);
             if (err == EOK && imageSectorCount > 0) {
-                err = RamDisk_LoadImage((RamDiskRef)dp, image, imageSectorCount);
+                err = IORAMDiskDevice_LoadImage((IORAMDiskDeviceRef)dp, image, imageSectorCount);
             }
             break;
 
         case VDM_TYPE_REF_ROM:
-            err = RomDisk_Create(name, image, sectorSize, sectorCount, imageSectorCount, false, (RomDiskRef*)&dp);
+            err = IOROMDiskDevice_Create(name, image, sectorSize, sectorCount, imageSectorCount, false, (IOROMDiskDeviceRef*)&dp);
             break;
 
         default:

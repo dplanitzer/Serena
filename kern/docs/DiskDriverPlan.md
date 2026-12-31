@@ -16,8 +16,8 @@ IODriver
   IODiskDevice                  abstract, interface of a disk device
     IOSynchronousDiskDevice     abstract, vcpu + serial queue + blocking methods
       AFDDevice
-      RamDisk
-      RomDisk
+      IORAMDiskDevice
+      IOROMDiskDevice
 ```
 
 At runtime a device is the provider of its driver:
@@ -164,7 +164,7 @@ The biggest change, but almost all of the code only moves.
 * **New `IODiskDriver`**: validation, state, completion, synchronous calls. `GetDiskInfo()` and `GetDriveInfo()` return the stored information and don't wait for the device anymore.
 * A synchronous call submits a request from its stack and waits on a semaphore. This wait can't be aborted, because the device still uses the request and the buffer.
 * **The queue item of `kdispatch` must not be part of the request yet.** `kdispatch` still accesses an item after its function has returned, but the request belongs to the client again once the completion was called. The device therefore keeps allocating an `IODiskCommand` per request until step 4.
-* `RamDisk`, `RomDisk`: new base class. The geometry is reported by a sense instead of `start()`.
+* `IORAMDiskDevice`, `IOROMDiskDevice`: new base class. The geometry is reported by a sense instead of `start()`.
 * `AFDDevice`: new base class. `start()` no longer resets the drive. The first sense does it, because the drive is still marked as offline.
 * Clients: `DiskCache`, `DiskContainer`, `IODiskHandler`, `boot_fs.c`, `FSOperation_Filesystem.c` and `AnyRefs.h` use `IODiskDriver`.
 * `_DiskCache_GetDiskError()` asks the driver with a single call instead of looking at two flags one after the other.

@@ -3,7 +3,7 @@
 // Copyright (c) 2024 Dietmar Planitzer
 //
 
-#include "RomDisk.h"
+#include "IOROMDiskDevice.h"
 #include <string.h>
 #include <ext/bit.h>
 #include <handler/IODiskHandler.h>
@@ -12,7 +12,7 @@
 
 #define MAX_NAME_LENGTH 8
 
-final_class_ivars(RomDisk, IOSynchronousDiskDevice,
+final_class_ivars(IOROMDiskDevice, IOSynchronousDiskDevice,
     const char* _Nonnull    diskImage;
     scnt_t                  sectorCount;
     scnt_t                  imageSectorCount;   // Sectors stored in 'diskImage'; sectors past that read as zero
@@ -25,10 +25,10 @@ final_class_ivars(RomDisk, IOSynchronousDiskDevice,
 IOCATS_DEF(g_cats, IODISK_ROMDISK);
 
 
-errno_t RomDisk_Create(const char* _Nonnull name, const void* _Nonnull pImage, size_t sectorSize, scnt_t sectorCount, scnt_t imageSectorCount, bool freeOnClose, RomDiskRef _Nullable * _Nonnull pOutSelf)
+errno_t IOROMDiskDevice_Create(const char* _Nonnull name, const void* _Nonnull pImage, size_t sectorSize, scnt_t sectorCount, scnt_t imageSectorCount, bool freeOnClose, IOROMDiskDeviceRef _Nullable * _Nonnull pOutSelf)
 {
     decl_try_err();
-    RomDiskRef self = NULL;
+    IOROMDiskDeviceRef self = NULL;
 
     if (pImage == NULL || !ispow2_sz(sectorSize) || imageSectorCount > sectorCount) {
         throw(EINVAL);
@@ -38,7 +38,7 @@ errno_t RomDisk_Create(const char* _Nonnull name, const void* _Nonnull pImage, s
     drvi.platter = DISK_DIAM_UNKNOWN;
     drvi.flags = DRIVE_FLAG_READ_ONLY | DRIVE_FLAG_FIXED;
 
-    try(IOSynchronousDiskDevice_Create(class(RomDisk), g_cats, &drvi, (IODriverRef*)&self));
+    try(IOSynchronousDiskDevice_Create(class(IOROMDiskDevice), g_cats, &drvi, (IODriverRef*)&self));
     self->diskImage = pImage;
     self->sectorCount = sectorCount;
     self->imageSectorCount = imageSectorCount;
@@ -52,7 +52,7 @@ catch:
     return err;
 }
 
-void RomDisk_deinit(RomDiskRef _Nonnull self)
+void IOROMDiskDevice_deinit(IOROMDiskDeviceRef _Nonnull self)
 {
     if (self->freeDiskImageOnClose) {
         kfree(self->diskImage);
@@ -61,7 +61,7 @@ void RomDisk_deinit(RomDiskRef _Nonnull self)
 }
 
 
-void RomDisk_doSenseDisk(RomDiskRef _Nonnull self)
+void IOROMDiskDevice_doSenseDisk(IOROMDiskDeviceRef _Nonnull self)
 {
     // The disk never changes
     if (!IOSynchronousDiskDevice_IsDiskChangePending(self)) {
@@ -78,7 +78,7 @@ void RomDisk_doSenseDisk(RomDiskRef _Nonnull self)
     IOSynchronousDiskDevice_NoteSensedDisk((IOSynchronousDiskDeviceRef)self, &info);
 }
 
-errno_t RomDisk_getDriverDFSInfo(RomDiskRef _Nonnull self, IODFSInfo* _Nonnull info)
+errno_t IOROMDiskDevice_getDriverDFSInfo(IOROMDiskDeviceRef _Nonnull self, IODFSInfo* _Nonnull info)
 {
     strncpy(info->name, self->name, kIODFSMaxName);
     info->func = IODiskHandler_Create;
@@ -89,7 +89,7 @@ errno_t RomDisk_getDriverDFSInfo(RomDiskRef _Nonnull self, IODFSInfo* _Nonnull i
     return EOK;
 }
 
-errno_t RomDisk_getSector(RomDiskRef _Nonnull self, const chs_t* _Nonnull chs, uint8_t* _Nonnull data, size_t secSize)
+errno_t IOROMDiskDevice_getSector(IOROMDiskDeviceRef _Nonnull self, const chs_t* _Nonnull chs, uint8_t* _Nonnull data, size_t secSize)
 {
     if (chs->s < self->imageSectorCount) {
         memcpy(data, self->diskImage + (chs->s << self->sectorShift), secSize);
@@ -101,9 +101,9 @@ errno_t RomDisk_getSector(RomDiskRef _Nonnull self, const chs_t* _Nonnull chs, u
 }
 
 
-class_func_defs(RomDisk, IOSynchronousDiskDevice,
-override_func_def(deinit, RomDisk, Object)
-override_func_def(getDriverDFSInfo, RomDisk, IODiskDevice)
-override_func_def(getSector, RomDisk, IOSynchronousDiskDevice)
-override_func_def(doSenseDisk, RomDisk, IOSynchronousDiskDevice)
+class_func_defs(IOROMDiskDevice, IOSynchronousDiskDevice,
+override_func_def(deinit, IOROMDiskDevice, Object)
+override_func_def(getDriverDFSInfo, IOROMDiskDevice, IODiskDevice)
+override_func_def(getSector, IOROMDiskDevice, IOSynchronousDiskDevice)
+override_func_def(doSenseDisk, IOROMDiskDevice, IOSynchronousDiskDevice)
 );
