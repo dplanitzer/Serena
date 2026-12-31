@@ -180,6 +180,27 @@ errno_t RamDisk_putSector(RamDiskRef _Nonnull self, const chs_t* _Nonnull chs, c
     return err;
 }
 
+errno_t RamDisk_LoadImage(RamDiskRef _Nonnull self, const void* _Nonnull image, scnt_t sectorCount)
+{
+    decl_try_err();
+    const uint8_t* sp = image;
+    chs_t chs;
+
+    if (sectorCount > self->sectorCount) {
+        return EINVAL;
+    }
+
+    // See RamDisk_doSenseDisk(): all sectors are on a single track
+    chs.c = 0;
+    chs.h = 0;
+    for (chs.s = 0; chs.s < sectorCount && err == EOK; chs.s++) {
+        err = RamDisk_putSector(self, &chs, sp, self->sectorSize);
+        sp += self->sectorSize;
+    }
+
+    return err;
+}
+
 
 errno_t RamDisk_doFormatDisk(RamDiskRef _Nonnull self, char fillByte)
 {

@@ -175,10 +175,9 @@ vp_usr_ticks                           so.l    1           ; 4
 vp_sys_ticks                         so.l    1           ; 4
 vp_wait_ticks                           so.l    1           ; 4
 vp_proc                                 so.l    1           ; 4
-vp_dispatch_worker                      so.l    1           ; 4
 vp_id_next                              so.l    1           ; 4
 vp_SIZEOF                               so
-    ifeq (vp_SIZEOF == 158)
+    ifeq (vp_SIZEOF == 154)
         fail "vcpu structure size is incorrect."
     endif
 

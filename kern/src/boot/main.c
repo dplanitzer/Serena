@@ -124,7 +124,7 @@ _Noreturn void OnBoot(sys_desc_t* _Nonnull pSysDesc)
 // context. Interrupts and DMAs are still turned off.
 //
 // Phase 1 initialization is responsible for bringing up the interrupt handling,
-// basic memory management, monotonic clock and the kernel main dispatch queue.
+// basic memory management and the monotonic clock.
 _Noreturn static void OnStartup(const sys_desc_t* _Nonnull pSysDesc)
 {
     decl_try_err();

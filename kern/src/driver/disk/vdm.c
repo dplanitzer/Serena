@@ -25,12 +25,10 @@ errno_t vdm_create_disk(int type, const char* _Nonnull name, size_t sectorSize, 
 
     switch (type) {
         case VDM_TYPE_RAM:
-            // XXX Copying an image into the RAM disk has to be done through the
-            // driver, which doesn't exist before the disk has been launched
-            if (imageSectorCount > 0) {
-                throw(ENOTSUP);
-            }
             err = RamDisk_Create(name, sectorSize, sectorCount, 128, (RamDiskRef*)&dp);
+            if (err == EOK && imageSectorCount > 0) {
+                err = RamDisk_LoadImage((RamDiskRef)dp, image, imageSectorCount);
+            }
             break;
 
         case VDM_TYPE_REF_ROM:

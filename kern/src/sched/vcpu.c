@@ -8,7 +8,6 @@
 #include <assert.h>
 #include <limits.h>
 #include <string.h>
-#include <ext/atomic.h>
 #include <ext/math.h>
 #include <ext/nanotime.h>
 #include <hal/clock.h>
@@ -74,7 +73,6 @@ void vcpu_reset_np(vcpu_t _Nonnull self, const vcpu_policy_t* _Nonnull policy, i
     // First wipe out the old state and create a clean slate. We do this here
     // because doing this at relinquish time would be unsafe since the vcpu is
     // still running at the start of the relinquish phase
-    self->dispatch_worker = NULL;
     self->proc = NULL;
     self->udata = 0;
     self->pending_sigs = 0;
@@ -676,11 +674,4 @@ errno_t vcpu_set_excpt_handler(vcpu_t _Nonnull self, const excpt_handler_t* _Nul
     self->excpt_handler = *handler;
 
     return EOK;
-}
-
-vcpuid_t new_vcpu_groupid(void)
-{
-    static atomic_int id = VCPUID_MAIN_GROUP;
-
-    return (vcpuid_t)atomic_int_fetch_add(&id, 1);
 }

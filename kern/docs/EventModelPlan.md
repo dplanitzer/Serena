@@ -547,7 +547,7 @@ It doesn't need the flag for itself. A serial dispatcher is fine with level trig
 ### Other Ideas
 
 * `evm_pending()`: lets a busy worker find out whether events or signals are waiting. See section 9 of the design document.
-* Remove `kdispatch` from the kernel.
+* Remove `kdispatch` from the kernel. Done, see [DiskDriverPlan.md](DiskDriverPlan.md).
 
 ## Test Environment
 
