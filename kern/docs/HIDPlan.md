@@ -1,6 +1,6 @@
 # HID Input: Design and Implementation Plan
 
-**Status:** 2026-12-31. Approved. Step 1 is implemented, but not built and tested yet.
+**Status:** 2026-12-31. Step 1 is done. Step 2 is implemented, but not built and tested yet.
 
 Today the vcpu of the `IOHIDManager` wakes up on every vertical blank (VBL) and asks every input device for a report, even if nobody has touched anything. This plan turns this around: a device tells the manager that it has a new report, and the manager sleeps until then. The mouse, joystick, paddle and light pen drivers sample their hardware in a VBL interrupt handler of their own.
 
@@ -91,7 +91,7 @@ Order of the VBL handlers:
 
 ### Mouse and joystick
 
-Both read the same three registers, so they can share one assembly handler (new file `AmiPort_asm.s`). It packs everything into one long word, and a single comparison finds any change:
+Both read the same three registers, so they can share one assembly handler (new files `AmiPort.[ch]` and `AmiPort_asm.s`). It packs everything into one long word, and a single comparison finds any change:
 
 ```
 bits 31-16   JOYxDAT
@@ -203,6 +203,14 @@ After every step:
 | 5 | `ctest speed` compared with the numbers from before step 1 |
 
 The paddle and light pen need real hardware for a final test. An emulator doesn't reproduce the jitter.
+
+## Open Observations
+
+Seen by the user after step 1 with the mouse and joystick emulation of WinUAE. They are looked at after step 5. `ctest hid` counts the ports from 0, WinUAE from 1: port 1 of `ctest` is Port 2 of WinUAE.
+
+* Port 1 set to none: the mouse still worked at first. Later it stopped, as the user had expected. Note that the system sets up a mouse in port 0 when it boots.
+* Joystick plugged in and port 1 set to paddle: only about every second change of the direction creates a motion event. The mouse cursor moves by a pixel or two too. This would fit a joystick in port 0, where the mouse driver reads it.
+* Port 1 set to joystick with the same joystick: no events. This would fit too.
 
 ## Main Risks
 

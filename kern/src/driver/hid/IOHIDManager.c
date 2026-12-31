@@ -776,6 +776,9 @@ IOCATS_DEF(g_gamepad_cats, IOHID_ANALOG_JOYSTICK, IOHID_DIGITAL_JOYSTICK);
 IOCATS_DEF(g_pointing_device_cats, IOHID_MOUSE, IOHID_TRACKBALL, IOHID_LIGHTPEN,
     IOHID_STYLUS);
 
+//XXX temporary. Devices that do not signal by themselves yet: paddle and light pen
+IOCATS_DEF(g_polled_cats, IOHID_ANALOG_JOYSTICK, IOHID_LIGHTPEN);
+
 
 // Called when an input device has a new report available. Marks the device and
 // wakes up the reports collector. Does nothing if the device isn't connected. The
@@ -839,6 +842,7 @@ static errno_t _connect_slot(IOHIDManagerRef _Nonnull _Locked self, hid_slot_t* 
         const unsigned sim = irq_disable();
         slot->id = IODriver_GetId(driver);
         slot->isPending = true;
+        slot->needsPoll = IODriver_HasSomeCategories(driver, g_polled_cats);
         irq_restore(sim);
 
         vcpu_send_signal(self->reportsCollector, SIGRPT);
@@ -855,6 +859,7 @@ static void _disconnect_slot(IOHIDManagerRef _Nonnull _Locked self, hid_slot_t* 
     const unsigned sim = irq_disable();
     slot->id = 0;
     slot->isPending = false;
+    slot->needsPoll = false;
     irq_restore(sim);
     slot->drv = NULL;
 
@@ -1001,13 +1006,13 @@ void _vbl_handler(IOHIDManagerRef _Nonnull self)
     bool doSignal = false;
 
     for (int i = 0; i < MAX_POINTING_DEVICES; i++) {
-        if (self->mouse.dev[i].slot.id != 0) {
+        if (self->mouse.dev[i].slot.needsPoll) {
             self->mouse.dev[i].slot.isPending = true;
             doSignal = true;
         }
     }
     for (int i = 0; i < MAX_GAME_PADS; i++) {
-        if (self->gamepad[i].slot.id != 0) {
+        if (self->gamepad[i].slot.needsPoll) {
             self->gamepad[i].slot.isPending = true;
             doSignal = true;
         }

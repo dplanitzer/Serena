@@ -50,6 +50,7 @@ typedef struct hid_slot {
     IOHIDDeviceRef _Nullable    drv;
     volatile did_t              id;         // irq state: id of 'drv'; 0 -> slot is free
     volatile bool               isPending;  // irq state: 'drv' has a report available
+    volatile bool               needsPoll;  //XXX temporary. irq state: 'drv' does not signal by itself yet
 } hid_slot_t;
 
 

@@ -4,14 +4,14 @@
 //
 
 #include "AmiMouse.h"
-#include "AmiPotgo.h"
+#include "AmiPort.h"
 #include <hal/hw/m68k-amiga/chipset.h>
 #include <hal/hw/m68k-amiga/cia8520.h>
 
 
 final_class_ivars(AmiMouse, IOHIDDevice,
-    int16_t     old_hcount;
-    int16_t     old_vcount;
+    ami_port_t  input;
+    uint16_t    old_joydat;     // mouse counters at the time of the last report
     uint16_t    right_button_mask;
     uint16_t    middle_button_mask;
     uint8_t     left_button_mask;
@@ -40,14 +40,6 @@ catch:
 
 errno_t AmiMouse_start(AmiMouseRef _Nonnull self)
 {
-    // Switch CIA PRA bit 7 and 6 to input for the left mouse button
-    hw_cia_a->ddra &= 0x3f;
-    
-    // Configure the proportional pins of our port as pulled-up inputs for the
-    // middle and right mouse buttons
-    AmiPotgo_SetPortMode(self->port, kAmiPotgo_Buttons);
-
-
     if (self->port == 0) {
         self->right_button_mask = POTGORF_DATLY;
         self->middle_button_mask = POTGORF_DATLX;
@@ -59,51 +51,55 @@ errno_t AmiMouse_start(AmiMouseRef _Nonnull self)
         self->left_button_mask = CIAA_PRAF_FIR1;
     }
 
+    const uint32_t mask = AMIPORT_STATE(0xffff, self->right_button_mask | self->middle_button_mask | self->left_button_mask);
+    AmiPort_Start(&self->input, self->port, mask, (IOHIDDeviceRef)self);
+
 
     // Start counting from the current counter values so that the first report
     // doesn't jump
-    const uint16_t state = (self->port == 0) ? hw_chips->joy0dat : hw_chips->joy1dat;
-    self->old_hcount = (int16_t)(state & 0x00ff);
-    self->old_vcount = (int16_t)((state & 0xff00) >> 8);
+    self->old_joydat = AMIPORT_STATE_JOYDAT(AmiPort_GetState(&self->input));
 
     return EOK;
+}
+
+bool AmiMouse_stop(AmiMouseRef _Nonnull self)
+{
+    AmiPort_Stop(&self->input);
+    return true;
 }
 
 // Based on <https://www.markwrobel.dk/post/amiga-machine-code-letter11/>
 void AmiMouse_getReport(AmiMouseRef _Nonnull self, IOHIDReport* _Nonnull report)
 {
-    register const uint16_t new_state = (self->port == 0) ? hw_chips->joy0dat : hw_chips->joy1dat;
-    
-    // X delta. The counters are 8 bit wide and wrap around. The 8 bit two's
-    // complement difference is the signed delta (assuming that the mouse moved
-    // less than 128 counts since the last report)
-    register const int16_t new_x = (int16_t)(new_state & 0x00ff);
-    register const int16_t dx = (int8_t)(uint8_t)(new_x - self->old_hcount);
-    self->old_hcount = new_x;
+    const uint32_t state = AmiPort_GetState(&self->input);
+    const uint16_t new_joydat = AMIPORT_STATE_JOYDAT(state);
+    const uint16_t old_joydat = self->old_joydat;
+    uint32_t buttons = 0;
+
+    self->old_joydat = new_joydat;
 
 
-    // Y delta
-    register const int16_t new_y = (int16_t)((new_state & 0xff00) >> 8);
-    register const int16_t dy = (int8_t)(uint8_t)(new_y - self->old_vcount);
-    self->old_vcount = new_y;
+    // X (low byte) and Y (high byte) delta. The counters are 8 bit wide and wrap
+    // around. The 8 bit two's complement difference is the signed delta (assuming
+    // that the mouse moved less than 128 counts since the last report)
+    const int16_t dx = (int8_t)(uint8_t)(new_joydat - old_joydat);
+    const int16_t dy = (int8_t)(uint8_t)((new_joydat >> 8) - (old_joydat >> 8));
 
-    
+
     // Left mouse button
-    register uint32_t buttons = 0;
-    if ((hw_cia_a->pra & self->left_button_mask) == 0) {
+    if ((state & self->left_button_mask) == 0) {
         buttons |= 0x01;
     }
-    
-    
+
+
     // Right mouse button
-    register const uint16_t potinp = hw_chips->potinp;
-    if ((potinp & self->right_button_mask) == 0) {
+    if ((state & self->right_button_mask) == 0) {
         buttons |= 0x02;
     }
 
-    
+
     // Middle mouse button
-    if ((potinp & self->middle_button_mask) == 0) {
+    if ((state & self->middle_button_mask) == 0) {
         buttons |= 0x04;
     }
 
@@ -117,5 +113,6 @@ void AmiMouse_getReport(AmiMouseRef _Nonnull self, IOHIDReport* _Nonnull report)
 
 class_func_defs(AmiMouse, IOHIDDevice,
 override_func_def(start, AmiMouse, IODriver)
+override_func_def(stop, AmiMouse, IODriver)
 override_func_def(getReport, AmiMouse, IOHIDDevice)
 );

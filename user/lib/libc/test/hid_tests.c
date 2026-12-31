@@ -94,10 +94,10 @@ static const char* _hid_device_type_string(int type)
 static void _select_port_device(int fd, int type)
 {
     if (fd_cntl(fd, HID_CMD_SET_PORT_DEVICE, 1, type) == 0) {
-        printf("port #1: %s\n", _hid_device_type_string(type));
+        printf("port #2: %s\n", _hid_device_type_string(type));
     }
     else {
-        printf("port #1: %s: %s\n", _hid_device_type_string(type), strerror(errno));
+        printf("port #2: %s: %s\n", _hid_device_type_string(type), strerror(errno));
     }
 }
 
@@ -123,7 +123,7 @@ void hid_test(int argc, char *argv[])
         did_t device_id;
 
         assert_int_ge(0, fd_cntl(fd, HID_CMD_PORT_DEVICE, i, &type, &device_id));
-        printf("  #%d: %s [%u]\n", i, _hid_device_type_string(type), device_id);
+        printf("  #%d: %s [%u]\n", i + 1, _hid_device_type_string(type), device_id);
     }
     printf("\n\n");
 
@@ -131,7 +131,7 @@ void hid_test(int argc, char *argv[])
     // Event loop
     printf("Press '1' to toggle mouse cursor visibility.\n");
     printf("Press '2' to hide mouse cursor until move.\n");
-    printf("Press '3' to '7' to set port #1 to: none, mouse, light pen, paddle, joystick.\n");
+    printf("Press '3' to '7' to set port #2 to: none, mouse, light pen, paddle, joystick.\n");
     printf("Press 'q' to quit.\n\n");
 
     cursor.type = HID_STRUCTURE_TYPE_CURSOR;
