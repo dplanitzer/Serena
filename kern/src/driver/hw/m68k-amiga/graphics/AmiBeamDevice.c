@@ -28,23 +28,17 @@ catch:
     return err;
 }
 
-errno_t AmiBeamDevice_doOpen(IODriverRef _Nonnull _Locked self, fd_flags_t flags)
+errno_t AmiBeamDevice_onFirstOpen(IODriverRef _Nonnull _Locked self, fd_flags_t flags)
 {
-    const errno_t err = IODriver_Super_DoOpen(AmiBeamDevice, flags);
+    gdcLock();
+    gdcSetLightPenEnabled(true);
+    gdcUnlock();
 
-    if (err == EOK) {
-        gdcLock();
-        gdcSetLightPenEnabled(true);
-        gdcUnlock();
-    }
-
-    return err;
+    return EOK;
 }
 
-void AmiBeamDevice_doClose(IODriverRef _Nonnull _Locked self)
+void AmiBeamDevice_onLastClose(IODriverRef _Nonnull _Locked self)
 {
-    IODriver_Super_DoClose(AmiBeamDevice);
-
     gdcLock();
     gdcSetLightPenEnabled(false);
     gdcUnlock();
@@ -106,7 +100,7 @@ bool AmiBeamDevice_getBeamPosition(AmiBeamDeviceRef _Nonnull self, int16_t* _Non
 
 
 class_func_defs(AmiBeamDevice, IOHIDBeamDevice,
-override_func_def(doOpen, AmiBeamDevice, IODriver)
-override_func_def(doClose, AmiBeamDevice, IODriver)
+override_func_def(onFirstOpen, AmiBeamDevice, IODriver)
+override_func_def(onLastClose, AmiBeamDevice, IODriver)
 override_func_def(getBeamPosition, AmiBeamDevice, IOHIDBeamDevice)
 );

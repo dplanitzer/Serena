@@ -406,19 +406,39 @@ bool IODriver_isExclusive(IODriverRef _Nonnull self)
 
 errno_t IODriver_doOpen(IODriverRef _Nonnull _Locked self, fd_flags_t flags)
 {
+    decl_try_err();
+
     if (IODriver_IsExclusive(self) && self->open_cnt > 0) {
         return EBUSY;
     }
-    else {
-        self->open_cnt++;
-        return EOK;
+
+    self->open_cnt++;
+    if (self->open_cnt == 1) {
+        err = IODriver_OnFirstOpen(self, flags);
+        if (err != EOK) {
+            self->open_cnt--;
+        }
     }
+
+    return err;
 }
 
 void IODriver_doClose(IODriverRef _Nonnull _Locked self)
 {
     assert(self->open_cnt > 0);
     self->open_cnt--;
+    if (self->open_cnt == 0) {
+        IODriver_OnLastClose(self);
+    }
+}
+
+errno_t IODriver_onFirstOpen(IODriverRef _Nonnull _Locked self, fd_flags_t flags)
+{
+    return EOK;
+}
+
+void IODriver_onLastClose(IODriverRef _Nonnull _Locked self)
+{
 }
 
 bool IODriver_doIsOpen(IODriverRef _Nonnull self)
@@ -471,4 +491,6 @@ func_def(isExclusive, IODriver)
 func_def(doIsOpen, IODriver)
 func_def(doOpen, IODriver)
 func_def(doClose, IODriver)
+func_def(onFirstOpen, IODriver)
+func_def(onLastClose, IODriver)
 );

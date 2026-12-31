@@ -325,18 +325,42 @@ open_class_funcs(IODriver, Object,
     bool (*isOpen)(void* _Nonnull self);
 
 
-    // Invoked by the open() function to inform the driver of another open. This
-    // function should implement the actual open/close policy of the driver.
-    // Override: Optional
+    // Invoked by the open() function for every open, including the first one. This
+    // function implements the actual open/close policy of the driver. Only override
+    // it if the driver has to do something for every single open. Override
+    // onFirstOpen() instead to do something when the driver goes into use, e.g. to
+    // turn on the hardware or to open the provider. An override that fails after super
+    // has succeeded must balance this by invoking the doClose() method of super.
+    // Override: Optional; must call super
     // Default: implements exclusive or non-exclusive access based on the result
-    //          of invoking isExcluse()
+    //          of invoking isExclusive(). Invokes onFirstOpen() if this is the first
+    //          open
     errno_t (*doOpen)(void* _Nonnull _Locked self, fd_flags_t flags);
 
-    // Invoked by the close() function to balance a previous open(). This
-    // function should implement the actual open/close policy of the driver.
-    // Override: Optional
-    // Default: does nothing
+    // Invoked by the close() function for every close, including the last one. Every
+    // call balances a previous successful open(). Only override this function if the
+    // driver has to do something for every single close, e.g. to free the resources
+    // of the client. Override onLastClose() instead to do something when the driver is
+    // no longer in use.
+    // Override: Optional; must call super
+    // Default: balances doOpen(). Invokes onLastClose() if this is the last close
     void (*doClose)(void* _Nonnull _Locked self);
+
+    // Invoked when the driver goes from closed to open. It isn't invoked for any
+    // additional open of a shared driver. The driver already counts as open at this
+    // point. The open fails and the driver goes back to closed if this function
+    // returns an error. onLastClose() isn't invoked in this case and thus this
+    // function has to clean up after itself.
+    // Override: Optional
+    // Default: Does nothing and returns EOK
+    errno_t (*onFirstOpen)(void* _Nonnull _Locked self, fd_flags_t flags);
+
+    // Invoked when the driver goes from open to closed. It isn't invoked as long as
+    // some other client of a shared driver still has it open. The driver already counts
+    // as closed at this point. Balances a successful onFirstOpen().
+    // Override: Optional
+    // Default: Does nothing
+    void (*onLastClose)(void* _Nonnull _Locked self);
 
     // Returns true if the driver is currently open and false otherwise.
     // Override: Optional
@@ -453,6 +477,12 @@ invoke_n(doOpen, IODriver, __self, __flags)
 
 #define IODriver_DoClose(__self) \
 invoke_0(doClose, IODriver, __self)
+
+#define IODriver_OnFirstOpen(__self, __flags) \
+invoke_n(onFirstOpen, IODriver, __self, __flags)
+
+#define IODriver_OnLastClose(__self) \
+invoke_0(onLastClose, IODriver, __self)
 
 // Returns true if the driver is currently in an opened state.
 #define IODriver_DoIsOpen(__self) \

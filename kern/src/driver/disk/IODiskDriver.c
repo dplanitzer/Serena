@@ -75,36 +75,23 @@ int IODiskDriver_GetBootPriority(IODiskDriverRef _Nonnull self)
 }
 
 
-errno_t IODiskDriver_doOpen(IODiskDriverRef _Nonnull _Locked self, fd_flags_t flags)
+errno_t IODiskDriver_onFirstOpen(IODiskDriverRef _Nonnull _Locked self, fd_flags_t flags)
 {
-    const bool isFirstOpen = !IODriver_DoIsOpen(self);
-    errno_t err = IODriver_Super_DoOpen(IODiskDriver, flags);
+    const errno_t err = IODriver_Open(self->device, flags);
 
-    if (err == EOK && isFirstOpen) {
-        err = IODriver_Open(self->device, flags);
-
-        if (err == EOK) {
-            // The new client has never seen the previous disk. So a disk change
-            // that happened before this open is of no interest to it. An empty drive
-            // may be opened too: all disk related calls return ENOMEDIUM in this
-            // case.
-            (void)IODiskDriver_SenseDisk(self);
-        }
-        else {
-            IODriver_Super_DoClose(IODiskDriver);
-        }
+    if (err == EOK) {
+        // The new client has never seen the previous disk. So a disk change that
+        // happened before this open is of no interest to it. An empty drive may be
+        // opened too: all disk related calls return ENOMEDIUM in this case.
+        (void)IODiskDriver_SenseDisk(self);
     }
 
     return err;
 }
 
-void IODiskDriver_doClose(IODiskDriverRef _Nonnull _Locked self)
+void IODiskDriver_onLastClose(IODiskDriverRef _Nonnull _Locked self)
 {
-    IODriver_Super_DoClose(IODiskDriver);
-
-    if (!IODriver_DoIsOpen(self)) {
-        IODriver_Close(self->device);
-    }
+    IODriver_Close(self->device);
 }
 
 
@@ -550,6 +537,6 @@ override_func_def(deinit, IODiskDriver, Object)
 override_func_def(attachProvider, IODiskDriver, IODriver)
 override_func_def(detachProvider, IODiskDriver, IODriver)
 override_func_def(getDFSInfo, IODiskDriver, IODriver)
-override_func_def(doOpen, IODiskDriver, IODriver)
-override_func_def(doClose, IODiskDriver, IODriver)
+override_func_def(onFirstOpen, IODiskDriver, IODriver)
+override_func_def(onLastClose, IODiskDriver, IODriver)
 );
