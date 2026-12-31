@@ -37,7 +37,8 @@
 // until the driver is closed and opened again or until the client that has it open
 // calls IODiskDriver_SenseDisk(). This ensures that a client (e.g. a mounted
 // filesystem) never accidentally accesses a different disk than the one it started
-// out with.
+// out with. Note that ENOMEDIUM doesn't turn into EDISKCHANGE if a new disk is
+// inserted later on.
 //
 // A client that caches disk data must not hand out this data anymore once the
 // disk is gone. It can detect this by calling IODiskDriver_CheckDisk() with the id

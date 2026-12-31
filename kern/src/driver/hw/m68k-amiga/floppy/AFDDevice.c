@@ -178,7 +178,6 @@ static void _AFDDevice_doSenseDisk(AFDDeviceRef _Nonnull self, bool isReset)
         else {
             IOSynchronousDiskDevice_NoteSensedDisk((IOSynchronousDiskDeviceRef)self, NULL);
         }
-        AFDDevice_SetDiskChangeCounter(self, IOSynchronousDiskDevice_HasDisk(self));
     }
 }
 
@@ -207,10 +206,17 @@ static void _time_after_ms(nanotime_t* _Nonnull pOutTime, mseconds_t ms)
     nanotime_add(pOutTime, &now, &dly);
 }
 
-// Schedules the next disk change check
-static void AFDDevice_ScheduleDiskCheck(AFDDeviceRef _Nonnull self)
+// Returns true if we have to check regularly whether the disk was changed. This is
+// only necessary while somebody is using the drive and there's a disk that can be
+// removed. A new disk can't be used without sensing it first and this finds the disk
+// on its own. So there's no point in checking an empty drive or a drive for which a
+// disk change is already pending.
+static bool AFDDevice_NeedsDiskCheck(AFDDeviceRef _Nonnull self)
 {
-    _time_after_ms(&self->diskCheckTime, 800);
+    return self->flags.isOnline
+        && IOSynchronousDiskDevice_HasDisk(self)
+        && !IOSynchronousDiskDevice_IsDiskChangePending(self)
+        && IODriver_IsOpen(self);
 }
 
 void AFDDevice_doTimedWork(AFDDeviceRef _Nonnull self, nanotime_t* _Nonnull pOutDeadline)
@@ -222,10 +228,27 @@ void AFDDevice_doTimedWork(AFDDeviceRef _Nonnull self, nanotime_t* _Nonnull pOut
     if (nanotime_le(&self->motorOffTime, &now)) {
         AFDDevice_MotorOff(self);
     }
-    if (nanotime_le(&self->diskCheckTime, &now)) {
+
+
+    // We are called after every request. So this picks up that the drive was opened
+    // because an open always senses the disk. A close doesn't wake us up. We notice
+    // it when the next check is due
+    bool needsCheck = AFDDevice_NeedsDiskCheck(self);
+    bool doSchedule = nanotime_eq(&self->diskCheckTime, &NANOTIME_INF);
+
+    if (needsCheck && nanotime_le(&self->diskCheckTime, &now)) {
         AFDDevice_CheckDiskChange(self);
-        AFDDevice_ScheduleDiskCheck(self);
+        needsCheck = AFDDevice_NeedsDiskCheck(self);
+        doSchedule = true;
     }
+
+    if (!needsCheck) {
+        self->diskCheckTime = NANOTIME_INF;
+    }
+    else if (doSchedule) {
+        _time_after_ms(&self->diskCheckTime, 800);
+    }
+
 
     *pOutDeadline = nanotime_lt(&self->motorOffTime, &self->diskCheckTime) ? self->motorOffTime : self->diskCheckTime;
 }
@@ -250,11 +273,6 @@ static void AFDDevice_Reset(AFDDeviceRef _Nonnull self)
     if (err == EOK) {
         self->flags.isOnline = 1;
         _AFDDevice_doSenseDisk(self, true);
-
-        // Sensing the disk takes the drive offline if the drive is gone
-        if (self->flags.isOnline) {
-            AFDDevice_ScheduleDiskCheck(self);
-        }
     }
     else {
         self->flags.isOnline = 0;
@@ -281,39 +299,22 @@ errno_t AFDDevice_getDriverDFSInfo(AFDDeviceRef _Nonnull self, IODFSInfo* _Nonnu
 static void AFDDevice_OnHardwareLost(AFDDeviceRef _Nonnull self)
 {
     AFDDevice_MotorOff(self);
-    self->diskCheckTime = NANOTIME_INF;
     self->tbTrackNo = -1;
     IOSynchronousDiskDevice_NoteSensedDisk((IOSynchronousDiskDeviceRef)self, NULL);
     self->flags.isOnline = 0;
 }
 
-// Regularly checks whether the disk was changed while the drive is idle
+// Checks whether the disk was removed or replaced since the last access
 static void AFDDevice_CheckDiskChange(AFDDeviceRef _Nonnull self)
 {
-    if (IOSynchronousDiskDevice_IsDiskChangePending(self)) {
-        return;
+    if ((AFDBus_GetStatus(IODriver_GetProvider(self), self->driveState) & kDriveStatus_DiskChanged) != 0) {
+        AFDDevice_ResetDriveDiskChange(self);
+
+        const uint8_t status = AFDBus_GetStatus(IODriver_GetProvider(self), self->driveState);
+        const bool hasDisk = ((status & kDriveStatus_DiskChanged) == 0) ? true : false;
+
+        IOSynchronousDiskDevice_NoteDiskChanged((IOSynchronousDiskDeviceRef)self, hasDisk);
     }
-
-    self->flags.dkCount--;
-    if (self->flags.dkCount == 0) {
-        self->flags.dkCount = self->flags.dkCountMax;
-
-        if ((AFDBus_GetStatus(IODriver_GetProvider(self), self->driveState) & kDriveStatus_DiskChanged) != 0) {
-            AFDDevice_ResetDriveDiskChange(self);
-
-            const uint8_t status = AFDBus_GetStatus(IODriver_GetProvider(self), self->driveState);
-            const bool hasDisk = ((status & kDriveStatus_DiskChanged) == 0) ? true : false;
-
-            IOSynchronousDiskDevice_NoteDiskChanged((IOSynchronousDiskDeviceRef)self, hasDisk);
-            AFDDevice_SetDiskChangeCounter(self, hasDisk);
-        }
-    }
-}
-
-static void AFDDevice_SetDiskChangeCounter(AFDDeviceRef _Nonnull self, bool hasDisk)
-{
-    self->flags.dkCountMax = (hasDisk) ? 1 : 5;
-    self->flags.dkCount = self->flags.dkCountMax;
 }
 
 
@@ -627,7 +628,6 @@ static errno_t AFDDevice_FinalizeIO(AFDDeviceRef _Nonnull self, errno_t err)
             if (!hasDisk) {
                 err = ENOMEDIUM;
             }
-            AFDDevice_SetDiskChangeCounter(self, hasDisk);
             break;
 
         default:
