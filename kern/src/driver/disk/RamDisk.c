@@ -20,7 +20,7 @@ typedef struct DiskExtent {
 
 #define MAX_NAME_LENGTH 8
 
-// All ivars are protected by the dispatch queue
+// All ivars are only accessed on the I/O vcpu
 final_class_ivars(RamDisk, IOSynchronousDiskDevice,
     queue_t       extents;            // Sorted ascending by 'firstSectorIndex'
     blkcnt_t    extentSectorCount;  // How many blocks an extent stores

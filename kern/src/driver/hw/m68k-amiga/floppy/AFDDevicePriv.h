@@ -61,6 +61,9 @@ final_class_ivars(AFDDevice, IOSynchronousDiskDevice,
     int8_t                  drive;                              // drive number that this fd object represents
     DriveState              driveState;                         // current drive hardware state as maintained by the floppy controller
 
+    nanotime_t              motorOffTime;                       // when to turn the motor off; NANOTIME_INF if the motor is off
+    nanotime_t              diskCheckTime;                      // when to check for a disk change; NANOTIME_INF if the drive is offline
+
     struct __fdFlags {
         unsigned int    wasMostRecentSeekInward:1;
         unsigned int    motorState:2;
@@ -83,8 +86,6 @@ static void AFDDevice_OnHardwareLost(AFDDeviceRef _Nonnull self);
 static void AFDDevice_MotorOn(AFDDeviceRef _Nonnull self);
 static void AFDDevice_MotorOff(AFDDeviceRef _Nonnull self);
 static errno_t AFDDevice_WaitForDiskReady(AFDDeviceRef _Nonnull self);
-static void AFDDevice_DelayedMotorOff(AFDDeviceRef _Nonnull self);
-static void AFDDevice_CancelDelayedMotorOff(AFDDeviceRef _Nonnull self);
 
 static errno_t AFDDevice_SeekToTrack_0(AFDDeviceRef _Nonnull self);
 static void AFDDevice_SeekTo(AFDDeviceRef _Nonnull self, int cylinder, int head);

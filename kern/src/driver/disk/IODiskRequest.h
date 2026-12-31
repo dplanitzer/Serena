@@ -6,6 +6,7 @@
 #ifndef IODiskRequest_h
 #define IODiskRequest_h
 
+#include <ext/queue.h>
 #include <kern/errno.h>
 #include <kobj/AnyRefs.h>
 #include <kpi/types.h>
@@ -69,6 +70,9 @@ typedef struct IODiskRequest {
     IODiskDriverRef _Nonnull    driver;
     sno_t                       firstSector;
     scnt_t                      sectorCount;    // the I/O vectors describe exactly this many sectors
+
+    // Used by the device while it owns the request
+    queue_node_t                qe;
 
     // Set by the device
     errno_t                     err;            // -> error that stopped the transfer or EOK

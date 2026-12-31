@@ -7,16 +7,28 @@
 #define IOSynchronousDiskDevice_h
 
 #include <driver/disk/IODiskDevice.h>
-#include <kdispatch/kdispatch.h>
+#include <ext/queue.h>
+#include <kpi/nanotime.h>
+#include <sched/cnd.h>
+#include <sched/mtx.h>
 
 
 // A disk device that executes one request after the other with the help of methods
 // that block until their work is done. This is the base class for drives where the
 // CPU has to control every step of an I/O operation and for virtual disks.
 //
-// All requests are executed on a serial dispatch queue. All methods that a subclass
-// overrides to implement I/O are called on this queue. So the state of the subclass
-// doesn't need any other protection as long as it is only accessed on the queue.
+// All requests are executed on a vcpu that belongs to the device: the I/O vcpu. All
+// methods that a subclass overrides to implement I/O are called on this vcpu. So the
+// state of the subclass doesn't need any other protection as long as it is only
+// accessed on the I/O vcpu.
+//
+// Work that has to be done at a certain time, e.g. turning a motor off, is done in
+// doTimedWork(). There are no timers.
+//
+// The I/O vcpu is acquired when the device is started. Stopping the device is
+// asynchronous: the I/O vcpu finishes the current request, fails all requests that
+// are still in the queue with ENODEV, calls willStop() and then completes the
+// termination of the device.
 //
 // This class breaks up a read/write request into sectors and it translates sector
 // numbers into cylinder, head and sector (CHS) addresses.
@@ -46,9 +58,12 @@
 // equally named functions of IODiskDevice since this class has to know about the
 // disk too.
 open_class(IOSynchronousDiskDevice, IODiskDevice,
-    kdispatch_t _Nullable       dq;
+    mtx_t                       queueLock;          // protects 'requests' and 'isStopping'
+    cnd_t                       queueChanged;       // the I/O vcpu waits here for work
+    queue_t/*<IODiskRequest>*/  requests;
+    bool                        isStopping;
 
-    // The disk that is in the drive. Only accessed on the dispatch queue
+    // The disk that is in the drive. Only accessed on the I/O vcpu
     scnt_t                      sectorsPerTrack;
     size_t                      headsPerCylinder;
     size_t                      sectorsPerCylinder;
@@ -63,18 +78,25 @@ open_class(IOSynchronousDiskDevice, IODiskDevice,
 );
 open_class_funcs(IOSynchronousDiskDevice, IODiskDevice,
 
-    // Creates a dispatch queue for the device. The default implementation creates
-    // a serial queue suitable for a disk device. A subclass may override this
-    // method to create a serial queue with different attributes. It must return
-    // a queue.
+    //
+    // The following methods are executed on the I/O vcpu.
+    //
+
+    // Does all the work that is due and returns the time at which this method should
+    // be called again. The deadline is an absolute time of the monotonic clock. It
+    // is NANOTIME_INF if there is nothing left to do. Called before every request
+    // and before the I/O vcpu goes to sleep. So it's ok to change a deadline while a
+    // request is executed. This method may also be called before the deadline.
     // Override: Optional
-    // Default: create a dispatch queue with priority Normal
-    errno_t (*createDispatchQueue)(void* _Nonnull self, kdispatch_t _Nullable * _Nonnull pOutQueue);
+    // Default: does nothing and returns NANOTIME_INF
+    void (*doTimedWork)(void* _Nonnull self, nanotime_t* _Nonnull pOutDeadline);
 
+    // Called right before the device stops and gives up its I/O vcpu. The provider is
+    // still available. No other method is called after this one.
+    // Override: Optional
+    // Default: does nothing
+    void (*willStop)(void* _Nonnull self);
 
-    //
-    // The following methods are executed on the dispatch queue.
-    //
 
     // Reads the contents of the sector at the disk address 'chs' into the
     // in-memory area 'data' of size 'sectorSize'. Blocks the caller until the
@@ -143,25 +165,15 @@ open_class_funcs(IOSynchronousDiskDevice, IODiskDevice,
 // Subclassers
 //
 
-// Returns the device's serial dispatch queue.
-#define IOSynchronousDiskDevice_GetDispatchQueue(__self) \
-    ((IOSynchronousDiskDeviceRef)__self)->dq
-
-#define IOSynchronousDiskDevice_CreateDispatchQueue(__self, __pOutQueue) \
-invoke_n(createDispatchQueue, IOSynchronousDiskDevice, __self, __pOutQueue)
-
-
 // Must be called by a subclass in its doSenseDisk() override to indicate whether
-// a disk is in the drive or no disk is in the drive. Must be called on the dispatch
-// queue.
+// a disk is in the drive or no disk is in the drive. Must be called on the I/O vcpu.
 extern void IOSynchronousDiskDevice_NoteSensedDisk(IOSynchronousDiskDeviceRef _Nonnull self, const SensedDisk* _Nullable info);
 
 // Must be called by a subclass when it has detected that the disk was removed or
 // replaced while it was not executing a request. 'hasDisk' is true if there is a new
 // disk in the drive and false if the drive is empty. All requests fail with
 // EDISKCHANGE or ENOMEDIUM until the next sense disk request. Must be called on the
-// dispatch queue. Must not be called while executing a request: return an error
-// instead.
+// I/O vcpu. Must not be called while executing a request: return an error instead.
 extern void IOSynchronousDiskDevice_NoteDiskChanged(IOSynchronousDiskDeviceRef _Nonnull self, bool hasDisk);
 
 // Updates the write-protect status of the disk that is currently in the drive.
@@ -182,6 +194,13 @@ IODiskDevice_NoteDiskReadOnly((IODiskDeviceRef)(__self), __isReadOnly)
 // the insertion of the second disk.
 #define IOSynchronousDiskDevice_IsDiskChangePending(__self) \
 ((((IOSynchronousDiskDeviceRef)__self)->flags.isDiskChangeActive) ? true : false)
+
+
+#define IOSynchronousDiskDevice_DoTimedWork(__self, __pOutDeadline) \
+invoke_n(doTimedWork, IOSynchronousDiskDevice, __self, __pOutDeadline)
+
+#define IOSynchronousDiskDevice_WillStop(__self) \
+invoke_0(willStop, IOSynchronousDiskDevice, __self)
 
 
 #define IOSynchronousDiskDevice_GetSector(__self, __chs, __data, __secSize) \

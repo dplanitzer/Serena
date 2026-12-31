@@ -4,8 +4,12 @@
 //
 
 #include "IOSynchronousDiskDevice.h"
-#include "IODiskCommand.h"
+#include <driver/IOLib.h>
 #include <ext/math.h>
+#include <ext/nanotime.h>
+
+
+static void _io_loop(IOSynchronousDiskDeviceRef _Nonnull self);
 
 
 static void _forget_disk(IOSynchronousDiskDeviceRef _Nonnull self)
@@ -25,7 +29,8 @@ errno_t IOSynchronousDiskDevice_Create(Class* _Nonnull pClass, const iocat_t* _N
     IOSynchronousDiskDeviceRef self = NULL;
 
     try(IODiskDevice_Create(pClass, driverCats, driveInfo, (IODriverRef*)&self));
-    try(IOSynchronousDiskDevice_CreateDispatchQueue(self, &self->dq));
+    mtx_init(&self->queueLock);
+    cnd_init(&self->queueChanged);
 
     // We always start out in "no disk in drive" and "disk change is pending" state
     // until the first sense disk request figures out what the truth really is. Note
@@ -37,38 +42,49 @@ errno_t IOSynchronousDiskDevice_Create(Class* _Nonnull pClass, const iocat_t* _N
     return EOK;
 
 catch:
-    Object_Release(self);
     *pOutSelf = NULL;
     return err;
 }
 
 static void IOSynchronousDiskDevice_deinit(IOSynchronousDiskDeviceRef _Nonnull self)
 {
-    if (self->dq) {
-        // The queue is still running if the driver was never launched or its
-        // launch failed. kdispatch_destroy() fails unless the queue has
-        // terminated
-        kdispatch_terminate(self->dq, KDISPATCH_TERMINATE_AWAIT_ALL);
-        (void)kdispatch_await_termination(self->dq);
-        kdispatch_destroy(self->dq);
-        self->dq = NULL;
-    }
+    // The I/O vcpu is gone at this point or it was never acquired
+    cnd_deinit(&self->queueChanged);
+    mtx_deinit(&self->queueLock);
 }
 
-errno_t IOSynchronousDiskDevice_createDispatchQueue(IOSynchronousDiskDeviceRef _Nonnull self, kdispatch_t _Nullable * _Nonnull pOutQueue)
+errno_t IOSynchronousDiskDevice_start(IOSynchronousDiskDeviceRef _Nonnull self)
 {
-    kdispatch_attr_t attr = KDISPATCH_ATTR_INIT_SERIAL_URGENT(KDISPATCH_PRI_NORMAL, "disk");
+    decl_try_err();
+    vcpu_t vp;
 
-    return kdispatch_create(&attr, pOutQueue);
-}
-
-bool IOSynchronousDiskDevice_stop(IOSynchronousDiskDeviceRef _Nonnull _Locked self)
-{
-    if (self->dq) {
-        kdispatch_terminate(self->dq, KDISPATCH_TERMINATE_AWAIT_ALL);
+    // Note that the disk syncer relies on that we run at a higher priority than it
+    err = IOAcquireVirtualProcessor((vcpu_func_t)_io_loop, self, VCPU_QOS_URGENT, VCPU_PRI_NORMAL, &vp);
+    if (err == EOK) {
+        IOResumeVirtualProcessor(vp);
     }
 
-    return true;
+    return err;
+}
+
+bool IOSynchronousDiskDevice_stop(IOSynchronousDiskDeviceRef _Nonnull self)
+{
+    mtx_lock(&self->queueLock);
+    self->isStopping = true;
+    cnd_signal(&self->queueChanged);
+    mtx_unlock(&self->queueLock);
+
+    // The I/O vcpu completes the termination
+    return false;
+}
+
+void IOSynchronousDiskDevice_willStop(IOSynchronousDiskDeviceRef _Nonnull self)
+{
+}
+
+void IOSynchronousDiskDevice_doTimedWork(IOSynchronousDiskDeviceRef _Nonnull self, nanotime_t* _Nonnull pOutDeadline)
+{
+    *pOutDeadline = NANOTIME_INF;
 }
 
 
@@ -293,12 +309,18 @@ static errno_t _do_format_track(IOSynchronousDiskDeviceRef _Nonnull self, const 
 // MARK: Request Execution
 //
 
-// Runs on the dispatch queue
-static void _execute_command(IODiskCommand* _Nonnull cmd)
+// Removes the first request from the queue and returns it. Returns NULL if the queue
+// is empty.
+static IODiskRequest* _Nullable _dequeue_request(IOSynchronousDiskDeviceRef _Nonnull _Locked self)
+{
+    queue_node_t* np = queue_remove_first(&self->requests);
+
+    return (np) ? queue_node_as(np, qe, IODiskRequest) : NULL;
+}
+
+static void _execute_request(IOSynchronousDiskDeviceRef _Nonnull self, IODiskRequest* _Nonnull req)
 {
     decl_try_err();
-    IOSynchronousDiskDeviceRef self = cmd->device;
-    IODiskRequest* req = cmd->req;
     ssize_t rlen = 0;
 
     if (req->type != kIODiskRequest_SenseDisk) {
@@ -338,32 +360,69 @@ static void _execute_command(IODiskCommand* _Nonnull cmd)
     }
 
 
-    // The request is gone after this. The dispatch queue retires 'cmd' once we've
-    // returned
+    // The request is gone after this
     IODiskRequest_Complete(req, err, rlen);
+}
+
+// Runs on the I/O vcpu. Executes the requests one after the other. The queue lock is
+// never held while we call a method of the subclass or complete a request.
+static void _io_loop(IOSynchronousDiskDeviceRef _Nonnull self)
+{
+    nanotime_t deadline;
+
+    mtx_lock(&self->queueLock);
+    for (;;) {
+        // Timed work goes before every request. So a busy queue can't delay it by
+        // more than a single request
+        mtx_unlock(&self->queueLock);
+        IOSynchronousDiskDevice_DoTimedWork(self, &deadline);
+        mtx_lock(&self->queueLock);
+
+        if (self->isStopping) {
+            break;
+        }
+
+        IODiskRequest* req = _dequeue_request(self);
+        if (req) {
+            mtx_unlock(&self->queueLock);
+            _execute_request(self, req);
+            mtx_lock(&self->queueLock);
+        }
+        else {
+            (void)cnd_timedwait(&self->queueChanged, &self->queueLock, &deadline);
+        }
+    }
+
+
+    // Nobody can submit a request anymore. Fail the ones that are still waiting
+    IODiskRequest* req;
+    while ((req = _dequeue_request(self)) != NULL) {
+        mtx_unlock(&self->queueLock);
+        IODiskRequest_Complete(req, ENODEV, 0);
+        mtx_lock(&self->queueLock);
+    }
+    mtx_unlock(&self->queueLock);
+
+
+    IOSynchronousDiskDevice_WillStop(self);
+
+    // 'self' may be gone after this
+    IODriver_TerminationCompleted((IODriverRef)self);
 }
 
 errno_t IOSynchronousDiskDevice_submit(IOSynchronousDiskDeviceRef _Nonnull self, IODiskRequest* _Nonnull req)
 {
     decl_try_err();
-    IODiskCommand* cmd;
 
-    // The dispatch queue still accesses an item after its function has returned.
-    // The request belongs to the client again at that point. So the item can not be
-    // part of the request.
-    err = IODiskCommand_Get(&cmd);
-    if (err != EOK) {
-        return err;
+    mtx_lock(&self->queueLock);
+    if (!self->isStopping) {
+        queue_add_last(&self->requests, &req->qe);
+        cnd_signal(&self->queueChanged);
     }
-
-    cmd->u.item = KDISPATCH_ITEM_INIT(_execute_command, IODiskCommand_Put);
-    cmd->device = self;
-    cmd->req = req;
-
-    err = kdispatch_item_async(self->dq, 0, (kdispatch_item_t)cmd);
-    if (err != EOK) {
-        IODiskCommand_Put(cmd);
+    else {
+        err = ENODEV;
     }
+    mtx_unlock(&self->queueLock);
 
     return err;
 }
@@ -371,9 +430,11 @@ errno_t IOSynchronousDiskDevice_submit(IOSynchronousDiskDeviceRef _Nonnull self,
 
 class_func_defs(IOSynchronousDiskDevice, IODiskDevice,
 override_func_def(deinit, IOSynchronousDiskDevice, Object)
+override_func_def(start, IOSynchronousDiskDevice, IODriver)
 override_func_def(stop, IOSynchronousDiskDevice, IODriver)
 override_func_def(submit, IOSynchronousDiskDevice, IODiskDevice)
-func_def(createDispatchQueue, IOSynchronousDiskDevice)
+func_def(willStop, IOSynchronousDiskDevice)
+func_def(doTimedWork, IOSynchronousDiskDevice)
 func_def(getSector, IOSynchronousDiskDevice)
 func_def(beginTrackWrite, IOSynchronousDiskDevice)
 func_def(endTrackWrite, IOSynchronousDiskDevice)

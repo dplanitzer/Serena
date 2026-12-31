@@ -44,6 +44,9 @@ errno_t AFDDevice_Create(int drive, DriveState ds, const DriveParams* _Nonnull p
     self->flags.shouldResetDiskChangeStepInward = 0;
     self->flags.isOnline = 0;
 
+    self->motorOffTime = NANOTIME_INF;
+    self->diskCheckTime = NANOTIME_INF;
+
 catch:
     *pOutDisk = self;
     return err;
@@ -53,11 +56,13 @@ static void AFDDevice_deinit(AFDDeviceRef _Nonnull self)
 {
     // Note that we're detached from our provider (the floppy bus) at this point.
     // So we must not touch the drive hardware anymore.
-    kdispatch_cancel(IOSynchronousDiskDevice_GetDispatchQueue(self), 0, (kdispatch_item_func_t)AFDDevice_MotorOff, self);
-    kdispatch_cancel(IOSynchronousDiskDevice_GetDispatchQueue(self), 0, (kdispatch_item_func_t)AFDDevice_CheckDiskChange, self);
-
     kfree(self->trackBuffer);
     self->trackBuffer = NULL;
+}
+
+void AFDDevice_willStop(AFDDeviceRef _Nonnull self)
+{
+    AFDDevice_MotorOff(self);
 }
 
 int AFDDevice_getBootPriority(AFDDeviceRef _Nonnull self)
@@ -192,12 +197,42 @@ void AFDDevice_doSenseDisk(AFDDeviceRef _Nonnull self)
     _AFDDevice_doSenseDisk(self, false);
 }
 
+// Sets '*pOutTime' to the current time plus 'ms' milliseconds
+static void _time_after_ms(nanotime_t* _Nonnull pOutTime, mseconds_t ms)
+{
+    nanotime_t now, dly;
+
+    clock_gettime(g_mono_clock, &now);
+    nanotime_from_ms(&dly, ms);
+    nanotime_add(pOutTime, &now, &dly);
+}
+
+// Schedules the next disk change check
+static void AFDDevice_ScheduleDiskCheck(AFDDeviceRef _Nonnull self)
+{
+    _time_after_ms(&self->diskCheckTime, 800);
+}
+
+void AFDDevice_doTimedWork(AFDDeviceRef _Nonnull self, nanotime_t* _Nonnull pOutDeadline)
+{
+    nanotime_t now;
+
+    clock_gettime(g_mono_clock, &now);
+
+    if (nanotime_le(&self->motorOffTime, &now)) {
+        AFDDevice_MotorOff(self);
+    }
+    if (nanotime_le(&self->diskCheckTime, &now)) {
+        AFDDevice_CheckDiskChange(self);
+        AFDDevice_ScheduleDiskCheck(self);
+    }
+
+    *pOutDeadline = nanotime_lt(&self->motorOffTime, &self->diskCheckTime) ? self->motorOffTime : self->diskCheckTime;
+}
+
 static void AFDDevice_Reset(AFDDeviceRef _Nonnull self)
 {
     decl_try_err();
-    nanotime_t interval;
-
-    nanotime_from_ms(&interval, 800);
 
     self->tbTrackNo = -1;
     self->head = -1;
@@ -218,7 +253,7 @@ static void AFDDevice_Reset(AFDDeviceRef _Nonnull self)
 
         // Sensing the disk takes the drive offline if the drive is gone
         if (self->flags.isOnline) {
-            kdispatch_repeating(IOSynchronousDiskDevice_GetDispatchQueue(self), 0, &NANOTIME_ZERO, &interval, (kdispatch_async_func_t)AFDDevice_CheckDiskChange, self);
+            AFDDevice_ScheduleDiskCheck(self);
         }
     }
     else {
@@ -246,7 +281,7 @@ errno_t AFDDevice_getDriverDFSInfo(AFDDeviceRef _Nonnull self, IODFSInfo* _Nonnu
 static void AFDDevice_OnHardwareLost(AFDDeviceRef _Nonnull self)
 {
     AFDDevice_MotorOff(self);
-    kdispatch_cancel(IOSynchronousDiskDevice_GetDispatchQueue(self), 0, (kdispatch_item_func_t)AFDDevice_CheckDiskChange, self);
+    self->diskCheckTime = NANOTIME_INF;
     self->tbTrackNo = -1;
     IOSynchronousDiskDevice_NoteSensedDisk((IOSynchronousDiskDeviceRef)self, NULL);
     self->flags.isOnline = 0;
@@ -286,11 +321,6 @@ static void AFDDevice_SetDiskChangeCounter(AFDDeviceRef _Nonnull self, bool hasD
 // Motor Control
 ////////////////////////////////////////////////////////////////////////////////
 
-static void AFDDevice_CancelDelayedMotorOff(AFDDeviceRef _Nonnull self)
-{
-    kdispatch_cancel(IOSynchronousDiskDevice_GetDispatchQueue(self), 0, (kdispatch_item_func_t)AFDDevice_MotorOff, self);
-}
-
 // Turns the drive motor off.
 static void AFDDevice_MotorOff(AFDDeviceRef _Nonnull self)
 {
@@ -301,11 +331,11 @@ static void AFDDevice_MotorOff(AFDDeviceRef _Nonnull self)
         AFDBus_SetMotor(IODriver_GetProvider(self), &self->driveState, false);
     }
     self->flags.motorState = kMotor_Off;
-
-    AFDDevice_CancelDelayedMotorOff(self);
+    self->motorOffTime = NANOTIME_INF;
 }
 
-// Turns the drive motor on and schedules an auto-motor-off in 4 seconds.
+// Turns the drive motor on and makes sure that it is turned off 4 seconds after the
+// last call of this function.
 static void AFDDevice_MotorOn(AFDDeviceRef _Nonnull self)
 {
     if (self->flags.motorState == kMotor_Off) {
@@ -313,11 +343,7 @@ static void AFDDevice_MotorOn(AFDDeviceRef _Nonnull self)
         self->flags.motorState = kMotor_SpinningUp;
     }
 
-    AFDDevice_CancelDelayedMotorOff(self);
-    
-    nanotime_t dly; 
-    nanotime_from_sec(&dly, 4);
-    kdispatch_after(IOSynchronousDiskDevice_GetDispatchQueue(self), 0, &dly, (kdispatch_async_func_t)AFDDevice_MotorOff, self);
+    _time_after_ms(&self->motorOffTime, 4000);
 }
 
 // Waits until the drive is ready (motor is spinning at full speed). This function
@@ -1037,6 +1063,8 @@ errno_t AFDDevice_doFormatTrack(AFDDeviceRef _Nonnull self, const chs_t* chs, ch
 
 class_func_defs(AFDDevice, IOSynchronousDiskDevice,
 override_func_def(deinit, AFDDevice, Object)
+override_func_def(willStop, AFDDevice, IOSynchronousDiskDevice)
+override_func_def(doTimedWork, AFDDevice, IOSynchronousDiskDevice)
 override_func_def(getBootPriority, AFDDevice, IODiskDevice)
 override_func_def(getDriverDFSInfo, AFDDevice, IODiskDevice)
 override_func_def(getSector, AFDDevice, IOSynchronousDiskDevice)
