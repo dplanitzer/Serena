@@ -139,7 +139,7 @@ Works with the existing `DiskDriver`.
 ### Changes
 
 * `DiskCache_DoIO.c`: `_DiskCache_StartReadOp()` and `_DiskCache_StartWriteOp()` drop the interlock while they call the disk driver and take it again afterwards. All blocks of the operation are already locked and marked as busy at this point.
-* `_DiskCache_AbortDiskOp()` has to broadcast the condition. Until now nobody could see the operation before it was aborted. Now a second sync of the same block can join the write while the interlock is dropped, and it would wait forever.
+* `_DiskCache_AbortDiskOp()` has to broadcast the condition. Until now nobody could see the operation before it was aborted. Now a second sync of the same block can join the write while the interlock is dropped. Today's callers all unlock the block after an error, which wakes it up too, but the abort shouldn't depend on this.
 * `_DiskCache_AbortDiskOp()` marks the session as read-only if a write was rejected with `EROFS`, like `_on_disk_op_done()` does.
 * After an asynchronous operation was submitted successfully, neither the blocks nor the operation may be touched anymore. Check all callers of `_DiskCache_DoIO()` for this.
 * The comment that says that the interlock isn't dropped anymore after the disk operation was acquired is updated.

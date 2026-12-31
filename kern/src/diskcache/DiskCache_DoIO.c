@@ -139,6 +139,12 @@ static bool _DiskCache_AcquireClusterNeighbor(DiskCacheRef _Nonnull _Locked self
 // _DiskCache_DoIO() remains responsible for unlocking and putting 'pBlock'.
 static void _DiskCache_AbortDiskOp(DiskCacheRef _Nonnull _Locked self, DiskOp* _Nonnull dop, DiskBlockRef _Nonnull pBlock, errno_t err)
 {
+    if (dop->type == kIODiskCommand_Write && err == EROFS) {
+        // The disk is write-protected. Whoever started the write discards the
+        // dirty blocks of the session
+        dop->session->isReadOnly = true;
+    }
+
     for (int i = 0; i < dop->cnt; i++) {
         DiskBlockRef pb = dop->blk[i];
 
@@ -151,7 +157,46 @@ static void _DiskCache_AbortDiskOp(DiskCacheRef _Nonnull _Locked self, DiskOp* _
         }
     }
 
+    // Someone may have joined the I/O operation while the interlock was dropped
+    // for the submission. Wake up WaitIO()
+    cnd_broadcast(&self->condition);
+
     _DiskCache_RelinquishDiskOp(self, dop);
+}
+
+// Submits the disk op 'dop' to the disk driver. The op transfers consecutive
+// blocks starting at 'lba'. All blocks in the op must be locked and their I/O
+// state must be set up. Undoes the op if the disk driver doesn't accept it. See
+// _DiskCache_AbortDiskOp() for what this means for 'pBlock'.
+// Drops the interlock while calling the disk driver because we don't know what
+// the driver does and how long it takes. So the op may already be done by the
+// time this function returns. The caller must not access the op anymore after
+// that. It may only access 'pBlock' if this is a synchronous I/O operation or if
+// an error is returned. The other blocks belong to the op in any case.
+static errno_t _DiskCache_SubmitDiskOp(DiskCacheRef _Nonnull _Locked self, DiskOp* _Nonnull dop, blkno_t lba, DiskBlockRef _Nonnull pBlock)
+{
+    decl_try_err();
+    DiskSessionRef s = dop->session;
+    DiskDriverRef disk = s->disk;
+
+    // Compute the byte offset in off_t: blkno_t and size_t are 32 bit wide and
+    // the product would wrap around for disks >= 4GB
+    const off_t offset = (off_t)lba * (off_t)s->s2bFactor * (off_t)s->sectorSize;
+
+    mtx_unlock(&self->interlock);
+    if (dop->type == kIODiskCommand_Read) {
+        err = DiskDriver_ReadAsync(disk, dop->iov, dop->cnt, offset, &dop->completion);
+    }
+    else {
+        err = DiskDriver_WriteAsync(disk, dop->iov, dop->cnt, offset, &dop->completion);
+    }
+    mtx_lock(&self->interlock);
+
+    if (err != EOK) {
+        _DiskCache_AbortDiskOp(self, dop, pBlock, err);
+    }
+
+    return err;
 }
 
 // Starts reading 'pBlock' and also the blocks around it if 'isClustered' is true.
@@ -217,15 +262,7 @@ static errno_t _DiskCache_StartReadOp(DiskCacheRef _Nonnull _Locked self, DiskSe
     }
     p->cnt = (int)n;
 
-    // Compute the byte offset in off_t: blkno_t and size_t are 32 bit wide and
-    // the product would wrap around for disks >= 4GB
-    const off_t offset = (off_t)lbaRunStart * (off_t)s->s2bFactor * (off_t)s->sectorSize;
-    const errno_t err = DiskDriver_ReadAsync(s->disk, &p->iov[0], p->cnt, offset, &p->completion);
-    if (err != EOK) {
-        _DiskCache_AbortDiskOp(self, p, pBlock, err);
-    }
-
-    return err;
+    return _DiskCache_SubmitDiskOp(self, p, lbaRunStart, pBlock);
 }
 
 // Returns the cluster neighbor block at 'lba' if it may be written together with
@@ -244,7 +281,8 @@ static DiskBlockRef _Nullable _DiskCache_FindWritableNeighbor(DiskCacheRef _Nonn
 
 static errno_t _DiskCache_StartWriteOp(DiskCacheRef _Nonnull _Locked self, DiskSessionRef _Nonnull s, DiskBlockRef _Nonnull pBlock, bool isSync)
 {
-    // Note that the interlock isn't dropped anymore once we've got the disk op
+    // Note that the interlock isn't dropped between acquiring the disk op and
+    // submitting it
     DiskOp* p = _DiskCache_AcquireDiskOp(self, s);
 
     // Write all dirty blocks in the R/W cluster of 'pBlock' in one go. A track
@@ -308,13 +346,7 @@ static errno_t _DiskCache_StartWriteOp(DiskCacheRef _Nonnull _Locked self, DiskS
         p->cnt++;
     }
 
-    const off_t offset = (off_t)lbaRunStart * (off_t)s->s2bFactor * (off_t)s->sectorSize;
-    const errno_t err = DiskDriver_WriteAsync(s->disk, p->iov, p->cnt, offset, &p->completion);
-    if (err != EOK) {
-        _DiskCache_AbortDiskOp(self, p, pBlock, err);
-    }
-
-    return err;
+    return _DiskCache_SubmitDiskOp(self, p, lbaRunStart, pBlock);
 }
 
 // Starts an operation to read the contents of the provided block from disk or
@@ -327,6 +359,9 @@ static errno_t _DiskCache_StartWriteOp(DiskCacheRef _Nonnull _Locked self, DiskS
 // asynchronous one returns only whether it could be started. If the operation
 // could not be started, the block keeps its lock and the caller remains
 // responsible for unlocking and putting it.
+// Drops the interlock while it submits the I/O operation, even if 'isSync' is
+// false or an error is returned. The caller must not access 'pBlock' anymore
+// after an asynchronous I/O operation has been started successfully.
 //
 // NOTE: this function assumes that the data of a block that should be read from
 // disk is zeroed out.
