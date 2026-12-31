@@ -68,7 +68,7 @@ void RomDisk_doSenseDisk(RomDiskRef _Nonnull self)
         return;
     }
 
-    SensedDisk info;
+    IOSensedDisk info;
     info.sectorsPerTrack = self->sectorCount;
     info.heads = 1;
     info.cylinders = 1;

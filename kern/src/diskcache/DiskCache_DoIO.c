@@ -28,7 +28,7 @@ errno_t DiskOp_Create(blkcnt_t clusterSize, DiskCacheRef _Nonnull cache, DiskOp*
     err = kalloc(op_size, (void*)&p);
     if (err == EOK) {
         p->qe = QUEUE_NODE_INIT;
-        p->req.completion.f = (IOCompletionFunc)_on_disk_op_done;
+        p->req.completion.f = (IODiskCompletionFunc)_on_disk_op_done;
         p->req.completion.ctx = cache;
         p->req.completion.arg = p;
         p->cnt = 0;

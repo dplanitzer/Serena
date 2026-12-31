@@ -162,7 +162,7 @@ static void _AFDDevice_doSenseDisk(AFDDeviceRef _Nonnull self, bool isReset)
         // Treat the drive as empty if there's not enough memory for the buffers
         // that a HD disk needs. We can't access the disk in this case
         if (hasDisk && AFDDevice_DetectDensity(self) == EOK) {
-            SensedDisk info;
+            IOSensedDisk info;
     
             info.flags = DISK_FLAG_REMOVABLE;
             if ((status & kDriveStatus_IsReadOnly) == kDriveStatus_IsReadOnly) {

@@ -17,14 +17,14 @@
 // be > 0 and accurately describe the geometry of the disk in the drive. If the
 // disk is not formatted then these values should be set to values that the
 // FormatTrack() command is supposed to use to properly format the disk.  
-typedef struct SensedDisk {
+typedef struct IOSensedDisk {
     scnt_t      sectorsPerTrack;
     size_t      heads;
     size_t      cylinders;
     size_t      sectorSize;
     scnt_t      sectorsPerRdwr;
     uint32_t    flags;              // disk flags
-} SensedDisk;
+} IOSensedDisk;
 
 
 // A disk device controls the hardware of a disk drive or implements a virtual
@@ -134,7 +134,7 @@ extern void IODiskDevice_SetDriver(IODiskDeviceRef _Nonnull self, IODiskDriverRe
 // Tells the driver which disk is in the drive. 'info' is NULL if the drive is
 // empty. Every call with a disk starts a new disk id. So this function must not be
 // called if the disk is still the same.
-extern void IODiskDevice_NoteSensedDisk(IODiskDeviceRef _Nonnull self, const SensedDisk* _Nullable info);
+extern void IODiskDevice_NoteSensedDisk(IODiskDeviceRef _Nonnull self, const IOSensedDisk* _Nullable info);
 
 // Tells the driver whether the disk that is currently in the drive is write-protected.
 extern void IODiskDevice_NoteDiskReadOnly(IODiskDeviceRef _Nonnull self, bool isReadOnly);

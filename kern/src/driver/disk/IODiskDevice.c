@@ -69,7 +69,7 @@ void IODiskDevice_SetDriver(IODiskDeviceRef _Nonnull self, IODiskDriverRef _Null
 
 // Note that we hold the driver lock while we call the driver. This makes sure that
 // the driver doesn't go away in the meantime.
-void IODiskDevice_NoteSensedDisk(IODiskDeviceRef _Nonnull self, const SensedDisk* _Nullable info)
+void IODiskDevice_NoteSensedDisk(IODiskDeviceRef _Nonnull self, const IOSensedDisk* _Nullable info)
 {
     mtx_lock(&self->driverLock);
     if (self->driver) {

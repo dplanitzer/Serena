@@ -88,7 +88,7 @@ void IOSynchronousDiskDevice_doTimedWork(IOSynchronousDiskDeviceRef _Nonnull sel
 }
 
 
-void IOSynchronousDiskDevice_NoteSensedDisk(IOSynchronousDiskDeviceRef _Nonnull self, const SensedDisk* _Nullable info)
+void IOSynchronousDiskDevice_NoteSensedDisk(IOSynchronousDiskDeviceRef _Nonnull self, const IOSensedDisk* _Nullable info)
 {
     if (info) {
         self->sectorsPerTrack = info->sectorsPerTrack;

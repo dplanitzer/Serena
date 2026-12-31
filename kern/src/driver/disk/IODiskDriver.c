@@ -113,7 +113,7 @@ void IODiskDriver_doClose(IODiskDriverRef _Nonnull _Locked self)
 // MARK: Disk State
 //
 
-void IODiskDriver_NoteSensedDisk(IODiskDriverRef _Nonnull self, const SensedDisk* _Nullable info)
+void IODiskDriver_NoteSensedDisk(IODiskDriverRef _Nonnull self, const IOSensedDisk* _Nullable info)
 {
     mtx_lock(&self->stateLock);
     if (info) {

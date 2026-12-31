@@ -113,7 +113,7 @@ extern errno_t IODiskDriver_CheckDisk(IODiskDriverRef _Nonnull self, uint32_t di
 // Methods for use by IODiskDevice. See there
 //
 
-extern void IODiskDriver_NoteSensedDisk(IODiskDriverRef _Nonnull self, const SensedDisk* _Nullable info);
+extern void IODiskDriver_NoteSensedDisk(IODiskDriverRef _Nonnull self, const IOSensedDisk* _Nullable info);
 extern void IODiskDriver_NoteDiskReadOnly(IODiskDriverRef _Nonnull self, bool isReadOnly);
 extern void IODiskDriver_NoteDiskChanged(IODiskDriverRef _Nonnull self, bool hasDisk);
 

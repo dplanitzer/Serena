@@ -23,13 +23,13 @@ typedef struct iovec {
 // Invoked when a disk request has completed. The first 'rlen' bytes were
 // transferred successfully. 'err' is the error that stopped the transfer early
 // or EOK. Note that 'rlen' may be > 0 even if 'err' is not EOK.
-typedef void (*IOCompletionFunc)(void* _Nullable ctx, void* _Nullable arg, errno_t err, ssize_t rlen);
+typedef void (*IODiskCompletionFunc)(void* _Nullable ctx, void* _Nullable arg, errno_t err, ssize_t rlen);
 
-typedef struct IOCompletion {
-    IOCompletionFunc _Nonnull   f;
-    void* _Nullable             ctx;
-    void* _Nullable             arg;
-} IOCompletion;
+typedef struct IODiskCompletion {
+    IODiskCompletionFunc _Nonnull   f;
+    void* _Nullable                 ctx;
+    void* _Nullable                 arg;
+} IODiskCompletion;
 
 
 enum {
@@ -62,7 +62,7 @@ typedef struct IODiskRequest {
     int                         iovcnt;         // <- number of I/O vectors (read, write)
     const iovec_t* _Nullable    iov;            // <- I/O vectors (read, write)
     off_t                       offset;         // <- position on the disk in terms of bytes (read, write, format track)
-    IOCompletion                completion;     // <- called when the request is done
+    IODiskCompletion            completion;     // <- called when the request is done
     char                        fillByte;       // <- data for all formatted sectors (format disk, format track)
 
     // Set by IODiskDriver

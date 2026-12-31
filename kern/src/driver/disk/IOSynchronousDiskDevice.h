@@ -167,7 +167,7 @@ open_class_funcs(IOSynchronousDiskDevice, IODiskDevice,
 
 // Must be called by a subclass in its doSenseDisk() override to indicate whether
 // a disk is in the drive or no disk is in the drive. Must be called on the I/O vcpu.
-extern void IOSynchronousDiskDevice_NoteSensedDisk(IOSynchronousDiskDeviceRef _Nonnull self, const SensedDisk* _Nullable info);
+extern void IOSynchronousDiskDevice_NoteSensedDisk(IOSynchronousDiskDeviceRef _Nonnull self, const IOSensedDisk* _Nullable info);
 
 // Must be called by a subclass when it has detected that the disk was removed or
 // replaced while it was not executing a request. 'hasDisk' is true if there is a new
