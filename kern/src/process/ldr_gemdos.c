@@ -72,13 +72,39 @@ static errno_t _gemdos_reloc(uint8_t* _Nonnull reloc_base, size_t reloc_size, ui
     }
 }
 
+// Reads exactly 'nbytes' bytes. A read returns fewer bytes and no error if it fails
+// after it has read some data. The next read then returns the actual error, e.g.
+// ENOMEDIUM if the disk was removed.
+static errno_t _read_fully(HandlerRef _Nonnull fp, uint8_t* _Nonnull buf, ssize_t nbytes)
+{
+    decl_try_err();
+
+    while (nbytes > 0) {
+        ssize_t nBytesRead;
+
+        err = Handler_Read(fp, 0, buf, nbytes, &nBytesRead);
+        if (err != EOK) {
+            break;
+        }
+        if (nBytesRead == 0) {
+            // The file is shorter than expected
+            err = EIO;
+            break;
+        }
+
+        buf += nBytesRead;
+        nbytes -= nBytesRead;
+    }
+
+    return err;
+}
+
 errno_t ldr_gemdos_load(proc_img_t* _Nonnull self)
 {
     decl_try_err();
     HandlerRef fp = self->file;
     const gemdos_hdr_t* hdr = (const gemdos_hdr_t*)self->prefix_buf;
     off_t fileOffset;
-    ssize_t nBytesRead;
 
 //    printf("magic: %hx\n", hdr->magic);
 //    printf("text: %d\n", hdr->text_size);
@@ -148,19 +174,13 @@ errno_t ldr_gemdos_load(proc_img_t* _Nonnull self)
 
     // Read the executable header, text and data segments into memory
     try(Handler_Seek(fp, 0ll, NULL, SEEK_SET));
-    try(Handler_Read(fp, 0, img_base, nbytes_to_read, &nBytesRead));
-    if (nBytesRead != nbytes_to_read) {
-        throw(EIO);
-    }
+    try(_read_fully(fp, img_base, (ssize_t)nbytes_to_read));
 
 
     // Read the relocation information into memory
     uint8_t* reloc_base = img_base + nbytes_to_read;
     try(Handler_Seek(fp, reloc_offset, NULL, SEEK_SET));
-    try(Handler_Read(fp, 0, reloc_base, reloc_size, &nBytesRead));
-    if (nBytesRead != reloc_size) {
-        throw(EIO);
-    }
+    try(_read_fully(fp, reloc_base, (ssize_t)reloc_size));
 
 
     // Relocate the executable

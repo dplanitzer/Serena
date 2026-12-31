@@ -285,7 +285,6 @@ Not part of this work, but the design allows for it:
 * **Splitting requests** that are bigger than the maximum of a device. The parts have to run one after the other, because `rlen` only describes the beginning of a transfer. Comes with the SCSI driver.
 * **`IODiskMedia`, partitions and partition schemes.** Several clients then share a disk. The exclusive open and the decision against disk ids in requests have to be revisited.
 * **`disk geometry` for a mounted disk.** `disk geometry /dev/fd1` fails with `EBUSY` while the disk is mounted, because it has to open the driver and this open is exclusive. It works with a path on the mounted disk, because it then asks the filesystem. Reading the disk info shouldn't need an exclusive open.
-* **Better error if a disk is removed while a program is loaded from it.** The shell reports an I/O error instead of a missing or changed disk. A likely cause: a read of a file that fails after some of the data was read returns the short count and no error, and the loader (`ldr_gemdos.c`) turns every short read into `EIO`. The loader could try to read the rest, which returns the real error.
 * **`ENODEV` for calls on a driver that isn't open**, and the separation of start and publish. Part of the planned `IODriver` lifecycle redesign.
 
 ## Standard Tests
