@@ -78,7 +78,7 @@ static errno_t check_bootable(FilesystemRef _Nonnull fs)
 }
 
 // Starts the filesystem on 'disk' if we can boot from it. SerenaFS is the only FS
-// we support at this time for booting.
+// we support at this time for booting. Returns a strong reference to the filesystem.
 static errno_t start_boot_fs(DiskDriverRef _Nonnull disk, FilesystemRef _Nullable * _Nonnull pOutFs)
 {
     decl_try_err();
@@ -89,7 +89,6 @@ static errno_t start_boot_fs(DiskDriverRef _Nonnull disk, FilesystemRef _Nullabl
     try(DiskContainer_Create(disk, O_RDWR, &fsContainer));
     try(SerenaFS_Create(fsContainer, (SerenaFSRef*)&fs));
 
-    // The filesystem manager takes over our reference to 'fs' on success
     try(FilesystemManager_RegisterFilesystem(gFilesystemManager, fs));
     isRegistered = true;
     try(Filesystem_Start(fs, ""));
@@ -107,9 +106,7 @@ catch:
         (void)Filesystem_Stop(fs, false);
         (void)FilesystemManager_DeregisterFilesystem(gFilesystemManager, fs);
     }
-    else {
-        Object_Release(fs);
-    }
+    Object_Release(fs);
 
     *pOutFs = NULL;
     return err;
@@ -140,8 +137,8 @@ static bool has_new_disk(DiskDriverRef _Nonnull disk, uint32_t* _Nonnull diskId)
 
 // Tries to mount the root filesystem from every floppy drive that holds a disk
 // that we haven't tried yet. Drives are tried in the order of 'drives'.
-// 'diskIds' holds the id of the disk we tried last for each drive. Returns the
-// filesystem on success and NULL otherwise.
+// 'diskIds' holds the id of the disk we tried last for each drive. Returns a strong
+// reference to the filesystem on success and NULL otherwise.
 static FilesystemRef _Nullable boot_from_floppies(DiskDriverRef _Nonnull * _Nullable drives, size_t count, uint32_t* _Nonnull diskIds)
 {
     FilesystemRef fs = NULL;
@@ -157,8 +154,9 @@ static FilesystemRef _Nullable boot_from_floppies(DiskDriverRef _Nonnull * _Null
     return NULL;
 }
 
-// Locates the boot device and creates the boot filesystem. Returns NULL if no
-// boot device/filesystem can be found. The boot device is chosen like this:
+// Locates the boot device and creates the boot filesystem. Returns a strong
+// reference to the filesystem or NULL if no boot device/filesystem can be found.
+// The boot device is chosen like this:
 // 1. a bootable floppy disk that is in a drive at boot time (drives in order of
 //    descending boot priority). A disk without systemd is not bootable
 // 2. the ROM/RAM disk, if one exists
@@ -237,7 +235,9 @@ FileHierarchyRef _Nonnull create_root_file_hierarchy(bt_screen_t* _Nonnull bscr)
         /* NOT REACHED */
     }
 
+    // The file hierarchy and the filesystem manager hold their own references
     try(FileHierarchy_Create(fs, &fh));
+    Object_Release(fs);
     return fh;
 
 catch:

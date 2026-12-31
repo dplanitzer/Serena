@@ -27,13 +27,13 @@ static void fsentry_destroy(fsentry_t* _Nullable self)
     }
 }
 
-static errno_t fsentry_create(FilesystemRef _Consuming _Nonnull fs, fsentry_t* _Nullable * _Nonnull pOutSelf)
+static errno_t fsentry_create(FilesystemRef _Nonnull fs, fsentry_t* _Nullable * _Nonnull pOutSelf)
 {
     decl_try_err();
     fsentry_t* self;
 
     try(kalloc_cleared(sizeof(fsentry_t), (void**)&self));
-    self->fs = fs;
+    self->fs = Object_Retain(fs);
 
 catch:
     *pOutSelf = self;
