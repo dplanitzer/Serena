@@ -1,6 +1,6 @@
 # Disk Drivers: Design and Implementation Plan
 
-**Status:** 2026-12-30. Steps 1 to 5 are done. Step 6 is implemented but not tested yet.
+**Status:** 2026-12-30. Steps 1 to 6 are done. Step 7 is a list of ideas for later.
 
 Today `DiskDriver` does everything: it validates requests, keeps the disk geometry, queues requests with `kdispatch` and is the base class of the hardware drivers. This plan splits it into a front end that all clients talk to and a device that controls the hardware. It also removes the last real user of `kdispatch` in the kernel.
 

@@ -134,24 +134,27 @@ errno_t RamDisk_getSector(RamDiskRef _Nonnull self, const chs_t* _Nonnull chs, u
         memcpy(data, &pExtent->data[(chs->s - pExtent->firstSectorIndex) << self->sectorShift], secSize);
     }
     else {
-        // Request for a sector that hasn't been written to yet -> return zeros
+        // Request for a sector that hasn't been written to yet -> return the fill byte
         memset(data, self->fillByte, secSize);
     }
 
     return EOK;
 }
 
-// Adds a new extent after 'pPrevExtent' and before 'pPrevExtent'->next. All data
-// in the newly allocated extent is cleared. 'firstSectorIndex' is the index of the
-// first sector in the newly allocated extent. Remember that we allocate extents
-// on demand which means that the end of 'pPrevExtent' is not necessarily the
-// beginning of the new extent in terms of sector numbers.
+// Adds a new extent after 'pPrevExtent' and before 'pPrevExtent'->next. All sectors
+// in the newly allocated extent are filled with the fill byte because this is what a
+// read of a sector returns that hasn't been written to yet. 'firstSectorIndex' is
+// the index of the first sector in the newly allocated extent. Remember that we
+// allocate extents on demand which means that the end of 'pPrevExtent' is not
+// necessarily the beginning of the new extent in terms of sector numbers.
 static errno_t RamDisk_AddExtentAfter_Locked(RamDiskRef _Nonnull self, blkno_t firstSectorIndex, DiskExtent* _Nullable pPrevExtent, DiskExtent* _Nullable * _Nonnull pOutExtent)
 {
     decl_try_err();
     DiskExtent* pExtent = NULL;
+    const size_t dataSize = self->extentSectorCount << self->sectorShift;
 
-    try(kalloc_cleared(sizeof(DiskExtent) - 1 + (self->extentSectorCount << self->sectorShift), (void**)&pExtent));
+    try(kalloc(sizeof(DiskExtent) - 1 + dataSize, (void**)&pExtent));
+    memset(pExtent->data, self->fillByte, dataSize);
     queue_insert(&self->extents, &pExtent->node, (pPrevExtent) ? &pPrevExtent->node : NULL);
     pExtent->firstSectorIndex = firstSectorIndex;
 
@@ -169,7 +172,7 @@ errno_t RamDisk_putSector(RamDiskRef _Nonnull self, const chs_t* _Nonnull chs, c
     
     if (pExtent == NULL) {
         // Extent doesn't exist yet for the range intersected by 'ba'. Allocate
-        // it and make sure all the data in there is cleared out.
+        // it. All its other sectors start out with the fill byte.
         err = RamDisk_AddExtentAfter_Locked(self, (chs->s / self->extentSectorCount) * self->extentSectorCount, pPrevExtent, &pExtent);
     }
 
