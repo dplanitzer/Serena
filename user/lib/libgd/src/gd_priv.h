@@ -12,7 +12,8 @@
 #include <serena/fd.h>
 
 struct gd_device {
-    int fd;
+    int                     fd;
+    gd_blit_constraints_t   blit_cons;
 };
 
 
@@ -47,6 +48,8 @@ struct gd_cmdbuf {
 struct gd_cmdpool {
     int                 dev_d;
     int                 pool_d;
+    int                 max_tile_words;     // rectangles that are bigger than this need more than one blit
+    int                 max_tile_height;
     struct gd_cmdbuf    cmdbuf[1];      // one entry per command buffer
 };
 

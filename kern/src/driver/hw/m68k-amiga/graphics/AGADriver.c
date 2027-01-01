@@ -255,6 +255,13 @@ errno_t AGADriver_drainQueue(AGADriverRef _Nonnull self, int queue_id)
     return err;
 }
 
+void AGADriver_getBlitConstraints(AGADriverRef _Nonnull self, gd_blit_constraints_t* _Nonnull cp)
+{
+    gdcLock();
+    gdcGetBlitConstraints(cp);
+    gdcUnlock();
+}
+
 
 class_func_defs(AGADriver, IOGraphicsDriver,
 override_func_def(start, AGADriver, IODriver)
@@ -275,6 +282,7 @@ override_func_def(releaseCommandBuffer, AGADriver, IOGraphicsDriver)
 override_func_def(submitCommandBuffer, AGADriver, IOGraphicsDriver)
 override_func_def(waitQueue, AGADriver, IOGraphicsDriver)
 override_func_def(drainQueue, AGADriver, IOGraphicsDriver)
+override_func_def(getBlitConstraints, AGADriver, IOGraphicsDriver)
 override_func_def(getClut, AGADriver, IOGraphicsDriver)
 override_func_def(getClutInfo, AGADriver, IOGraphicsDriver)
 override_func_def(displayMode, AGADriver, IOGraphicsDriver)

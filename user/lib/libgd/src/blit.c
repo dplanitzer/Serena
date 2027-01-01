@@ -26,13 +26,6 @@
 // D = A
 #define MINTERM_A       0xf0
 
-// A rectangle is split up if it is bigger than this. The blitter of the original chipset
-// is able to do 64 words x 1024 rows. A copy may need one word more than the rectangle is
-// wide.
-#define MAX_TILE_WORDS  63
-#define MAX_TILE_HEIGHT 1024
-
-
 #define first_mask(__x) \
 ((uint16_t)(0xffff >> ((__x) & 15)))
 
@@ -69,16 +62,19 @@ static bool clip(int* _Nonnull a, int a_size, int* _Nonnull b, int b_size, int* 
 // MARK: Fill
 ////////////////////////////////////////////////////////////////////////////////
 
-// Fills a rectangle that is too big for a single blit
+// Fills a rectangle that is too big for a single blit. This is more than 1008 x 1024 pixels
+// on OCS. ECS and AGA are able to fill every image with a single blit.
 static void fill_tiles(gd_cmdbuf_t _Nonnull cmdbuf, gd_image_t _Nonnull dst, int x, int y, int width, int height, int color)
 {
-    for (int ty = y; ty < y + height; ty += MAX_TILE_HEIGHT) {
-        const int th = __min(y + height - ty, MAX_TILE_HEIGHT);
+    const struct gd_cmdpool* pp = ((struct gd_cmdbuf*)cmdbuf)->pool;
+
+    for (int ty = y; ty < y + height; ty += pp->max_tile_height) {
+        const int th = __min(y + height - ty, pp->max_tile_height);
         int tx = x;
 
         while (tx < x + width) {
             // All tiles except the first one start at a word boundary
-            const int tx_end = __min(((tx >> 4) + MAX_TILE_WORDS) << 4, x + width);
+            const int tx_end = __min(((tx >> 4) + pp->max_tile_words) << 4, x + width);
 
             gdCmdFillRect(cmdbuf, dst, tx, ty, tx_end - tx, th, color);
             tx = tx_end;
@@ -120,7 +116,7 @@ void gdCmdFillRect(gd_cmdbuf_t _Nonnull cmdbuf, gd_image_t _Nonnull dst, int x, 
     const int first = x >> 4;
     const int nwords = (last_x >> 4) - first + 1;
 
-    if (nwords > MAX_TILE_WORDS || height > MAX_TILE_HEIGHT) {
+    if (nwords > cbp->pool->max_tile_words || height > cbp->pool->max_tile_height) {
         fill_tiles(cmdbuf, dst, x, y, width, height, color);
         return;
     }
@@ -163,10 +159,10 @@ void gdCmdFillRect(gd_cmdbuf_t _Nonnull cmdbuf, gd_image_t _Nonnull dst, int x, 
     op->bltalwm = r_mask;
     op->dstModulo = bpr - (nwords << 1);
     op->srcModulo = 0;
-    op->bltsize = ((height & 1023) << 6) | nwords;
+    op->height = height;
+    op->width = nwords;
     op->planeMask = dp->planeMask;
     op->color = color;
-    op->reserved = 0;
 }
 
 void gdCmdClearPixels(gd_cmdbuf_t _Nonnull cmdbuf, gd_image_t _Nonnull dst)
@@ -200,7 +196,7 @@ typedef struct copy {
 } copy_t;
 
 
-// Copies at most MAX_TILE_WORDS x MAX_TILE_HEIGHT pixels with a single blit.
+// Copies a rectangle that is small enough for a single blit.
 //
 // The shifter moves the pixels to the right in ascending mode and to the left in
 // descending mode. Two cases:
@@ -327,11 +323,11 @@ static void copy_tile(const copy_t* _Nonnull cp, int dx, int dy, int sx, int sy,
     op->srcModulo = ((is_reverse) ? -src_bpr : src_bpr) - nwords * 2;
     op->bltafwm = (is_desc) ? r_mask : l_mask;
     op->bltalwm = (is_desc) ? l_mask : r_mask;
-    op->bltsize = ((height & 1023) << 6) | (nwords & 63);
+    op->height = height;
+    op->width = nwords;
     op->planeMask = cp->dst->planeMask & cp->src->planeMask;
     op->color = 0;
     op->minterm[1] = 0;     // not used because the color is 0
-    op->reserved = 0;
 
     if (cp->minterm == GD_MINTERM_COPY && shift == 0 && l_mask == 0xffff && r_mask == 0xffff) {
         // No need to read the destination
@@ -350,6 +346,7 @@ static void copy_tile(const copy_t* _Nonnull cp, int dx, int dy, int sx, int sy,
 
 void gdCmdCopyRect(gd_cmdbuf_t _Nonnull cmdbuf, gd_image_t _Nonnull dst, int dx, int dy, gd_image_t _Nonnull src, int sx, int sy, int width, int height, int minterm)
 {
+    const struct gd_cmdpool* pp = ((struct gd_cmdbuf*)cmdbuf)->pool;
     copy_t c;
 
     c.cmdbuf = cmdbuf;
@@ -389,7 +386,7 @@ void gdCmdCopyRect(gd_cmdbuf_t _Nonnull cmdbuf, gd_image_t _Nonnull dst, int dx,
     int rows_left = height;
 
     while (rows_left > 0) {
-        const int th = __min(rows_left, MAX_TILE_HEIGHT);
+        const int th = __min(rows_left, pp->max_tile_height);
         int x = (is_right) ? width : 0;
         int cols_left = width;
 
@@ -405,13 +402,13 @@ void gdCmdCopyRect(gd_cmdbuf_t _Nonnull cmdbuf, gd_image_t _Nonnull dst, int dx,
             if (is_right) {
                 const int last = (dx + x - 1) >> 4;
 
-                tw = __min(dx + x - ((last - MAX_TILE_WORDS + 1) << 4), cols_left);
+                tw = __min(dx + x - ((last - pp->max_tile_words + 1) << 4), cols_left);
                 x -= tw;
             }
             else {
                 const int first = (dx + x) >> 4;
 
-                tw = __min(((first + MAX_TILE_WORDS) << 4) - (dx + x), cols_left);
+                tw = __min(((first + pp->max_tile_words) << 4) - (dx + x), cols_left);
             }
 
             copy_tile(&c, dx + x, dy + y, sx + x, sy + y, tw, th);

@@ -31,6 +31,9 @@ gd_cmdpool_t _Nullable gdCreateCommandBufferPool(gd_device_t _Nonnull device, si
 
     pp->dev_d = dp->fd;
     pp->pool_d = pool_d;
+    // A copy may need one word more than the rectangle is wide
+    pp->max_tile_words = dp->blit_cons.maxWidth - 1;
+    pp->max_tile_height = dp->blit_cons.maxHeight;
     for (size_t i = 0; i < capacity; i++) {
         pp->cmdbuf[i].pool = pp;
         pp->cmdbuf[i].index = i;

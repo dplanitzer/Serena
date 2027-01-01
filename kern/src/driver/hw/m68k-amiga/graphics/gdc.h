@@ -60,6 +60,7 @@ extern errno_t gdcSubmitCommandBuffer(pid_t pid, int queue_id, int poolId, int i
 // Drop the gdc lock while they are waiting
 extern errno_t gdcWaitQueue(pid_t pid, int queue_id);
 extern errno_t gdcDrainQueue(pid_t pid, int queue_id);
+extern void gdcGetBlitConstraints(gd_blit_constraints_t* _Nonnull cp);
 
 
 // CLUT

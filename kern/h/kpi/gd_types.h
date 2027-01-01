@@ -94,6 +94,13 @@ typedef struct gd_sprite_constraints {
 } gd_sprite_constraints_t;
 
 
+// The maximum size of a single GD_OP_BLIT command
+typedef struct gd_blit_constraints {
+    int maxWidth;       // in words
+    int maxHeight;      // in rows
+} gd_blit_constraints_t;
+
+
 // gdDisplayMode() apply options
 #define GD_APPLY    0
 #define GD_CHECK    1
@@ -169,8 +176,9 @@ typedef struct gd_op {
 
 // Amiga: executes one blit per plane. The values go straight to the registers of the
 // blitter. All offsets and modulos are even. The command is skipped if an image doesn't
-// exist or if the blit leaves one of the images. Exception: a blit may include the word
-// right before the first word of a plane and the word right after its last word.
+// exist, if the blit is too big or if it leaves one of the images. Exception: a blit may
+// include the word right before the first word of a plane and the word right after its last
+// word.
 // The channels C and D use the destination image and the channels A and B the source
 // image. Channel A supplies 0xffff if it is turned off.
 typedef struct gd_op_blit {
@@ -185,11 +193,11 @@ typedef struct gd_op_blit {
     uint16_t    bltalwm;
     int16_t     dstModulo;
     int16_t     srcModulo;
-    uint16_t    bltsize;
+    uint16_t    height;         // in rows. See GDC_GET_BLIT_CONSTRAINTS for the limits. 0 is not valid
+    uint16_t    width;          // in words
     uint8_t     planeMask;      // planes to process. Planes that don't exist are ignored
     uint8_t     color;          // bit N selects the minterm for plane N
     uint8_t     minterm[2];
-    uint16_t    reserved;
 } gd_op_blit_t;
 
 

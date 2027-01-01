@@ -356,7 +356,14 @@ typedef struct gfx_queue {
     // The interrupt handler waits for the end of a blit if it isn't bigger than this. In
     // words. 0 means that it never waits
     uint16_t                        smallBlit;
+
+    // Not 0 if the blitter only has the BLTSIZE register. ECS and AGA have BLTSIZV and
+    // BLTSIZH for bigger blits
+    uint8_t                         isOcs;
 } gfx_queue_t;
+
+// The maximum size of a blit
+extern gd_blit_constraints_t    g_blit_limits;
 
 extern void _gdcInitBlitter(void);
 

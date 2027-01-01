@@ -1,6 +1,6 @@
 # More Graphics Features: Design and Implementation Plan
 
-**Status:** 2027-01-01. Reviewed. The steps 1 to 5 are agreed, everything else is deferred. Step 1 is implemented but not tested yet.
+**Status:** 2027-01-01. Reviewed. The steps 1 to 5 are agreed, everything else is deferred. Step 1 is done. Step 2 is implemented but not tested yet.
 
 This plan adds more features of the Amiga graphics hardware to the graphics driver and `libgd`: 1280 pixel modes, bigger blits, lines, sprite collisions, double buffering, hardware scrolling, 15 color sprites, overlays and 31 kHz modes. It builds on [GraphicsPlan.md](GraphicsPlan.md) and [AGAPlan.md](AGAPlan.md).
 
@@ -15,8 +15,8 @@ This plan adds more features of the Amiga graphics hardware to the graphics driv
 
 | Step | Feature | Chipset | Effort | State |
 |---|---|---|---|---|
-| 1 | 1280 pixel modes | AGA | small | implemented |
-| 2 | Bigger blits | ECS, AGA | small | agreed |
+| 1 | 1280 pixel modes | AGA | small | done |
+| 2 | Bigger blits | ECS, AGA | small | implemented |
 | 3 | Lines and rectangle outlines | all | medium | agreed |
 | 4 | Sprite collisions | all | small | agreed |
 | 5 | Double buffering | all | small to medium | agreed |
@@ -67,7 +67,7 @@ The bigger blits came with ECS, not with AGA. The A3000 has them too.
 * `BLTSIZV` and `BLTSIZH` are next to each other, and the write to the second one starts the blitter. So the interrupt handler writes both with a single `move.l`. This is as fast as today.
 * OCS: the handler combines the two values for `BLTSIZE`. This needs one more test per blit.
 * The pre-flight rejects sizes that the chipset can't do. 0 no longer stands for the maximum and is not valid.
-* `libgd` has to know the limits. New: `GDC_GET_BLIT_CONSTRAINTS`, `gdGetBlitConstraints()`. `libgd` asks once when it opens the device.
+* `libgd` has to know the limits. New: `GDC_GET_BLIT_CONSTRAINTS`, `gdGetBlitConstraints()`. `libgd` asks once when it opens the device. Images are at most 8192 x 8192 pixels, so it never splits a rectangle on ECS and AGA.
 
 ## 3. Lines and rectangle outlines
 

@@ -45,6 +45,7 @@ open_class_funcs(IOGraphicsDriver, IODriver,
     errno_t (*submitCommandBuffer)(void* _Nonnull self, int queue_id, int poolId, int index);
     errno_t (*waitQueue)(void* _Nonnull self, int queue_id);
     errno_t (*drainQueue)(void* _Nonnull self, int queue_id);
+    void (*getBlitConstraints)(void* _Nonnull self, gd_blit_constraints_t* _Nonnull cp);
 
 
     //
@@ -114,6 +115,9 @@ invoke_n(waitQueue, IOGraphicsDriver, __self, __queue_id)
 
 #define IOGraphicsDriver_DrainQueue(__self, __queue_id) \
 invoke_n(drainQueue, IOGraphicsDriver, __self, __queue_id)
+
+#define IOGraphicsDriver_GetBlitConstraints(__self, __cp) \
+invoke_n(getBlitConstraints, IOGraphicsDriver, __self, __cp)
 
 
 // CLUT

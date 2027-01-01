@@ -203,4 +203,10 @@ IOCMD_MAKE(IOPROTO_FB, 22, _IOCMD_ACC_WR, 0)
 #define GDC_DRAIN_QUEUE \
 IOCMD_MAKE(IOPROTO_FB, 23, _IOCMD_ACC_WR, 0)
 
+// Returns the maximum size of a GD_OP_BLIT command. This doesn't change while the machine
+// is running.
+// gdcGetBlitConstraints(gd_blit_constraints_t* _Nonnull constraints)
+#define GDC_GET_BLIT_CONSTRAINTS \
+IOCMD_MAKE(IOPROTO_FB, 24, _IOCMD_ACC_RD, 0)
+
 #endif /* _KPI_GD_CORE_H */

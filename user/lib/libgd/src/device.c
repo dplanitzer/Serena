@@ -28,6 +28,11 @@ gd_device_t _Nullable gdCreateDevice(const char* _Nonnull device_path)
         return NULL;
     }
 
+    if (gdGetBlitConstraints(dp, &dp->blit_cons) != 0) {
+        gdDestroyDevice(dp);
+        return NULL;
+    }
+
     return dp;
 }
 
@@ -39,4 +44,11 @@ void gdDestroyDevice(gd_device_t _Nullable device)
         fd_close(dp->fd);
         free(dp);
     }
+}
+
+int gdGetBlitConstraints(gd_device_t _Nonnull device, gd_blit_constraints_t* _Nonnull constraints)
+{
+    struct gd_device* dp = device;
+
+    return fd_cntl(dp->fd, GDC_GET_BLIT_CONSTRAINTS, constraints);
 }

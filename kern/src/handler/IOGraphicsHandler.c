@@ -171,6 +171,17 @@ errno_t IOGraphicsHandler_control(struct IOGraphicsHandler* _Nonnull self, int c
             return IOGraphicsDriver_DrainQueue(drv, queue_id);
         }
 
+        case GDC_GET_BLIT_CONSTRAINTS: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
+            gd_blit_constraints_t* cp = va_arg(ap, gd_blit_constraints_t*);
+
+            IOGraphicsDriver_GetBlitConstraints(drv, cp);
+            return EOK;
+        }
+
 
         //
         // Sprites

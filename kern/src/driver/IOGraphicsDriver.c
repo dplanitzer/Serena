@@ -138,6 +138,11 @@ errno_t IOGraphicsDriver_drainQueue(IOGraphicsDriverRef _Nonnull self, int queue
     return ENOTSUP;
 }
 
+void IOGraphicsDriver_getBlitConstraints(IOGraphicsDriverRef _Nonnull self, gd_blit_constraints_t* _Nonnull cp)
+{
+    memset(cp, 0, sizeof(gd_blit_constraints_t));
+}
+
 
 class_func_defs(IOGraphicsDriver, IODriver,
 override_func_def(isExclusive, IOGraphicsDriver, IODriver)
@@ -156,6 +161,7 @@ func_def(releaseCommandBuffer, IOGraphicsDriver)
 func_def(submitCommandBuffer, IOGraphicsDriver)
 func_def(waitQueue, IOGraphicsDriver)
 func_def(drainQueue, IOGraphicsDriver)
+func_def(getBlitConstraints, IOGraphicsDriver)
 func_def(getClut, IOGraphicsDriver)
 func_def(getClutInfo, IOGraphicsDriver)
 func_def(displayMode, IOGraphicsDriver)

@@ -417,14 +417,17 @@ static void _get_blit_image(cmdbuf_t* _Nonnull cmdbuf, int id, blit_image_t* _No
     }
 }
 
-// Returns true if a channel of a blit stays inside of a plane. One more word is allowed
-// at both ends. See IMAGE_GUARD_SIZE.
+// Returns true if the hardware is able to do a blit of this size
+#define _is_valid_size(__ip) \
+((__ip)->width > 0 && (__ip)->width <= g_blit_limits.maxWidth \
+    && (__ip)->height > 0 && (__ip)->height <= g_blit_limits.maxHeight)
+
+// Returns true if a channel of a blit stays inside of a plane. The size must be valid. One
+// more word is allowed at both ends. See IMAGE_GUARD_SIZE.
 static bool _is_valid_channel(const gd_op_blit_t* _Nonnull ip, int32_t planeSize, int32_t offset, int16_t modulo)
 {
-    const int32_t w = ip->bltsize & BLTSIZE_WIDTH;
-    const int32_t h = ip->bltsize >> 6;
-    const int32_t rowSize = ((w > 0) ? w : 64) << 1;
-    const int32_t lastRow = (((h > 0) ? h : 1024) - 1) * (rowSize + modulo);
+    const int32_t rowSize = (int32_t)ip->width << 1;
+    const int32_t lastRow = ((int32_t)ip->height - 1) * (rowSize + modulo);
     int32_t lo, hi;     // first and last word
 
     if (((offset | modulo) & 1) != 0 || offset < -2 || offset > planeSize) {
@@ -472,7 +475,7 @@ static errno_t _preflight_gfx(cmdbuf_t* _Nonnull cmdbuf)
             if (op->dstImageId != dst.id) {
                 _get_blit_image(cmdbuf, op->dstImageId, &dst);
             }
-            bool isValid = _is_valid_channel(op, dst.planeSize, op->dstOffset, op->dstModulo);
+            bool isValid = _is_valid_size(op) && _is_valid_channel(op, dst.planeSize, op->dstOffset, op->dstModulo);
 
             if (isValid && (op->bltcon0 & (BLTCON0F_USEA | BLTCON0F_USEB)) != 0) {
                 if (op->srcImageId != src.id) {

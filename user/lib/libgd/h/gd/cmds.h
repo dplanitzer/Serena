@@ -35,8 +35,8 @@ extern void gdCmdEnd(gd_cmdbuf_t _Nonnull cmdbuf);
 // The commands are executed one after the other, as soon as possible. They do not wait
 // for the display. Call gdWaitQueue() before you access the pixels of an image with the
 // CPU that a submitted command reads or changes.
-// Rectangles are clipped to the images. A single call may record more than one command if
-// the rectangle is big: more than about 1000 pixels wide or high.
+// Rectangles are clipped to the images. A single call may record more than one command.
+// E.g. on OCS if the rectangle is more than about 1000 pixels wide or high.
 // Amiga: executed by the blitter. Images with the format GD_RGB_SPRITE_2 are not
 // supported, the commands have no effect.
 

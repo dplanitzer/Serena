@@ -27,6 +27,7 @@ gq_bltcon0      so.w    1       ; 2
 gq_planes       so.b    1       ; 1
 gq_color        so.b    1       ; 1
 gq_small_blit   so.w    1       ; 2
+gq_is_ocs       so.b    1       ; 1
 
 ; Keep in sync with gdc_priv.h
 cb_next         equ     0
@@ -52,11 +53,11 @@ op_bltafwm      so.w    1       ; 2
 op_bltalwm      so.w    1       ; 2
 op_dstModulo    so.w    1       ; 2
 op_srcModulo    so.w    1       ; 2
-op_bltsize      so.w    1       ; 2
+op_height       so.w    1       ; 2
+op_width        so.w    1       ; 2
 op_planeMask    so.b    1       ; 1
 op_color        so.b    1       ; 1
 op_minterm      so.b    2       ; 2
-op_reserved     so.w    1       ; 2
 op_SIZEOF       so
 
 GD_OP_END       equ     1
@@ -173,7 +174,10 @@ __gdc_blitter_irq:
     move.w  d4, BLTCON0(a5)
     move.w  #INTF_BLIT, INTREQ(a5)      ; the request of the previous blit
     bset    #HAS_STARTED_BIT, d6
-    move.w  op_bltsize(a4), BLTSIZE(a5)
+    tst.b   gq_is_ocs(a2)
+    bne.s   .start_ocs
+    move.l  op_height(a4), BLTSIZV(a5)  ; and BLTSIZH, which starts the blitter
+.has_started:
 
     btst    #IS_LARGE_BIT, d6
     bne     .save_cmd
@@ -183,6 +187,17 @@ __gdc_blitter_irq:
     tst.w   d5
     bgt.s   .next_plane
     bra     .out_of_budget
+
+
+    ; A width of 64 and a height of 1024 turn into 0 here. This is what the blitter wants
+.start_ocs:
+    move.w  op_height(a4), d0
+    lsl.w   #6, d0
+    moveq.l #63, d1
+    and.w   op_width(a4), d1
+    or.w    d1, d0
+    move.w  d0, BLTSIZE(a5)
+    bra.s   .has_started
 
 
     ; A small blit may still be running
@@ -270,17 +285,15 @@ __gdc_blitter_irq:
     move.b  op_color(a4), d3
 
 
-    ; Small or large? Note that a width or height of 0 stands for the maximum
+    ; Small or large? The preflight rejects a width or height of 0. But the blitter takes
+    ; this for the maximum if the application changes the size later on
     bset    #IS_LARGE_BIT, d6
-    move.w  op_bltsize(a4), d0
-    move.w  d0, d1
-    lsr.w   #6, d0
+    moveq.l #0, d1
+    move.w  gq_small_blit(a2), d1
+    move.w  op_height(a4), d0
+    mulu.w  op_width(a4), d0
     beq.s   .setup_blitter
-    subq.w  #1, d1
-    and.w   #63, d1
-    addq.w  #1, d1
-    mulu.w  d1, d0
-    cmp.w   gq_small_blit(a2), d0
+    cmp.l   d1, d0
     bhi.s   .setup_blitter
     bclr    #IS_LARGE_BIT, d6
 
