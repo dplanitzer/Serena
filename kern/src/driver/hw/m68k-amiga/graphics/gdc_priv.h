@@ -14,32 +14,33 @@
 #include <kern/errno.h>
 #include <hal/hw/m68k-amiga/chipset.h>
 #include <sched/mtx.h>
+#include <sched/vcpu.h>
 #include <sched/waitqueue.h>
 #include "video_conf.h"
 
-// Memory management model for resources that are used by a Copper program:
-// *) A user may request the deletion of a resource that's currently being used
-//    by a Copper program.
-// *) In this case, the resource is immediately removed from the resource specific
-//    ID table (this makes the resource immediately no longer accessible be the
-//    user). The id is then removed from the resource (set to 0).
-// *) Once the Copper program is retired, the Copper manager checks whether the
-//    resource id == 0, if so it destroys the resource; otherwise it leaves it
-//    alive.
-
-
 // Image
-#define GD_DYNAMIC_IMAGE_BASE   0x100   // Images allocated at runtime. < than this are well known image
+// Number of slots in the image table. Must be a power of 2. This is also the maximum
+// number of different images that a single command buffer can refer to
+#define IMAGE_TABLE_SIZE    64
+
+// Returns the number of the image table slot that belongs to the image id. This is
+// always a valid slot number, even if the id is not valid
+#define _gdcGetImageSlot(__id) \
+((__id) & (IMAGE_TABLE_SIZE - 1))
 
 #define GD_IMAGE_MAPPED 2   // Image is mapped
 
+// A blit may have to read and write back one word more than it changes. This word may be
+// right before the first or right after the last word of a plane. Must be a multiple of 4
+#define IMAGE_GUARD_SIZE    4
+
 typedef struct image {
-    deque_node_t        chain;
     int                 id;
     pid_t               ownerPid;
     pid_t               mapperPid;  // Process that has the image mapped. Only valid if GD_IMAGE_MAPPED is set
     int                 refCount;
-    uint8_t* _Nullable  plane[8];   // plane[0] is the buffer base pointer used for kfree(); plane[1..] are internal pointers into this buffer
+    uint8_t* _Nullable  mem;        // The memory of all planes, with room for IMAGE_GUARD_SIZE more bytes at both ends
+    uint8_t* _Nullable  plane[8];   // Pointers into 'mem'
     int                 width;
     int                 height;
     size_t              bytesPerRow;
@@ -48,6 +49,13 @@ typedef struct image {
     uint8_t             flags;
 } image_t;
 
+// Whoever needs an image after the gdc lock has been dropped has to retain it:
+// - image table: on behalf of the application, until the image is destroyed
+// - command buffer: from submit until it has been executed
+// - sprite: while the image is bound to it. Retained by _gdcRetire()
+// - Copper program: the front buffer, until the program is retired
+// The reference count is protected by the gdc lock. Thus interrupt handlers can not
+// retain or release images.
 #define _gdcRetainImage(__self) \
 (((image_t*)(__self))->refCount++)
 
@@ -56,7 +64,6 @@ extern void _gdcReleaseImage(image_t* _Nullable self);
 extern void _gdcPublishImage(image_t* _Nonnull self, int id);
 extern void _gdcConcealImage(image_t* _Nonnull self);
 extern image_t* _Nullable _gdcGetImageById(pid_t pid, int id);
-extern errno_t _gdcWritePixels(struct image* self, const void* _Nonnull planes[], size_t bytesPerRow, gd_pixfmt_t format);
 
 
 #define _gdcGetImageId(__self) \
@@ -86,6 +93,10 @@ extern errno_t _gdcWritePixels(struct image* self, const void* _Nonnull planes[]
 #define _gdcGetImagePlane(__self, __idx) \
 ((__self)->plane[__idx])
 
+// Returns a mask with one bit per plane
+#define _gdcGetPlaneMask(__self) \
+((uint8_t)((1 << (__self)->planeCount) - 1))
+
 // Returns the plane pointers and the layout of the surface
 extern void _gdcGetImageData(const image_t* _Nonnull self, gd_image_data_t* _Nonnull pOutData);
 
@@ -94,9 +105,11 @@ extern void _gdcGetImageData(const image_t* _Nonnull self, gd_image_data_t* _Non
 (((__self)->flags & GD_IMAGE_MAPPED) == GD_IMAGE_MAPPED)
 
 
-// Sprite channel
+// Sprite channel. The vertical blank interrupt handler owns 'image', 'x', 'y' and
+// 'isVisible'. The gdc lock protects 'ownerPid' and 'retainedImage'.
 typedef struct sprite_channel {
-    image_t* _Nullable  image;      // Image holding the sprite image data and control words
+    image_t* _Nullable volatile image;      // Image holding the sprite image data and control words
+    image_t* _Nullable  retainedImage;      // The image that we hold a reference to. _gdcRetire() makes it the same as 'image'
     pid_t               ownerPid;
     int16_t             x;
     int16_t             y;
@@ -105,16 +118,9 @@ typedef struct sprite_channel {
 } sprite_channel_t;
 
 extern uint32_t _calc_sprite_ctl(const sprite_channel_t* _Nonnull self);
-extern bool _bind_sprite_image(sprite_channel_t* _Nonnull spr, image_t* _Nullable pbo);
-extern void _sprite_image_or_visibility_changed(const sprite_channel_t* _Nonnull spr);
 
-// Submit a change to the control word of the sprite 'spridx'. The new control
-// word will be written to the sprite data pointer 'sprptr'. The actual write
-// will happen in the next VBL interrupt.
-extern void sprite_ctl_submit(int spridx, void* _Nonnull sprptr, uint32_t ctl);
-
-// Cancels a previously submitted sprite control word update.
-extern void sprite_ctl_cancel(int spridx);
+// Returns the address that the hardware sprite pointer should be set to
+extern uint32_t _gdcGetSpritePointer(const sprite_channel_t* _Nonnull self);
 
 
 // Cursor
@@ -137,11 +143,7 @@ typedef uint32_t  copper_instr_t;
 #define COP_STATE_RETIRED   3
 
 
-typedef struct copper_res {
-    image_t* _Nonnull   spr[SPRITE_COUNT];
-} copper_res_t;
-
-
+// Same for the odd and the even field program
 typedef struct copper_locs {
     int16_t     bplcon0;
     int16_t     clut;
@@ -153,14 +155,11 @@ typedef struct copper_locs {
 // an additional even field sub-program. We assume that both field programs have
 // the same number of instructions and are pretty much identical except for the
 // differences that are required to make the fields work correctly.
-// A Copper program declares its dependencies on surfaces and color tables. It
-// holds a use on these resources while it is alive.
+// A Copper program holds a reference to the front buffer while it is alive.
 struct copper_prog {
     struct copper_prog* _Nullable   next;
     
     copper_instr_t* _Nonnull        prog;
-    size_t                          prog_size;  // program segment size in terms of #instructions
-
     copper_instr_t* _Nonnull        odd_entry;  // odd field entry point has to exist
     copper_instr_t* _Nullable       even_entry; // event field entry point only exists for interlaced programs
 
@@ -169,50 +168,183 @@ struct copper_prog {
 
     copper_locs_t                   loc;        // locations of instructions that may be edited
 
-    copper_res_t                    res;
+    const video_conf_t* _Nonnull    video_config;
+    image_t* _Nonnull               front_buffer;
 };
 typedef struct copper_prog* copper_prog_t;
 
 
-extern errno_t copper_prog_create(size_t instr_count, copper_prog_t _Nullable * _Nonnull pOutProg);
+// Creates a Copper program for the given video configuration and framebuffer. There will
+// always be at least an odd field program. The even field program will only exist for
+// an interlaced screen. The colors, the sprites and the light pen bit are not set up.
+// See copper_prog_sync().
+extern errno_t copper_prog_create(const video_conf_t* _Nonnull vc, image_t* _Nonnull pFrontBuffer, copper_prog_t _Nullable * _Nonnull pOutProg);
 
 // Frees the given Copper program.
 extern void copper_prog_destroy(copper_prog_t _Nullable prog);
 
-// Calculates how many instructions are needed for a Copper program for the given
-// video configuration.
-extern size_t calc_copper_prog_instruction_count(const video_conf_t* _Nonnull vc);
 
-// Compiles the odd (and needed the even) field program(s) for the given video
-// configuration, framebuffer, CLUT and sprite configuration and writes the
-// instructions to the given Copper program. Note that the Copper program must
-// be big enough to hold all instructions.
-extern void copper_prog_compile(copper_prog_t _Nonnull self, const video_conf_t* _Nonnull vc, image_t* _Nullable pFrontBuffer);
+// These functions edit a Copper program. It may be running.
+// @IRQ Context Safe
+extern void copper_prog_set_lp_enabled(copper_prog_t _Nonnull self, bool isEnabled);
+extern void copper_prog_set_color(copper_prog_t _Nonnull self, int idx, uint16_t color);
+extern void copper_prog_set_sprptr(copper_prog_t _Nonnull self, int spridx, uint32_t ptr);
+
+// Copies the current colors, sprite pointers and the light pen state to the program.
+// @IRQ Context Safe
+extern void copper_prog_sync(copper_prog_t _Nonnull self);
 
 
-// Schedules the provided Copper program. This program will start running at the
-// beginning of the next video frame. Pass COPFLAG_WAIT_RUNNING to wait until the
-// new program has started running.
-#define COPFLAG_WAIT_RUNNING    1
-extern void copper_schedule(copper_prog_t _Nonnull prog, unsigned flags);
+// Replaces the running Copper program with 'prog' at the beginning of the next video
+// frame. Waits until 'prog' has started running.
+extern void copper_switch_prog(copper_prog_t _Nonnull prog);
 
-// Removes the currently scheduled ready Copper program and returns it.
-extern copper_prog_t _Nullable copper_unschedule(void);
+// Called by the vertical blank interrupt handler
+extern bool copper_run_field(void);
 
+extern void _gdcFreeRetiredCopperProgs(void);
 
 // The currently running Copper program. NULL until the first program has started
 // running, which is the case once the initial display mode has been set.
 extern copper_prog_t _Nullable  g_copper_running_prog;
 
 
-// These functions edit the given Copper program to update it to reflect changes
-// to the program dependencies or the general graphic driver environment 
-extern void copper_prog_set_lp_enabled(copper_prog_t self, bool isEnabled);
-extern void copper_prog_clut_changed(copper_prog_t _Nonnull self, size_t startIdx, size_t count);
-extern void copper_prog_sprptr_changed(copper_prog_t _Nonnull self, int spridx, image_t* _Nullable pbo);
+// Command buffer state
+#define CMDBUF_STATE_FREE       0   // in the free list of its pool
+#define CMDBUF_STATE_ACQUIRED   1   // owned by the application
+#define CMDBUF_STATE_SUBMITTED  2   // owned by the driver
+
+typedef struct cmdbuf {
+    struct cmdbuf* _Nullable    next;
+    struct cmdpool* _Nonnull    pool;
+    int                         index;      // index in the pool
+    int8_t                      state;
+    int8_t                      imageCount; // number of images in 'images'
+    int8_t                      queueId;    // the queue that it was submitted to
+    unsigned int                seqNo;      // submission sequence number
+    char* _Nonnull              op;
+    char* _Nonnull              opEnd;
+    const char* _Nonnull        ip;         // next command to execute
+
+    // The images that the commands refer to. They are retained from the time the
+    // command buffer is submitted until it is retired. An image is stored at the index
+    // of its image table slot. So an image id in a command leads directly to the image.
+    // This is not stored in the command itself because the application is able to write
+    // to the commands at any time.
+    image_t* _Nullable          images[IMAGE_TABLE_SIZE];
+} cmdbuf_t;
 
 
-#define MAX_CACHED_COPPER_PROGS 4
+typedef struct cmdpool {
+    deque_node_t            chain;
+    int                     id;
+    pid_t                   ownerPid;
+    size_t                  byteSize;   // size of a command buffer
+    size_t                  capacity;   // maximum number of command buffers
+    size_t                  count;      // number of allocated command buffers
+    cmdbuf_t* _Nullable     free;
+    cmdbuf_t* _Nullable     cmdbuf[1];  // 'capacity' entries
+} cmdpool_t;
+
+
+// Returns the size of the command at 'ip' or 0 if it is not valid. Note that there is
+// always room for a command header at 'ip' as long as 'ip' < 'opEnd' because the size
+// of the buffer and the sizes of all commands are multiples of the header size.
+// @IRQ Context Safe
+extern size_t _gdcGetCmdSize(const cmdbuf_t* _Nonnull cmdbuf, const char* _Nonnull ip);
+
+// Minimum size of a GD_OP_CLUT_RGB4 command with 'count' colors
+#define _gdcGetClutCmdSize(__count) \
+(offsetof(gd_op_clut_rgb4_t, color) + (__count) * sizeof(uint16_t))
+
+// Cleans up after the interrupt handlers: frees retired Copper programs, updates the
+// image references of the sprites, releases the images of all executed command buffers
+// and returns the command buffers to their pools. Called by the gdc vcpu.
+// @Entry Condition: gdc lock is held
+extern void _gdcRetire(void);
+
+// Waits until the images that are about to be freed have been freed. Does nothing if
+// there are none. Drops the gdc lock while it is waiting.
+extern errno_t _gdcWaitForPendingImages(void);
+
+
+// Vertical blank queue
+extern void _gdcStartVbl(void);
+
+// Adds the command buffer to the end of the queue
+extern void _gdcEnqueueVblCmds(cmdbuf_t* _Nonnull cmdbuf);
+
+// Moves the command buffers of the process 'pid' that are still waiting in the queue to
+// the list of executed command buffers. Limited to the command buffers of 'pool' if it
+// isn't NULL.
+extern void _gdcDrainVblQueue(pid_t pid, const cmdpool_t* _Nullable pool);
+
+// Returns the list of executed command buffers and clears it
+extern cmdbuf_t* _Nullable _gdcTakeExecutedVblCmds(void);
+
+// Returns true if there is something that will release images soon
+extern bool _gdcIsVblWorkPending(void);
+
+// Turns the sprite off and resets its state on the next vertical blank. This is done
+// before any command is executed.
+extern void _gdcResetSprite(int spriteId);
+
+// Changes the sprite of the mouse cursor on the next vertical blank. Replaces earlier
+// changes of the same kind that haven't been executed yet.
+#define CURSOR_CHANGED_IMAGE        1
+#define CURSOR_CHANGED_POSITION     2
+#define CURSOR_CHANGED_VISIBILITY   4
+extern void _gdcChangeCursor(unsigned int changes, image_t* _Nullable img, int16_t x, int16_t y, bool isVisible);
+
+
+// Graphics queue. Driven by the blitter interrupt
+// Keep in sync with gdc_blit_asm.s
+typedef struct gfx_queue {
+    // Submitted command buffers in the order of their submission
+    cmdbuf_t* _Nullable             first;
+    cmdbuf_t* _Nullable             last;
+
+    // Executed command buffers
+    cmdbuf_t* _Nullable             executed;
+
+    // The command buffer that is executing right now
+    cmdbuf_t* _Nullable             cur;
+
+    // The command that is executing right now. Only valid if 'planes' isn't 0
+    const gd_op_blit_t* _Nullable   op;
+    uint8_t* const* _Nullable       dstPlane;   // address of the next destination plane
+    uint8_t* const* _Nullable       srcPlane;   // address of the next source plane. NULL if there is no source
+    uint16_t                        bltcon0;    // the minterm isn't valid
+    uint8_t                         planes;     // planes that are left. Bit 0 is the next plane
+    uint8_t                         color;      // color bits of these planes
+
+    // The interrupt handler waits for the end of a blit if it isn't bigger than this. In
+    // words. 0 means that it never waits
+    uint16_t                        smallBlit;
+} gfx_queue_t;
+
+extern void _gdcInitBlitter(void);
+
+// Stops the blitter for good. Only meant to be used by the fatal error path.
+extern void _gdcStopBlitter(void);
+
+// Adds the command buffer to the end of the queue
+extern void _gdcEnqueueGfxCmds(cmdbuf_t* _Nonnull cmdbuf);
+
+// Same as _gdcDrainVblQueue(), but one of the command buffers may still be executing.
+// Its remaining commands are skipped. It moves to the list of executed command buffers
+// once the blit that is running right now is done.
+extern void _gdcDrainGfxQueue(pid_t pid, const cmdpool_t* _Nullable pool);
+
+// Returns the list of executed command buffers and clears it
+extern cmdbuf_t* _Nullable _gdcTakeExecutedGfxCmds(void);
+
+
+// Sent to the gdc vcpu when there is work for _gdcRetire()
+#define SIG_RETIRE  0
+extern vcpu_t _Nonnull  g_gdc_vp;
+
+
 #define MOUSE_SPRITE_PRI 0
 #define CLUT_SIZE   32
 
@@ -224,13 +356,6 @@ extern uint8_t                  g_clut_size;
 extern image_t*                 g_cur_front_buffer;
 extern const video_conf_t*      g_cur_video_config;
 
-extern errno_t _gdcInitCopper(void);
-
-// Creates the even and odd field Copper programs for the given screen. There will
-// always be at least an odd field program. The even field program will only exist
-// for an interlaced screen.
-extern errno_t create_screen_copper_prog(const video_conf_t* _Nonnull vc, image_t* _Nonnull pFrontBuffer, copper_prog_t _Nullable * _Nonnull pOutProg);
-
-extern copper_prog_t _Nullable copper_get_editable_prog(void);
+extern void _gdcInitCopper(void);
 
 #endif /* _GDC_PRIV_H */

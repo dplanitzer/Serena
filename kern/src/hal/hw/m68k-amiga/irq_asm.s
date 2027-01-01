@@ -13,6 +13,8 @@
     xref _g_irq_key_arg
     xref _g_irq_disk_block_func
     xref _g_irq_disk_block_arg
+    xref _g_irq_blitter_func
+    xref _g_irq_blitter_arg
 
     xref _g_vbl_handlers
     xref _g_int2_handlers
@@ -393,8 +395,13 @@ __irq_level_3:
 irq_handler_blitter:
     btst    #INTB_BLIT, d7
     beq.s   irq_handler_copper
-;    CALL_IRQ_HANDLERS irc_handlers_BLITTER
+    ; Acknowledge the interrupt first. The handler starts the next blit and this blit
+    ; may be done before the handler returns. Its interrupt would get lost otherwise
     move.w  #INTF_BLIT, CUSTOM_BASE + INTREQ
+    move.l  _g_irq_blitter_arg, -(sp)
+    move.l  _g_irq_blitter_func, a0
+    jsr     (a0)
+    addq.w  #4, sp
 
 irq_handler_copper:
     btst    #INTB_COPER, d7

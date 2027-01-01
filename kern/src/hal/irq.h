@@ -16,7 +16,8 @@
 
 // A direct interrupt handler function. This function is executed in the interrupt
 // context. The function will receive 'arg' as its first argument. The IRQ is
-// auto-cleared by the kernel after the function returns.
+// auto-cleared by the kernel after the function returns. Exception: IRQ_ID_BLITTER is
+// cleared before the function is called.
 typedef void (*irq_direct_func_t)(void* _Nullable arg);
 
 // A function that is invoked to potentially handle the interrupt. Should return

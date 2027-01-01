@@ -8,10 +8,24 @@
 #include <string.h>
 
 
+extern void gd_blit_big_test(int argc, char *argv[]);
+extern void gd_blit_exit_test(int argc, char *argv[]);
+extern void gd_blit_invalid_test(int argc, char *argv[]);
+extern void gd_blit_screen_test(int argc, char *argv[]);
+extern void gd_blit_test(int argc, char *argv[]);
+extern void gd_cmdbuf_format_test(int argc, char *argv[]);
 extern void gd_cmdbuf_overflow_test(int argc, char *argv[]);
+extern void gd_cmdpool_hang_test(int argc, char *argv[]);
+extern void gd_cmdpool_test(int argc, char *argv[]);
+extern void gd_cmdpool_wait_test(int argc, char *argv[]);
 extern void gd_enum_modes_test(int argc, char *argv[]);
+extern void gd_exit_test(int argc, char *argv[]);
+extern void gd_gfx_queue_test(int argc, char *argv[]);
+extern void gd_image_id_test(int argc, char *argv[]);
 extern void gd_sprite_test(int argc, char *argv[]);
-extern void gd_write_pixels_size_test(int argc, char *argv[]);
+extern void gd_vbl_queue_test(int argc, char *argv[]);
+extern void gd_vbl_sprite_test(int argc, char *argv[]);
+extern void gd_write_pixels_test(int argc, char *argv[]);
 
 
 typedef void (*test_func_t)(int argc, char *argv[]);
@@ -19,14 +33,29 @@ typedef void (*test_func_t)(int argc, char *argv[]);
 typedef struct test {
     const char* name;
     test_func_t func;
+    int         is_manual;  // Needs the help of the user or doesn't return. Not part of 'all'
 } test_t;
 
 
 static const test_t gTests[] = {
+    {"blit", gd_blit_test},
+    {"blit_big", gd_blit_big_test},
+    {"blit_exit", gd_blit_exit_test, 1},
+    {"blit_invalid", gd_blit_invalid_test},
+    {"blit_screen", gd_blit_screen_test, 1},
+    {"cmdbuf_format", gd_cmdbuf_format_test},
     {"cmdbuf_overflow", gd_cmdbuf_overflow_test},
+    {"cmdpool", gd_cmdpool_test},
+    {"cmdpool_hang", gd_cmdpool_hang_test, 1},
+    {"cmdpool_wait", gd_cmdpool_wait_test},
     {"enum_modes", gd_enum_modes_test},
+    {"exit", gd_exit_test, 1},
+    {"gfx_queue", gd_gfx_queue_test},
+    {"image_id", gd_image_id_test},
     {"sprite", gd_sprite_test},
-    {"write_pixels_size", gd_write_pixels_size_test},
+    {"vbl_queue", gd_vbl_queue_test},
+    {"vbl_sprite", gd_vbl_sprite_test},
+    {"write_pixels", gd_write_pixels_test},
 
     {"", NULL}
 };
@@ -54,8 +83,10 @@ int main(int argc, char *argv[])
 
     if (!strcmp(name, "all")) {
         while(test->func) {
-            printf("Running Test: %s\n", test->name);
-            test->func(argc, argv);
+            if (!test->is_manual) {
+                printf("Running Test: %s\n", test->name);
+                test->func(argc, argv);
+            }
             test++;
         }
 

@@ -6,6 +6,7 @@
 #include "gdc_priv.h"
 #include "video_conf.h"
 #include <ext/math.h>
+#include <limits.h>
 #include <string.h>
 #include <kern/kalloc.h>
 #include <kpi/process.h>
@@ -16,8 +17,10 @@
 #define GD_MAX_IMAGE_HEIGHT 8192
 
 
-static int      g_next_image_id = GD_DYNAMIC_IMAGE_BASE;
-static deque_t  g_image_table;
+// Images by slot number. The id of an image contains its slot. See _gdcGetImageSlot().
+// Slot 0 is never used
+static image_t* _Nullable   g_image_table[IMAGE_TABLE_SIZE];
+static int                  g_image_generation;
 
 
 static bool _is_valid_pixel_format(gd_pixfmt_t format)
@@ -41,6 +44,16 @@ static bool _is_valid_pixel_format(gd_pixfmt_t format)
     }
 }
 
+static errno_t _alloc_mem(image_t* _Nonnull self, size_t nbytes)
+{
+    const errno_t err = kalloc_options(nbytes + 2*IMAGE_GUARD_SIZE, KALLOC_OPTION_UNIFIED, (void**) &self->mem);
+
+    if (err == EOK) {
+        self->plane[0] = self->mem + IMAGE_GUARD_SIZE;
+    }
+    return err;
+}
+
 static errno_t _alloc_single_plane(image_t* _Nonnull self)
 {
     decl_try_err();
@@ -57,7 +70,7 @@ static errno_t _alloc_single_plane(image_t* _Nonnull self)
             break;
     }
 
-    try(kalloc_options(nbytes, KALLOC_OPTION_UNIFIED, (void**) &self->plane[0]));
+    try(_alloc_mem(self, nbytes));
 
     if (self->pixelFormat == GD_RGB_SPRITE_2) {
         uint16_t* p = (uint16_t*)self->plane[0];
@@ -86,7 +99,7 @@ static errno_t _alloc_multi_plane(image_t* _Nonnull self)
     // too fragmented to pull this off. Individual planes in a clustered planes
     // configuration are aligned on an 4 byte boundary.
 
-    err = kalloc_options(clusteredSize, KALLOC_OPTION_UNIFIED, (void**) &self->plane[0]);
+    err = _alloc_mem(self, clusteredSize);
     if (err == EOK) {
         for (int8_t i = 1; i < self->planeCount; i++) {
             self->plane[i] = self->plane[i - 1] + bytesPerClusteredPlane;
@@ -99,7 +112,7 @@ static errno_t _alloc_multi_plane(image_t* _Nonnull self)
 static void _destroy(image_t* _Nonnull self)
 {
     _gdcConcealImage(self);
-    kfree(self->plane[0]);
+    kfree(self->mem);
     kfree(self);
 }
 
@@ -146,43 +159,81 @@ catch:
     return err;
 }
 
-// Make the image publicly accessible by 'id'
+// Makes the image publicly accessible by 'id'. The slot that belongs to the id must
+// be free.
 void _gdcPublishImage(image_t* _Nonnull self, int id)
 {
-    deque_add_first(&g_image_table, &self->chain);
+    g_image_table[_gdcGetImageSlot(id)] = self;
     self->id = id;
 }
 
-// Make the image no longer publicly accessible by its id
+// Makes the image no longer publicly accessible by its id
 void _gdcConcealImage(image_t* _Nonnull self)
 {
     if (self->id != 0) {
+        g_image_table[_gdcGetImageSlot(self->id)] = NULL;
         self->id = 0;
-        deque_remove(&g_image_table, &self->chain);
     }
+}
+
+// Returns a new id for an image that is allocated at runtime. 0 is returned if all
+// slots are in use. An id is the number of a free slot plus a generation number. So
+// the id of a destroyed image is not mistaken for the id of a newer image in the same
+// slot.
+static int _new_image_id(void)
+{
+    for (int i = GD_FRONT_BUFFER + 1; i < IMAGE_TABLE_SIZE; i++) {
+        if (g_image_table[i] == NULL) {
+            g_image_generation++;
+            if (g_image_generation > INT_MAX / IMAGE_TABLE_SIZE) {
+                g_image_generation = 1;
+            }
+
+            return g_image_generation * IMAGE_TABLE_SIZE + i;
+        }
+    }
+
+    return 0;
 }
 
 errno_t gdcCreateImage(pid_t pid, int width, int height, gd_pixfmt_t pixelFormat, int* _Nonnull pOutId)
 {
+    decl_try_err();
     image_t* self;
 
-    const errno_t err = _gdcCreateImage(pid, width, height, pixelFormat, &self);
-    if (err == EOK) {
-        _gdcPublishImage(self, g_next_image_id++);
-        *pOutId = _gdcGetImageId(self);
+    err = _gdcCreateImage(pid, width, height, pixelFormat, &self);
+    if (err == ENOMEM) {
+        // The application may have destroyed an image that is still waiting to be freed
+        err = _gdcWaitForPendingImages();
+        if (err == EOK) {
+            err = _gdcCreateImage(pid, width, height, pixelFormat, &self);
+        }
     }
-    return err;
+    if (err != EOK) {
+        return err;
+    }
+
+
+    const int id = _new_image_id();
+    if (id == 0) {
+        _gdcReleaseImage(self);
+        return EMFILE;
+    }
+
+    _gdcPublishImage(self, id);
+    *pOutId = id;
+    return EOK;
 }
 
 image_t* _Nullable _gdcGetImageById(pid_t pid, int id)
 {
-    deque_for_each(&g_image_table, image_t, it,
-        // Image owned by process or the kernel is fine. Kernel owned images are
-        // things like framebuffer, mouse cursor, etc
-        if ((it->id == id) && (it->ownerPid == pid || it->ownerPid == PID_KERNELD)) {
-            return it;
-        }
-    )
+    image_t* self = g_image_table[_gdcGetImageSlot(id)];
+
+    // Image owned by process or the kernel is fine. Kernel owned images are
+    // things like framebuffer, mouse cursor, etc
+    if (self && self->id == id && (self->ownerPid == pid || self->ownerPid == PID_KERNELD)) {
+        return self;
+    }
     return NULL;
 }
 
@@ -196,49 +247,11 @@ void _gdcReleaseImage(image_t* _Nullable self)
     }
 }
 
-void _gdcDestroyImage(image_t* _Nonnull self)
+// The image stays alive as long as a sprite shows it or a submitted command refers to it
+static void _destroy_image(image_t* _Nonnull self)
 {
-    // Unschedule an upcoming Copper program first, to make sure that the currently
-    // running Copper program can't change on us while we're inspecting it. GD is
-    // locked too so nobody else can trigger the scheduling of another Copper
-    // program while we're here.
-    copper_prog_t next_prog = copper_unschedule();
-    bool bNeedEditableCopperProg = false;
-
-
-    for (int i = 0; i < SPRITE_COUNT; i++) {
-        if (g_sprite[i].image == self) {
-            bNeedEditableCopperProg = true;
-            break;
-        }
-    }
-
-    if (bNeedEditableCopperProg && !next_prog) {
-        next_prog = copper_get_editable_prog();
-    }
-
-
-    for (int i = 0; i < SPRITE_COUNT; i++) {
-        sprite_channel_t* spr = &g_sprite[i];
-
-        if (spr->image == self) {
-            _bind_sprite_image(spr, NULL);
-            // If we couldn't get an editable Copper program then the running
-            // program keeps pointing to the image. That's safe because the
-            // running program holds a reference to it.
-            if (next_prog) {
-                copper_prog_sprptr_changed(next_prog, spr->id, (spr->image && spr->isVisible) ? spr->image : NULL);
-            }
-        }
-    }
-
-
     _gdcConcealImage(self);
     _gdcReleaseImage(self);
-
-    if (next_prog) {
-        copper_schedule(next_prog, 0);
-    }
 }
 
 errno_t gdcDestroyImage(pid_t pid, int id)
@@ -261,7 +274,7 @@ errno_t gdcDestroyImage(pid_t pid, int id)
             return EBUSY;
         }
 
-        _gdcDestroyImage(self);
+        _destroy_image(self);
         return EOK;
     } else {
         return EINVAL;
@@ -270,11 +283,13 @@ errno_t gdcDestroyImage(pid_t pid, int id)
 
 void gdcDestroyImagesOwnedBy(pid_t pid)
 {
-    deque_for_each(&g_image_table, image_t, it,
-        if (it->ownerPid == pid) {
-            _gdcDestroyImage(it);
+    for (int i = 0; i < IMAGE_TABLE_SIZE; i++) {
+        image_t* it = g_image_table[i];
+
+        if (it && it->ownerPid == pid) {
+            _destroy_image(it);
         }
-    )
+    }
 }
 
 errno_t gdcGetImageInfo(pid_t pid, int id, gd_image_info_t* _Nonnull pOutInfo)
@@ -294,6 +309,15 @@ errno_t gdcGetImageInfo(pid_t pid, int id, gd_image_info_t* _Nonnull pOutInfo)
 
 void _gdcGetImageData(const image_t* _Nonnull self, gd_image_data_t* _Nonnull pOutData)
 {
+    if (_gdcGetImagePixelFormat(self) == GD_RGB_SPRITE_2) {
+        // The rows of the two planes alternate. They start after the control words
+        pOutData->planeCount = 2;
+        pOutData->bytesPerRow = 2 * _gdcGetImageBytesPerRow(self);
+        pOutData->plane[0] = _gdcGetImagePlane(self, 0) + 2*sizeof(uint16_t);
+        pOutData->plane[1] = _gdcGetImagePlane(self, 0) + 2*sizeof(uint16_t) + _gdcGetImageBytesPerRow(self);
+        return;
+    }
+
     pOutData->planeCount = _gdcGetImagePlaneCount(self);
     pOutData->bytesPerRow = _gdcGetImageBytesPerRow(self);
     for (size_t i = 0; i < pOutData->planeCount; i++) {
@@ -310,10 +334,6 @@ errno_t gdcMapImage(pid_t pid, int id, int mode, gd_image_data_t* _Nonnull pOutM
     }
     if (_gdcIsImageMapped(self)) {
         return EBUSY;
-    }
-    if (_gdcGetImagePixelFormat(self) == GD_RGB_SPRITE_2) {
-        // Disallow mapping sprite surfaces for now
-        return ENOTSUP;
     }
 
     _gdcGetImageData(self, pOutMapping);
@@ -345,56 +365,13 @@ errno_t gdcUnmapImage(pid_t pid, int id)
 
 void gdcUnmapImagesMappedBy(pid_t pid)
 {
-    deque_for_each(&g_image_table, image_t, it,
-        if (_gdcIsImageMapped(it) && it->mapperPid == pid) {
+    for (int i = 0; i < IMAGE_TABLE_SIZE; i++) {
+        image_t* it = g_image_table[i];
+
+        if (it && _gdcIsImageMapped(it) && it->mapperPid == pid) {
             it->flags &= ~GD_IMAGE_MAPPED;
         }
-    )
-}
-
-errno_t _gdcWritePixels(image_t* self, const void* _Nonnull planes[], size_t bytesPerRow, gd_pixfmt_t format)
-{
-    if (self->pixelFormat == GD_RGB_SPRITE_2 && format == GD_COLOR_INDEX2) {
-        const uint8_t* sp0 = planes[0];
-        const uint8_t* sp1 = planes[1];
-        uint16_t* pp = (uint16_t*)self->plane[0];
-        uint16_t* dp = &pp[2];
-
-        for (int y = 0; y < self->height; y++) {
-            *dp++ = *(uint16_t*)sp0; sp0 += bytesPerRow;
-            *dp++ = *(uint16_t*)sp1; sp1 += bytesPerRow;
-        }
-
-        return EOK;
     }
-    else if (self->pixelFormat == format) {
-        for (int8_t p = 0; p < self->planeCount; p++) {
-            const uint8_t* sp = planes[p];
-            uint8_t* dp = self->plane[p];
-
-            for (int y = 0; y < self->height; y++) {
-                memcpy(dp, sp, (self->width + 7) >> 3);
-                dp += self->bytesPerRow;
-                sp += bytesPerRow;
-            }
-        }
-
-        return EOK;
-    }
-    else {
-        return ENOTSUP;
-    }
-}
-
-errno_t gdcWritePixels(pid_t pid, int id, const void* _Nonnull planes[], size_t bytesPerRow, gd_pixfmt_t format)
-{
-    image_t* pbo = _gdcGetImageById(pid, id);
-
-    if (pbo == NULL) {
-        return EINVAL;
-    }
-
-    return _gdcWritePixels(pbo, planes, bytesPerRow, format);
 }
 
 void _gdcClearPixels(image_t* _Nonnull self)
@@ -413,16 +390,4 @@ void _gdcClearPixels(image_t* _Nonnull self)
             memset(self->plane[p], 0, self->bytesPerRow * self->height);
         }
     }
-}
-
-errno_t gdcClearPixels(pid_t pid, int id)
-{
-    image_t* self = _gdcGetImageById(pid, id);
-
-    if (self == NULL) {
-        return EINVAL;
-    }
-
-    _gdcClearPixels(self);
-    return EOK;
 }

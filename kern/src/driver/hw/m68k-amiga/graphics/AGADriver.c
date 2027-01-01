@@ -48,12 +48,14 @@ void AGADriver_doClose(AGADriverRef _Nonnull _Locked self)
     // Free everything that the process has left behind. This matters if the
     // process crashed or was terminated. Note that the resources belong to the
     // process and not to the descriptor.
+    // The pools come first: this also takes all commands that haven't been executed
+    // yet out of the queues. So no command of the process is executed after this.
     if (pid != PID_KERNELD) {
         gdcLock();
-        gdcUnmapImagesMappedBy(pid);
+        gdcDestroyCommandBufferPoolsOwnedBy(pid);
         gdcReleaseSpritesOwnedBy(pid);
+        gdcUnmapImagesMappedBy(pid);
         gdcDestroyImagesOwnedBy(pid);
-        gdcDestroyCommandBuffersOwnedBy(pid);
         gdcUnlock();
     }
 }
@@ -147,14 +149,6 @@ void AGADriver_getSpriteConstraints(AGADriverRef _Nonnull self, gd_sprite_constr
 // CLUT
 //
 
-errno_t AGADriver_clut(AGADriverRef _Nonnull self, size_t idx, size_t count, const gd_rgb32_t* _Nonnull entries)
-{
-    gdcLock();
-    const errno_t err = gdcClut(idx, count, entries);
-    gdcUnlock();
-    return err;
-}
-
 errno_t AGADriver_getClut(AGADriverRef _Nonnull self, size_t idx, size_t count, gd_rgb32_t* _Nonnull entries)
 {
     gdcLock();
@@ -205,26 +199,58 @@ errno_t AGADriver_enumDisplayModes(AGADriverRef _Nonnull self, int index, gd_dis
 // Command Buffers
 //
 
-errno_t AGADriver_createCommandBuffer(AGADriverRef _Nonnull self, size_t size, gd_cmdbuf_desc_t* _Nonnull desc)
+errno_t AGADriver_createCommandBufferPool(AGADriverRef _Nonnull self, size_t capacity, size_t byteSize, int flags, int* _Nonnull pOutId)
 {
     gdcLock();
-    const errno_t err = gdcCreateCommandBuffer(Process_GetCurrentId(), size, desc);
+    const errno_t err = gdcCreateCommandBufferPool(Process_GetCurrentId(), capacity, byteSize, flags, pOutId);
     gdcUnlock();
     return err;
 }
 
-errno_t AGADriver_destroyCommandBuffer(AGADriverRef _Nonnull self, int id)
+errno_t AGADriver_destroyCommandBufferPool(AGADriverRef _Nonnull self, int id)
 {
     gdcLock();
-    const errno_t err = gdcDestroyCommandBuffer(Process_GetCurrentId(), id);
+    const errno_t err = gdcDestroyCommandBufferPool(Process_GetCurrentId(), id);
     gdcUnlock();
     return err;
 }
 
-errno_t AGADriver_submitCommandBuffer(AGADriverRef _Nonnull self, int queue_id, int cmds_id)
+errno_t AGADriver_acquireCommandBuffer(AGADriverRef _Nonnull self, int poolId, int flags, gd_cmdbuf_desc_t* _Nonnull pOutDesc)
 {
     gdcLock();
-    const errno_t err = gdcSubmitCommandBuffer(Process_GetCurrentId(), queue_id, cmds_id);
+    const errno_t err = gdcAcquireCommandBuffer(Process_GetCurrentId(), poolId, flags, pOutDesc);
+    gdcUnlock();
+    return err;
+}
+
+errno_t AGADriver_releaseCommandBuffer(AGADriverRef _Nonnull self, int poolId, int index)
+{
+    gdcLock();
+    const errno_t err = gdcReleaseCommandBuffer(Process_GetCurrentId(), poolId, index);
+    gdcUnlock();
+    return err;
+}
+
+errno_t AGADriver_submitCommandBuffer(AGADriverRef _Nonnull self, int queue_id, int poolId, int index)
+{
+    gdcLock();
+    const errno_t err = gdcSubmitCommandBuffer(Process_GetCurrentId(), queue_id, poolId, index);
+    gdcUnlock();
+    return err;
+}
+
+errno_t AGADriver_waitQueue(AGADriverRef _Nonnull self, int queue_id)
+{
+    gdcLock();
+    const errno_t err = gdcWaitQueue(Process_GetCurrentId(), queue_id);
+    gdcUnlock();
+    return err;
+}
+
+errno_t AGADriver_drainQueue(AGADriverRef _Nonnull self, int queue_id)
+{
+    gdcLock();
+    const errno_t err = gdcDrainQueue(Process_GetCurrentId(), queue_id);
     gdcUnlock();
     return err;
 }
@@ -242,10 +268,13 @@ override_func_def(unmapImage, AGADriver, IOGraphicsDriver)
 override_func_def(acquireSprites, AGADriver, IOGraphicsDriver)
 override_func_def(releaseSprites, AGADriver, IOGraphicsDriver)
 override_func_def(getSpriteConstraints, AGADriver, IOGraphicsDriver)
-override_func_def(createCommandBuffer, AGADriver, IOGraphicsDriver)
-override_func_def(destroyCommandBuffer, AGADriver, IOGraphicsDriver)
+override_func_def(createCommandBufferPool, AGADriver, IOGraphicsDriver)
+override_func_def(destroyCommandBufferPool, AGADriver, IOGraphicsDriver)
+override_func_def(acquireCommandBuffer, AGADriver, IOGraphicsDriver)
+override_func_def(releaseCommandBuffer, AGADriver, IOGraphicsDriver)
 override_func_def(submitCommandBuffer, AGADriver, IOGraphicsDriver)
-override_func_def(clut, AGADriver, IOGraphicsDriver)
+override_func_def(waitQueue, AGADriver, IOGraphicsDriver)
+override_func_def(drainQueue, AGADriver, IOGraphicsDriver)
 override_func_def(getClut, AGADriver, IOGraphicsDriver)
 override_func_def(getClutInfo, AGADriver, IOGraphicsDriver)
 override_func_def(displayMode, AGADriver, IOGraphicsDriver)

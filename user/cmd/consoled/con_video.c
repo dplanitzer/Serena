@@ -17,8 +17,6 @@
 // Longest run of characters that is drawn in one go. Limits the stack usage
 #define MAX_RUN_LENGTH      40
 
-#define ANSI_COLOR_COUNT    8
-
 static const gd_rgb32_t g_ansi_colors[ANSI_COLOR_COUNT] = {
     0xff000000,     // Black
     0xffff0000,     // Red
@@ -40,6 +38,44 @@ static const gd_rgb32_t g_ansi_colors[ANSI_COLOR_COUNT] = {
 
 static const gd_rgb32_t g_bell_color = 0xff606060;
 
+// Sprite colors: entry 16 is transparent and 17 - 19 belong to the mouse cursor (sprite
+// 0). The entries 21 - 23 belong to the text cursor (sprite 2)
+#define MOUSE_CLUT_IDX      16
+#define MOUSE_CLUT_COUNT    4
+#define CURSOR_CLUT_IDX     20
+#define CURSOR_CLUT_COUNT   4
+
+static const gd_rgb32_t g_mouse_colors[MOUSE_CLUT_COUNT] = {
+    0xff000000,
+    0xffffffff,
+    0xff000000,
+    0xff000000
+};
+
+
+// Starts recording commands. Returns NULL on failure.
+static gd_cmdbuf_t _Nullable con_begin_cmds(struct con* _Nonnull cp)
+{
+    gd_cmdbuf_t cb = gdAcquireCommandBuffer(cp->cmdpool, 0);
+
+    if (cb) {
+        gdCmdBegin(cb);
+    }
+    return cb;
+}
+
+// Submits the recorded commands.
+static int con_end_cmds(struct con* _Nonnull cp, gd_cmdbuf_t _Nonnull cb)
+{
+    gdCmdEnd(cb);
+
+    if (gdSubmitCommandBuffer(cb, GD_VBL_QUEUE) != 0) {
+        // We would run out of command buffers otherwise
+        gdReleaseCommandBuffer(cb);
+        return -1;
+    }
+    return 0;
+}
 
 // Initializes the video subsystem. The caller releases the resources acquired so
 // far with con_deinit_video() if this fails.
@@ -52,8 +88,8 @@ int con_init_video(struct con* _Nonnull cp)
         return -1;
     }
 
-    cp->cmdbuf = gdCreateCommandBuffer(cp->dev, 128);
-    if (cp->cmdbuf == NULL) {
+    cp->cmdpool = gdCreateCommandBufferPool(cp->dev, 2, 128, GD_POOL_PREALLOCATE);
+    if (cp->cmdpool == NULL) {
         return -1;
     }
 
@@ -64,6 +100,7 @@ int con_init_video(struct con* _Nonnull cp)
     }
     cp->pixels_width = dpy_mode.width;
     cp->pixels_height = dpy_mode.height;
+    cp->refresh_rate = dpy_mode.refreshRate;
 
 
     // Map the framebuffer
@@ -81,12 +118,6 @@ int con_init_video(struct con* _Nonnull cp)
     memset(cp->line_planes, 0xff, cp->pixels_height >> 3);
 
 
-    // Set up the colors. Someone else may have changed them
-    if (gdClut(cp->dev, 0, ANSI_COLOR_COUNT, g_ansi_colors) != 0) {
-        return -1;
-    }
-
-
     // Allocate the text cursor (sprite)
     cp->cursor_sprite = gdAcquireSprite(cp->dev, 2);
     if (cp->cursor_sprite == NULL) {
@@ -96,7 +127,7 @@ int con_init_video(struct con* _Nonnull cp)
     const bool is_lace = (cp->pixels_height > MAX_PAL_HEIGHT) ? true : false;
     const void* cursor_planes[2];
     cursor_planes[0] = (is_lace) ? &block4x4_plane0[0] : &block4x8_plane0[0];
-    cursor_planes[1] = (is_lace) ? &block4x4_plane0[1] : &block4x8_plane0[1];
+    cursor_planes[1] = (is_lace) ? &block4x4_plane1[0] : &block4x8_plane1[0];
     const int cursor_width = (is_lace) ? block4x4_width : block4x8_width;
     const int cursor_height = (is_lace) ? block4x4_height : block4x8_height;
     cp->cursor_image = gdCreateImage(cp->dev, cursor_width, cursor_height, GD_RGB_SPRITE_2);
@@ -104,19 +135,21 @@ int con_init_video(struct con* _Nonnull cp)
         return -1;
     }
 
-    gdCmdBegin(cp->cmdbuf);
-    gdCmdWritePixels(cp->cmdbuf, cp->cursor_image, cursor_planes, 2, GD_COLOR_INDEX2);
-    gdCmdEnd(cp->cmdbuf);
-    if (gdSubmitCommandBuffer(cp->cmdbuf, GD_TRANSFER_QUEUE) != 0) {
+    if (gdWritePixels(cp->cursor_image, cursor_planes, 2, GD_COLOR_INDEX2) != 0) {
         return -1;
     }
 
-    gdCmdBegin(cp->cmdbuf);
-    gdCmdShowSprite(cp->cmdbuf, cp->cursor_sprite, false);
-    gdCmdBindSpriteImage(cp->cmdbuf, cp->cursor_sprite, cp->cursor_image);
-    gdCmdEnd(cp->cmdbuf);
+    gd_cmdbuf_t cb = con_begin_cmds(cp);
+    if (cb == NULL) {
+        return -1;
+    }
+    gdCmdShowSprite(cb, cp->cursor_sprite, false);
+    gdCmdBindSpriteImage(cb, cp->cursor_sprite, cp->cursor_image);
 
-    return gdSubmitCommandBuffer(cp->cmdbuf, GD_SPRITE_QUEUE);
+    // Someone else may have changed the colors. con_update_display() sets the other ones
+    gdCmdClut(cb, MOUSE_CLUT_IDX, MOUSE_CLUT_COUNT, g_mouse_colors);
+
+    return con_end_cmds(cp, cb);
 }
 
 // Deinitializes the video output subsystem. Releases only the resources that
@@ -129,14 +162,14 @@ void con_deinit_video(struct con* _Nonnull cp)
         gdUnmapImage(cp->framebuffer);
         gdDestroyImage(cp->framebuffer);
     }
-    gdDestroyCommandBuffer(cp->cmdbuf);
+    gdDestroyCommandBufferPool(cp->cmdpool);
     gdDestroyDevice(cp->dev);
     free(cp->line_planes);
 
     cp->cursor_sprite = NULL;
     cp->cursor_image = NULL;
     cp->framebuffer = NULL;
-    cp->cmdbuf = NULL;
+    cp->cmdpool = NULL;
     cp->dev = NULL;
     cp->line_planes = NULL;
 }
@@ -161,41 +194,14 @@ static gd_rgb32_t con_get_rgb(struct con* _Nonnull cp, int idx)
 // selected the colors explicitly.
 void con_set_reverse_screen(struct con* _Nonnull cp, bool on)
 {
-    gd_rgb32_t clr[ANSI_COLOR_COUNT];
-
-    if (cp->flags.is_reverse_screen == on) {
-        return;
-    }
     cp->flags.is_reverse_screen = on;
-
-    for (int i = 0; i < ANSI_COLOR_COUNT; i++) {
-        clr[i] = con_get_rgb(cp, i);
-    }
-    (void)gdClut(cp->dev, 0, ANSI_COLOR_COUNT, clr);
-
-    // Update the color of the cursor
-    con_set_fg_color(cp, cp->fg_color);
 }
 
-// Sets the console's foreground color to the given color
+// Sets the console's foreground color to the given color. The text cursor has this color too
 void con_set_fg_color(struct con* _Nonnull cp, color_t color)
 {
     assert(color.tag == COLOR_TYPE_INDEX);
     cp->fg_color = color;
-
-    // Sync up the sprite color registers with the selected foreground color
-    gd_rgb32_t clr[8];
-    clr[0] = 0xff000000;    //XXX for mouse cursor
-    clr[1] = 0xffffffff;
-    clr[2] = 0xff000000;
-    clr[3] = 0xff000000;
-    
-    clr[4] = 0xff000000;
-    clr[5] = con_get_rgb(cp, color.u.index);
-    clr[6] = clr[5];
-    clr[7] = clr[5];
-
-    (void)gdClut(cp->dev, 16, 8, clr);
 }
 
 // Sets the console's background color to the given color
@@ -226,11 +232,9 @@ void con_bell(struct con* _Nonnull cp)
         return;
     }
 
-    if (gdClut(cp->dev, 0, 1, &g_bell_color) == 0) {
-        nanotime_from_ms(&duration, BELL_FLASH_MS);
-        nanotime_add(&cp->bell_off_time, &now, &duration);
-        cp->flags.is_bell_on = true;
-    }
+    nanotime_from_ms(&duration, BELL_FLASH_MS);
+    nanotime_add(&cp->bell_off_time, &now, &duration);
+    cp->flags.is_bell_on = true;
 }
 
 bool con_get_bell_deadline(struct con* _Nonnull cp, nanotime_t* _Nonnull deadline)
@@ -254,10 +258,6 @@ void con_update_bell(struct con* _Nonnull cp)
 
     clock_time(CLOCK_MONOTONIC, &now);
     if (nanotime_ge(&now, &cp->bell_off_time)) {
-        const gd_rgb32_t bg_color = con_get_rgb(cp, 0);
-
-        (void)gdClut(cp->dev, 0, 1, &bg_color);
-
         nanotime_from_ms(&duration, BELL_PAUSE_MS);
         nanotime_add(&cp->bell_next_time, &now, &duration);
         cp->flags.is_bell_on = false;
@@ -268,36 +268,82 @@ void con_blink_cursor(struct con* _Nonnull cp)
 {
     if (con_is_cursor_blinking(cp)) {
         cp->flags.is_cursor_on = !cp->flags.is_cursor_on;
-
-        gdCmdBegin(cp->cmdbuf);
-        gdCmdShowSprite(cp->cmdbuf, cp->cursor_sprite, cp->flags.is_cursor_on);
-        gdCmdEnd(cp->cmdbuf);
-        (void)gdSubmitCommandBuffer(cp->cmdbuf, GD_SPRITE_QUEUE);
     }
 }
 
-// Invoked at the end of a write():
-// - show/hide text cursor based on current visibility state
-// - move the text cursor to the current position and make sure that it is on if
-//   it is supposed to be visible
-void con_update_cursor(struct con* _Nonnull cp)
+
+void con_get_frame_interval(struct con* _Nonnull cp, nanotime_t* _Nonnull interval)
 {
-    const bool is_on = cp->flags.is_cursor_visible;
+    nanotime_from_us(interval, 1000000 / cp->refresh_rate);
+}
 
-    if (!is_on && !cp->flags.is_cursor_on) {
-        return;
+// Brings the colors and the text cursor on the screen up to date. Everything else only
+// changes the state of the console.
+int con_update_display(struct con* _Nonnull cp)
+{
+    struct display_state ds;
+    const struct display_state* old = &cp->display;
+    const bool is_valid = cp->flags.is_display_valid;
+
+    // What should be on the screen?
+    for (int i = 0; i < ANSI_COLOR_COUNT; i++) {
+        ds.clut[i] = con_get_rgb(cp, i);
+    }
+    if (cp->flags.is_bell_on) {
+        ds.clut[0] = g_bell_color;
+    }
+    ds.cursor_color = con_get_rgb(cp, cp->fg_color.u.index);
+    ds.cursor_x = cp->x;
+    ds.cursor_y = cp->y;
+    ds.is_cursor_on = cp->flags.is_cursor_on;
+
+    // A hidden cursor doesn't have to move
+    if (!ds.is_cursor_on && is_valid) {
+        ds.cursor_x = old->cursor_x;
+        ds.cursor_y = old->cursor_y;
     }
 
-    gdCmdBegin(cp->cmdbuf);
-    if (is_on) {
-        gdCmdMoveSprite(cp->cmdbuf, cp->cursor_sprite, cp->x * cp->char_width, cp->y * cp->line_height);
+
+    // Find the differences
+    const bool has_clut = !is_valid || memcmp(ds.clut, old->clut, sizeof(ds.clut)) != 0;
+    const bool has_color = !is_valid || ds.cursor_color != old->cursor_color;
+    const bool has_position = !is_valid || ds.cursor_x != old->cursor_x || ds.cursor_y != old->cursor_y;
+    const bool has_visibility = !is_valid || ds.is_cursor_on != old->is_cursor_on;
+
+    if (!has_clut && !has_color && !has_position && !has_visibility) {
+        return 0;
     }
-    if (is_on != cp->flags.is_cursor_on) {
-        cp->flags.is_cursor_on = is_on;
-        gdCmdShowSprite(cp->cmdbuf, cp->cursor_sprite, is_on);
+
+
+    gd_cmdbuf_t cb = con_begin_cmds(cp);
+    if (cb == NULL) {
+        return -1;
     }
-    gdCmdEnd(cp->cmdbuf);
-    (void)gdSubmitCommandBuffer(cp->cmdbuf, GD_SPRITE_QUEUE);
+    if (has_clut) {
+        gdCmdClut(cb, 0, ANSI_COLOR_COUNT, ds.clut);
+    }
+    if (has_color) {
+        gd_rgb32_t clr[CURSOR_CLUT_COUNT];
+
+        clr[0] = 0xff000000;
+        clr[1] = ds.cursor_color;
+        clr[2] = ds.cursor_color;
+        clr[3] = ds.cursor_color;
+        gdCmdClut(cb, CURSOR_CLUT_IDX, CURSOR_CLUT_COUNT, clr);
+    }
+    if (has_position) {
+        gdCmdMoveSprite(cb, cp->cursor_sprite, ds.cursor_x * cp->char_width, ds.cursor_y * cp->line_height);
+    }
+    if (has_visibility) {
+        gdCmdShowSprite(cb, cp->cursor_sprite, ds.is_cursor_on);
+    }
+    if (con_end_cmds(cp, cb) != 0) {
+        return -1;
+    }
+
+    cp->display = ds;
+    cp->flags.is_display_valid = true;
+    return 0;
 }
 
 static void con_draw_glyph(struct con* _Nonnull cp, const char* _Nonnull gp, int xc, int yc, const color_t* _Nonnull fg_color, const color_t* _Nonnull bg_color)

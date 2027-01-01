@@ -6,6 +6,7 @@
 #ifndef _CHIPSET_H
 #define _CHIPSET_H
 
+#include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -125,6 +126,8 @@ struct chipset {
     uint16_t    rsv9;           // 0x0cc
     uint16_t    rsv10;          // 0x0ce
     struct chipset_aud  aud3;   // 0x0d0
+    uint16_t    rsv17;          // 0x0dc
+    uint16_t    rsv18;          // 0x0de
     void*       bplpt[8];       // 0x0e0
     uint16_t    bplcon0;        // 0x100
     uint16_t    bplcon1;        // 0x102
@@ -169,6 +172,9 @@ struct chipset {
     uint16_t    fmode;          // 0x1fc
     uint16_t    noop;           // 0x1fe
 };
+
+// Fails if a register is missing. All registers after it would have the wrong address
+__STATIC_ASSERT(sizeof(struct chipset) == 0x200, chipset_size);
 
 
 #define AGNUS_8371      0x00    /* Also: 8361/8367 Agnus, 8370/8371 Fat Agnus */
@@ -499,6 +505,20 @@ struct chipset {
 #define BEAMCON0F_VARVBEN   0x1000
 #define BEAMCON0F_LPENDIS   0x2000
 #define BEAMCON0F_HARDDIS   0x4000
+
+#define BLTCON0F_LF         0x00ff      /* mask (0..7) */
+#define BLTCON0F_USED       0x0100
+#define BLTCON0F_USEC       0x0200
+#define BLTCON0F_USEB       0x0400
+#define BLTCON0F_USEA       0x0800
+#define BLTCON0F_ASH        0xf000      /* mask (12..15) */
+
+#define BLTCON1F_LINE       0x0001
+#define BLTCON1F_DESC       0x0002
+#define BLTCON1F_FCI        0x0004
+#define BLTCON1F_IFE        0x0008
+#define BLTCON1F_EFE        0x0010
+#define BLTCON1F_BSH        0xf000      /* mask (12..15) */
 
 #define BLTSIZE_WIDTH       0x003f      /* mask (0..5) */
 #define BLTSIZE_HEIGHT      0xffc0      /* mask (6..15) */

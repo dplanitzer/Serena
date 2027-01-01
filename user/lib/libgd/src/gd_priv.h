@@ -17,8 +17,13 @@ struct gd_device {
 
 
 struct gd_image {
-    int dev_d;
-    int img_d;
+    int     dev_d;
+    int     img_d;
+    int     width;
+    int     height;
+    size_t  bytesPerRow;
+    size_t  planeCount;     // 0 -> drawing commands don't support this image
+    uint8_t planeMask;      // one bit per plane
 };
 
 
@@ -29,13 +34,26 @@ struct gd_sprite {
 
 
 struct gd_cmdbuf {
-    int             dev_d;
-    int             cmdbuf_d;
-    size_t          size;
-    char* _Nonnull  base_addr;      // first byte in the command buffer
-    char* _Nonnull  end_addr;       // first byte after end of command buffer
-    char* _Nonnull  next_addr;      // where tp lay down the next command
-    bool            overflowed;     // true if a command did not fit into the buffer since the last gdCmdBegin()
+    struct gd_cmdpool* _Nonnull pool;
+    int                         index;          // index in the pool
+    size_t                      size;
+    char* _Nullable             base_addr;      // first byte in the command buffer. NULL if the command buffer isn't acquired
+    char* _Nullable             end_addr;       // first byte after end of command buffer
+    char* _Nullable             next_addr;      // where to lay down the next command
+    bool                        overflowed;     // true if a command did not fit into the buffer since the last gdCmdBegin()
 };
+
+
+struct gd_cmdpool {
+    int                 dev_d;
+    int                 pool_d;
+    struct gd_cmdbuf    cmdbuf[1];      // one entry per command buffer
+};
+
+// Reserves 'size' bytes for a command in the command buffer, writes the command
+// header and returns a pointer to the command. 'size' must be a multiple of 4.
+// Space for the end command is always kept free. Returns NULL, marks the buffer as
+// overflowed and sets errno to ENOSPC if the command does not fit.
+extern void* _Nullable _gdAllocCmd(struct gd_cmdbuf* _Nonnull cbp, int opcode, size_t size);
 
 #endif /* _GD_PRIV_H */

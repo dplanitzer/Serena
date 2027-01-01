@@ -49,7 +49,7 @@ typedef struct gd_image_info {
 typedef struct gd_image_data {
     void* _Nonnull  plane[8];
     size_t          planeCount;
-    size_t          bytesPerRow;
+    size_t          bytesPerRow;    // distance in bytes from one row of a plane to the next one
 } gd_image_data_t;
 
 
@@ -139,88 +139,103 @@ typedef struct gd_clut_info {
 // Command Buffers
 //
 
+// Every command starts with this header. 'size' is the size of the whole command
+// in bytes, including the header. It must be a multiple of 4. A command queue uses
+// it to skip commands that it does not support.
+typedef struct gd_op {
+    uint16_t    opcode;
+    uint16_t    size;
+} gd_op_t;
+
+
 // Common command set
-#define GD_OPCODE_NOP          0       // gd_opcode_t
-#define GD_OPCODE_END          1       // gd_opcode_t
+#define GD_OP_NOP           0       // gd_op_t
+#define GD_OP_END           1       // gd_op_t
 
-// Blit command set
-#define GD_OPCODE_CLEAR_PIXELS 100     // struct gd_op_clear_pixels
+// Graphics queue command set
+#define GD_OP_BLIT          200     // gd_op_blit_t
 
-// Transfer command set
-#define GD_OPCODE_WRITE_PIXELS 200     // struct gd_op_write_pixels
-
-// Sprite command set
-#define GD_OPCODE_SPRITE_MOVE   300     // struct gd_op_sprite_move
-#define GD_OPCODE_SPRITE_SHOW   301     // struct gd_op_sprite_show
-#define GD_OPCODE_SPRITE_IMAGE    302     // struct gd_op_sprite_image 
-
-typedef unsigned short gd_opcode_t;
+// VBL queue command set
+#define GD_OP_SPRITE_MOVE   300     // gd_op_sprite_move_t
+#define GD_OP_SPRITE_SHOW   301     // gd_op_sprite_show_t
+#define GD_OP_SPRITE_IMAGE  302     // gd_op_sprite_image_t
+#define GD_OP_CLUT_RGB4     303     // gd_op_clut_rgb4_t
 
 
-// Blit command set
-struct gd_op_clear_pixels {
-    gd_opcode_t opcode;
+// Graphics queue command set
+
+// Amiga: executes one blit per plane. The values go straight to the registers of the
+// blitter. All offsets and modulos are even. The command is skipped if an image doesn't
+// exist or if the blit leaves one of the images. Exception: a blit may include the word
+// right before the first word of a plane and the word right after its last word.
+// The channels C and D use the destination image and the channels A and B the source
+// image. Channel A supplies 0xffff if it is turned off.
+typedef struct gd_op_blit {
+    gd_op_t     op;
     int         dstImageId;
-};
+    int         srcImageId;     // 0 -> none
+    int32_t     dstOffset;      // byte offset of the first word that is processed, relative to the start of a plane
+    int32_t     srcOffset;
+    uint16_t    bltcon0;        // shift and channels. The minterm is ignored
+    uint16_t    bltcon1;        // shift and direction. Everything else is ignored
+    uint16_t    bltafwm;
+    uint16_t    bltalwm;
+    int16_t     dstModulo;
+    int16_t     srcModulo;
+    uint16_t    bltsize;
+    uint8_t     planeMask;      // planes to process. Planes that don't exist are ignored
+    uint8_t     color;          // bit N selects the minterm for plane N
+    uint8_t     minterm[2];
+    uint16_t    reserved;
+} gd_op_blit_t;
 
 
-// Transfer command set
-struct gd_op_write_pixels {
-    gd_opcode_t             opcode;
-    int                     dstImageId;
-    gd_pixfmt_t             format;
-    size_t                  bytesPerRow;
-    const void* _Nonnull    plane[1];   // 'n' plane pointers follow here where 'n' depends on 'format'
-};
+// VBL queue command set
+typedef struct gd_op_sprite_image {
+    gd_op_t op;
+    int     spriteId;
+    int     imageId;    // 0 -> the sprite shows nothing
+} gd_op_sprite_image_t;
+
+typedef struct gd_op_sprite_move {
+    gd_op_t op;
+    int     spriteId;
+    int16_t x;
+    int16_t y;
+} gd_op_sprite_move_t;
+
+typedef struct gd_op_sprite_show {
+    gd_op_t op;
+    int     spriteId;
+    int     visible;    // 'visible' != 0 -> show; otherwise hide
+} gd_op_sprite_show_t;
+
+// Sets the CLUT entries 'index' to 'index' + 'count' - 1. The command is skipped if not
+// all of them exist.
+typedef struct gd_op_clut_rgb4 {
+    gd_op_t     op;
+    uint16_t    index;
+    uint16_t    count;
+    uint16_t    color[1];   // 'count' entries: 0x0RGB
+} gd_op_clut_rgb4_t;
 
 
-// Sprite command set
-struct gd_op_sprite_image {
-    gd_opcode_t opcode;
-    int         spriteId;
-    int         imageId;
-};
+// gdCreateCommandBufferPool() flags
+#define GD_POOL_PREALLOCATE 1   // allocate all command buffers when the pool is created
 
-struct gd_op_sprite_move {
-    gd_opcode_t opcode;
-    int         spriteId;
-    int16_t     x;
-    int16_t     y;
-};
-
-struct gd_op_sprite_show {
-    gd_opcode_t opcode;
-    int         spriteId;
-    int16_t     visible;    // 'visible' != 0 -> show; otherwise hide
-};
-
-
-union vio_op {
-    gd_opcode_t opcode;
-
-    // Blit
-    struct gd_op_clear_pixels   clear_pixels;
-
-    // Transfer
-    struct gd_op_write_pixels   write_pixels;
-
-    // Sprite
-    struct gd_op_sprite_image   sprite_image;
-    struct gd_op_sprite_move    sprite_move;
-    struct gd_op_sprite_show    sprite_show;
-};
-
+// gdAcquireCommandBuffer() flags
+#define GD_NONBLOCK         1   // fail with EAGAIN if no command buffer is available
 
 typedef struct gd_cmdbuf_desc {
     void* _Nonnull  addr;
     size_t          size;
-    int             id;
+    int             index;  // index of the command buffer in its pool
 } gd_cmdbuf_desc_t;
 
 
-// gdSubmitCommandBuffer() command queues
-#define GD_BLIT_QUEUE       0       // 2d blit/render commands
-#define GD_TRANSFER_QUEUE   256     // copying data from/to RAM and a GD buffer
-#define GD_SPRITE_QUEUE     512     // 2d sprite engine
+// gdSubmitCommandBuffer() command queues. Every queue accepts every command buffer
+// and skips the commands that it does not support.
+#define GD_GRAPHICS_QUEUE   0       // 2d drawing commands
+#define GD_VBL_QUEUE        1       // commands that take effect at the start of a frame: sprites and colors
 
 #endif /* _KPI_GD_TYPES_H */

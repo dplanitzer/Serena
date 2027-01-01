@@ -32,7 +32,11 @@ struct con* _Nullable con_create(int term_fd, const char* _Nonnull emu_name)
     }
 
     con_clear_screen(cp, CLEAR_SCREEN_ALL_AND_SCROLLBACK);
-    con_update_cursor(cp);
+    cp->flags.is_cursor_on = cp->flags.is_cursor_visible;
+    if (con_update_display(cp) != 0) {
+        con_destroy(cp);
+        return NULL;
+    }
 
     return cp;
 }
@@ -754,7 +758,9 @@ static void con_write_bytes(struct con* _Nonnull cp, const unsigned char* _Nonnu
 void con_write(struct con* _Nonnull cp, const void* _Nonnull buf, size_t nbytes)
 {
     con_write_bytes(cp, buf, (ssize_t)nbytes);
-    con_update_cursor(cp);
+
+    // The blink interval starts over
+    cp->flags.is_cursor_on = cp->flags.is_cursor_visible;
 }
 
 void con_get_bounds(struct con* _Nonnull cp, tty_bounds_t* _Nonnull scr)

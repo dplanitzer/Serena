@@ -4,23 +4,40 @@
 //
 
 #include "gdc_priv.h"
+#include <driver/IOLib.h>
 #include <kern/kalloc.h>
 
 mtx_t   gdc_mtx;
 bool    g_light_pen_enabled;
 
+vcpu_t _Nonnull         g_gdc_vp;
+static struct waitqueue g_gdc_wq;
+
+// Initial colors
 #define ANSI_COLOR_COUNT    8
-static const gd_rgb32_t ansi_clrs[ANSI_COLOR_COUNT] = {
-    0xff000000,     // Black
-    0xffff0000,     // Red
-    0xff00ff00,     // Green
-    0xffffff00,     // Yellow
-    0xff0000ff,     // Blue
-    0xffff00ff,     // Magenta
-    0xff00ffff,     // Cyan
-    0xffffffff,     // White
+static const uint16_t ansi_clrs[ANSI_COLOR_COUNT] = {
+    0x000,      // Black
+    0xf00,      // Red
+    0x0f0,      // Green
+    0xff0,      // Yellow
+    0x00f,      // Blue
+    0xf0f,      // Magenta
+    0x0ff,      // Cyan
+    0xfff,      // White
 };
 
+
+// Cleans up after the interrupt handlers
+static void _gdc_vcpu(void* _Nullable arg)
+{
+    for (;;) {
+        vcpu_sigwait(&g_gdc_wq, sig_bit(SIG_RETIRE), 0, TICKS_MAX, NULL);
+
+        gdcLock();
+        _gdcRetire();
+        gdcUnlock();
+    }
+}
 
 errno_t gdcInit(void)
 {
@@ -44,9 +61,16 @@ errno_t gdcInit(void)
     }
 
 
-    // Allocate the Copper manager
-    try(_gdcInitCopper());
-    
+    for (int i = 0; i < ANSI_COLOR_COUNT; i++) {
+        g_clut[i] = ansi_clrs[i];
+    }
+
+
+    wq_init(&g_gdc_wq);
+    try(IOAcquireVirtualProcessor(_gdc_vcpu, NULL, VCPU_QOS_URGENT, VCPU_PRI_NORMAL, IO_ACQUIRE_RESUMED, &g_gdc_vp));
+    _gdcInitCopper();
+    _gdcInitBlitter();
+
 
     // Allocate the cursor image buffer
     try(_gdcInitCursor());
@@ -75,8 +99,6 @@ errno_t gdcInit(void)
     mode.pixelFormat = GD_COLOR_INDEX3;
 
     try(gdcDisplayMode(&mode, NULL, GD_APPLY));
-    _gdcClearPixels(g_cur_front_buffer);
-    gdcClut(0, ANSI_COLOR_COUNT, ansi_clrs);
 
 catch:
     return err;
