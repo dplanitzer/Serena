@@ -400,7 +400,7 @@ The debug kernel has about 22 KB left in the ROM. I expect this to be enough, an
 * A framebuffer that always uses interleaved planes, while offscreen images may stay as they are. To be decided together with the work on `consoled`. Copies between the two layouts need no special support in the application:
   * *CPU:* `gdMapImage()` returns an address for every plane and the distance between two rows. Both describe an interleaved image too. Only code that assumes that the rows of a plane are contiguous has to change, e.g. the fast paths for full lines in `consoled`.
   * *Blitter:* source and destination have their own modulos, so `gdCmdCopyRect()` works with any combination, one blit per plane. If both are interleaved, `libgd` can copy all planes with a single blit.
-* Text and scrolling in `consoled`, see *Drawing in consoled*.
+* Text and scrolling in `consoled`, see *Drawing in consoled*. Both this and the interleaved planes are planned in [ConsoleDrawingPlan.md](ConsoleDrawingPlan.md).
 * AGA, as the next big project: 24 bit colors, 256 color entries, 8 planes, wider sprites.
 
 ## Decisions

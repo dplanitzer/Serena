@@ -222,7 +222,7 @@ The steps 1 and 2 are the most valuable ones for the system as it is today.
 * Attached sprites with 15 colors. Not specific to AGA.
 * 1280 pixel modes, and 31 kHz modes for VGA monitors. The latter need other sync timings (`BEAMCON0`) and a way to select the monitor type.
 * `BPLAM` in `BPLCON4`: exchanges the colors of the whole screen with a single write.
-* Interleaved planes. Nothing here stands in the way: the rows of an interleaved 640 pixel image are still a multiple of 8 bytes. To be decided together with `consoled`, as planned.
+* Interleaved planes. Nothing here stands in the way: the rows of an interleaved 640 pixel image are still a multiple of 8 bytes. See [ConsoleDrawingPlan.md](ConsoleDrawingPlan.md).
 
 ## Facts from the Commodore specifications
 
