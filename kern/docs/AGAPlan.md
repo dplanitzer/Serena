@@ -218,6 +218,8 @@ The steps 1 and 2 are the most valuable ones for the system as it is today.
 
 ## Later
 
+Most of this is planned in [GraphicsFeaturesPlan.md](GraphicsFeaturesPlan.md).
+
 * Sprite colors outside of 16 to 31 (`ESPRM`, `OSPRM`), e.g. 240 to 255 on a 256 color screen.
 * Attached sprites with 15 colors. Not specific to AGA.
 * 1280 pixel modes, and 31 kHz modes for VGA monitors. The latter need other sync timings (`BEAMCON0`) and a way to select the monitor type.
