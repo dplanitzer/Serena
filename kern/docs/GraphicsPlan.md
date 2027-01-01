@@ -364,7 +364,7 @@ Every step leaves a working system, and is built, tested and committed separatel
    * `blit_screen` also measures the recording and the pre-flight on their own. This shows where the remaining time goes.
    * First result for the 8 x 8 fill: 320 us on the A1200 and 185 us on the A3000, but 58 us instead of 48 us on the A4000T. So the 68040 and 68060 don't wait for small blits anymore. Most of the rest is recording and submitting. These numbers include the `rand()` calls of the test, which are no longer part of the measured time.
 
-   Final numbers. Submitting includes the pre-flight, drawing is the rest:
+   Numbers after that. Submitting includes the pre-flight, drawing is the rest:
 
    | | A1200 | A3000 | A4000T |
    |---|---|---|---|
@@ -377,6 +377,17 @@ Every step leaves a working system, and is built, tested and committed separatel
    Recording and submitting were optimized after that, both still in C:
    * `gdCmdFillRect()` clips against one image instead of two, writes every field only once and calls no other function in the normal case.
    * The pre-flight looks an image up and retains it only if it isn't the same one as in the previous command.
+
+   Final numbers:
+
+   | | A1200 | A3000 | A4000T |
+   |---|---|---|---|
+   | 8 x 8 fill | 171 us | 108 us | 43 us |
+   | - recording | 56 us | 30 us | 5 us |
+   | - submitting | 65 us | 36 us | 8 us |
+   | 16 x 16 copy, not aligned | 410 us | 296 us | 150 us |
+
+   The A4000T is limited by the blitter now. Blitter speed varies by about 12 % from run to run on all machines (clear screen: 19.2 or 21.7 ms). The reason is not known.
    * The VBL commands stay in C. There are only a few of them per frame (the text cursor needs one or two), so faster code would not make a measurable difference.
 
 The debug kernel has about 22 KB left in the ROM. I expect this to be enough, and I'll report the size after every step.
