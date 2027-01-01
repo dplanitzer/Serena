@@ -5,10 +5,11 @@
 
 #include "gdc_priv.h"
 #include <driver/IOLib.h>
-#include <kern/kalloc.h>
+#include <kpi/process.h>
 
 mtx_t   gdc_mtx;
 bool    g_light_pen_enabled;
+bool    g_is_aga;
 
 vcpu_t _Nonnull         g_gdc_vp;
 static struct waitqueue g_gdc_wq;
@@ -44,16 +45,14 @@ errno_t gdcInit(void)
     decl_try_err();
 
     mtx_init(&gdc_mtx);
+    g_is_aga = chipset_is_aga();
 
 
     // Create a null sprite
-    try(kalloc_options(sizeof(uint16_t) * 6, KALLOC_OPTION_UNIFIED, (void**)&g_null_sprite_data));
-    g_null_sprite_data[0] = 0x1905;
-    g_null_sprite_data[1] = 0x1a00;
-    g_null_sprite_data[2] = 0;
-    g_null_sprite_data[3] = 0;
-    g_null_sprite_data[4] = 0;
-    g_null_sprite_data[5] = 0;
+    image_t* null_sprite;
+    try(_gdcCreateImage(PID_KERNELD, 1, 1, GD_RGB_SPRITE_2, &null_sprite));
+    _gdcSetSpriteControl(null_sprite, 0x1905, 0x1a00);
+    g_null_sprite_data = (uint16_t*)_gdcGetImagePlane(null_sprite, 0);
 
     for (int i = 0; i < SPRITE_COUNT; i++) {
         g_sprite[i].isVisible = true;
@@ -61,9 +60,13 @@ errno_t gdcInit(void)
     }
 
 
+    g_clut_size = (g_is_aga) ? 256 : 32;
     for (int i = 0; i < ANSI_COLOR_COUNT; i++) {
-        g_clut[i] = ansi_clrs[i];
+        // 0x0 -> 0x00, 0xf -> 0xff
+        g_clut[i].hi = ansi_clrs[i];
+        g_clut[i].lo = ansi_clrs[i];
     }
+    _gdcWriteColors(0, g_clut_size);
 
 
     wq_init(&g_gdc_wq);

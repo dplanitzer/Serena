@@ -131,7 +131,7 @@ IOCMD_MAKE(IOPROTO_FB, 13, _IOCMD_ACC_RD, 0)
 // Returns a copy of the CLUT entries from 'idx' to 'idx + count'. The returned
 // color values represent the physical CLUT color values. They may have reduced
 // color precision compared to the color values that were originally set with a
-// GD_OP_CLUT_RGB4 command. Colors that are set by a command that is still waiting in
+// GD_OP_CLUT_RGB8 command. Colors that are set by a command that is still waiting in
 // the VBL queue are not returned. Use gdGetClutInfo() receive information about the
 // supported CLUT color resolution.
 // gdcGetClut(size_t idx, size_t count, gd_rgb32_t* _Nonnull entries)

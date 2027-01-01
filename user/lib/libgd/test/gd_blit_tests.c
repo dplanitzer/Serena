@@ -364,6 +364,45 @@ static bool run_raw_blit(gd_device_t _Nonnull dev, gd_cmdpool_t _Nonnull pool, c
     return (pixels[0] | pixels[1] | pixels[2] | pixels[3]) != 0;
 }
 
+// Fills and copies an image with the maximum number of planes
+void gd_blit_planes_test(int argc, char *argv[])
+{
+    gd_image_data_t data;
+    gd_device_t dev = gdCreateMainDevice();
+    assert_not_null(dev);
+    gd_cmdpool_t pool = gdCreateCommandBufferPool(dev, 1, 1024, 0);
+    assert_not_null(pool);
+    gd_image_t src = gdCreateImage(dev, 32, 2, GD_COLOR_INDEX8);
+    assert_not_null(src);
+    gd_image_t dst = gdCreateImage(dev, 32, 2, GD_COLOR_INDEX8);
+    assert_not_null(dst);
+
+    gd_cmdbuf_t cb = begin(pool);
+    gdCmdFillRect(cb, src, 0, 0, 16, 2, 0xa5);
+    gdCmdFillRect(cb, src, 16, 0, 16, 2, 0x5a);
+    gdCmdClearPixels(cb, dst);
+    gdCmdCopyRect(cb, dst, 0, 0, src, 0, 0, 32, 2, GD_MINTERM_COPY);
+    submit(cb);
+    assert_ok(gdWaitQueue(dev, GD_GRAPHICS_QUEUE));
+
+    assert_ok(gdMapImage(dst, GD_MAP_RDONLY, &data));
+    assert_ulong_eq(8, data.planeCount);
+    for (int p = 0; p < 8; p++) {
+        for (int y = 0; y < 2; y++) {
+            const unsigned short* wp = (const unsigned short*)((const char*)data.plane[p] + y * data.bytesPerRow);
+
+            assert_uint_eq((0xa5 & (1 << p)) ? 0xffff : 0, wp[0]);
+            assert_uint_eq((0x5a & (1 << p)) ? 0xffff : 0, wp[1]);
+        }
+    }
+    assert_ok(gdUnmapImage(dst));
+
+    gdDestroyImage(src);
+    gdDestroyImage(dst);
+    gdDestroyCommandBufferPool(pool);
+    gdDestroyDevice(dev);
+}
+
 // The driver must skip blits that leave the image, or that refer to an image that doesn't
 // exist.
 void gd_blit_invalid_test(int argc, char *argv[])

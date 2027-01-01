@@ -35,6 +35,7 @@ static bool _is_valid_pixel_format(gd_pixfmt_t format)
         case GD_COLOR_INDEX7:
         case GD_COLOR_INDEX8:
         case GD_RGB_HAM_6:
+        case GD_RGB_HAM_8:
         case GD_RGB_EHB_6:
         case GD_RGB_SPRITE_2:
             return true;
@@ -46,10 +47,10 @@ static bool _is_valid_pixel_format(gd_pixfmt_t format)
 
 static errno_t _alloc_mem(image_t* _Nonnull self, size_t nbytes)
 {
-    const errno_t err = kalloc_options(nbytes + 2*IMAGE_GUARD_SIZE, KALLOC_OPTION_UNIFIED, (void**) &self->mem);
+    const errno_t err = kalloc_options(nbytes + 2*IMAGE_GUARD_SIZE + PLANE_ALIGNMENT, KALLOC_OPTION_UNIFIED, (void**) &self->mem);
 
     if (err == EOK) {
-        self->plane[0] = self->mem + IMAGE_GUARD_SIZE;
+        self->plane[0] = __Ceil_Ptr_PowerOf2(self->mem + IMAGE_GUARD_SIZE, PLANE_ALIGNMENT);
     }
     return err;
 }
@@ -61,8 +62,8 @@ static errno_t _alloc_single_plane(image_t* _Nonnull self)
 
     switch (self->pixelFormat) {
         case GD_RGB_SPRITE_2:
-            // sprxctl, sprxctl, (plane0, plane1)..., 0, 0
-            nbytes = 2*sizeof(uint16_t) + (2*self->height*self->bytesPerRow) + 2*sizeof(uint16_t);
+            // Control words, pixels and end marker. See _gdcGetMaxSpriteWidth()
+            nbytes = 2 * self->bytesPerRow * (self->height + 2);
             break;
 
         default:
@@ -73,12 +74,8 @@ static errno_t _alloc_single_plane(image_t* _Nonnull self)
     try(_alloc_mem(self, nbytes));
 
     if (self->pixelFormat == GD_RGB_SPRITE_2) {
-        uint16_t* p = (uint16_t*)self->plane[0];
-
-        p[0] = 0;
-        p[1] = 0;
-        p[2 + (self->height << 1) + 0] = 0;
-        p[2 + (self->height << 1) + 1] = 0;
+        // The application only writes the pixels that are part of the image
+        memset(self->plane[0], 0, nbytes);
     }
 
 catch:
@@ -89,7 +86,7 @@ static errno_t _alloc_multi_plane(image_t* _Nonnull self)
 {
     decl_try_err();
     const size_t bytesPerPlane = self->bytesPerRow * self->height;
-    const size_t bytesPerClusteredPlane = __Ceil_PowerOf2(bytesPerPlane, 4);
+    const size_t bytesPerClusteredPlane = __Ceil_PowerOf2(bytesPerPlane, PLANE_ALIGNMENT);
     const size_t clusteredSize = self->planeCount * bytesPerClusteredPlane;
 
     // Allocate the planes. Note that we try to cluster the planes whenever possible.
@@ -97,7 +94,7 @@ static errno_t _alloc_multi_plane(image_t* _Nonnull self)
     // hold all planes. We only allocate independent planes if we're not able to
     // allocate a big enough contiguous memory region because DMA memory has become
     // too fragmented to pull this off. Individual planes in a clustered planes
-    // configuration are aligned on an 4 byte boundary.
+    // configuration are aligned to PLANE_ALIGNMENT.
 
     err = _alloc_mem(self, clusteredSize);
     if (err == EOK) {
@@ -128,6 +125,9 @@ errno_t _gdcCreateImage(pid_t pid, int width, int height, gd_pixfmt_t pixelForma
     if (!_is_valid_pixel_format(pixelFormat)) {
         return EINVAL;
     }
+    if (pixelFormat == GD_RGB_SPRITE_2 && width > _gdcGetMaxSpriteWidth()) {
+        return EINVAL;
+    }
 
 
     try(kalloc_cleared(sizeof(image_t), (void**) &self));
@@ -137,7 +137,12 @@ errno_t _gdcCreateImage(pid_t pid, int width, int height, gd_pixfmt_t pixelForma
     self->pixelFormat = pixelFormat;
     self->width = width;
     self->height = height;
-    self->bytesPerRow = ((width + 15) >> 4) << 1;       // Must be a multiple of at least words (16bits)
+    if (pixelFormat == GD_RGB_SPRITE_2) {
+        self->bytesPerRow = _gdcGetMaxSpriteWidth() >> 3;
+    }
+    else {
+        self->bytesPerRow = ((width + 15) >> 4) << 1;   // Must be a multiple of at least words (16bits)
+    }
     self->planeCount = _gdGetPlaneCount(pixelFormat);
 
 
@@ -313,8 +318,8 @@ void _gdcGetImageData(const image_t* _Nonnull self, gd_image_data_t* _Nonnull pO
         // The rows of the two planes alternate. They start after the control words
         pOutData->planeCount = 2;
         pOutData->bytesPerRow = 2 * _gdcGetImageBytesPerRow(self);
-        pOutData->plane[0] = _gdcGetImagePlane(self, 0) + 2*sizeof(uint16_t);
-        pOutData->plane[1] = _gdcGetImagePlane(self, 0) + 2*sizeof(uint16_t) + _gdcGetImageBytesPerRow(self);
+        pOutData->plane[0] = _gdcGetImagePlane(self, 0) + 2 * _gdcGetImageBytesPerRow(self);
+        pOutData->plane[1] = _gdcGetImagePlane(self, 0) + 3 * _gdcGetImageBytesPerRow(self);
         return;
     }
 
@@ -374,20 +379,10 @@ void gdcUnmapImagesMappedBy(pid_t pid)
     }
 }
 
+// Not for sprite images. They are blank when they are created.
 void _gdcClearPixels(image_t* _Nonnull self)
 {
-    if (self->pixelFormat == GD_RGB_SPRITE_2) {
-        uint16_t* pp = (uint16_t*)self->plane[0];
-        uint16_t* dp = &pp[2];
-
-        for (int y = 0; y < self->height; y++) {
-            *dp++ = 0;
-            *dp++ = 0;
-        }
-    }
-    else {
-        for (int8_t p = 0; p < self->planeCount; p++) {
-            memset(self->plane[p], 0, self->bytesPerRow * self->height);
-        }
+    for (int8_t p = 0; p < self->planeCount; p++) {
+        memset(self->plane[p], 0, self->bytesPerRow * self->height);
     }
 }

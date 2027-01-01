@@ -24,6 +24,7 @@
 #define GD_RGB_HAM_6    10  // planar RGB Hold-And-Modify mode with 6 planes
 #define GD_RGB_EHB_6    11  // planar RGB Extra-Half-Bright mode with 6 planes
 #define GD_RGB_SPRITE_2 12  // interleaved planar indexed RGB with 2 planes
+#define GD_RGB_HAM_8    13  // planar RGB Hold-And-Modify mode with 8 planes. AGA only. The modify bits are in the planes 0 and 1
 #endif
 typedef int gd_pixfmt_t;
 
@@ -159,7 +160,7 @@ typedef struct gd_op {
 #define GD_OP_SPRITE_MOVE   300     // gd_op_sprite_move_t
 #define GD_OP_SPRITE_SHOW   301     // gd_op_sprite_show_t
 #define GD_OP_SPRITE_IMAGE  302     // gd_op_sprite_image_t
-#define GD_OP_CLUT_RGB4     303     // gd_op_clut_rgb4_t
+#define GD_OP_CLUT_RGB8     303     // gd_op_clut_rgb8_t
 
 
 // Graphics queue command set
@@ -210,14 +211,21 @@ typedef struct gd_op_sprite_show {
     int     visible;    // 'visible' != 0 -> show; otherwise hide
 } gd_op_sprite_show_t;
 
+// Amiga: a 24 bit color in the format of the color registers. OCS and ECS only have the
+// upper 4 bits of a component and ignore 'lo'.
+typedef struct gd_clut_rgb8 {
+    uint16_t    hi;         // 0x0RGB: upper 4 bits of every component
+    uint16_t    lo;         // 0x0RGB: lower 4 bits of every component
+} gd_clut_rgb8_t;
+
 // Sets the CLUT entries 'index' to 'index' + 'count' - 1. The command is skipped if not
 // all of them exist.
-typedef struct gd_op_clut_rgb4 {
-    gd_op_t     op;
-    uint16_t    index;
-    uint16_t    count;
-    uint16_t    color[1];   // 'count' entries: 0x0RGB
-} gd_op_clut_rgb4_t;
+typedef struct gd_op_clut_rgb8 {
+    gd_op_t         op;
+    uint16_t        index;
+    uint16_t        count;
+    gd_clut_rgb8_t  color[1];   // 'count' entries
+} gd_op_clut_rgb8_t;
 
 
 // gdCreateCommandBufferPool() flags

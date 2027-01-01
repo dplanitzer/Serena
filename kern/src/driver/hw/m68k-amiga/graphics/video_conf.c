@@ -3,144 +3,117 @@
 // Copyright (c) 2025 Dietmar Planitzer
 //
 
-#include "video_conf.h"
-#include <hal/hw/m68k-amiga/chipset.h>
-#include <kern/kernlib.h>
+#include "gdc_priv.h"
 
 
-const video_conf_t g_video_conf[NUM_VIDEO_CONFIGS] = {
-// [0]  NTSC 320x200 60fps
-{GD_COLOR_INDEX3, 320, 200, 60,
-    0,
-    DIW_NTSC_HSTART, DIW_NTSC_HSTOP, DIW_NTSC_VSTART, DIW_NTSC_VSTOP,
-    DIW_NTSC_HSTART, DIW_NTSC_VSTART, 0, 0,
-    6
-},
-{GD_COLOR_INDEX4, 320, 200, 60,
-    0,
-    DIW_NTSC_HSTART, DIW_NTSC_HSTOP, DIW_NTSC_VSTART, DIW_NTSC_VSTOP,
-    DIW_NTSC_HSTART, DIW_NTSC_VSTART, 0, 0,
-    6
-},
-{GD_COLOR_INDEX5, 320, 200, 60,
-    0,
-    DIW_NTSC_HSTART, DIW_NTSC_HSTOP, DIW_NTSC_VSTART, DIW_NTSC_VSTOP,
-    DIW_NTSC_HSTART, DIW_NTSC_VSTART, 0, 0,
-    6
-},
-{GD_RGB_EHB_6, 320, 200, 60,
-    0,
-    DIW_NTSC_HSTART, DIW_NTSC_HSTOP, DIW_NTSC_VSTART, DIW_NTSC_VSTOP,
-    DIW_NTSC_HSTART, DIW_NTSC_VSTART, 0, 0,
-    6
-},
-{GD_RGB_HAM_6, 320, 200, 60,
-    0,
-    DIW_NTSC_HSTART, DIW_NTSC_HSTOP, DIW_NTSC_VSTART, DIW_NTSC_VSTOP,
-    DIW_NTSC_HSTART, DIW_NTSC_VSTART, 0, 0,
-    6
-},
+#define FMT(__fmt)  (1 << (__fmt))
 
-// [5]  NTSC 640x200 60fps
-{GD_COLOR_INDEX3, 640, 200, 60,
+// OCS and ECS: up to 6 planes with 320 pixels and up to 4 planes with 640 pixels
+#define HIRES_FORMATS   (FMT(GD_COLOR_INDEX3) | FMT(GD_COLOR_INDEX4))
+#define LORES_FORMATS   (HIRES_FORMATS | FMT(GD_COLOR_INDEX5) | FMT(GD_RGB_HAM_6) | FMT(GD_RGB_EHB_6))
+
+// AGA: up to 8 planes, no matter how many pixels
+#define AGA_FORMATS     (LORES_FORMATS | FMT(GD_COLOR_INDEX6) | FMT(GD_COLOR_INDEX7) | FMT(GD_COLOR_INDEX8) | FMT(GD_RGB_HAM_8))
+
+#define MAX_FORMAT      15
+
+
+#define NUM_VIDEO_CONFIGS   6
+static const video_conf_t g_video_conf[NUM_VIDEO_CONFIGS] = {
+// NTSC 320x200 60fps
+{320, 200, 60,
+    0,
+    DIW_NTSC_HSTART, DIW_NTSC_HSTOP, DIW_NTSC_VSTART, DIW_NTSC_VSTOP,
+    DIW_NTSC_HSTART, DIW_NTSC_VSTART, 0, 0,
+    LORES_FORMATS, AGA_FORMATS
+},
+// NTSC 640x200 60fps
+{640, 200, 60,
     VCFLAG_HIRES,
     DIW_NTSC_HSTART, DIW_NTSC_HSTOP, DIW_NTSC_VSTART, DIW_NTSC_VSTOP,
     DIW_NTSC_HSTART, DIW_NTSC_VSTART, 1, 0,
-    4
+    HIRES_FORMATS, AGA_FORMATS
 },
-{GD_COLOR_INDEX4, 640, 200, 60,
-    VCFLAG_HIRES,
-    DIW_NTSC_HSTART, DIW_NTSC_HSTOP, DIW_NTSC_VSTART, DIW_NTSC_VSTOP,
-    DIW_NTSC_HSTART, DIW_NTSC_VSTART, 1, 0,
-    4
-},
-
-// [7]  NTSC 640x400 30fps (interlaced)
-{GD_COLOR_INDEX3, 640, 400, 30,
+// NTSC 640x400 30fps (interlaced)
+{640, 400, 30,
     VCFLAG_HIRES | VCFLAG_LACE,
     DIW_NTSC_HSTART, DIW_NTSC_HSTOP, DIW_NTSC_VSTART, DIW_NTSC_VSTOP,
     DIW_NTSC_HSTART, DIW_NTSC_VSTART, 1, 1,
-    4
+    HIRES_FORMATS, AGA_FORMATS
 },
-{GD_COLOR_INDEX4, 640, 400, 30,
-    VCFLAG_HIRES | VCFLAG_LACE,
-    DIW_NTSC_HSTART, DIW_NTSC_HSTOP, DIW_NTSC_VSTART, DIW_NTSC_VSTOP,
-    DIW_NTSC_HSTART, DIW_NTSC_VSTART, 1, 1,
-    4
-},
-
-// [9]  PAL 320x256 50fps
-{GD_COLOR_INDEX3, 320, 256, 50,
+// PAL 320x256 50fps
+{320, 256, 50,
     0,
     DIW_PAL_HSTART, DIW_PAL_HSTOP, DIW_PAL_VSTART, DIW_PAL_VSTOP,
     DIW_PAL_HSTART, DIW_PAL_VSTART, 0, 0,
-    6
+    LORES_FORMATS, AGA_FORMATS
 },
-{GD_COLOR_INDEX4, 320, 256, 50,
-    0,
-    DIW_PAL_HSTART, DIW_PAL_HSTOP, DIW_PAL_VSTART, DIW_PAL_VSTOP,
-    DIW_PAL_HSTART, DIW_PAL_VSTART, 0, 0,
-    6
-},
-{GD_COLOR_INDEX5, 320, 256, 50,
-    0,
-    DIW_PAL_HSTART, DIW_PAL_HSTOP, DIW_PAL_VSTART, DIW_PAL_VSTOP,
-    DIW_PAL_HSTART, DIW_PAL_VSTART, 0, 0,
-    6
-},
-{GD_RGB_EHB_6, 320, 256, 50,
-    0,
-    DIW_PAL_HSTART, DIW_PAL_HSTOP, DIW_PAL_VSTART, DIW_PAL_VSTOP,
-    DIW_PAL_HSTART, DIW_PAL_VSTART, 0, 0,
-    6
-},
-{GD_RGB_HAM_6, 320, 256, 50,
-    0,
-    DIW_PAL_HSTART, DIW_PAL_HSTOP, DIW_PAL_VSTART, DIW_PAL_VSTOP,
-    DIW_PAL_HSTART, DIW_PAL_VSTART, 0, 0,
-    6
-},
-
-// [14]  PAL 640x256 50fps
-{GD_COLOR_INDEX3, 640, 256, 50,
+// PAL 640x256 50fps
+{640, 256, 50,
     VCFLAG_HIRES,
     DIW_PAL_HSTART, DIW_PAL_HSTOP, DIW_PAL_VSTART, DIW_PAL_VSTOP,
     DIW_PAL_HSTART, DIW_PAL_VSTART, 1, 0,
-    4
+    HIRES_FORMATS, AGA_FORMATS
 },
-{GD_COLOR_INDEX4, 640, 256, 50,
-    VCFLAG_HIRES,
-    DIW_PAL_HSTART, DIW_PAL_HSTOP, DIW_PAL_VSTART, DIW_PAL_VSTOP,
-    DIW_PAL_HSTART, DIW_PAL_VSTART, 1, 0,
-    4
-},
-
-// [16]  PAL 640x512 25fps (interlaced)
-{GD_COLOR_INDEX3, 640, 512, 25,
+// PAL 640x512 25fps (interlaced)
+{640, 512, 25,
     VCFLAG_HIRES | VCFLAG_LACE,
     DIW_PAL_HSTART, DIW_PAL_HSTOP, DIW_PAL_VSTART, DIW_PAL_VSTOP,
     DIW_PAL_HSTART, DIW_PAL_VSTART, 1, 1,
-    4
-},
-{GD_COLOR_INDEX4, 640, 512, 25,
-    VCFLAG_HIRES | VCFLAG_LACE,
-    DIW_PAL_HSTART, DIW_PAL_HSTOP, DIW_PAL_VSTART, DIW_PAL_VSTOP,
-    DIW_PAL_HSTART, DIW_PAL_VSTART, 1, 1,
-    4
+    HIRES_FORMATS, AGA_FORMATS
 },
 };
 
 
+static uint16_t _get_formats(const video_conf_t* _Nonnull vc)
+{
+    if (g_is_aga) {
+        return vc->agaFormats;
+    }
+    else {
+        return vc->formats;
+    }
+}
+
+bool _gdGetDisplayMode(int index, gd_display_mode_t* _Nonnull pOutMode)
+{
+    for (int i = 0; i < NUM_VIDEO_CONFIGS; i++) {
+        const video_conf_t* vc = &g_video_conf[i];
+        const uint16_t formats = _get_formats(vc);
+
+        for (int f = 0; f <= MAX_FORMAT; f++) {
+            if ((formats & FMT(f)) == 0) {
+                continue;
+            }
+
+            if (index == 0) {
+                pOutMode->width = vc->width;
+                pOutMode->height = vc->height;
+                pOutMode->refreshRate = vc->refreshRate;
+                pOutMode->pixelFormat = f;
+                return true;
+            }
+            index--;
+        }
+    }
+
+    return false;
+}
+
 const video_conf_t* _Nullable _gdGetMatchingVideoConfig(const gd_display_mode_t* _Nonnull mode, const gd_display_params_t* _Nonnull params)
 {
-    for (size_t i = 0; i < NUM_VIDEO_CONFIGS; i++) {
-        const video_conf_t* hwc = &g_video_conf[i];
+    if (mode->pixelFormat < 0 || mode->pixelFormat > MAX_FORMAT) {
+        return NULL;
+    }
 
-        if (hwc->width == mode->width
-            && hwc->height == mode->height
-            && hwc->refreshRate == mode->refreshRate
-            && hwc->pixelFormat == mode->pixelFormat) {
-            return hwc;
+    for (int i = 0; i < NUM_VIDEO_CONFIGS; i++) {
+        const video_conf_t* vc = &g_video_conf[i];
+
+        if (vc->width == mode->width
+            && vc->height == mode->height
+            && vc->refreshRate == mode->refreshRate
+            && (_get_formats(vc) & FMT(mode->pixelFormat)) != 0) {
+            return vc;
         }
     }
 
@@ -180,6 +153,7 @@ int8_t _gdGetPlaneCount(gd_pixfmt_t format)
         case GD_COLOR_INDEX7:
             return 7;
 
+        case GD_RGB_HAM_8:
         case GD_COLOR_INDEX8:
             return 8;
             

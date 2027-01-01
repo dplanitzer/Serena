@@ -341,8 +341,8 @@ static void _retain_image(cmdbuf_t* _Nonnull cmdbuf, image_t* _Nonnull img)
 
 static bool _is_sprite_image(const image_t* _Nonnull img)
 {
+    // The width was checked when the image was created
     return _gdcGetImagePixelFormat(img) == GD_RGB_SPRITE_2
-        && _gdcGetImageWidth(img) == SPRITE_WIDTH
         && _gdcGetImageHeight(img) <= MAX_SPRITE_HEIGHT;
 }
 
@@ -377,8 +377,8 @@ static errno_t _preflight_vbl_cmd(cmdbuf_t* _Nonnull cmdbuf, gd_op_t* _Nonnull o
         case GD_OP_SPRITE_SHOW:
             return (size >= sizeof(gd_op_sprite_show_t)) ? EOK : EINVAL;
 
-        case GD_OP_CLUT_RGB4: {
-            const gd_op_clut_rgb4_t* ip = (const gd_op_clut_rgb4_t*)op;
+        case GD_OP_CLUT_RGB8: {
+            const gd_op_clut_rgb8_t* ip = (const gd_op_clut_rgb8_t*)op;
 
             return (size >= _gdcGetClutCmdSize(0) && size >= _gdcGetClutCmdSize((size_t)ip->count)) ? EOK : EINVAL;
         }

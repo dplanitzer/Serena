@@ -7,6 +7,7 @@
 #include <gd/display.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <ext/nanotime.h>
 #include <serena/clock.h>
 #include <serena/vcpu.h>
@@ -386,7 +387,8 @@ static void assert_color(gd_device_t _Nonnull dev, size_t idx, gd_rgb32_t expect
 // Asynchronous execution on the VBL queue: order, colors, waiting and draining.
 void gd_vbl_queue_test(int argc, char *argv[])
 {
-    gd_rgb32_t old_clr[TEST_CLR_COUNT], clr[TEST_CLR_COUNT];
+    gd_rgb32_t old_clr[TEST_CLR_COUNT], clr[TEST_CLR_COUNT], last_clr;
+    gd_clut_info_t info;
     nanotime_t t0, t1;
     gd_device_t dev = gdCreateMainDevice();
     assert_not_null(dev);
@@ -416,12 +418,15 @@ void gd_vbl_queue_test(int argc, char *argv[])
         assert_color(dev, TEST_CLR_IDX + i, clr[i]);
     }
 
-    // Skipped because there are only 32 colors
-    submit_colors(pool, 31, 2, clr);
-    submit_colors(pool, 32, 1, clr);
+    // Skipped because not all of these colors exist
+    assert_ok(gdGetClutInfo(dev, &info));
+    assert_ok(gdGetClut(dev, info.entryCount - 1, 1, &last_clr));
+    clr[0] = last_clr ^ 0xf0f0f0;
+    submit_colors(pool, info.entryCount - 1, 2, clr);
+    submit_colors(pool, info.entryCount, 1, clr);
     submit_colors(pool, 0xffff, 1, clr);
     assert_ok(gdWaitQueue(dev, GD_VBL_QUEUE));
-    assert_color(dev, 31, clr[7]);
+    assert_color(dev, info.entryCount - 1, last_clr & 0xf0f0f0);
 
     // Nothing to set
     submit_colors(pool, TEST_CLR_IDX, 0, clr);
@@ -432,7 +437,7 @@ void gd_vbl_queue_test(int argc, char *argv[])
     gdCmdBegin(cb);
     gdCmdClut(cb, TEST_CLR_IDX, 2, clr);
     gdCmdEnd(cb);
-    ((gd_op_clut_rgb4_t*)((struct gd_cmdbuf*)cb)->base_addr)->count = 1000;
+    ((gd_op_clut_rgb8_t*)((struct gd_cmdbuf*)cb)->base_addr)->count = 1000;
     assert_malformed(cb, GD_VBL_QUEUE);
     gdReleaseCommandBuffer(cb);
 
@@ -499,6 +504,162 @@ void gd_vbl_queue_test(int argc, char *argv[])
     for (int i = 0; i < 8; i++) {
         submit_colors(pool, TEST_CLR_IDX, TEST_CLR_COUNT, old_clr);
     }
+    gdDestroyCommandBufferPool(pool);
+    gdDestroyDevice(dev);
+}
+
+
+// Changes all colors that the console doesn't use and reads them back.
+void gd_clut_test(int argc, char *argv[])
+{
+    static gd_rgb32_t old_clr[256], clr[256], cur_clr[256];
+    gd_clut_info_t info;
+    gd_device_t dev = gdCreateMainDevice();
+    assert_not_null(dev);
+    gd_cmdpool_t pool = gdCreateCommandBufferPool(dev, 2, 2048, 0);
+    assert_not_null(pool);
+
+    assert_ok(gdGetClutInfo(dev, &info));
+    printf("%d colors, %d bits per component\n", (int)info.entryCount, (int)info.redBits);
+    assert_true(info.entryCount == 32 || info.entryCount == 256);
+    assert_true(info.redBits == 4 || info.redBits == 8);
+    assert_int_eq((int)info.redBits, (int)info.greenBits);
+    assert_int_eq((int)info.redBits, (int)info.blueBits);
+
+    const gd_rgb32_t mask = (info.redBits == 8) ? 0xffffff : 0xf0f0f0;
+    const size_t count = info.entryCount - TEST_CLR_IDX;
+
+    assert_ok(gdGetClut(dev, TEST_CLR_IDX, count, old_clr));
+    errno = 0;
+    assert_int_eq(-1, gdGetClut(dev, TEST_CLR_IDX, count + 1, cur_clr));
+    assert_int_eq(EINVAL, errno);
+
+    // Every color has different upper and lower bits
+    for (size_t i = 0; i < count; i++) {
+        clr[i] = GD_RGB32_MAKE(i * 7 + 1, 255 - i, i * 29 + 3);
+    }
+    submit_colors(pool, TEST_CLR_IDX, count, clr);
+    assert_ok(gdWaitQueue(dev, GD_VBL_QUEUE));
+    assert_ok(gdGetClut(dev, TEST_CLR_IDX, count, cur_clr));
+    for (size_t i = 0; i < count; i++) {
+        assert_uint_eq(clr[i] & mask, cur_clr[i] & 0xffffff);
+    }
+
+    // A few colors in the middle. Crosses a bank of 32 colors on AGA
+    if (count > 16) {
+        for (size_t i = 0; i < 16; i++) {
+            clr[32 + i] = GD_RGB32_MAKE(i, i << 4, 0xa5);
+        }
+        submit_colors(pool, TEST_CLR_IDX + 32, 16, &clr[32]);
+        assert_ok(gdWaitQueue(dev, GD_VBL_QUEUE));
+        assert_ok(gdGetClut(dev, TEST_CLR_IDX, count, cur_clr));
+        for (size_t i = 0; i < count; i++) {
+            assert_uint_eq(clr[i] & mask, cur_clr[i] & 0xffffff);
+        }
+    }
+
+    submit_colors(pool, TEST_CLR_IDX, count, old_clr);
+    assert_ok(gdWaitQueue(dev, GD_VBL_QUEUE));
+
+    gdDestroyCommandBufferPool(pool);
+    gdDestroyDevice(dev);
+}
+
+// What it should look like: the background slowly changes from black to blue, to white and
+// then back to the original color. AGA: every frame has a new color and there are no
+// visible steps. OCS and ECS: 16 steps for every color.
+void gd_clut_fade_test(int argc, char *argv[])
+{
+    gd_rgb32_t old_clr;
+    gd_device_t dev = gdCreateMainDevice();
+    assert_not_null(dev);
+    gd_cmdpool_t pool = gdCreateCommandBufferPool(dev, 2, 64, 0);
+    assert_not_null(pool);
+
+    assert_ok(gdGetClut(dev, 0, 1, &old_clr));
+    for (int i = 0; i < 512; i++) {
+        const int w = (i < 256) ? 0 : i - 256;
+        const gd_rgb32_t clr = GD_RGB32_MAKE(w, w, (i < 256) ? i : 255);
+
+        submit_colors(pool, 0, 1, &clr);
+        assert_ok(gdWaitQueue(dev, GD_VBL_QUEUE));
+    }
+    submit_colors(pool, 0, 1, &old_clr);
+    assert_ok(gdWaitQueue(dev, GD_VBL_QUEUE));
+
+    gdDestroyCommandBufferPool(pool);
+    gdDestroyDevice(dev);
+}
+
+
+#define CS_BUFFERS  32
+#define CS_CMDS     7
+
+static long spin(long nloops)
+{
+    nanotime_t t0, t1;
+    volatile long sum = 0;
+
+    assert_ok(clock_time(CLOCK_MONOTONIC, &t0));
+    for (long i = 0; i < nloops; i++) {
+        sum += i;
+    }
+    assert_ok(clock_time(CLOCK_MONOTONIC, &t1));
+    nanotime_sub(&t1, &t1, &t0);
+
+    return (long)nanotime_ms(&t1);
+}
+
+// Measures how long the vertical blank interrupt handler needs to change all 256 colors.
+// It does this once per frame while a loop is running. The loop takes longer then.
+void gd_clut_speed_test(int argc, char *argv[])
+{
+    static gd_rgb32_t clr[256];
+    gd_clut_info_t info;
+    gd_display_mode_t mode;
+    gd_device_t dev = gdCreateMainDevice();
+    assert_not_null(dev);
+
+    assert_ok(gdGetClutInfo(dev, &info));
+    assert_ok(gdGetDisplayInfo(dev, GD_DISPLAY_MODE, &mode));
+    if (info.entryCount < 256) {
+        puts("needs 256 colors");
+        gdDestroyDevice(dev);
+        return;
+    }
+
+    gd_cmdpool_t pool = gdCreateCommandBufferPool(dev, CS_BUFFERS, 8192, 0);
+    assert_not_null(pool);
+    assert_ok(gdGetClut(dev, 0, 256, clr));
+
+    // Number of loops that take about 2 seconds
+    long nloops = 10000;
+    long ms = spin(nloops);
+    while (ms < 500) {
+        nloops *= 2;
+        ms = spin(nloops);
+    }
+    nloops = nloops / ms * 2000;
+    const long idle_ms = spin(nloops);
+
+    for (int i = 0; i < CS_BUFFERS; i++) {
+        gd_cmdbuf_t cb = gdAcquireCommandBuffer(pool, 0);
+
+        assert_not_null(cb);
+        gdCmdBegin(cb);
+        for (int j = 0; j < CS_CMDS; j++) {
+            gdCmdClut(cb, 0, 256, clr);
+        }
+        gdCmdEnd(cb);
+        assert_ok(gdSubmitCommandBuffer(cb, GD_VBL_QUEUE));
+    }
+    const long busy_ms = spin(nloops);
+    assert_ok(gdWaitQueue(dev, GD_VBL_QUEUE));
+
+    // The refresh rate of an interlaced mode counts both fields as one
+    const long fields = busy_ms * ((mode.refreshRate < 40) ? 2 * mode.refreshRate : mode.refreshRate) / 1000;
+    printf("loop: %ld ms, with color changes: %ld ms\n256 colors: %ld us\n", idle_ms, busy_ms, (busy_ms - idle_ms) * 1000 / fields);
+
     gdDestroyCommandBufferPool(pool);
     gdDestroyDevice(dev);
 }
@@ -578,7 +739,7 @@ void gd_vbl_sprite_test(int argc, char *argv[])
     }
 
     // Images that can't be bound to a sprite are skipped
-    gd_image_t img = gdCreateImage(dev, 32, 16, GD_RGB_SPRITE_2);
+    gd_image_t img = gdCreateImage(dev, 16, 512, GD_RGB_SPRITE_2);
     assert_not_null(img);
     submit_sprite(pool, spr, img);
     gdDestroyImage(img);
@@ -634,6 +795,168 @@ void gd_exit_test(int argc, char *argv[])
 }
 
 
+#define MODE_MAX_RECTS  64
+
+static void fill_rect(gd_cmdpool_t _Nonnull pool, gd_cmdbuf_t* _Nonnull pcb, int* _Nonnull pcount, gd_image_t _Nonnull fb, int x, int y, int w, int h, int color)
+{
+    if (*pcount == MODE_MAX_RECTS) {
+        gdCmdEnd(*pcb);
+        assert_ok(gdSubmitCommandBuffer(*pcb, GD_GRAPHICS_QUEUE));
+        *pcb = NULL;
+        *pcount = 0;
+    }
+    if (*pcb == NULL) {
+        *pcb = gdAcquireCommandBuffer(pool, 0);
+        assert_not_null(*pcb);
+        gdCmdBegin(*pcb);
+    }
+    gdCmdFillRect(*pcb, fb, x, y, w, h, color);
+    (*pcount)++;
+}
+
+// Asks the console to switch to the display mode and waits until this has happened
+static void switch_mode(gd_device_t _Nonnull dev, const gd_display_mode_t* _Nonnull mode)
+{
+    gd_display_mode_t cur;
+
+    printf("\033[=%d;%d;%dz\033[?25l", mode->width, mode->height, mode->pixelFormat);
+    fflush(stdout);
+
+    for (int i = 0; i < 100; i++) {
+        assert_ok(gdGetDisplayInfo(dev, GD_DISPLAY_MODE, &cur));
+        if (cur.width == mode->width && cur.height == mode->height && cur.pixelFormat == mode->pixelFormat) {
+            // The console still has to map and to clear the screen
+            sleep_ms(200);
+            return;
+        }
+        sleep_ms(20);
+    }
+    printf("\033[?25h%d x %d, format %d\n", mode->width, mode->height, mode->pixelFormat);
+    // The display mode isn't available or this isn't the console
+    assert_int_eq(mode->width, cur.width);
+    assert_int_eq(mode->height, cur.height);
+    assert_int_eq(mode->pixelFormat, cur.pixelFormat);
+}
+
+// Draws the test picture of a display mode
+static void draw_mode(gd_device_t _Nonnull dev, gd_cmdpool_t _Nonnull pool, const gd_display_mode_t* _Nonnull mode)
+{
+    static gd_rgb32_t clr[256];
+    gd_clut_info_t info;
+    gd_cmdbuf_t cb = NULL;
+    int count = 0;
+    const int w = mode->width;
+    const int h = mode->height;
+    const int format = mode->pixelFormat;
+    const bool is_ham = (format == GD_RGB_HAM_6 || format == GD_RGB_HAM_8);
+    gd_image_t fb = gdCreateFrontBufferImage(dev);
+    assert_not_null(fb);
+
+    // Colors: from dark blue to yellow. HAM: only black and white
+    int ncolors = (format == GD_RGB_EHB_6) ? 32 : 1 << format;
+    if (is_ham) {
+        ncolors = 32;
+    }
+    assert_ok(gdGetClutInfo(dev, &info));
+    assert_true(ncolors <= (int)info.entryCount);
+    for (int i = 0; i < ncolors; i++) {
+        const int c = i * 255 / (ncolors - 1);
+
+        clr[i] = GD_RGB32_MAKE(c, c, 128 - c / 2);
+    }
+    if (is_ham) {
+        for (int i = 0; i < ncolors; i++) {
+            clr[i] = (i == 0) ? GD_RGB32_MAKE(0, 0, 0) : GD_RGB32_MAKE(255, 255, 255);
+        }
+    }
+    submit_colors(pool, 0, ncolors, clr);
+
+    // A frame that touches all 4 edges of the screen, and black inside
+    const int frame = (is_ham) ? ((format == GD_RGB_HAM_8) ? 1 << 2 : 1) : ncolors - 1;
+    fill_rect(pool, &cb, &count, fb, 0, 0, w, h, frame);
+    fill_rect(pool, &cb, &count, fb, 1, 1, w - 2, h - 2, 0);
+
+    if (is_ham) {
+        // From top to bottom: ramps for red, green and blue
+        static const int ctrl[3] = {2, 3, 1};
+        const int nvalues = (format == GD_RGB_HAM_8) ? 64 : 16;
+
+        for (int band = 0; band < 3; band++) {
+            for (int i = 0; i < nvalues; i++) {
+                const int x0 = 16 + i * (w - 32) / nvalues;
+                const int x1 = 16 + (i + 1) * (w - 32) / nvalues;
+                const int color = (format == GD_RGB_HAM_8) ? (i << 2) | ctrl[band] : (ctrl[band] << 4) | i;
+
+                fill_rect(pool, &cb, &count, fb, x0, 16 + band * (h - 32) / 3, x1 - x0, (h - 32) / 3 - 4, color);
+            }
+        }
+    }
+    else {
+        // A bar for every color. EHB: the lower half has the same colors with half of the
+        // brightness
+        for (int i = 0; i < ncolors; i++) {
+            const int x0 = 16 + i * (w - 32) / ncolors;
+            const int x1 = 16 + (i + 1) * (w - 32) / ncolors;
+
+            if (format == GD_RGB_EHB_6) {
+                fill_rect(pool, &cb, &count, fb, x0, 16, x1 - x0, (h - 32) / 2, i);
+                fill_rect(pool, &cb, &count, fb, x0, 16 + (h - 32) / 2, x1 - x0, (h - 32) / 2, 32 + i);
+            }
+            else {
+                fill_rect(pool, &cb, &count, fb, x0, 16, x1 - x0, h - 32, i);
+            }
+        }
+    }
+
+    gdCmdEnd(cb);
+    assert_ok(gdSubmitCommandBuffer(cb, GD_GRAPHICS_QUEUE));
+    assert_ok(gdWaitQueue(dev, GD_GRAPHICS_QUEUE));
+    gdDestroyImage(fb);
+}
+
+// Shows a picture in every display mode of the machine, for 2 seconds each. What it should
+// look like:
+// - a thin frame that is complete on all 4 sides
+// - INDEXn: bars from dark blue to yellow. 8 bars with 3 planes, a smooth gradient with 8
+// - EHB: same with 32 bars. The lower half is darker
+// - HAM: red, green and blue ramps from black. 16 steps with HAM6, smooth with HAM8
+// Needs to run on the console because it uses a control sequence of the console.
+void gd_modes_test(int argc, char *argv[])
+{
+    static gd_rgb32_t old_clr[256];
+    gd_display_mode_t old_mode, mode;
+    gd_clut_info_t info;
+    int n = 0;
+    gd_device_t dev = gdCreateMainDevice();
+    assert_not_null(dev);
+    gd_cmdpool_t pool = gdCreateCommandBufferPool(dev, 2, 4096, GD_POOL_PREALLOCATE);
+    assert_not_null(pool);
+
+    assert_ok(gdGetClutInfo(dev, &info));
+    assert_ok(gdGetClut(dev, 0, info.entryCount, old_clr));
+    assert_ok(gdGetDisplayInfo(dev, GD_DISPLAY_MODE, &old_mode));
+    const bool is_pal = (old_mode.height == 256 || old_mode.height == 512);
+
+    for (int i = 0; gdEnumDisplayModes(dev, i, &mode); i++) {
+        if (is_pal == (mode.height == 256 || mode.height == 512)) {
+            switch_mode(dev, &mode);
+            draw_mode(dev, pool, &mode);
+            sleep_ms(2000);
+            n++;
+        }
+    }
+
+    // Restore the colors first because the console only sets the ones that it uses
+    submit_colors(pool, 0, info.entryCount, old_clr);
+    assert_ok(gdWaitQueue(dev, GD_VBL_QUEUE));
+    switch_mode(dev, &old_mode);
+    printf("\033[?25h%d modes\n", n);
+
+    gdDestroyCommandBufferPool(pool);
+    gdDestroyDevice(dev);
+}
+
+
 #define WP_WIDTH        16
 #define WP_HEIGHT       5
 #define WP_SRC_STRIDE   6
@@ -650,6 +973,7 @@ void gd_write_pixels_test(int argc, char *argv[])
         {GD_COLOR_INDEX3, GD_COLOR_INDEX3, 3},
         {GD_COLOR_INDEX8, GD_COLOR_INDEX8, 8},
         {GD_RGB_EHB_6, GD_RGB_EHB_6, 6},
+        {GD_RGB_HAM_8, GD_RGB_HAM_8, 8},
         {GD_RGB_SPRITE_2, GD_COLOR_INDEX2, 2},
         {0, 0, 0}
     };
@@ -749,20 +1073,243 @@ void gd_sprite_test(int argc, char *argv[])
 }
 
 
+#define SI_HEIGHT   5
+
+// Creates sprite images of different widths and checks the layout of the pixels. Images that
+// are too wide must be rejected. The pixels to the right of an image must be 0.
+void gd_sprite_image_test(int argc, char *argv[])
+{
+    static const int widths[] = {1, 8, 16, 17, 32, 33, 64, 65, 0};
+    static unsigned char src[2][SI_HEIGHT * 8];
+    const void* planes[2] = {src[0], src[1]};
+    gd_sprite_constraints_t cons;
+    gd_clut_info_t info;
+    gd_image_data_t data;
+    gd_device_t dev = gdCreateMainDevice();
+    assert_not_null(dev);
+
+    // Only AGA has more than 32 colors
+    assert_ok(gdGetClutInfo(dev, &info));
+    assert_ok(gdGetSpriteConstraints(dev, &cons));
+    assert_int_eq(1, cons.minWidth);
+    assert_int_eq((info.entryCount > 32) ? 64 : 16, cons.maxWidth);
+
+    for (int i = 0; i < SI_HEIGHT * 8; i++) {
+        src[0][i] = (unsigned char)(i + 1);
+        src[1][i] = (unsigned char)(i + 101);
+    }
+
+    for (int i = 0; widths[i] > 0; i++) {
+        const int nbytes = (widths[i] + 7) / 8;
+
+        errno = 0;
+        gd_image_t img = gdCreateImage(dev, widths[i], SI_HEIGHT, GD_RGB_SPRITE_2);
+        if (widths[i] > cons.maxWidth) {
+            assert_null(img);
+            assert_int_eq(EINVAL, errno);
+            continue;
+        }
+        assert_not_null(img);
+        assert_ok(gdWritePixels(img, planes, 8, GD_COLOR_INDEX2));
+
+        assert_ok(gdMapImage(img, GD_MAP_RDONLY, &data));
+        assert_ulong_eq(2, data.planeCount);
+        assert_ulong_eq(2 * cons.maxWidth / 8, data.bytesPerRow);
+        for (int p = 0; p < 2; p++) {
+            for (int y = 0; y < SI_HEIGHT; y++) {
+                const unsigned char* sp = &src[p][y * 8];
+                const unsigned char* dp = (const unsigned char*)data.plane[p] + y * data.bytesPerRow;
+
+                for (int x = 0; x < cons.maxWidth / 8; x++) {
+                    assert_uint_eq((x < nbytes) ? sp[x] : 0, dp[x]);
+                }
+            }
+        }
+        assert_ok(gdUnmapImage(img));
+        gdDestroyImage(img);
+    }
+
+    gdDestroyDevice(dev);
+}
+
+
+#define SW_COUNT    6
+#define SW_HEIGHT   32
+
+static void set_sprite_pixel(unsigned char planes[2][SW_HEIGHT * 8], int x, int y, int color)
+{
+    const int i = y * 8 + (x >> 3);
+    const unsigned char bit = 0x80 >> (x & 7);
+
+    for (int p = 0; p < 2; p++) {
+        if (color & (1 << p)) {
+            planes[p][i] |= bit;
+        }
+        else {
+            planes[p][i] &= ~bit;
+        }
+    }
+}
+
+// Shows 6 sprites next to each other, and a white bar with the same position and width below
+// every one of them
+static void draw_sprites(gd_device_t _Nonnull dev, gd_cmdpool_t _Nonnull pool)
+{
+    static const int ids[SW_COUNT] = {1, 3, 4, 5, 6, 7};
+    static const int widths[SW_COUNT] = {1, 16, 33, 64, 48, 64};
+    static unsigned char pix[2][SW_HEIGHT * 8];
+    const void* planes[2] = {pix[0], pix[1]};
+    static const gd_rgb32_t clr[8] = {
+        GD_RGB32_MAKE(0, 0, 0), GD_RGB32_MAKE(255, 255, 0), GD_RGB32_MAKE(0, 0, 255), GD_RGB32_MAKE(255, 255, 255),
+        GD_RGB32_MAKE(0, 0, 0), GD_RGB32_MAKE(255, 255, 0), GD_RGB32_MAKE(255, 0, 0), GD_RGB32_MAKE(255, 255, 255)
+    };
+    gd_sprite_t spr[SW_COUNT];
+    gd_sprite_constraints_t cons;
+    gd_display_mode_t mode;
+    gd_cmdbuf_t cb = NULL;
+    int count = 0;
+    int x = 16;
+
+    assert_ok(gdGetSpriteConstraints(dev, &cons));
+    assert_ok(gdGetDisplayInfo(dev, GD_DISPLAY_MODE, &mode));
+    const int y = mode.height / 2;
+    gd_image_t fb = gdCreateFrontBufferImage(dev);
+    assert_not_null(fb);
+
+    submit_colors(pool, TEST_CLR_IDX, TEST_CLR_COUNT, clr);
+
+    for (int i = 0; i < SW_COUNT; i++) {
+        const int w = (widths[i] < cons.maxWidth) ? widths[i] : cons.maxWidth;
+
+        // A frame, and a diagonal from the top left to the bottom right corner
+        memset(pix, 0, sizeof(pix));
+        for (int py = 0; py < SW_HEIGHT; py++) {
+            for (int px = 0; px < w; px++) {
+                const bool is_frame = (px == 0 || px == w - 1 || py == 0 || py == SW_HEIGHT - 1);
+
+                set_sprite_pixel(pix, px, py, (is_frame) ? 1 : ((px * SW_HEIGHT / w == py) ? 3 : 2));
+            }
+        }
+
+        spr[i] = gdAcquireSprite(dev, ids[i]);
+        assert_not_null(spr[i]);
+        gd_image_t img = gdCreateImage(dev, w, SW_HEIGHT, GD_RGB_SPRITE_2);
+        assert_not_null(img);
+        assert_ok(gdWritePixels(img, planes, 8, GD_COLOR_INDEX2));
+
+        gd_cmdbuf_t vb = gdAcquireCommandBuffer(pool, 0);
+        assert_not_null(vb);
+        gdCmdBegin(vb);
+        gdCmdBindSpriteImage(vb, spr[i], img);
+        gdCmdMoveSprite(vb, spr[i], x << cons.xShift, y);
+        gdCmdEnd(vb);
+        assert_ok(gdSubmitCommandBuffer(vb, GD_VBL_QUEUE));
+        gdDestroyImage(img);
+
+        fill_rect(pool, &cb, &count, fb, x << cons.xShift, y + ((SW_HEIGHT + 2) << cons.yShift), w << cons.xShift, 4, 7);
+        x += w + 8;
+    }
+
+    gdCmdEnd(cb);
+    assert_ok(gdSubmitCommandBuffer(cb, GD_GRAPHICS_QUEUE));
+    assert_ok(gdWaitQueue(dev, GD_GRAPHICS_QUEUE));
+    sleep_ms(5000);
+
+    gdReleaseSprites(spr, SW_COUNT);
+    gdDestroyImage(fb);
+}
+
+// Shows the 6 sprites that are not used by the console, for 5 seconds per display mode: first
+// in the current one and then in the one that needs the most DMA cycles (640 pixels and 8
+// planes on AGA). All 8 sprites are on the screen together with the pointer and the cursor.
+// What it should look like: 6 boxes with a frame that is complete on all 4 sides, and a
+// diagonal line without jumps from the top left to the bottom right corner. Widths: 1, 16,
+// 33, 64, 48, 64 pixels (1 and 16 on OCS/ECS). The white bars below the boxes start and end
+// at the same positions as the boxes. The colors of the first two boxes are those of the
+// pointer and the cursor, which means that the diagonal is hard to see.
+// Needs to run on the console because it uses a control sequence of the console.
+void gd_sprite_wide_test(int argc, char *argv[])
+{
+    gd_rgb32_t old_clr[TEST_CLR_COUNT];
+    gd_display_mode_t old_mode, mode, best;
+    gd_device_t dev = gdCreateMainDevice();
+    assert_not_null(dev);
+    gd_cmdpool_t pool = gdCreateCommandBufferPool(dev, 2, 4096, GD_POOL_PREALLOCATE);
+    assert_not_null(pool);
+
+    assert_ok(gdGetDisplayInfo(dev, GD_DISPLAY_MODE, &old_mode));
+    assert_ok(gdGetClut(dev, TEST_CLR_IDX, TEST_CLR_COUNT, old_clr));
+
+    best = old_mode;
+    for (int i = 0; gdEnumDisplayModes(dev, i, &mode); i++) {
+        if (mode.width == old_mode.width && mode.height == old_mode.height
+            && mode.pixelFormat <= GD_COLOR_INDEX8 && mode.pixelFormat > best.pixelFormat) {
+            best = mode;
+        }
+    }
+
+    printf("\033[2J");
+    fflush(stdout);
+    sleep_ms(200);
+    draw_sprites(dev, pool);
+
+    switch_mode(dev, &best);
+    printf("\033[?25h");
+    fflush(stdout);
+    sleep_ms(200);
+    draw_sprites(dev, pool);
+
+    submit_colors(pool, TEST_CLR_IDX, TEST_CLR_COUNT, old_clr);
+    assert_ok(gdWaitQueue(dev, GD_VBL_QUEUE));
+    switch_mode(dev, &old_mode);
+    printf("\033[?25h");
+
+    gdDestroyCommandBufferPool(pool);
+    gdDestroyDevice(dev);
+}
+
+
 // Enumerates all display modes. The end of the list must be reported with
 // errno == 0.
 void gd_enum_modes_test(int argc, char *argv[])
 {
     gd_display_mode_t mode;
+    gd_clut_info_t info;
     gd_device_t dev = gdCreateMainDevice();
     assert_not_null(dev);
     int i = 0;
+    int has_ham8 = 0;
 
+    errno = 0;
     while (gdEnumDisplayModes(dev, i, &mode) && i < 1000) {
+        // Every mode in the list is available
+        assert_ok(gdDisplayMode(dev, &mode, NULL, GD_CHECK));
+        if (mode.pixelFormat == GD_RGB_HAM_8) {
+            has_ham8 = 1;
+        }
         i++;
     }
     assert_int_eq(0, errno);
-    assert_int_ge(1, i);
+    printf("%d modes\n", i);
+
+    // AGA: 6 sizes with 9 formats. OCS and ECS: 5 formats with 320 pixels, 2 with 640
+    assert_ok(gdGetClutInfo(dev, &info));
+    assert_int_eq((info.entryCount == 256) ? 54 : 18, i);
+    assert_bool_eq(info.entryCount == 256, has_ham8 != 0);
+
+    // Modes that don't exist
+    assert_true(gdEnumDisplayModes(dev, 0, &mode));
+    mode.pixelFormat = GD_RGB_SPRITE_2;
+    errno = 0;
+    assert_int_eq(-1, gdDisplayMode(dev, &mode, NULL, GD_CHECK));
+    assert_int_eq(ENOTSUP, errno);
+    mode.pixelFormat = 1000;
+    assert_int_eq(-1, gdDisplayMode(dev, &mode, NULL, GD_CHECK));
+    mode.pixelFormat = -1;
+    assert_int_eq(-1, gdDisplayMode(dev, &mode, NULL, GD_CHECK));
+    mode.pixelFormat = GD_COLOR_INDEX3;
+    mode.width++;
+    assert_int_eq(-1, gdDisplayMode(dev, &mode, NULL, GD_CHECK));
 
     gdDestroyDevice(dev);
 }

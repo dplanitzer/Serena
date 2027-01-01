@@ -163,6 +163,8 @@ static void output_loop(void)
         if (needs_update && nanotime_ge(&now, &frame_deadline)) {
             // Try again on the next frame if this fails
             needs_update = (con_update_display(g_con) != 0);
+            // The display mode may have changed
+            con_get_frame_interval(g_con, &frame_interval);
             nanotime_add(&frame_deadline, &now, &frame_interval);
         }
     }

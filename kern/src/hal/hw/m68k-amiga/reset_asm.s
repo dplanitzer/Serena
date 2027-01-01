@@ -86,6 +86,12 @@ _Reset:
 _chipset_reset:
     lea     CUSTOM_BASE, a0
 
+    ; AGA: select color bank 0 and turn 32/64 bit fetches off. These are the values
+    ; after a hardware reset. OCS and ECS ignore them
+    move.w  #$0000, FMODE(a0)
+    move.w  #$0c00, BPLCON3(a0)
+    move.w  #$0011, BPLCON4(a0)
+
     ; set all color registers to white
     lea COLOR00(a0), a1
     move.w #$0000, d0

@@ -100,6 +100,33 @@ int con_reset(struct con* _Nonnull cp)
     return 0;
 }
 
+void con_set_display_mode(struct con* _Nonnull cp, int width, int height, int format)
+{
+    struct tabs new_tabs;
+    tty_bounds_t scr;
+
+    if (con_switch_video(cp, width, height, format) != 0) {
+        return;
+    }
+
+    cp->bounds = rect_make(0, 0, cp->pixels_width / cp->char_width, cp->pixels_height / cp->line_height);
+    cp->margin_top = cp->bounds.top;
+    cp->margin_bottom = cp->bounds.bottom;
+    cp->flags.is_origin_mode = false;
+    con_move_to(cp, 0, 0);
+    con_save_cursor(cp);
+    con_clear_screen(cp, CLEAR_SCREEN_ALL_AND_SCROLLBACK);
+
+    // Keep the old tab stops if we can't allocate the new ones
+    if (tabs_init(&new_tabs, __max(rect_width(cp->bounds) / 8, 0), 8) == 0) {
+        tabs_deinit(&cp->tabs);
+        cp->tabs = new_tabs;
+    }
+
+    con_get_bounds(cp, &scr);
+    (void)tty_setbounds(cp->term_fd, &scr);
+}
+
 void con_reset_rendition(struct con* _Nonnull cp)
 {
     con_set_default_fg_color(cp);

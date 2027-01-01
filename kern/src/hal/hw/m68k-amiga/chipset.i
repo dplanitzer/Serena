@@ -150,6 +150,8 @@ BPLCON0     equ     $100
 BPLCON1     equ     $102
 BPLCON2     equ     $104
 BPLCON3     equ     $106
+BPLCON4     equ     $10c
+FMODE       equ     $1fc
 BPL1MOD     equ     $108
 BPL2MOD     equ     $10a
 

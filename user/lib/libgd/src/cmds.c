@@ -107,9 +107,8 @@ void gdCmdShowSprite(gd_cmdbuf_t _Nonnull cmdbuf, gd_sprite_t _Nonnull spr, bool
 
 void gdCmdClut(gd_cmdbuf_t _Nonnull cmdbuf, size_t idx, size_t count, const gd_rgb32_t* _Nonnull entries)
 {
-    // Amiga: 4 bits per color component. The size of a command is a multiple of 4
-    const size_t size = (offsetof(gd_op_clut_rgb4_t, color) + count * sizeof(uint16_t) + 3) & ~3;
-    gd_op_clut_rgb4_t* p = _gdAllocCmd(cmdbuf, GD_OP_CLUT_RGB4, size);
+    const size_t size = offsetof(gd_op_clut_rgb8_t, color) + count * sizeof(gd_clut_rgb8_t);
+    gd_op_clut_rgb8_t* p = _gdAllocCmd(cmdbuf, GD_OP_CLUT_RGB8, size);
 
     if (p) {
         p->index = idx;
@@ -118,7 +117,9 @@ void gdCmdClut(gd_cmdbuf_t _Nonnull cmdbuf, size_t idx, size_t count, const gd_r
         for (size_t i = 0; i < count; i++) {
             const gd_rgb32_t color = entries[i];
 
-            p->color[i] = (GD_RGB32_RED(color) >> 4) << 8 | (GD_RGB32_GREEN(color) >> 4) << 4 | (GD_RGB32_BLUE(color) >> 4);
+            // Amiga: the color registers want the upper and the lower 4 bits separately
+            p->color[i].hi = ((color >> 12) & 0x0f00) | ((color >> 8) & 0x00f0) | ((color >> 4) & 0x000f);
+            p->color[i].lo = ((color >> 8) & 0x0f00) | ((color >> 4) & 0x00f0) | (color & 0x000f);
         }
     }
 }

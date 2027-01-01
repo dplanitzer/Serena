@@ -553,6 +553,18 @@ __STATIC_ASSERT(sizeof(struct chipset) == 0x200, chipset_size);
 
 #define BPLCON3F_BRDNTRAN   0x0010
 #define BPLCON3F_BRDRBLNK   0x0020
+#define BPLCON3_DEFAULT     0x0c00      /* value after a hardware reset */
+#define BPLCON3F_SPRES      0x00c0      /* mask (6..7) AGA: sprite resolution */
+#define BPLCON3F_LOCT       0x0200      /* AGA: write the lower 4 bits of the color components */
+#define BPLCON3F_PF2OF      0x1c00      /* mask (10..12) AGA: color offset of playfield 2 */
+#define BPLCON3F_BANK       0xe000      /* mask (13..15) AGA: color bank */
+
+#define FMODEF_BPL32        0x0001      /* AGA: bitplane fetch: BPL32 -> 32 bits, BPL32 | BPAGEM -> 64 bits */
+#define FMODEF_BPAGEM       0x0002
+#define FMODEF_SPR32        0x0004      /* AGA: sprite fetch: SPR32 -> 32 bits, SPR32 | SPAGEM -> 64 bits */
+#define FMODEF_SPAGEM       0x0008
+#define FMODEF_BSCAN2       0x4000
+#define FMODEF_SSCAN2       0x8000
 
 #define CLXCONF_MVBP1       0x0001
 #define CLXCONF_MVBP2       0x0002
@@ -677,7 +689,8 @@ __STATIC_ASSERT(sizeof(struct chipset) == 0x200, chipset_size);
 #define MAX_LORES_WIDTH     368
 
 
-#define SPRITE_WIDTH            16
+#define MAX_SPRITE_WIDTH        16
+#define MAX_AGA_SPRITE_WIDTH    64      /* AGA: with a 64 bit sprite fetch */
 
 #define MIN_SPRITE_HEIGHT       0
 #define MAX_SPRITE_HEIGHT       511
@@ -692,6 +705,7 @@ __STATIC_ASSERT(sizeof(struct chipset) == 0x200, chipset_size);
 // Stops all hardware timers and DMAs and stops all interrupts of the platform's
 // motherboard chipset.
 extern uint8_t chipset_get_agnus_version(void);
+extern bool chipset_is_aga(void);
 extern void chipset_wait_bof(void);
 extern bool chipset_is_ntsc(void);
 extern char* chipset_get_upper_dma_limit(int agnus_version);

@@ -13,8 +13,8 @@
 #define VCFLAG_HIRES   1
 #define VCFLAG_LACE    2
 
+// A display geometry and the pixel formats that it supports
 typedef struct video_conf {
-    gd_pixfmt_t pixelFormat;
     int16_t     width;
     int16_t     height;
     int8_t      refreshRate;
@@ -27,16 +27,16 @@ typedef struct video_conf {
     uint8_t     vSprOrigin;
     uint8_t     hSprScale;
     uint8_t     vSprScale;
-    int8_t      maxPlaneCountDPF;   // Dual playfield display mode supported, if > 0. This is the max plane count across both playfields
+    uint16_t    formats;        // OCS/ECS: bit N is set if the gd_pixfmt_t N is supported
+    uint16_t    agaFormats;     // same for AGA
 } video_conf_t;
 
 
-#define NUM_VIDEO_CONFIGS   18
-extern const video_conf_t g_video_conf[NUM_VIDEO_CONFIGS];
-
+// Returns the display mode with the index 'index'. Returns false if it doesn't exist.
+extern bool _gdGetDisplayMode(int index, gd_display_mode_t* _Nonnull pOutMode);
 
 // Looks up the video configuration that corresponds to the given screen
-// configuration.
+// configuration. Returns NULL if the machine doesn't support it.
 extern const video_conf_t* _Nullable _gdGetMatchingVideoConfig(const gd_display_mode_t* _Nonnull mode, const gd_display_params_t* _Nonnull params);
 
 

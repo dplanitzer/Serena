@@ -33,6 +33,19 @@ uint8_t chipset_get_agnus_version(void)
     return (hw_chips->vposr >> 8) & 0x6f;
 }
 
+// Returns true if the machine has the AGA chipset (Alice and Lisa)
+bool chipset_is_aga(void)
+{
+    switch (chipset_get_agnus_version()) {
+        case AGNUS_8374_rev2:
+        case AGNUS_8374_rev3:
+            return true;
+
+        default:
+            return false;
+    }
+}
+
 char* chipset_get_upper_dma_limit(int agnus_version)
 {
     char* p;

@@ -34,13 +34,16 @@
 // right before the first or right after the last word of a plane. Must be a multiple of 4
 #define IMAGE_GUARD_SIZE    4
 
+// Every plane starts at a multiple of this. Required by the 64 bit fetches of AGA
+#define PLANE_ALIGNMENT     8
+
 typedef struct image {
     int                 id;
     pid_t               ownerPid;
     pid_t               mapperPid;  // Process that has the image mapped. Only valid if GD_IMAGE_MAPPED is set
     int                 refCount;
-    uint8_t* _Nullable  mem;        // The memory of all planes, with room for IMAGE_GUARD_SIZE more bytes at both ends
-    uint8_t* _Nullable  plane[8];   // Pointers into 'mem'
+    uint8_t* _Nullable  mem;        // The memory of all planes, with room for at least IMAGE_GUARD_SIZE more bytes at both ends
+    uint8_t* _Nullable  plane[8];   // Pointers into 'mem'. Aligned to PLANE_ALIGNMENT
     int                 width;
     int                 height;
     size_t              bytesPerRow;
@@ -92,6 +95,27 @@ extern image_t* _Nullable _gdcGetImageById(pid_t pid, int id);
 // Returns the n-th plane of the surface.
 #define _gdcGetImagePlane(__self, __idx) \
 ((__self)->plane[__idx])
+
+// A GD_RGB_SPRITE_2 image has a single plane in memory with this layout:
+//
+//  sprxpos, 0...   sprxctl, 0...
+//  row 0 of plane 0    row 0 of plane 1
+//  ...
+//  0...            0...
+//
+// Every one of these entries is as wide as the sprite fetch: 1 word on OCS/ECS and 4 words
+// on AGA. This is also the 'bytesPerRow' of the image. So all images on AGA have room for
+// 64 pixels, no matter how wide they are. The pixels to the right of the image are 0.
+#define _gdcGetMaxSpriteWidth() \
+((g_is_aga) ? MAX_AGA_SPRITE_WIDTH : MAX_SPRITE_WIDTH)
+
+// Sets the control words of a sprite image
+#define _gdcSetSpriteControl(__self, __pos, __ctl) \
+do { \
+    uint8_t* __p = (__self)->plane[0]; \
+    *(volatile uint16_t*)__p = (__pos); \
+    *(volatile uint16_t*)(__p + (__self)->bytesPerRow) = (__ctl); \
+} while (0)
 
 // Returns a mask with one bit per plane
 #define _gdcGetPlaneMask(__self) \
@@ -146,7 +170,6 @@ typedef uint32_t  copper_instr_t;
 // Same for the odd and the even field program
 typedef struct copper_locs {
     int16_t     bplcon0;
-    int16_t     clut;
     int16_t     sprptr;
 } copper_locs_t;
 
@@ -176,7 +199,7 @@ typedef struct copper_prog* copper_prog_t;
 
 // Creates a Copper program for the given video configuration and framebuffer. There will
 // always be at least an odd field program. The even field program will only exist for
-// an interlaced screen. The colors, the sprites and the light pen bit are not set up.
+// an interlaced screen. The sprites and the light pen bit are not set up.
 // See copper_prog_sync().
 extern errno_t copper_prog_create(const video_conf_t* _Nonnull vc, image_t* _Nonnull pFrontBuffer, copper_prog_t _Nullable * _Nonnull pOutProg);
 
@@ -187,10 +210,9 @@ extern void copper_prog_destroy(copper_prog_t _Nullable prog);
 // These functions edit a Copper program. It may be running.
 // @IRQ Context Safe
 extern void copper_prog_set_lp_enabled(copper_prog_t _Nonnull self, bool isEnabled);
-extern void copper_prog_set_color(copper_prog_t _Nonnull self, int idx, uint16_t color);
 extern void copper_prog_set_sprptr(copper_prog_t _Nonnull self, int spridx, uint32_t ptr);
 
-// Copies the current colors, sprite pointers and the light pen state to the program.
+// Copies the current sprite pointers and the light pen state to the program.
 // @IRQ Context Safe
 extern void copper_prog_sync(copper_prog_t _Nonnull self);
 
@@ -253,9 +275,9 @@ typedef struct cmdpool {
 // @IRQ Context Safe
 extern size_t _gdcGetCmdSize(const cmdbuf_t* _Nonnull cmdbuf, const char* _Nonnull ip);
 
-// Minimum size of a GD_OP_CLUT_RGB4 command with 'count' colors
+// Minimum size of a GD_OP_CLUT_RGB8 command with 'count' colors
 #define _gdcGetClutCmdSize(__count) \
-(offsetof(gd_op_clut_rgb4_t, color) + (__count) * sizeof(uint16_t))
+(offsetof(gd_op_clut_rgb8_t, color) + (__count) * sizeof(gd_clut_rgb8_t))
 
 // Cleans up after the interrupt handlers: frees retired Copper programs, updates the
 // image references of the sprites, releases the images of all executed command buffers
@@ -270,6 +292,10 @@ extern errno_t _gdcWaitForPendingImages(void);
 
 // Vertical blank queue
 extern void _gdcStartVbl(void);
+
+// Writes the colors 'idx' to 'idx' + 'count' - 1 of g_clut to the color registers. Only
+// the vertical blank interrupt handler may do this once it is running.
+extern void _gdcWriteColors(size_t idx, size_t count);
 
 // Adds the command buffer to the end of the queue
 extern void _gdcEnqueueVblCmds(cmdbuf_t* _Nonnull cmdbuf);
@@ -346,13 +372,14 @@ extern vcpu_t _Nonnull  g_gdc_vp;
 
 
 #define MOUSE_SPRITE_PRI 0
-#define CLUT_SIZE   32
+#define CLUT_SIZE   256     // AGA. See g_clut_size
 
 extern uint16_t* _Nonnull       g_null_sprite_data;
 extern sprite_channel_t         g_sprite[SPRITE_COUNT];
 extern bool                     g_light_pen_enabled;
-extern uint16_t                 g_clut[CLUT_SIZE];
-extern uint8_t                  g_clut_size;
+extern bool                     g_is_aga;
+extern gd_clut_rgb8_t           g_clut[CLUT_SIZE];
+extern uint16_t                 g_clut_size;            // number of colors that exist
 extern image_t*                 g_cur_front_buffer;
 extern const video_conf_t*      g_cur_video_config;
 

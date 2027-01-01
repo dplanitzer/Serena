@@ -145,8 +145,8 @@ void gdcReleaseSpritesOwnedBy(pid_t pid)
 
 void gdcGetSpriteConstraints(gd_sprite_constraints_t* _Nonnull cp)
 {
-    cp->minWidth = 16;
-    cp->maxWidth = 16;
+    cp->minWidth = 1;
+    cp->maxWidth = _gdcGetMaxSpriteWidth();
     cp->minHeight = 1;
     cp->maxHeight = 256;
     cp->maxPriority = 7;
