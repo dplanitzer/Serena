@@ -318,18 +318,4 @@ extern void con_delete_chars(struct con* _Nonnull cp, int nchars);
 extern void con_insert_lines(struct con* _Nonnull cp, int nlines);
 extern void con_delete_lines(struct con* _Nonnull cp, int nlines);
 
-
-//
-// Text Cursors
-//
-extern const uint16_t block4x8_plane0[];
-extern const uint16_t block4x8_plane1[];
-extern const int block4x8_width;
-extern const int block4x8_height;
-
-extern const uint16_t block4x4_plane0[];
-extern const uint16_t block4x4_plane1[];
-extern const int block4x4_width;
-extern const int block4x4_height;
-
 #endif /* console_priv_h */

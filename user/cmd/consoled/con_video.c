@@ -13,8 +13,12 @@
 #include <gd/display.h>
 #include <serena/clock.h>
 
-// The display is interlaced if it has more lines than this
-#define MAX_PAL_HEIGHT      283
+// The text cursor covers a character. All fonts have the same size. The image is as big as
+// a character and thus big enough for all display modes. At most 16 pixels wide, because
+// this is the limit for sprites on OCS/ECS.
+#define CURSOR_WIDTH        font_width(&font_vt100_us)
+#define CURSOR_HEIGHT       font_height(&font_vt100_us)
+#define MAX_CURSOR_HEIGHT   16
 
 // Longest run of characters that is drawn in one go. Limits the stack usage
 #define MAX_RUN_LENGTH      40
@@ -79,22 +83,30 @@ static int con_end_cmds(struct con* _Nonnull cp, gd_cmdbuf_t _Nonnull cb)
     return 0;
 }
 
-// Creates the image of the text cursor for a screen with 'screen_height' lines.
-static gd_image_t _Nullable con_create_cursor_image(struct con* _Nonnull cp, int screen_height)
+// Draws the image of the text cursor: a block that covers a character. The pixels of a
+// sprite may be bigger than the pixels of the screen. How much bigger depends on the display
+// mode. So this has to be done again after the display mode has changed.
+static int con_draw_cursor_image(struct con* _Nonnull cp)
 {
-    const bool is_lace = (screen_height > MAX_PAL_HEIGHT) ? true : false;
-    const void* cursor_planes[2];
-    cursor_planes[0] = (is_lace) ? &block4x4_plane0[0] : &block4x8_plane0[0];
-    cursor_planes[1] = (is_lace) ? &block4x4_plane1[0] : &block4x8_plane1[0];
-    const int cursor_width = (is_lace) ? block4x4_width : block4x8_width;
-    const int cursor_height = (is_lace) ? block4x4_height : block4x8_height;
-    gd_image_t img = gdCreateImage(cp->dev, cursor_width, cursor_height, GD_RGB_SPRITE_2);
+    uint16_t block[MAX_CURSOR_HEIGHT], blank[MAX_CURSOR_HEIGHT];
+    const void* planes[2];
+    gd_sprite_constraints_t cons;
 
-    if (img && gdWritePixels(img, cursor_planes, 2, GD_COLOR_INDEX2) != 0) {
-        gdDestroyImage(img);
-        img = NULL;
+    if (gdGetSpriteConstraints(cp->dev, &cons) != 0) {
+        return -1;
     }
-    return img;
+
+    const int width = CURSOR_WIDTH >> cons.xShift;
+    const int height = CURSOR_HEIGHT >> cons.yShift;
+
+    for (int y = 0; y < CURSOR_HEIGHT; y++) {
+        block[y] = (y < height) ? (uint16_t)(0xffff << (16 - width)) : 0;
+        blank[y] = 0;
+    }
+    planes[0] = block;
+    planes[1] = blank;
+
+    return gdWritePixels(cp->cursor_image, planes, sizeof(uint16_t), GD_COLOR_INDEX2);
 }
 
 // Maps the framebuffer
@@ -152,8 +164,9 @@ int con_init_video(struct con* _Nonnull cp)
         return -1;
     }
 
-    cp->cursor_image = con_create_cursor_image(cp, cp->pixels_height);
-    if (cp->cursor_image == NULL) {
+    assert(CURSOR_WIDTH <= 16 && CURSOR_HEIGHT <= MAX_CURSOR_HEIGHT);
+    cp->cursor_image = gdCreateImage(cp->dev, CURSOR_WIDTH, CURSOR_HEIGHT, GD_RGB_SPRITE_2);
+    if (cp->cursor_image == NULL || con_draw_cursor_image(cp) != 0) {
         return -1;
     }
 
@@ -206,7 +219,6 @@ static bool con_find_mode(struct con* _Nonnull cp, int width, int height, gd_pix
 int con_switch_video(struct con* _Nonnull cp, int width, int height, gd_pixfmt_t format)
 {
     gd_display_mode_t mode;
-    gd_cmdbuf_t cb = NULL;
 
     if (width == 0) {
         mode = cp->initial_mode;
@@ -217,15 +229,8 @@ int con_switch_video(struct con* _Nonnull cp, int width, int height, gd_pixfmt_t
     }
 
 
-    // Do everything first that may fail
     uint8_t* line_planes = calloc(mode.height >> 3, 1);
-    gd_image_t cursor_image = con_create_cursor_image(cp, mode.height);
-    if (line_planes && cursor_image) {
-        cb = con_begin_cmds(cp);
-    }
-    if (cb == NULL) {
-        gdDestroyImage(cursor_image);
-        free(line_planes);
+    if (line_planes == NULL) {
         return -1;
     }
 
@@ -246,8 +251,6 @@ int con_switch_video(struct con* _Nonnull cp, int width, int height, gd_pixfmt_t
     }
 
     if (r != 0) {
-        gdReleaseCommandBuffer(cb);
-        gdDestroyImage(cursor_image);
         free(line_planes);
         errno = err;
         return -1;
@@ -262,12 +265,11 @@ int con_switch_video(struct con* _Nonnull cp, int width, int height, gd_pixfmt_t
     free(cp->line_planes);
     cp->line_planes = line_planes;
 
-    gdCmdBindSpriteImage(cb, cp->cursor_sprite, cursor_image);
-    (void)con_end_cmds(cp, cb);
-    gdDestroyImage(cp->cursor_image);
-    cp->cursor_image = cursor_image;
+    // The worst that can happen is that the cursor has the wrong size
+    (void)con_draw_cursor_image(cp);
 
-    // Someone else may have changed the colors
+    // The position of the cursor depends on the display mode, and someone else may have
+    // changed the colors
     cp->flags.is_display_valid = false;
 
     return 0;
