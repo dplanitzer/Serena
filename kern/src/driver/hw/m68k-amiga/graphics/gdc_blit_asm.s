@@ -26,6 +26,7 @@ gq_src_plane    so.l    1       ; 4
 gq_bltcon0      so.w    1       ; 2
 gq_planes       so.b    1       ; 1
 gq_color        so.b    1       ; 1
+gq_small_blit   so.w    1       ; 2
 
 ; Keep in sync with gdc_priv.h
 cb_next         equ     0
@@ -74,11 +75,6 @@ BLTCON1_MASK    equ     $f002   ; shift and direction
 ; gives other interrupts a chance to run.
 BLIT_BUDGET     equ     16
 
-; The handler waits for the end of a blit if it isn't bigger than this (in words). Waiting
-; takes less time than leaving the handler and coming back with the next interrupt:
-; this is about 25us.
-SMALL_BLIT      equ     32
-
 
 ; State bits
 IS_LARGE_BIT        equ     0   ; the current command isn't small
@@ -101,7 +97,8 @@ HAS_STARTED_BIT     equ     2   ; at least one blit was started
 ; void _gdc_blitter_irq(gfx_queue_t* _Nonnull self)
 ; Blitter interrupt handler. Every interrupt starts the blit for the next plane,
 ; then for the next command and then for the next command buffer. Everything is
-; prepared while the previous blit is still running if it is a small one.
+; prepared while the previous blit is still running if it is a small one. See
+; _gdcInitBlitter() for what small means.
 ;
 ; The application is able to change a command after the preflight. So the size of
 ; a command and its images are checked here. A command that refers to an image that
@@ -283,7 +280,7 @@ __gdc_blitter_irq:
     and.w   #63, d1
     addq.w  #1, d1
     mulu.w  d1, d0
-    cmp.l   #SMALL_BLIT, d0
+    cmp.w   gq_small_blit(a2), d0
     bhi.s   .setup_blitter
     bclr    #IS_LARGE_BIT, d6
 

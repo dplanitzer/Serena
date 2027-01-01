@@ -317,6 +317,10 @@ typedef struct gfx_queue {
     uint16_t                        bltcon0;    // the minterm isn't valid
     uint8_t                         planes;     // planes that are left. Bit 0 is the next plane
     uint8_t                         color;      // color bits of these planes
+
+    // The interrupt handler waits for the end of a blit if it isn't bigger than this. In
+    // words. 0 means that it never waits
+    uint16_t                        smallBlit;
 } gfx_queue_t;
 
 extern void _gdcInitBlitter(void);

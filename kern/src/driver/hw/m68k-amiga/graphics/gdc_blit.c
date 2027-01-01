@@ -6,6 +6,7 @@
 #include "gdc_priv.h"
 #include <assert.h>
 #include <hal/irq.h>
+#include <hal/sys_desc.h>
 
 // The blitter interrupt handler executes the graphics queue: every interrupt starts the
 // blit for the next plane, then for the next command and then for the next command buffer.
@@ -17,12 +18,16 @@
 // So the queue never stops before everything is done.
 static gfx_queue_t  g_gfx_queue;
 
+// The biggest blit in words that the interrupt handler waits for. Takes about 25us
+#define SMALL_BLIT  32
+
 extern void _gdc_blitter_irq(gfx_queue_t* _Nonnull self);
 
 
 // gdc_blit_asm.s depends on this
 __STATIC_ASSERT(offsetof(gfx_queue_t, cur) == 12, gq_cur);
 __STATIC_ASSERT(offsetof(gfx_queue_t, color) == 31, gq_color);
+__STATIC_ASSERT(offsetof(gfx_queue_t, smallBlit) == 32, gq_small_blit);
 __STATIC_ASSERT(offsetof(cmdbuf_t, next) == 0, cb_next);
 __STATIC_ASSERT(offsetof(cmdbuf_t, opEnd) == 24, cb_opEnd);
 __STATIC_ASSERT(offsetof(cmdbuf_t, ip) == 28, cb_ip);
@@ -44,6 +49,12 @@ __STATIC_ASSERT(SIG_RETIRE == 0, sig_retire);
 
 void _gdcInitBlitter(void)
 {
+    // An interrupt takes longer than a small blit on a 68020 and 68030. So it's faster to
+    // wait for the blitter than to leave the handler and to come back. The 68040 and 68060
+    // are so fast that it is better to run other code while the blitter is busy.
+    const int family = cpu_68k_family(g_sys_desc->cpu_subtype);
+    g_gfx_queue.smallBlit = (family == CPU_FAMILY_68020 || family == CPU_FAMILY_68030) ? SMALL_BLIT : 0;
+
     hw_chips->dmacon = DMACONF_SETCLR | DMACONF_BLTEN;
 
     irq_set_direct_handler(IRQ_ID_BLITTER, (irq_direct_func_t)_gdc_blitter_irq, &g_gfx_queue);

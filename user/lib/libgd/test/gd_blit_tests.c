@@ -595,11 +595,16 @@ static long elapsed_us(const nanotime_t* _Nonnull t0)
     return (long)t1.tv_sec * 1000000l + t1.tv_nsec / 1000l;
 }
 
+typedef struct box {
+    short   x, y, color;
+} box_t;
+
 // Draws to the screen and measures the speed. Overwrites the text of the console.
 // What it should look like: colored boxes that overlap each other. The whole picture then
 // moves diagonally to the bottom right, one pixel at a time, and leaves black behind.
 void gd_blit_screen_test(int argc, char *argv[])
 {
+    static box_t box[1000];
     nanotime_t t0;
     long us[7];
     gd_device_t dev = gdCreateMainDevice();
@@ -610,6 +615,13 @@ void gd_blit_screen_test(int argc, char *argv[])
     assert_not_null(fb);
     const int w = ((struct gd_image*)fb)->width;
     const int h = ((struct gd_image*)fb)->height;
+
+    // Not part of the measurements because rand() is slow
+    for (int i = 0; i < 1000; i++) {
+        box[i].x = rnd(-8, w);
+        box[i].y = rnd(-8, h);
+        box[i].color = rnd(0, 7);
+    }
 
     // Clear the screen
     assert_ok(clock_time(CLOCK_MONOTONIC, &t0));
@@ -626,8 +638,9 @@ void gd_blit_screen_test(int argc, char *argv[])
     assert_ok(clock_time(CLOCK_MONOTONIC, &t0));
     for (int i = 0; i < 200; i++) {
         gd_cmdbuf_t cb = begin(pool);
-        for (int j = 0; j < 50; j++) {
-            gdCmdFillRect(cb, fb, rnd(-8, w), rnd(-8, h), 8, 8, rnd(0, 7));
+        const box_t* bp = &box[(i % 20) * 50];
+        for (int j = 0; j < 50; j++, bp++) {
+            gdCmdFillRect(cb, fb, bp->x, bp->y, 8, 8, bp->color);
         }
         submit(cb);
     }
@@ -638,8 +651,9 @@ void gd_blit_screen_test(int argc, char *argv[])
     assert_ok(clock_time(CLOCK_MONOTONIC, &t0));
     for (int i = 0; i < 100; i++) {
         gd_cmdbuf_t cb = begin(pool);
-        for (int j = 0; j < 10; j++) {
-            gdCmdFillRect(cb, fb, rnd(-50, w), rnd(-25, h), 100, 50, rnd(0, 7));
+        const box_t* bp = &box[i * 10];
+        for (int j = 0; j < 10; j++, bp++) {
+            gdCmdFillRect(cb, fb, bp->x, bp->y, 100, 50, bp->color);
         }
         submit(cb);
     }
@@ -663,8 +677,9 @@ void gd_blit_screen_test(int argc, char *argv[])
     assert_ok(clock_time(CLOCK_MONOTONIC, &t0));
     for (int i = 0; i < 200; i++) {
         gd_cmdbuf_t cb = begin(pool);
-        for (int j = 0; j < 50; j++) {
-            gdCmdFillRect(cb, fb, rnd(-8, w), rnd(-8, h), 8, 8, rnd(0, 7));
+        const box_t* bp = &box[(i % 20) * 50];
+        for (int j = 0; j < 50; j++, bp++) {
+            gdCmdFillRect(cb, fb, bp->x, bp->y, 8, 8, bp->color);
         }
         gdReleaseCommandBuffer(cb);
     }
@@ -674,8 +689,9 @@ void gd_blit_screen_test(int argc, char *argv[])
     for (int i = 0; i < 200; i++) {
         gd_cmdbuf_t cb = begin(pool);
         struct gd_cmdbuf* cbp = cb;
-        for (int j = 0; j < 50; j++) {
-            gdCmdFillRect(cb, fb, rnd(-8, w), rnd(-8, h), 8, 8, rnd(0, 7));
+        const box_t* bp = &box[(i % 20) * 50];
+        for (int j = 0; j < 50; j++, bp++) {
+            gdCmdFillRect(cb, fb, bp->x, bp->y, 8, 8, bp->color);
         }
         for (gd_op_blit_t* op = (gd_op_blit_t*)cbp->base_addr; (char*)op < cbp->next_addr; op++) {
             op->planeMask = 0;
