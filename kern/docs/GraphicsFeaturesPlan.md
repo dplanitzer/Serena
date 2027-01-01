@@ -1,6 +1,6 @@
 # More Graphics Features: Design and Implementation Plan
 
-**Status:** 2027-01-01. Reviewed. The steps 1 to 5 are agreed, everything else is deferred. The steps 1 to 4 are done. Step 5 is implemented but not tested yet.
+**Status:** 2027-01-01. Reviewed. The steps 1 to 5 are done. Everything else is deferred.
 
 This plan adds more features of the Amiga graphics hardware to the graphics driver and `libgd`: 1280 pixel modes, bigger blits, lines, sprite collisions, double buffering, hardware scrolling, 15 color sprites, overlays and 31 kHz modes. It builds on [GraphicsPlan.md](GraphicsPlan.md) and [AGAPlan.md](AGAPlan.md).
 
@@ -19,7 +19,7 @@ This plan adds more features of the Amiga graphics hardware to the graphics driv
 | 2 | Bigger blits | ECS, AGA | small | done |
 | 3 | Lines and rectangle outlines | all | medium | done |
 | 4 | Sprite collisions | all | small | done |
-| 5 | Double buffering | all | small to medium | implemented |
+| 5 | Double buffering | all | small to medium | done |
 | | 15 color sprites | all | medium | design agreed, deferred |
 | | Overlay | all | medium | design agreed, deferred |
 | | Hardware scrolling | all | medium | deferred, API open |
