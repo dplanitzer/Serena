@@ -324,6 +324,13 @@ extern bool _gdcIsVblWorkPending(void);
 // before any command is executed.
 extern void _gdcResetSprite(int spriteId);
 
+// Returns the collisions since the last call and clears them. Returns 0 if the current
+// collision mode wasn't set by the process 'pid'.
+extern unsigned int _gdcTakeCollisions(pid_t pid);
+
+// Stops looking for collisions if the current collision mode was set by the process 'pid'
+extern void _gdcStopCollisions(pid_t pid);
+
 // Changes the sprite of the mouse cursor on the next vertical blank. Replaces earlier
 // changes of the same kind that haven't been executed yet.
 #define CURSOR_CHANGED_IMAGE        1

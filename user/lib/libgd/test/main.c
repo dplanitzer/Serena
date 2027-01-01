@@ -22,6 +22,7 @@ extern void gd_cmdbuf_overflow_test(int argc, char *argv[]);
 extern void gd_cmdpool_hang_test(int argc, char *argv[]);
 extern void gd_cmdpool_test(int argc, char *argv[]);
 extern void gd_cmdpool_wait_test(int argc, char *argv[]);
+extern void gd_collision_test(int argc, char *argv[]);
 extern void gd_enum_modes_test(int argc, char *argv[]);
 extern void gd_exit_test(int argc, char *argv[]);
 extern void gd_gfx_queue_test(int argc, char *argv[]);
@@ -64,6 +65,7 @@ static const test_t gTests[] = {
     {"cmdpool", gd_cmdpool_test},
     {"cmdpool_hang", gd_cmdpool_hang_test, 1},
     {"cmdpool_wait", gd_cmdpool_wait_test},
+    {"collision", gd_collision_test, 1},
     {"enum_modes", gd_enum_modes_test},
     {"exit", gd_exit_test, 1},
     {"gfx_queue", gd_gfx_queue_test},

@@ -48,6 +48,11 @@ static volatile uint8_t     g_sprite_reset_pending;
 // BPLCON3 with the sprite resolution for the current display mode and color bank 0
 static uint16_t             g_bplcon3 = BPLCON3_DEFAULT;
 
+// Collisions
+static pid_t                g_clx_owner;        // process that has set the collision mode. 0 if none
+static uint16_t             g_clx_mask;         // collisions that are possible in the current mode
+static uint16_t             g_clx_data;         // all collisions since the last _gdcTakeCollisions()
+
 // Mouse cursor changes
 static uint8_t              g_cursor_pending;   // CURSOR_CHANGED_XXX
 static bool                 g_cursor_is_visible;
@@ -203,6 +208,62 @@ static void _set_colors(size_t idx, size_t count, const gd_clut_rgb8_t* _Nonnull
     _gdcWriteColors(idx, count);
 }
 
+// The register contains the collisions since it was read the last time. This is done on every
+// vertical blank. So these are the collisions of the previous frame.
+static void _collect_collisions(void)
+{
+    g_clx_data |= hw_chips->clxdat & g_clx_mask;
+}
+
+static void _set_collision_mode(pid_t pid, const gd_collision_mode_t* _Nonnull mode)
+{
+    const unsigned int spr = mode->spriteMask;
+    const unsigned int planes = mode->planeMask;
+    const unsigned int values = mode->planeValues;
+
+    if (g_clx_owner != pid) {
+        // Forget the collisions of the previous owner and everything that has happened while
+        // nobody was interested
+        g_clx_owner = pid;
+        g_clx_data = hw_chips->clxdat;
+        g_clx_data = 0;
+    }
+
+
+    // The hardware reports a collision all the time if it doesn't look at any of the odd
+    // planes, or any of the even planes
+    g_clx_mask = CLXDATF_SPR0SPR2 | CLXDATF_SPR0SPR4 | CLXDATF_SPR0SPR6
+        | CLXDATF_SPR2SPR4 | CLXDATF_SPR2SPR6 | CLXDATF_SPR4SPR6;
+    if ((planes & 0x55) != 0) {
+        g_clx_mask |= CLXDATF_PF1SPR0 | CLXDATF_PF1SPR2 | CLXDATF_PF1SPR4 | CLXDATF_PF1SPR6;
+    }
+    if ((planes & 0xaa) != 0) {
+        g_clx_mask |= CLXDATF_PF2SPR0 | CLXDATF_PF2SPR2 | CLXDATF_PF2SPR4 | CLXDATF_PF2SPR6;
+    }
+    if ((planes & 0x55) != 0 && (planes & 0xaa) != 0) {
+        g_clx_mask |= CLXDATF_PF1PF2;
+    }
+
+
+    // The sprites 1, 3, 5 and 7 are the bits 12 to 15
+    hw_chips->clxcon = ((spr & 0x02) << 11) | ((spr & 0x08) << 10) | ((spr & 0x20) << 9) | ((spr & 0x80) << 8)
+        | ((planes & 0x3f) << 6) | (values & 0x3f);
+    if (g_is_aga) {
+        // The planes 7 and 8. Writing CLXCON clears this register
+        hw_chips->clxcon2 = (planes & 0xc0) | (values >> 6);
+    }
+}
+
+static bool _has_sprite(pid_t pid)
+{
+    for (int i = 0; i < SPRITE_COUNT; i++) {
+        if (g_sprite[i].ownerPid == pid) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Returns the sprite if it belongs to the process that has submitted the commands
 static sprite_channel_t* _Nullable _get_sprite(const cmdbuf_t* _Nonnull cmdbuf, int id)
 {
@@ -262,6 +323,16 @@ static int _exec_cmd(const cmdbuf_t* _Nonnull cmdbuf, const gd_op_t* _Nonnull op
             return 1 + (count >> 2);
         }
 
+        case GD_OP_COLLISION: {
+            const gd_op_collision_t* ip = (const gd_op_collision_t*)op;
+            const pid_t pid = cmdbuf->pool->ownerPid;
+
+            if (_has_sprite(pid)) {
+                _set_collision_mode(pid, &ip->mode);
+            }
+            return 1;
+        }
+
         default:
             // Not for this queue
             return 1;
@@ -317,7 +388,13 @@ static void _vbl_irq(void* _Nullable arg)
 {
     bool needsRetire = false;
 
-    // Start the right Copper program first
+    // This has to be done before the commands change the collision mode
+    if (g_clx_owner) {
+        _collect_collisions();
+    }
+
+
+    // Start the right Copper program before anything else is changed
     if (copper_run_field()) {
         // The display mode has changed. The resolution and position of a sprite depend on it
         _update_sprite_resolution();
@@ -454,6 +531,29 @@ void _gdcResetSprite(int spriteId)
     if (spriteId == MOUSE_SPRITE_PRI) {
         // Meant for the previous owner
         g_cursor_pending = 0;
+    }
+    irq_restore(sim);
+}
+
+unsigned int _gdcTakeCollisions(pid_t pid)
+{
+    unsigned int collisions = 0;
+
+    const unsigned sim = irq_disable();
+    if (g_clx_owner == pid) {
+        collisions = g_clx_data;
+        g_clx_data = 0;
+    }
+    irq_restore(sim);
+
+    return collisions;
+}
+
+void _gdcStopCollisions(pid_t pid)
+{
+    const unsigned sim = irq_disable();
+    if (g_clx_owner == pid) {
+        g_clx_owner = 0;
     }
     irq_restore(sim);
 }

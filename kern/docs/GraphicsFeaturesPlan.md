@@ -1,6 +1,6 @@
 # More Graphics Features: Design and Implementation Plan
 
-**Status:** 2027-01-01. Reviewed. The steps 1 to 5 are agreed, everything else is deferred. Steps 1 and 2 are done. Step 3 is implemented but not tested yet.
+**Status:** 2027-01-01. Reviewed. The steps 1 to 5 are agreed, everything else is deferred. The steps 1 to 3 are done. Step 4 is implemented but not tested yet.
 
 This plan adds more features of the Amiga graphics hardware to the graphics driver and `libgd`: 1280 pixel modes, bigger blits, lines, sprite collisions, double buffering, hardware scrolling, 15 color sprites, overlays and 31 kHz modes. It builds on [GraphicsPlan.md](GraphicsPlan.md) and [AGAPlan.md](AGAPlan.md).
 
@@ -17,8 +17,8 @@ This plan adds more features of the Amiga graphics hardware to the graphics driv
 |---|---|---|---|---|
 | 1 | 1280 pixel modes | AGA | small | done |
 | 2 | Bigger blits | ECS, AGA | small | done |
-| 3 | Lines and rectangle outlines | all | medium | implemented |
-| 4 | Sprite collisions | all | small | agreed |
+| 3 | Lines and rectangle outlines | all | medium | done |
+| 4 | Sprite collisions | all | small | implemented |
 | 5 | Double buffering | all | small to medium | agreed |
 | | 15 color sprites | all | medium | design agreed, deferred |
 | | Overlay | all | medium | design agreed, deferred |
@@ -157,6 +157,8 @@ extern int gdGetSpriteCollisions(device, unsigned int* pOutCollisions);     // G
 * **The VBL handler reads `CLXDAT` once per frame** and collects the bits. The system call returns the collected bits and clears them. So the result always covers complete frames, and a slow program doesn't miss a collision. The handler does this only after a program has set a mode.
 * The bits have the same layout as the register, with names like `GD_COLLISION_SPRITE_23_45`.
 * A process has to own at least one sprite. It only gets the bits of sprite pairs in which it owns a sprite.
+* There is only one mode for the whole display. So only the process that has set it last gets collisions.
+* The hardware reports collisions all the time for the odd or even planes if none of them is looked at. The driver removes these bits.
 
 Limits of the hardware, which the documentation has to mention:
 

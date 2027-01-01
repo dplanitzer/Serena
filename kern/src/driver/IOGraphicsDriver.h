@@ -32,6 +32,7 @@ open_class_funcs(IOGraphicsDriver, IODriver,
     errno_t (*acquireSprites)(void* _Nonnull self, int basePriority, size_t count, int* _Nonnull pOutSpriteIds);
     errno_t (*releaseSprites)(void* _Nonnull self, const int* _Nullable spriteIds, size_t count);
     void (*getSpriteConstraints)(void* _Nonnull self, gd_sprite_constraints_t* _Nonnull cp);
+    errno_t (*getSpriteCollisions)(void* _Nonnull self, unsigned int* _Nonnull pOutCollisions);
 
 
     //
@@ -92,6 +93,9 @@ invoke_n(releaseSprites, IOGraphicsDriver, __self, __spriteIds, __count)
 
 #define IOGraphicsDriver_GetSpriteConstraints(__self, __cp) \
 invoke_n(getSpriteConstraints, IOGraphicsDriver, __self, __cp)
+
+#define IOGraphicsDriver_GetSpriteCollisions(__self, __pOutCollisions) \
+invoke_n(getSpriteCollisions, IOGraphicsDriver, __self, __pOutCollisions)
 
 
 // Command buffers

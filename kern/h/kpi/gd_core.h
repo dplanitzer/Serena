@@ -92,6 +92,14 @@ IOCMD_MAKE(IOPROTO_FB, 7, _IOCMD_ACC_WR, 0)
 #define GDC_SPRITE_CONSTRAINTS \
 IOCMD_MAKE(IOPROTO_FB, 10, _IOCMD_ACC_RD, 0)
 
+// Returns the collisions of all frames since the last call, and clears them. The result is a
+// combination of GD_COLLISION_XXX bits. A process only gets collisions after it has set the
+// collision mode with a GD_OP_COLLISION command, and only until another process sets it. It
+// only gets the collisions of sprite pairs in which it owns at least one sprite.
+// gdcGetSpriteCollisions(unsigned int* _Nonnull pOutCollisions)
+#define GDC_GET_SPRITE_COLLISIONS \
+IOCMD_MAKE(IOPROTO_FB, 8, _IOCMD_ACC_RD, 0)
+
 
 //
 // Display

@@ -46,6 +46,7 @@ extern errno_t gdcAcquireSprites(pid_t pid, int basePriority, size_t count, int*
 extern errno_t gdcReleaseSprites(pid_t pid, const int* _Nullable spriteIds, size_t count);
 extern void gdcReleaseSpritesOwnedBy(pid_t pid);
 extern void gdcGetSpriteConstraints(gd_sprite_constraints_t* _Nonnull cp);
+extern unsigned int gdcGetSpriteCollisions(pid_t pid);
 
 
 // Command Buffers

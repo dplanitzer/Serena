@@ -110,3 +110,10 @@ int gdGetSpriteConstraints(gd_device_t _Nonnull device, gd_sprite_constraints_t*
 
     return fd_cntl(dp->fd, GDC_SPRITE_CONSTRAINTS, constraints);
 }
+
+int gdGetSpriteCollisions(gd_device_t _Nonnull device, unsigned int* _Nonnull pOutCollisions)
+{
+    struct gd_device* dp = device;
+
+    return fd_cntl(dp->fd, GDC_GET_SPRITE_COLLISIONS, pOutCollisions);
+}

@@ -98,6 +98,13 @@ extern void gdCmdBindSpriteImage(gd_cmdbuf_t _Nonnull cmdbuf, gd_sprite_t _Nonnu
 extern void gdCmdMoveSprite(gd_cmdbuf_t _Nonnull cmdbuf, gd_sprite_t _Nonnull spr, int16_t x, int16_t y);
 extern void gdCmdShowSprite(gd_cmdbuf_t _Nonnull cmdbuf, gd_sprite_t _Nonnull spr, bool isVisible);
 
+// Sets what counts as a collision, starting with the next frame. This applies to the whole
+// display. The command has no effect if you don't own a sprite. See gdGetSpriteCollisions().
+// Amiga: the odd and the even planes are checked separately. So a color that uses both kinds
+// of planes leads to two collisions, and each of them may also be caused by other colors.
+// Example: planeMask = 1, planeValues = 1 reports all colors with an odd number.
+extern void gdCmdSetCollisionMode(gd_cmdbuf_t _Nonnull cmdbuf, const gd_collision_mode_t* _Nonnull mode);
+
 // Replaces 'count' colors of the CLUT, starting with the entry 'idx'. The command has no
 // effect if one of the entries doesn't exist. See gdGetClutInfo().
 // Amiga: the color registers of OCS and ECS store 4 bits per color component. The lower 4

@@ -94,6 +94,35 @@ typedef struct gd_sprite_constraints {
 } gd_sprite_constraints_t;
 
 
+// gdcGetSpriteCollisions() result: which objects have touched each other. The hardware only
+// knows pairs of sprites: 0 and 1, 2 and 3, 4 and 5, 6 and 7. The planes 1, 3, 5 and 7 are one
+// object, and the planes 2, 4, 6 and 8 are another one.
+// Amiga: same as CLXDAT
+#define GD_COLLISION_ODD_EVEN_PLANES        0x0001
+#define GD_COLLISION_ODD_PLANES_SPRITE_01   0x0002
+#define GD_COLLISION_ODD_PLANES_SPRITE_23   0x0004
+#define GD_COLLISION_ODD_PLANES_SPRITE_45   0x0008
+#define GD_COLLISION_ODD_PLANES_SPRITE_67   0x0010
+#define GD_COLLISION_EVEN_PLANES_SPRITE_01  0x0020
+#define GD_COLLISION_EVEN_PLANES_SPRITE_23  0x0040
+#define GD_COLLISION_EVEN_PLANES_SPRITE_45  0x0080
+#define GD_COLLISION_EVEN_PLANES_SPRITE_67  0x0100
+#define GD_COLLISION_SPRITE_01_23           0x0200
+#define GD_COLLISION_SPRITE_01_45           0x0400
+#define GD_COLLISION_SPRITE_01_67           0x0800
+#define GD_COLLISION_SPRITE_23_45           0x1000
+#define GD_COLLISION_SPRITE_23_67           0x2000
+#define GD_COLLISION_SPRITE_45_67           0x4000
+
+// Controls what counts as a collision. All pixels of a sprite count that aren't transparent.
+// A pixel of the planes counts if all planes of its object that we look at match.
+typedef struct gd_collision_mode {
+    uint8_t spriteMask;     // bit N -> sprite N counts. Sprites with an even number always count
+    uint8_t planeMask;      // bit N -> look at plane N + 1. 0 -> no collisions with planes
+    uint8_t planeValues;    // bit N -> value that the pixel must have in plane N + 1
+} gd_collision_mode_t;
+
+
 // The maximum size of a single GD_OP_BLIT command
 typedef struct gd_blit_constraints {
     int maxWidth;       // in words
@@ -171,6 +200,7 @@ typedef struct gd_op {
 #define GD_OP_SPRITE_SHOW   301     // gd_op_sprite_show_t
 #define GD_OP_SPRITE_IMAGE  302     // gd_op_sprite_image_t
 #define GD_OP_CLUT_RGB8     303     // gd_op_clut_rgb8_t
+#define GD_OP_COLLISION     304     // gd_op_collision_t
 
 
 // Graphics queue command set
@@ -268,6 +298,13 @@ typedef struct gd_op_clut_rgb8 {
     uint16_t        count;
     gd_clut_rgb8_t  color[1];   // 'count' entries
 } gd_op_clut_rgb8_t;
+
+// Sets the collision mode. The command is skipped if the process doesn't own a sprite.
+typedef struct gd_op_collision {
+    gd_op_t             op;
+    gd_collision_mode_t mode;
+    uint8_t             reserved;
+} gd_op_collision_t;
 
 
 // gdCreateCommandBufferPool() flags

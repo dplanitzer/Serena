@@ -63,6 +63,11 @@ void IOGraphicsDriver_getSpriteConstraints(IOGraphicsDriverRef _Nonnull self, gd
     memset(cp, 0, sizeof(gd_sprite_constraints_t));
 }
 
+errno_t IOGraphicsDriver_getSpriteCollisions(IOGraphicsDriverRef _Nonnull self, unsigned int* _Nonnull pOutCollisions)
+{
+    return ENOTSUP;
+}
+
 
 //
 // CLUT
@@ -154,6 +159,7 @@ func_def(unmapImage, IOGraphicsDriver)
 func_def(acquireSprites, IOGraphicsDriver)
 func_def(releaseSprites, IOGraphicsDriver)
 func_def(getSpriteConstraints, IOGraphicsDriver)
+func_def(getSpriteCollisions, IOGraphicsDriver)
 func_def(createCommandBufferPool, IOGraphicsDriver)
 func_def(destroyCommandBufferPool, IOGraphicsDriver)
 func_def(acquireCommandBuffer, IOGraphicsDriver)

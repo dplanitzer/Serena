@@ -221,6 +221,16 @@ errno_t IOGraphicsHandler_control(struct IOGraphicsHandler* _Nonnull self, int c
             return EOK;
         }
 
+        case GDC_GET_SPRITE_COLLISIONS: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
+            unsigned int* pOutCollisions = va_arg(ap, unsigned int*);
+
+            return IOGraphicsDriver_GetSpriteCollisions(drv, pOutCollisions);
+        }
+
 
         //
         // CLUT

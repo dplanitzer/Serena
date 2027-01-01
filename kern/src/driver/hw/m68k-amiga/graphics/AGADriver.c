@@ -144,6 +144,14 @@ void AGADriver_getSpriteConstraints(AGADriverRef _Nonnull self, gd_sprite_constr
     gdcUnlock();
 }
 
+errno_t AGADriver_getSpriteCollisions(AGADriverRef _Nonnull self, unsigned int* _Nonnull pOutCollisions)
+{
+    gdcLock();
+    *pOutCollisions = gdcGetSpriteCollisions(Process_GetCurrentId());
+    gdcUnlock();
+    return EOK;
+}
+
 
 //
 // CLUT
@@ -275,6 +283,7 @@ override_func_def(unmapImage, AGADriver, IOGraphicsDriver)
 override_func_def(acquireSprites, AGADriver, IOGraphicsDriver)
 override_func_def(releaseSprites, AGADriver, IOGraphicsDriver)
 override_func_def(getSpriteConstraints, AGADriver, IOGraphicsDriver)
+override_func_def(getSpriteCollisions, AGADriver, IOGraphicsDriver)
 override_func_def(createCommandBufferPool, AGADriver, IOGraphicsDriver)
 override_func_def(destroyCommandBufferPool, AGADriver, IOGraphicsDriver)
 override_func_def(acquireCommandBuffer, AGADriver, IOGraphicsDriver)

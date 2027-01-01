@@ -105,6 +105,16 @@ void gdCmdShowSprite(gd_cmdbuf_t _Nonnull cmdbuf, gd_sprite_t _Nonnull spr, bool
     }
 }
 
+void gdCmdSetCollisionMode(gd_cmdbuf_t _Nonnull cmdbuf, const gd_collision_mode_t* _Nonnull mode)
+{
+    gd_op_collision_t* p = _gdAllocCmd(cmdbuf, GD_OP_COLLISION, sizeof(gd_op_collision_t));
+
+    if (p) {
+        p->mode = *mode;
+        p->reserved = 0;
+    }
+}
+
 void gdCmdClut(gd_cmdbuf_t _Nonnull cmdbuf, size_t idx, size_t count, const gd_rgb32_t* _Nonnull entries)
 {
     const size_t size = offsetof(gd_op_clut_rgb8_t, color) + count * sizeof(gd_clut_rgb8_t);
