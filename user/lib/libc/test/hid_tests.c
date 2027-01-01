@@ -115,6 +115,31 @@ static const int gHiresArrow_Width = 32;
 static const int gHiresArrow_Height = 16;
 
 
+// Doubles the width of the 640 pixel arrow for displays with 1280 pixels per line. 64 x 16
+// pixels.
+static uint32_t gSuperHiresArrow_Plane0[2 * 16];
+static uint32_t gSuperHiresArrow_Plane1[2 * 16];
+
+static const uint32_t* gSuperHiresArrow_Planes[2] = {
+    gSuperHiresArrow_Plane0,
+    gSuperHiresArrow_Plane1
+};
+
+static void _double_width(uint32_t* _Nonnull dst, const uint32_t* _Nonnull src, int height)
+{
+    for (int y = 0; y < height; y++) {
+        dst[0] = 0;
+        dst[1] = 0;
+        for (int x = 0; x < 64; x++) {
+            if ((src[y] & (0x80000000ul >> (x >> 1))) != 0) {
+                dst[x >> 5] |= 0x80000000ul >> (x & 31);
+            }
+        }
+        dst += 2;
+    }
+}
+
+
 
 static const char* _hid_device_type_string(int type)
 {
@@ -172,7 +197,17 @@ static void _select_cursor(int fd)
 
     cursor.type = HID_STRUCTURE_TYPE_CURSOR;
     cursor.pixelFormat = cons.pixelFormat[0];
-    if (pixelsPerLine >= 640 && cons.maxWidth >= gHiresArrow_Width) {
+    if (pixelsPerLine >= 1280 && cons.maxWidth >= 2 * gHiresArrow_Width) {
+        _double_width(gSuperHiresArrow_Plane0, gHiresArrow_Plane0, gHiresArrow_Height);
+        _double_width(gSuperHiresArrow_Plane1, gHiresArrow_Plane1, gHiresArrow_Height);
+        cursor.hotSpotX = 4;
+        cursor.hotSpotY = 1;
+        cursor.planes = (void**)gSuperHiresArrow_Planes;
+        cursor.bytesPerRow = 8;
+        cursor.width = 2 * gHiresArrow_Width;
+        cursor.height = gHiresArrow_Height;
+    }
+    else if (pixelsPerLine >= 640 && cons.maxWidth >= gHiresArrow_Width) {
         cursor.hotSpotX = 2;
         cursor.hotSpotY = 1;
         cursor.planes = (void**)gHiresArrow_Planes;

@@ -795,7 +795,8 @@ void gd_exit_test(int argc, char *argv[])
 }
 
 
-#define MODE_MAX_RECTS  64
+#define MODE_MAX_RECTS      64
+#define MAX_SKIPPED_MODES   50  // PAL or NTSC on AGA: 45 modes
 
 static void fill_rect(gd_cmdpool_t _Nonnull pool, gd_cmdbuf_t* _Nonnull pcb, int* _Nonnull pcount, gd_image_t _Nonnull fb, int x, int y, int w, int h, int color)
 {
@@ -814,22 +815,31 @@ static void fill_rect(gd_cmdpool_t _Nonnull pool, gd_cmdbuf_t* _Nonnull pcb, int
     (*pcount)++;
 }
 
-// Asks the console to switch to the display mode and waits until this has happened
-static void switch_mode(gd_device_t _Nonnull dev, const gd_display_mode_t* _Nonnull mode)
+// Asks the console to switch to the display mode and waits until this has happened. Returns
+// false if the display mode doesn't change. 'cur' is the current display mode.
+static bool try_switch_mode(gd_device_t _Nonnull dev, const gd_display_mode_t* _Nonnull mode, gd_display_mode_t* _Nonnull cur)
 {
-    gd_display_mode_t cur;
-
     printf("\033[=%d;%d;%dz\033[?25l", mode->width, mode->height, mode->pixelFormat);
     fflush(stdout);
 
     for (int i = 0; i < 100; i++) {
-        assert_ok(gdGetDisplayInfo(dev, GD_DISPLAY_MODE, &cur));
-        if (cur.width == mode->width && cur.height == mode->height && cur.pixelFormat == mode->pixelFormat) {
+        assert_ok(gdGetDisplayInfo(dev, GD_DISPLAY_MODE, cur));
+        if (cur->width == mode->width && cur->height == mode->height && cur->pixelFormat == mode->pixelFormat) {
             // The console still has to map and to clear the screen
             sleep_ms(200);
-            return;
+            return true;
         }
         sleep_ms(20);
+    }
+    return false;
+}
+
+static void switch_mode(gd_device_t _Nonnull dev, const gd_display_mode_t* _Nonnull mode)
+{
+    gd_display_mode_t cur;
+
+    if (try_switch_mode(dev, mode, &cur)) {
+        return;
     }
     printf("\033[?25h%d x %d, format %d\n", mode->width, mode->height, mode->pixelFormat);
     // The display mode isn't available or this isn't the console
@@ -920,13 +930,16 @@ static void draw_mode(gd_device_t _Nonnull dev, gd_cmdpool_t _Nonnull pool, cons
 // - INDEXn: bars from dark blue to yellow. 8 bars with 3 planes, a smooth gradient with 8
 // - EHB: same with 32 bars. The lower half is darker
 // - HAM: red, green and blue ramps from black. 16 steps with HAM6, smooth with HAM8
+// The old and the new framebuffer exist at the same time during a switch: up to 1.3 MB with
+// 1280 x 512 pixels. Modes that don't fit into memory are skipped and listed at the end.
 // Needs to run on the console because it uses a control sequence of the console.
 void gd_modes_test(int argc, char *argv[])
 {
     static gd_rgb32_t old_clr[256];
-    gd_display_mode_t old_mode, mode;
+    gd_display_mode_t old_mode, mode, cur;
+    gd_display_mode_t skipped[MAX_SKIPPED_MODES];
     gd_clut_info_t info;
-    int n = 0;
+    int n = 0, nskipped = 0;
     gd_device_t dev = gdCreateMainDevice();
     assert_not_null(dev);
     gd_cmdpool_t pool = gdCreateCommandBufferPool(dev, 2, 4096, GD_POOL_PREALLOCATE);
@@ -939,10 +952,15 @@ void gd_modes_test(int argc, char *argv[])
 
     for (int i = 0; gdEnumDisplayModes(dev, i, &mode); i++) {
         if (is_pal == (mode.height == 256 || mode.height == 512)) {
-            switch_mode(dev, &mode);
-            draw_mode(dev, pool, &mode);
-            sleep_ms(2000);
-            n++;
+            if (try_switch_mode(dev, &mode, &cur)) {
+                draw_mode(dev, pool, &mode);
+                sleep_ms(2000);
+                n++;
+            }
+            else {
+                assert_true(nskipped < MAX_SKIPPED_MODES);
+                skipped[nskipped++] = mode;
+            }
         }
     }
 
@@ -951,6 +969,10 @@ void gd_modes_test(int argc, char *argv[])
     assert_ok(gdWaitQueue(dev, GD_VBL_QUEUE));
     switch_mode(dev, &old_mode);
     printf("\033[?25h%d modes\n", n);
+    for (int i = 0; i < nskipped; i++) {
+        printf("skipped: %d x %d, format %d\n", skipped[i].width, skipped[i].height, skipped[i].pixelFormat);
+    }
+    assert_true(n > 0);
 
     gdDestroyCommandBufferPool(pool);
     gdDestroyDevice(dev);
@@ -1293,9 +1315,9 @@ void gd_enum_modes_test(int argc, char *argv[])
     assert_int_eq(0, errno);
     printf("%d modes\n", i);
 
-    // AGA: 6 sizes with 9 formats. OCS and ECS: 5 formats with 320 pixels, 2 with 640
+    // AGA: 10 sizes with 9 formats. OCS and ECS: 5 formats with 320 pixels, 2 with 640
     assert_ok(gdGetClutInfo(dev, &info));
-    assert_int_eq((info.entryCount == 256) ? 54 : 18, i);
+    assert_int_eq((info.entryCount == 256) ? 90 : 18, i);
     assert_bool_eq(info.entryCount == 256, has_ham8 != 0);
 
     // Modes that don't exist

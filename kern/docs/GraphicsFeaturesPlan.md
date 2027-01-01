@@ -1,6 +1,6 @@
 # More Graphics Features: Design and Implementation Plan
 
-**Status:** 2027-01-01. Reviewed. The steps 1 to 4 are agreed. Double buffering (step 5) is new and waits for a decision. Everything else is deferred. Nothing is implemented yet.
+**Status:** 2027-01-01. Reviewed. The steps 1 to 5 are agreed, everything else is deferred. Step 1 is implemented but not tested yet.
 
 This plan adds more features of the Amiga graphics hardware to the graphics driver and `libgd`: 1280 pixel modes, bigger blits, lines, sprite collisions, double buffering, hardware scrolling, 15 color sprites, overlays and 31 kHz modes. It builds on [GraphicsPlan.md](GraphicsPlan.md) and [AGAPlan.md](AGAPlan.md).
 
@@ -15,11 +15,11 @@ This plan adds more features of the Amiga graphics hardware to the graphics driv
 
 | Step | Feature | Chipset | Effort | State |
 |---|---|---|---|---|
-| 1 | 1280 pixel modes | AGA | small | agreed |
+| 1 | 1280 pixel modes | AGA | small | implemented |
 | 2 | Bigger blits | ECS, AGA | small | agreed |
 | 3 | Lines and rectangle outlines | all | medium | agreed |
 | 4 | Sprite collisions | all | small | agreed |
-| 5 | Double buffering | all | small to medium | to be decided |
+| 5 | Double buffering | all | small to medium | agreed |
 | | 15 color sprites | all | medium | design agreed, deferred |
 | | Overlay | all | medium | design agreed, deferred |
 | | Hardware scrolling | all | medium | deferred, API open |
@@ -43,6 +43,10 @@ The steps 1 to 5 don't depend on each other. The overlay needs the part of the s
 | 1280 x 256, 3 planes | 120 KB |
 | 1280 x 512, 3 planes | 240 KB |
 | 1280 x 512, 8 planes | 640 KB |
+
+**Bus cycles:** a line needs 20 fetches per plane. This is 26% of the bus cycles of a scanline with 3 planes and 70% with 8 planes. With 8 planes there are no free cycles left while a line is displayed, so the blitter and the CPU can only access graphics memory between the lines and in the vertical blank. Drawing is much slower in this mode.
+
+**Switching:** the old and the new framebuffer exist at the same time for a moment. Between two modes with 1280 x 512 pixels and 8 planes, this is 1.3 MB of the 2 MB of graphics memory.
 
 **Not on ECS.** ECS can do 1280 pixels too, but with at most 2 planes and 64 colors, and every color has to be spread over several color registers in a special format. This isn't worth the code for a mode with 4 colors. See *Later*.
 
@@ -170,9 +174,9 @@ An application asks for it when it sets the display mode, and swaps the buffers 
 params.capabilities = GD_CAP_DOUBLE_BUFFERED;           // already exists
 gdDisplayMode(device, &mode, &params, GD_APPLY);
 
-// Replace gdCreateFrontBufferImage(). Nothing is allocated. NULL if there is no such buffer
-extern gd_image_t gdGetFrontBufferImage(device);
-extern gd_image_t gdGetBackBufferImage(device);
+// Replace gdCreateFrontBufferImage(). Nothing is allocated
+extern gd_image_t _Nonnull gdGetFrontBufferImage(device);
+extern gd_image_t _Nullable gdGetBackBufferImage(device);     // NULL without double buffering
 
 // VBL queue: the front and back buffer trade places
 extern void gdCmdSwapBuffers(cmdbuf);                   // GD_OP_SWAP_BUFFERS
@@ -187,7 +191,7 @@ extern void gdCmdSwapBuffers(cmdbuf);                   // GD_OP_SWAP_BUFFERS
 The front and back buffer always exist at most once per display. So their image objects are not allocated dynamically.
 
 * They are part of `struct gd_device`. Global variables were the first idea, but an image object contains the file descriptor of its device, and `gdCreateDevice()` takes a path. So there may be more than one device, e.g. with a graphics card.
-* `gdGetFrontBufferImage()` and `gdGetBackBufferImage()` ask the driver for the current size and format, update the object and return it. The pointer never changes. An application calls them once, and again after the display mode has changed. `gdDisplayMode()` updates both objects on its own.
+* `gdGetFrontBufferImage()` and `gdGetBackBufferImage()` ask the driver for the current size and format, update the object and return it. The pointer never changes. There is always a front buffer, because the driver sets a display mode when it starts. So only the getter for the back buffer may return NULL. An application calls them once, and again after the display mode has changed. `gdDisplayMode()` updates both objects on its own.
 * `gdDestroyImage()` returns an `int` from now on: -1 with `EINVAL` for these two images, because passing them is a bug in the application.
 
 ### The main loop of a game
@@ -211,8 +215,30 @@ for (;;) {
 }
 ```
 
-* **The buffer has to be acquired before the drawing starts.** A command buffer returns to its pool after the swap, so this is the point at which the back buffer is free. If the drawing commands are submitted earlier, they still draw to the old back buffer, which is about to appear on the screen.
-* This only works with a pool of one buffer. With more buffers, `gdWaitQueue(device, GD_VBL_QUEUE)` does the same.
+The same loop with `gdWaitQueue()`. It works with any number of command buffers in the pool, and it is the right choice if the application draws with the CPU, because the CPU has to wait for the blitter anyway:
+
+```c
+back = gdGetBackBufferImage(device);
+
+for (;;) {
+    draw the picture to 'back' and submit it        // graphics queue
+    gdWaitQueue(device, GD_GRAPHICS_QUEUE);         // the picture is complete
+
+    cb = gdAcquireCommandBuffer(vblPool, 0);
+    gdCmdBegin(cb);
+    gdCmdSwapBuffers(cb);
+    gdCmdMoveSprite(cb, ...);                       // appears in the same frame
+    gdCmdEnd(cb);
+    gdSubmitCommandBuffer(cb, GD_VBL_QUEUE);
+
+    gdWaitQueue(device, GD_VBL_QUEUE);              // the swap is done, 'back' is free
+}
+```
+
+The first version is better for a game that draws with the blitter: the application never waits for the blitter and uses this time to calculate the next frame. Notes:
+
+* **In the first version, the buffer has to be acquired before the drawing starts.** A command buffer returns to its pool after the swap, so this is the point at which the back buffer is free. If the drawing commands are submitted earlier, they still draw to the old back buffer, which is about to appear on the screen.
+* The first version only works with a pool of one buffer.
 * **A swap waits for the drawing.** The driver doesn't execute a command buffer with a swap before all command buffers that were submitted to the graphics queue earlier are done. If the picture isn't complete at the start of a frame, the old one stays for one more frame, and the sprites of the same command buffer wait too. Without this rule the application would have to call `gdWaitQueue(device, GD_GRAPHICS_QUEUE)` before every swap, and couldn't use the time.
 * An application that draws with the CPU still has to call `gdWaitQueue(device, GD_GRAPHICS_QUEUE)` before it touches pixels that the blitter is working on.
 
@@ -253,7 +279,7 @@ The mapping is never invalid, but after a swap the mapped memory is the one on t
 
 ### Together with an overlay
 
-Your four names make sense, and I suggest to reserve all of them now.
+All four names are reserved now.
 
 * **First version:** only the framebuffer can have a back buffer. The overlay has a single buffer, and commands that draw to it are visible right away. This fits the typical use, a status display that rarely changes.
 * **Later:** a new capability `GD_CAP_OVERLAY_DOUBLE_BUFFERED` adds `GD_OVERLAY_BACK_BUFFER`. Without it, nothing changes for existing applications.
@@ -273,7 +299,7 @@ Every step leaves a working system, and is built, tested and committed separatel
 2. **Bigger blits.** *Test:* the random blit tests with images wider than 1024 pixels and higher than 1024 rows; `blit_screen` before and after; WinUAE with an OCS configuration.
 3. **Lines.** *Test:* random lines with all minterms compared with lines drawn by the CPU, also clipped ones; outlines with all line widths; XOR twice restores the picture; pre-flight with lines that leave the image; time per line.
 4. **Collisions.** *Test:* sprites that touch each other, and planes; two sprites of a pair; no lost collisions with a slow reader.
-5. **Double buffering** (to be decided). *Test:* an animation without tearing in all modes including interlaced; the names after one and two swaps; two swaps in one command buffer; a swap right after a lot of drawing commands shows only complete pictures; `gdDestroyImage()` fails for both buffers; mapping both buffers; sprites, colors and swap in the same frame; switching the display mode back; unsupported parameters are rejected.
+5. **Double buffering.** *Test:* an animation without tearing in all modes including interlaced; the names after one and two swaps; two swaps in one command buffer; a swap right after a lot of drawing commands shows only complete pictures; `gdDestroyImage()` fails for both buffers; mapping both buffers; sprites, colors and swap in the same frame; switching the display mode back; unsupported parameters are rejected.
 
 ## Effects on existing code
 
@@ -448,8 +474,4 @@ Decided:
 8. Overlay: a second image on top of the framebuffer, selected with the display parameters. Deferred.
 9. Hardware scrolling is deferred until there is a side scrolling game.
 10. 31 kHz: only 640 x 480 with 60 Hz, one sprite, no light pen. Deferred, comes last.
-
-Open:
-
-1. Is double buffering implemented now, as step 5?
-2. Are the image objects of the front and back buffer part of the device (recommended), or global variables?
+11. Double buffering is step 5. The image objects of the front and back buffer are part of the device, and there is a getter for each of them.

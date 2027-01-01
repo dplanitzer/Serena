@@ -12,6 +12,7 @@
 
 #define VCFLAG_HIRES   1
 #define VCFLAG_LACE    2
+#define VCFLAG_SHRES   4   // 1280 pixels. Not combined with VCFLAG_HIRES
 
 // A display geometry and the pixel formats that it supports
 typedef struct video_conf {
@@ -27,7 +28,7 @@ typedef struct video_conf {
     uint8_t     vSprOrigin;
     uint8_t     hSprScale;      // log2(display pixels per 320 pixel). See _gdcGetSpriteXShift()
     uint8_t     vSprScale;      // log2(display lines per sprite line)
-    uint16_t    formats;        // OCS/ECS: bit N is set if the gd_pixfmt_t N is supported
+    uint16_t    formats;        // OCS/ECS: bit N is set if the gd_pixfmt_t N is supported. 0 -> AGA only
     uint16_t    agaFormats;     // same for AGA
 } video_conf_t;
 

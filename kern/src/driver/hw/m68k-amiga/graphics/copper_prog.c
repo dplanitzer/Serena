@@ -35,14 +35,14 @@ static size_t _calc_instruction_count(const video_conf_t* _Nonnull vc)
 // scanline. In color clocks.
 static void _calc_fetch_window(const video_conf_t* _Nonnull vc, uint16_t* _Nonnull pOutStart, uint16_t* _Nonnull pOutStop)
 {
-    const int isHires = (vc->flags & VCFLAG_HIRES) != 0;
     uint16_t start, stop;
 
     if (g_is_aga) {
         // 64 bit fetch: the DMA works in units of 64 pixels. A unit starts at a multiple
         // of its own length, minus the 8 color clocks that the data needs to get to the
         // screen. The width of the display has to be a multiple of 64 pixels.
-        const uint16_t unit = (isHires) ? 16 : 32;
+        // 64 pixels are 32 color clocks with 320, 16 with 640 and 8 with 1280 pixels per line
+        const uint16_t unit = 32 >> vc->hSprScale;
 
         start = (((vc->hDwStart - 1) >> 1) & ~(unit - 1)) - 8;
         stop = start + ((vc->width >> 6) - 1) * unit;
@@ -52,6 +52,7 @@ static void _calc_fetch_window(const video_conf_t* _Nonnull vc, uint16_t* _Nonnu
         //            high res: DIWSTART / 2 - 4
         // DDFSTOP  = low res:  DDFSTART + 8*(nwords - 1)
         //            high res: DDFSTART + 4*(nwords - 2)
+        const int isHires = (vc->flags & VCFLAG_HIRES) != 0;
         const uint16_t nVisibleWords = vc->width >> 4;
 
         start = (vc->hDwStart >> 1) - ((isHires) ? 4 : 8);
@@ -91,6 +92,7 @@ static copper_instr_t* _Nonnull _compile_field_prog(
     bool isOddField)
 {
     const int isHires = (vc->flags & VCFLAG_HIRES) != 0;
+    const int isShres = (vc->flags & VCFLAG_SHRES) != 0;
     const int isLace = (vc->flags & VCFLAG_LACE) != 0;
     const uint16_t w = vc->width;
     copper_instr_t* orig = ip;
@@ -134,6 +136,9 @@ static copper_instr_t* _Nonnull _compile_field_prog(
 
     if (isHires) {
         bplcon0 |= BPLCON0F_HIRES;
+    }
+    if (isShres) {
+        bplcon0 |= BPLCON0F_SHRES;
     }
     if (isLace) {
         bplcon0 |= BPLCON0F_LACE;
