@@ -1,6 +1,6 @@
 # AGA Support: Design and Implementation Plan
 
-**Status:** 2027-01-01. Approved. Step 1 is done and tested. Step 2 is done and tested. Step 3 is done and tested. Step 4 is implemented, but not built and tested yet.
+**Status:** 2027-01-01. Done. All four steps are implemented and tested on an A1200, an A4000T and an A3000.
 
 This plan adds support for the AGA chipset (Alice and Lisa: A1200, A4000) to the graphics driver (`gdc`, `AGADriver`) and `libgd`: faster bitplane DMA, 256 colors with 24 bits each, 8 bitplanes, HAM8 and 64 pixel wide sprites. It builds on [GraphicsPlan.md](GraphicsPlan.md).
 
