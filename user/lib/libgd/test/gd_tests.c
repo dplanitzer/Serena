@@ -7,6 +7,7 @@
 #include <gd/display.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <ext/nanotime.h>
 #include <serena/clock.h>
 #include <serena/vcpu.h>
@@ -738,7 +739,7 @@ void gd_vbl_sprite_test(int argc, char *argv[])
     }
 
     // Images that can't be bound to a sprite are skipped
-    gd_image_t img = gdCreateImage(dev, 32, 16, GD_RGB_SPRITE_2);
+    gd_image_t img = gdCreateImage(dev, 16, 512, GD_RGB_SPRITE_2);
     assert_not_null(img);
     submit_sprite(pool, spr, img);
     gdDestroyImage(img);
@@ -1068,6 +1069,202 @@ void gd_sprite_test(int argc, char *argv[])
     assert_ok(gdGetImageInfo(img, &info));
 
     gdDestroyImage(img);
+    gdDestroyDevice(dev);
+}
+
+
+#define SI_HEIGHT   5
+
+// Creates sprite images of different widths and checks the layout of the pixels. Images that
+// are too wide must be rejected. The pixels to the right of an image must be 0.
+void gd_sprite_image_test(int argc, char *argv[])
+{
+    static const int widths[] = {1, 8, 16, 17, 32, 33, 64, 65, 0};
+    static unsigned char src[2][SI_HEIGHT * 8];
+    const void* planes[2] = {src[0], src[1]};
+    gd_sprite_constraints_t cons;
+    gd_clut_info_t info;
+    gd_image_data_t data;
+    gd_device_t dev = gdCreateMainDevice();
+    assert_not_null(dev);
+
+    // Only AGA has more than 32 colors
+    assert_ok(gdGetClutInfo(dev, &info));
+    assert_ok(gdGetSpriteConstraints(dev, &cons));
+    assert_int_eq(1, cons.minWidth);
+    assert_int_eq((info.entryCount > 32) ? 64 : 16, cons.maxWidth);
+
+    for (int i = 0; i < SI_HEIGHT * 8; i++) {
+        src[0][i] = (unsigned char)(i + 1);
+        src[1][i] = (unsigned char)(i + 101);
+    }
+
+    for (int i = 0; widths[i] > 0; i++) {
+        const int nbytes = (widths[i] + 7) / 8;
+
+        errno = 0;
+        gd_image_t img = gdCreateImage(dev, widths[i], SI_HEIGHT, GD_RGB_SPRITE_2);
+        if (widths[i] > cons.maxWidth) {
+            assert_null(img);
+            assert_int_eq(EINVAL, errno);
+            continue;
+        }
+        assert_not_null(img);
+        assert_ok(gdWritePixels(img, planes, 8, GD_COLOR_INDEX2));
+
+        assert_ok(gdMapImage(img, GD_MAP_RDONLY, &data));
+        assert_ulong_eq(2, data.planeCount);
+        assert_ulong_eq(2 * cons.maxWidth / 8, data.bytesPerRow);
+        for (int p = 0; p < 2; p++) {
+            for (int y = 0; y < SI_HEIGHT; y++) {
+                const unsigned char* sp = &src[p][y * 8];
+                const unsigned char* dp = (const unsigned char*)data.plane[p] + y * data.bytesPerRow;
+
+                for (int x = 0; x < cons.maxWidth / 8; x++) {
+                    assert_uint_eq((x < nbytes) ? sp[x] : 0, dp[x]);
+                }
+            }
+        }
+        assert_ok(gdUnmapImage(img));
+        gdDestroyImage(img);
+    }
+
+    gdDestroyDevice(dev);
+}
+
+
+#define SW_COUNT    6
+#define SW_HEIGHT   32
+
+static void set_sprite_pixel(unsigned char planes[2][SW_HEIGHT * 8], int x, int y, int color)
+{
+    const int i = y * 8 + (x >> 3);
+    const unsigned char bit = 0x80 >> (x & 7);
+
+    for (int p = 0; p < 2; p++) {
+        if (color & (1 << p)) {
+            planes[p][i] |= bit;
+        }
+        else {
+            planes[p][i] &= ~bit;
+        }
+    }
+}
+
+// Shows 6 sprites next to each other, and a white bar with the same position and width below
+// every one of them
+static void draw_sprites(gd_device_t _Nonnull dev, gd_cmdpool_t _Nonnull pool)
+{
+    static const int ids[SW_COUNT] = {1, 3, 4, 5, 6, 7};
+    static const int widths[SW_COUNT] = {1, 16, 33, 64, 48, 64};
+    static unsigned char pix[2][SW_HEIGHT * 8];
+    const void* planes[2] = {pix[0], pix[1]};
+    static const gd_rgb32_t clr[8] = {
+        GD_RGB32_MAKE(0, 0, 0), GD_RGB32_MAKE(255, 255, 0), GD_RGB32_MAKE(0, 0, 255), GD_RGB32_MAKE(255, 255, 255),
+        GD_RGB32_MAKE(0, 0, 0), GD_RGB32_MAKE(255, 255, 0), GD_RGB32_MAKE(255, 0, 0), GD_RGB32_MAKE(255, 255, 255)
+    };
+    gd_sprite_t spr[SW_COUNT];
+    gd_sprite_constraints_t cons;
+    gd_display_mode_t mode;
+    gd_cmdbuf_t cb = NULL;
+    int count = 0;
+    int x = 16;
+
+    assert_ok(gdGetSpriteConstraints(dev, &cons));
+    assert_ok(gdGetDisplayInfo(dev, GD_DISPLAY_MODE, &mode));
+    const int y = mode.height / 2;
+    gd_image_t fb = gdCreateFrontBufferImage(dev);
+    assert_not_null(fb);
+
+    submit_colors(pool, TEST_CLR_IDX, TEST_CLR_COUNT, clr);
+
+    for (int i = 0; i < SW_COUNT; i++) {
+        const int w = (widths[i] < cons.maxWidth) ? widths[i] : cons.maxWidth;
+
+        // A frame, and a diagonal from the top left to the bottom right corner
+        memset(pix, 0, sizeof(pix));
+        for (int py = 0; py < SW_HEIGHT; py++) {
+            for (int px = 0; px < w; px++) {
+                const bool is_frame = (px == 0 || px == w - 1 || py == 0 || py == SW_HEIGHT - 1);
+
+                set_sprite_pixel(pix, px, py, (is_frame) ? 1 : ((px * SW_HEIGHT / w == py) ? 3 : 2));
+            }
+        }
+
+        spr[i] = gdAcquireSprite(dev, ids[i]);
+        assert_not_null(spr[i]);
+        gd_image_t img = gdCreateImage(dev, w, SW_HEIGHT, GD_RGB_SPRITE_2);
+        assert_not_null(img);
+        assert_ok(gdWritePixels(img, planes, 8, GD_COLOR_INDEX2));
+
+        gd_cmdbuf_t vb = gdAcquireCommandBuffer(pool, 0);
+        assert_not_null(vb);
+        gdCmdBegin(vb);
+        gdCmdBindSpriteImage(vb, spr[i], img);
+        gdCmdMoveSprite(vb, spr[i], x << cons.xShift, y);
+        gdCmdEnd(vb);
+        assert_ok(gdSubmitCommandBuffer(vb, GD_VBL_QUEUE));
+        gdDestroyImage(img);
+
+        fill_rect(pool, &cb, &count, fb, x << cons.xShift, y + ((SW_HEIGHT + 2) << cons.yShift), w << cons.xShift, 4, 7);
+        x += w + 8;
+    }
+
+    gdCmdEnd(cb);
+    assert_ok(gdSubmitCommandBuffer(cb, GD_GRAPHICS_QUEUE));
+    assert_ok(gdWaitQueue(dev, GD_GRAPHICS_QUEUE));
+    sleep_ms(5000);
+
+    gdReleaseSprites(spr, SW_COUNT);
+    gdDestroyImage(fb);
+}
+
+// Shows the 6 sprites that are not used by the console, for 5 seconds per display mode: first
+// in the current one and then in the one that needs the most DMA cycles (640 pixels and 8
+// planes on AGA). All 8 sprites are on the screen together with the pointer and the cursor.
+// What it should look like: 6 boxes with a frame that is complete on all 4 sides, and a
+// diagonal line without jumps from the top left to the bottom right corner. Widths: 1, 16,
+// 33, 64, 48, 64 pixels (1 and 16 on OCS/ECS). The white bars below the boxes start and end
+// at the same positions as the boxes. The colors of the first two boxes are those of the
+// pointer and the cursor, which means that the diagonal is hard to see.
+// Needs to run on the console because it uses a control sequence of the console.
+void gd_sprite_wide_test(int argc, char *argv[])
+{
+    gd_rgb32_t old_clr[TEST_CLR_COUNT];
+    gd_display_mode_t old_mode, mode, best;
+    gd_device_t dev = gdCreateMainDevice();
+    assert_not_null(dev);
+    gd_cmdpool_t pool = gdCreateCommandBufferPool(dev, 2, 4096, GD_POOL_PREALLOCATE);
+    assert_not_null(pool);
+
+    assert_ok(gdGetDisplayInfo(dev, GD_DISPLAY_MODE, &old_mode));
+    assert_ok(gdGetClut(dev, TEST_CLR_IDX, TEST_CLR_COUNT, old_clr));
+
+    best = old_mode;
+    for (int i = 0; gdEnumDisplayModes(dev, i, &mode); i++) {
+        if (mode.width == old_mode.width && mode.height == old_mode.height
+            && mode.pixelFormat <= GD_COLOR_INDEX8 && mode.pixelFormat > best.pixelFormat) {
+            best = mode;
+        }
+    }
+
+    printf("\033[2J");
+    fflush(stdout);
+    sleep_ms(200);
+    draw_sprites(dev, pool);
+
+    switch_mode(dev, &best);
+    printf("\033[?25h");
+    fflush(stdout);
+    sleep_ms(200);
+    draw_sprites(dev, pool);
+
+    submit_colors(pool, TEST_CLR_IDX, TEST_CLR_COUNT, old_clr);
+    assert_ok(gdWaitQueue(dev, GD_VBL_QUEUE));
+    switch_mode(dev, &old_mode);
+    printf("\033[?25h");
+
+    gdDestroyCommandBufferPool(pool);
     gdDestroyDevice(dev);
 }
 

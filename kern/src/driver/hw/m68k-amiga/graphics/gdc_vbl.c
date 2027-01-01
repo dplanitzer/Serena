@@ -60,8 +60,12 @@ static image_t* _Nullable   g_cursor_image;
 
 static void _update_sprite_ctl(sprite_channel_t* _Nonnull scp)
 {
-    if (scp->image) {
-        *((uint32_t*)_gdcGetImagePlane(scp->image, 0)) = _calc_sprite_ctl(scp);
+    const image_t* img = scp->image;
+
+    if (img) {
+        const uint32_t ctl = _calc_sprite_ctl(scp);
+
+        _gdcSetSpriteControl(img, ctl >> 16, ctl & UINT16_MAX);
     }
 }
 

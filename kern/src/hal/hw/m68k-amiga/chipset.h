@@ -689,7 +689,8 @@ __STATIC_ASSERT(sizeof(struct chipset) == 0x200, chipset_size);
 #define MAX_LORES_WIDTH     368
 
 
-#define SPRITE_WIDTH            16
+#define MAX_SPRITE_WIDTH        16
+#define MAX_AGA_SPRITE_WIDTH    64      /* AGA: with a 64 bit sprite fetch */
 
 #define MIN_SPRITE_HEIGHT       0
 #define MAX_SPRITE_HEIGHT       511

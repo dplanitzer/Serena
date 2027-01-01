@@ -341,8 +341,8 @@ static void _retain_image(cmdbuf_t* _Nonnull cmdbuf, image_t* _Nonnull img)
 
 static bool _is_sprite_image(const image_t* _Nonnull img)
 {
+    // The width was checked when the image was created
     return _gdcGetImagePixelFormat(img) == GD_RGB_SPRITE_2
-        && _gdcGetImageWidth(img) == SPRITE_WIDTH
         && _gdcGetImageHeight(img) <= MAX_SPRITE_HEIGHT;
 }
 

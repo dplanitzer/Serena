@@ -96,6 +96,27 @@ extern image_t* _Nullable _gdcGetImageById(pid_t pid, int id);
 #define _gdcGetImagePlane(__self, __idx) \
 ((__self)->plane[__idx])
 
+// A GD_RGB_SPRITE_2 image has a single plane in memory with this layout:
+//
+//  sprxpos, 0...   sprxctl, 0...
+//  row 0 of plane 0    row 0 of plane 1
+//  ...
+//  0...            0...
+//
+// Every one of these entries is as wide as the sprite fetch: 1 word on OCS/ECS and 4 words
+// on AGA. This is also the 'bytesPerRow' of the image. So all images on AGA have room for
+// 64 pixels, no matter how wide they are. The pixels to the right of the image are 0.
+#define _gdcGetMaxSpriteWidth() \
+((g_is_aga) ? MAX_AGA_SPRITE_WIDTH : MAX_SPRITE_WIDTH)
+
+// Sets the control words of a sprite image
+#define _gdcSetSpriteControl(__self, __pos, __ctl) \
+do { \
+    uint8_t* __p = (__self)->plane[0]; \
+    *(volatile uint16_t*)__p = (__pos); \
+    *(volatile uint16_t*)(__p + (__self)->bytesPerRow) = (__ctl); \
+} while (0)
+
 // Returns a mask with one bit per plane
 #define _gdcGetPlaneMask(__self) \
 ((uint8_t)((1 << (__self)->planeCount) - 1))

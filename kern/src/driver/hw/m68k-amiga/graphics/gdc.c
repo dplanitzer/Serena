@@ -5,7 +5,7 @@
 
 #include "gdc_priv.h"
 #include <driver/IOLib.h>
-#include <kern/kalloc.h>
+#include <kpi/process.h>
 
 mtx_t   gdc_mtx;
 bool    g_light_pen_enabled;
@@ -49,13 +49,10 @@ errno_t gdcInit(void)
 
 
     // Create a null sprite
-    try(kalloc_options(sizeof(uint16_t) * 6, KALLOC_OPTION_UNIFIED, (void**)&g_null_sprite_data));
-    g_null_sprite_data[0] = 0x1905;
-    g_null_sprite_data[1] = 0x1a00;
-    g_null_sprite_data[2] = 0;
-    g_null_sprite_data[3] = 0;
-    g_null_sprite_data[4] = 0;
-    g_null_sprite_data[5] = 0;
+    image_t* null_sprite;
+    try(_gdcCreateImage(PID_KERNELD, 1, 1, GD_RGB_SPRITE_2, &null_sprite));
+    _gdcSetSpriteControl(null_sprite, 0x1905, 0x1a00);
+    g_null_sprite_data = (uint16_t*)_gdcGetImagePlane(null_sprite, 0);
 
     for (int i = 0; i < SPRITE_COUNT; i++) {
         g_sprite[i].isVisible = true;

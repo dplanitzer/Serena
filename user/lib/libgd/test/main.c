@@ -27,7 +27,9 @@ extern void gd_exit_test(int argc, char *argv[]);
 extern void gd_gfx_queue_test(int argc, char *argv[]);
 extern void gd_image_id_test(int argc, char *argv[]);
 extern void gd_modes_test(int argc, char *argv[]);
+extern void gd_sprite_image_test(int argc, char *argv[]);
 extern void gd_sprite_test(int argc, char *argv[]);
+extern void gd_sprite_wide_test(int argc, char *argv[]);
 extern void gd_vbl_queue_test(int argc, char *argv[]);
 extern void gd_vbl_sprite_test(int argc, char *argv[]);
 extern void gd_write_pixels_test(int argc, char *argv[]);
@@ -63,6 +65,8 @@ static const test_t gTests[] = {
     {"image_id", gd_image_id_test},
     {"modes", gd_modes_test, 1},
     {"sprite", gd_sprite_test},
+    {"sprite_image", gd_sprite_image_test},
+    {"sprite_wide", gd_sprite_wide_test, 1},
     {"vbl_queue", gd_vbl_queue_test},
     {"vbl_sprite", gd_vbl_sprite_test},
     {"write_pixels", gd_write_pixels_test},

@@ -103,9 +103,10 @@ static copper_instr_t* _Nonnull _compile_field_prog(
     // FMODE
     // Bitplanes are fetched with 64 bits at a time. So the DMA needs only a quarter of
     // the bus cycles. Planes and modulos have to be a multiple of 8 bytes. Sprites are
-    // still fetched with 16 bits.
+    // fetched with 64 bits too. This makes them 64 pixels wide and determines the layout
+    // of the sprite images. See _gdcGetMaxSpriteWidth().
     if (g_is_aga) {
-        *ip++ = COP_MOVE(FMODE, FMODEF_BPAGEM | FMODEF_BPL32);
+        *ip++ = COP_MOVE(FMODE, FMODEF_SPAGEM | FMODEF_SPR32 | FMODEF_BPAGEM | FMODEF_BPL32);
     }
 
 

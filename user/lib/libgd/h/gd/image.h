@@ -8,6 +8,10 @@
 
 #include <gd/types.h>
 
+// Creates an image with a size of 'width' x 'height' pixels. Returns NULL with errno set on
+// failure. The pixels are not initialized.
+// Amiga: a GD_RGB_SPRITE_2 image is for a sprite and is initially transparent. Fails with
+// EINVAL if it is wider than a sprite. See gdGetSpriteConstraints().
 extern gd_image_t _Nullable gdCreateImage(gd_device_t _Nonnull device, int width, int height, gd_pixfmt_t format);
 
 // Returns an image object that represents the front buffer of the display. The
@@ -40,7 +44,8 @@ extern int gdUnmapImage(gd_image_t _Nonnull image);
 // them. 'format' is the format of 'planes' and must be the same as the format of the
 // image (ENOTSUP otherwise). The pixels are copied by the CPU before this function
 // returns. Fails with EBUSY if the image is mapped.
-// Amiga: use GD_COLOR_INDEX2 for a GD_RGB_SPRITE_2 image.
+// Amiga: use GD_COLOR_INDEX2 for a GD_RGB_SPRITE_2 image. If its width is not a multiple
+// of 8, then the unused bits in the last byte of a row should be 0 because they are visible.
 // Returns 0 on success and -1 with errno set on failure.
 extern int gdWritePixels(gd_image_t _Nonnull image, const void* _Nonnull planes[], size_t bytesPerRow, gd_pixfmt_t format);
 

@@ -1,6 +1,6 @@
 # AGA Support: Design and Implementation Plan
 
-**Status:** 2027-01-01. Approved. Step 1 is done and tested. Step 2 is done and tested. Step 3 is implemented, but not built and tested yet.
+**Status:** 2027-01-01. Approved. Step 1 is done and tested. Step 2 is done and tested. Step 3 is done and tested. Step 4 is implemented, but not built and tested yet.
 
 This plan adds support for the AGA chipset (Alice and Lisa: A1200, A4000) to the graphics driver (`gdc`, `AGADriver`) and `libgd`: faster bitplane DMA, 256 colors with 24 bits each, 8 bitplanes, HAM8 and 64 pixel wide sprites. It builds on [GraphicsPlan.md](GraphicsPlan.md).
 
@@ -94,7 +94,7 @@ typedef struct gd_clut_rgb8 {
 
 ### Time
 
-256 colors are 528 register writes. Measured in step 2 with `libgd_tests clut_speed` (error: about +/- 0.17 ms): 1.56 ms on the A1200 and less than 0.35 ms on the A4000T. Colors have to be done before the display window opens in line 44 (2.8 ms). Sprites have to be done earlier, in line 20 (1.3 ms). Such a command uses up the whole budget of a frame (`VBL_BUDGET`), so the commands after it run in the next frame. The loop was simplified in step 3.
+256 colors are 528 register writes. Measured in step 2 with `libgd_tests clut_speed` (error: about +/- 0.17 ms): 1.56 ms on the A1200 and less than 0.35 ms on the A4000T. Colors have to be done before the display window opens in line 44 (2.8 ms). Sprites have to be done earlier, in line 20 (1.3 ms). Such a command uses up the whole budget of a frame (`VBL_BUDGET`), so the commands after it run in the next frame. The loop was simplified in step 3: 1.27 ms on the A1200.
 
 ## Display modes
 
@@ -133,7 +133,17 @@ Sprites share the colors 16 to 31 with the picture, as in the 32 color modes tod
 
 Later: a command line tool that lists the modes and selects one.
 
-**Considered for later:** `gdShowImage(device, image)` shows an image of the application instead of the framebuffer, and the framebuffer comes back when the application closes the device. This is what a game needs: it doesn't need a console, it gets its own colors and sprites, and the text on the console is still there afterwards.
+### Later: games and the window server
+
+The framebuffer, the CLUT and the sprites belong to the window server. `consoled` plays this role for now. Offscreen images and blits between them are always available to every application.
+
+An application that wants the whole screen, like a game, asks the window server for it. The model is similar to the Interceptor framework of NeXTSTEP:
+
+1. The application asks the window server for permission.
+2. The window server makes sure that the framebuffer is cleared. So an application is not able to read what was on the screen without the user noticing.
+3. The window server tells the driver that this process is now allowed to use the framebuffer, the CLUT and the sprites in its commands.
+
+Until then there is no access control, and tests and applications take shortcuts.
 
 ## Sprites
 
@@ -147,13 +157,14 @@ The fetch width applies to all sprites at the same time, and it also determines 
 
 An image that was made for one width can't be shown with another one. So we'd have a problem if an application wanted wide sprites while the mouse pointer is 16 pixels wide.
 
-**Proposal: always 64 on AGA.** A sprite uses the same number of bus cycles per scanline at all widths, so this costs nothing but memory. An image may have any width from 1 to 64. The pixels to the right of it are transparent. The mouse pointer and the text cursor work without a change.
+**Always 64 on AGA.** A sprite uses the same number of bus cycles per scanline at all widths, so this costs nothing but memory. An image may have any width from 1 to 64. The pixels to the right of it are transparent. The mouse pointer and the text cursor work without a change.
 
 * `_gdcCreateImage()` lays out a `GD_RGB_SPRITE_2` image for the chipset and clears it, because `gdWritePixels()` only writes the visible part of a row. It fails with `EINVAL` if the image is wider than the hardware allows.
 * `_gdcGetImageData()` already returns an address per plane and the distance between two rows. `gdMapImage()` and `gdWritePixels()` therefore need no change.
+* The control words and the end marker have the size of a row. So the code only needs the bytes per row (2 or 8) and no check for the chipset.
 * `_update_sprite_ctl()` writes the two control words separately, because they are no longer next to each other.
-* The empty sprite (`g_null_sprite_data`) has the size and alignment of the 64 bit layout.
-* `gdGetSpriteConstraints()`: `minWidth` is 1 and `maxWidth` is 16 or 64. The pre-flight checks the width against this.
+* The empty sprite (`g_null_sprite_data`) is an ordinary sprite image.
+* `gdGetSpriteConstraints()`: `minWidth` is 1 and `maxWidth` is 16 or 64. The pre-flight doesn't have to check the width, because there are no images that are too wide.
 * A 16 x 16 pointer needs 288 bytes instead of 72.
 
 Sprites keep the resolution of 320 pixels per line for now. See *Later*.
@@ -216,7 +227,7 @@ Looked up in the Alice and Lisa specifications:
 * `SPRxPOS` bits 7 to 0 are `SH10` to `SH3`. `SPRxCTL`: bit 0 is `SH2` (140 ns), bit 4 is `SH1` (70 ns) and bit 3 is `SH0` (35 ns).
 * The Alice specification lists `$38` and `$d0` as the normal values of `DDFSTRT` and `DDFSTOP`. It says nothing about the wider fetches.
 
-Still open: the position of the control words in the data of a 64 bit sprite. The plan uses the layout of the Linux driver.
+The specifications only describe the data of 16 pixel wide sprites. The position of the control words in a 64 bit sprite comes from the Linux driver, and *HowToCode* describes it the same way (two control words of 64 bits each).
 
 WinUAE is fine for testing the picture. Speed has to be measured on real machines.
 
