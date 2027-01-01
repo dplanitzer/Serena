@@ -24,6 +24,7 @@
 #define GD_RGB_HAM_6    10  // planar RGB Hold-And-Modify mode with 6 planes
 #define GD_RGB_EHB_6    11  // planar RGB Extra-Half-Bright mode with 6 planes
 #define GD_RGB_SPRITE_2 12  // interleaved planar indexed RGB with 2 planes
+#define GD_RGB_HAM_8    13  // planar RGB Hold-And-Modify mode with 8 planes. AGA only. The modify bits are in the planes 0 and 1
 #endif
 typedef int gd_pixfmt_t;
 

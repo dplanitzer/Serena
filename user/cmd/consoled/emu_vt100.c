@@ -505,6 +505,12 @@ static void vt100_csi_y(struct vt100* _Nonnull vp)
     }
 }
 
+// Serena specific: selects the display mode. See console_priv.h
+static void vt100_csi_display_mode(struct vt100* _Nonnull vp)
+{
+    con_set_display_mode(vp->emu.cp, get_nth_csi_parameter(vp, 0, 0), get_nth_csi_parameter(vp, 1, 0), get_nth_csi_parameter(vp, 2, 0));
+}
+
 static void vt100_csi(struct vt100* _Nonnull vp, unsigned char ch)
 {
     struct con* cp = vp->emu.cp;
@@ -514,6 +520,10 @@ static void vt100_csi(struct vt100* _Nonnull vp, unsigned char ch)
     // only SM, RM and DSR have a private ('?') variant. Ignore everything else,
     // e.g. CSI > c (secondary DA) or CSI ? 6 J
     if (has_intermediate_chars(vp)) {
+        return;
+    }
+    if (marker == '=' && ch == 'z') {
+        vt100_csi_display_mode(vp);
         return;
     }
     if (marker != 0 && !(marker == '?' && (ch == 'h' || ch == 'l' || ch == 'n'))) {

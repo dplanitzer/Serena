@@ -161,17 +161,7 @@ errno_t gdcGetDisplayInfo(int flavor, gd_display_info_ref _Nonnull info)
 
 errno_t gdcEnumDisplayModes(int index, gd_display_mode_t* _Nonnull pOutMode)
 {
-    if (index < 0 || index >= NUM_VIDEO_CONFIGS) {
-        return EINVAL;
-    }
-
-    const video_conf_t* vc = &g_video_conf[index];
-    pOutMode->width = vc->width;
-    pOutMode->height = vc->height;
-    pOutMode->refreshRate = vc->refreshRate;
-    pOutMode->pixelFormat = vc->pixelFormat;
-
-    return EOK;
+    return (index >= 0 && _gdGetDisplayMode(index, pOutMode)) ? EOK : EINVAL;
 }
 
 // Converts a video beam position to a position on the screen. The result is outside

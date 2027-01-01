@@ -78,6 +78,17 @@ typedef struct color {
 //      - (ESC X) print controller off
 //      - (ESC V) print cursor line
 //      - (ESC ]) print screen
+//
+//
+// Serena specific control sequences (VT100 emulator):
+//
+//  CSI = Pw ; Ph ; Pf z    Switches to the display mode with a size of Pw x Ph pixels and
+//                          the pixel format Pf. Pf is the number of a GD_COLOR_xxx or
+//                          GD_RGB_xxx format, e.g. 3 for 8 colors. The screen is cleared
+//                          and the size of the terminal changes. Ignored if there is no
+//                          such display mode.
+//  CSI = z                 Switches back to the display mode that the console has started
+//                          with.
 
 
 typedef enum move_mode {
@@ -171,6 +182,7 @@ struct con {
     int                         pixels_width;
     int                         pixels_height;
     int                         refresh_rate;   // In Hz
+    gd_display_mode_t           initial_mode;   // The display mode that we've started with
 
     // One entry per line. Bit N is set if bitplane N may contain pixels that are 1 in
     // this line. The plane is known to be blank there if the bit is not set, which means
@@ -223,6 +235,13 @@ struct con {
 extern int con_init_video(struct con* _Nonnull cp);
 extern void con_deinit_video(struct con* _Nonnull cp);
 
+// Switches to the display mode with the given size in pixels and pixel format
+// (GD_COLOR_INDEX3, ...). Switches back to the mode that the console has started with if
+// 'width' is 0. The new screen is blank. Returns 0 on success and -1 with errno set on
+// failure. The display mode doesn't change in this case. Only con_set_display_mode()
+// should call this.
+extern int con_switch_video(struct con* _Nonnull cp, int width, int height, gd_pixfmt_t format);
+
 extern void con_set_fg_color(struct con* _Nonnull cp, color_t color);
 extern void con_set_bg_color(struct con* _Nonnull cp, color_t color);
 
@@ -253,6 +272,11 @@ extern void con_fill_rect(struct con* _Nonnull cp, rect_t rect, char ch);
 
 
 extern int con_reset(struct con* _Nonnull cp);
+
+// Switches to another display mode, see con_switch_video(). This changes the size of the
+// terminal. It also clears the screen, resets the margins and the tab stops and moves the
+// cursor to the home position. Does nothing if the display mode isn't available.
+extern void con_set_display_mode(struct con* _Nonnull cp, int width, int height, int format);
 extern void con_reset_rendition(struct con* _Nonnull cp);
 
 extern void con_clear_screen(struct con* _Nonnull cp, clear_screen_t mode);

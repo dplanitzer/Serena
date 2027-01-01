@@ -25,6 +25,10 @@ static void _gdInitGeometry(struct gd_image* _Nonnull ip, int width, int height,
             ip->planeCount = 6;
             break;
 
+        case GD_RGB_HAM_8:
+            ip->planeCount = 8;
+            break;
+
         case GD_RGB_SPRITE_2:
             // Amiga: the planes are interleaved
             ip->planeCount = 0;

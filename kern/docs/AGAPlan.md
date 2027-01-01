@@ -1,6 +1,6 @@
 # AGA Support: Design and Implementation Plan
 
-**Status:** 2027-01-01. Approved. Step 1 is done and tested. Step 2 is implemented, but not built and tested yet.
+**Status:** 2027-01-01. Approved. Step 1 is done and tested. Step 2 is done and tested. Step 3 is implemented, but not built and tested yet.
 
 This plan adds support for the AGA chipset (Alice and Lisa: A1200, A4000) to the graphics driver (`gdc`, `AGADriver`) and `libgd`: faster bitplane DMA, 256 colors with 24 bits each, 8 bitplanes, HAM8 and 64 pixel wide sprites. It builds on [GraphicsPlan.md](GraphicsPlan.md).
 
@@ -94,7 +94,7 @@ typedef struct gd_clut_rgb8 {
 
 ### Time
 
-256 colors are 528 register writes. I estimate 0.5 to 1 ms on the A1200. The handler should be done before the sprite DMA starts in line 20 (1.3 ms). Such a command uses up the whole budget of a frame (`VBL_BUDGET`), so the commands after it run in the next frame. To be measured in step 2 with `libgd_tests clut_speed`. If it's too slow: a loop in assembly, or two frames.
+256 colors are 528 register writes. Measured in step 2 with `libgd_tests clut_speed` (error: about +/- 0.17 ms): 1.56 ms on the A1200 and less than 0.35 ms on the A4000T. Colors have to be done before the display window opens in line 44 (2.8 ms). Sprites have to be done earlier, in line 20 (1.3 ms). Such a command uses up the whole budget of a frame (`VBL_BUDGET`), so the commands after it run in the next frame. The loop was simplified in step 3.
 
 ## Display modes
 
@@ -105,7 +105,7 @@ New modes on AGA, for NTSC and PAL:
 | 320 x 200/256 | `INDEX6`, `INDEX7`, `INDEX8`, `HAM_8` |
 | 640 x 200/256 and 640 x 400/512 | `INDEX5` to `INDEX8`, `EHB_6`, `HAM_6`, `HAM_8` |
 
-* The table `g_video_conf` has an entry per combination of size and format, and the geometry is repeated in all of them. It would grow from 18 to 54 entries. **Instead:** 6 entries, one per geometry, each with two masks of pixel formats: one for OCS/ECS and one for AGA. This is smaller than today's table. `gdcEnumDisplayModes()` walks over the bits. The order of the existing modes stays the same.
+* The table `g_video_conf` has an entry per combination of size and format, and the geometry is repeated in all of them. It would have grown from 18 to 54 entries. **Instead:** 6 entries, one per geometry, each with two masks of pixel formats: one for OCS/ECS and one for AGA. This is smaller than today's table. `gdcEnumDisplayModes()` walks over the bits. The modes of a geometry are sorted by the number of the format.
 * `_gdGetMatchingVideoConfig()` then no longer implies the format. The Copper compiler takes it from the front buffer, as it already does for HAM.
 * New pixel format `GD_RGB_HAM_8`. The modify bits are in planes 0 and 1, the value is in planes 2 to 7. This differs from HAM6, where they are in the two highest planes.
 * `BPLCON0`: 8 planes are `BPU3` with the other three plane bits set to 0.
@@ -114,6 +114,26 @@ New modes on AGA, for NTSC and PAL:
 * An 8 plane screen needs a lot of chip memory: 125 KB for 640 x 200 and 320 KB for 640 x 512. The boot screen stays at 3 planes.
 
 Sprites share the colors 16 to 31 with the picture, as in the 32 color modes today. `consoled` isn't affected, because it uses 3 planes.
+
+## Switching the display mode
+
+`consoled` has the framebuffer mapped all the time, and `gdDisplayMode()` fails with `EBUSY` in this case. So `consoled` has to do the switch. The VT100 emulator supports a Serena specific control sequence:
+
+| Sequence | |
+|---|---|
+| `CSI = Pw ; Ph ; Pf z` | Switches to the display mode with `Pw` x `Ph` pixels and the pixel format `Pf` (the number of a `GD_COLOR_xxx` or `GD_RGB_xxx` format, e.g. 3 for 8 colors) |
+| `CSI = z` | Switches back to the mode that `consoled` has started with |
+
+* ECMA-48 reserves `=` as the first parameter byte and `z` as the final byte for private use.
+* The screen is cleared, the margins and tab stops are reset, and the cursor moves to the home position. The size of the terminal changes, so `tty_bounds()` returns the new one.
+* The sequence is ignored if the mode doesn't exist, if there isn't enough memory, or if another process has the framebuffer mapped.
+* There is no answer. A program that needs to know calls `gdGetDisplayInfo()`.
+* Text is not readable with HAM8, because the modify bits are in the planes 0 and 1.
+* A program that is already running isn't told about the new size. This needs a process event, and is a topic of its own.
+
+Later: a command line tool that lists the modes and selects one.
+
+**Considered for later:** `gdShowImage(device, image)` shows an image of the application instead of the framebuffer, and the framebuffer comes back when the application closes the device. This is what a game needs: it doesn't need a console, it gets its own colors and sprites, and the text on the console is still there afterwards.
 
 ## Sprites
 
@@ -150,7 +170,7 @@ Sprites keep the resolution of 320 pixels per line for now. See *Later*.
 | `gdc_image.c`, `gdc_sprite.c` | alignment, sprite layout, constraints |
 | `gd_types.h`, `libgd` | `GD_OP_CLUT_RGB8`, `GD_RGB_HAM_8` |
 | `gdc_blit.c`, `gdc_blit_asm.s` | nothing. Up to 8 planes are already supported |
-| `consoled` | nothing |
+| `consoled` | control sequence that switches the display mode |
 | Kernel console | nothing |
 
 The debug kernel has 18 KB left in the ROM. I expect this project to need 1 to 2 KB.

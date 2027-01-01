@@ -794,6 +794,168 @@ void gd_exit_test(int argc, char *argv[])
 }
 
 
+#define MODE_MAX_RECTS  64
+
+static void fill_rect(gd_cmdpool_t _Nonnull pool, gd_cmdbuf_t* _Nonnull pcb, int* _Nonnull pcount, gd_image_t _Nonnull fb, int x, int y, int w, int h, int color)
+{
+    if (*pcount == MODE_MAX_RECTS) {
+        gdCmdEnd(*pcb);
+        assert_ok(gdSubmitCommandBuffer(*pcb, GD_GRAPHICS_QUEUE));
+        *pcb = NULL;
+        *pcount = 0;
+    }
+    if (*pcb == NULL) {
+        *pcb = gdAcquireCommandBuffer(pool, 0);
+        assert_not_null(*pcb);
+        gdCmdBegin(*pcb);
+    }
+    gdCmdFillRect(*pcb, fb, x, y, w, h, color);
+    (*pcount)++;
+}
+
+// Asks the console to switch to the display mode and waits until this has happened
+static void switch_mode(gd_device_t _Nonnull dev, const gd_display_mode_t* _Nonnull mode)
+{
+    gd_display_mode_t cur;
+
+    printf("\033[=%d;%d;%dz\033[?25l", mode->width, mode->height, mode->pixelFormat);
+    fflush(stdout);
+
+    for (int i = 0; i < 100; i++) {
+        assert_ok(gdGetDisplayInfo(dev, GD_DISPLAY_MODE, &cur));
+        if (cur.width == mode->width && cur.height == mode->height && cur.pixelFormat == mode->pixelFormat) {
+            // The console still has to map and to clear the screen
+            sleep_ms(200);
+            return;
+        }
+        sleep_ms(20);
+    }
+    printf("\033[?25h%d x %d, format %d\n", mode->width, mode->height, mode->pixelFormat);
+    // The display mode isn't available or this isn't the console
+    assert_int_eq(mode->width, cur.width);
+    assert_int_eq(mode->height, cur.height);
+    assert_int_eq(mode->pixelFormat, cur.pixelFormat);
+}
+
+// Draws the test picture of a display mode
+static void draw_mode(gd_device_t _Nonnull dev, gd_cmdpool_t _Nonnull pool, const gd_display_mode_t* _Nonnull mode)
+{
+    static gd_rgb32_t clr[256];
+    gd_clut_info_t info;
+    gd_cmdbuf_t cb = NULL;
+    int count = 0;
+    const int w = mode->width;
+    const int h = mode->height;
+    const int format = mode->pixelFormat;
+    const bool is_ham = (format == GD_RGB_HAM_6 || format == GD_RGB_HAM_8);
+    gd_image_t fb = gdCreateFrontBufferImage(dev);
+    assert_not_null(fb);
+
+    // Colors: from dark blue to yellow. HAM: only black and white
+    int ncolors = (format == GD_RGB_EHB_6) ? 32 : 1 << format;
+    if (is_ham) {
+        ncolors = 32;
+    }
+    assert_ok(gdGetClutInfo(dev, &info));
+    assert_true(ncolors <= (int)info.entryCount);
+    for (int i = 0; i < ncolors; i++) {
+        const int c = i * 255 / (ncolors - 1);
+
+        clr[i] = GD_RGB32_MAKE(c, c, 128 - c / 2);
+    }
+    if (is_ham) {
+        for (int i = 0; i < ncolors; i++) {
+            clr[i] = (i == 0) ? GD_RGB32_MAKE(0, 0, 0) : GD_RGB32_MAKE(255, 255, 255);
+        }
+    }
+    submit_colors(pool, 0, ncolors, clr);
+
+    // A frame that touches all 4 edges of the screen, and black inside
+    const int frame = (is_ham) ? ((format == GD_RGB_HAM_8) ? 1 << 2 : 1) : ncolors - 1;
+    fill_rect(pool, &cb, &count, fb, 0, 0, w, h, frame);
+    fill_rect(pool, &cb, &count, fb, 1, 1, w - 2, h - 2, 0);
+
+    if (is_ham) {
+        // From top to bottom: ramps for red, green and blue
+        static const int ctrl[3] = {2, 3, 1};
+        const int nvalues = (format == GD_RGB_HAM_8) ? 64 : 16;
+
+        for (int band = 0; band < 3; band++) {
+            for (int i = 0; i < nvalues; i++) {
+                const int x0 = 16 + i * (w - 32) / nvalues;
+                const int x1 = 16 + (i + 1) * (w - 32) / nvalues;
+                const int color = (format == GD_RGB_HAM_8) ? (i << 2) | ctrl[band] : (ctrl[band] << 4) | i;
+
+                fill_rect(pool, &cb, &count, fb, x0, 16 + band * (h - 32) / 3, x1 - x0, (h - 32) / 3 - 4, color);
+            }
+        }
+    }
+    else {
+        // A bar for every color. EHB: the lower half has the same colors with half of the
+        // brightness
+        for (int i = 0; i < ncolors; i++) {
+            const int x0 = 16 + i * (w - 32) / ncolors;
+            const int x1 = 16 + (i + 1) * (w - 32) / ncolors;
+
+            if (format == GD_RGB_EHB_6) {
+                fill_rect(pool, &cb, &count, fb, x0, 16, x1 - x0, (h - 32) / 2, i);
+                fill_rect(pool, &cb, &count, fb, x0, 16 + (h - 32) / 2, x1 - x0, (h - 32) / 2, 32 + i);
+            }
+            else {
+                fill_rect(pool, &cb, &count, fb, x0, 16, x1 - x0, h - 32, i);
+            }
+        }
+    }
+
+    gdCmdEnd(cb);
+    assert_ok(gdSubmitCommandBuffer(cb, GD_GRAPHICS_QUEUE));
+    assert_ok(gdWaitQueue(dev, GD_GRAPHICS_QUEUE));
+    gdDestroyImage(fb);
+}
+
+// Shows a picture in every display mode of the machine, for 2 seconds each. What it should
+// look like:
+// - a thin frame that is complete on all 4 sides
+// - INDEXn: bars from dark blue to yellow. 8 bars with 3 planes, a smooth gradient with 8
+// - EHB: same with 32 bars. The lower half is darker
+// - HAM: red, green and blue ramps from black. 16 steps with HAM6, smooth with HAM8
+// Needs to run on the console because it uses a control sequence of the console.
+void gd_modes_test(int argc, char *argv[])
+{
+    static gd_rgb32_t old_clr[256];
+    gd_display_mode_t old_mode, mode;
+    gd_clut_info_t info;
+    int n = 0;
+    gd_device_t dev = gdCreateMainDevice();
+    assert_not_null(dev);
+    gd_cmdpool_t pool = gdCreateCommandBufferPool(dev, 2, 4096, GD_POOL_PREALLOCATE);
+    assert_not_null(pool);
+
+    assert_ok(gdGetClutInfo(dev, &info));
+    assert_ok(gdGetClut(dev, 0, info.entryCount, old_clr));
+    assert_ok(gdGetDisplayInfo(dev, GD_DISPLAY_MODE, &old_mode));
+    const bool is_pal = (old_mode.height == 256 || old_mode.height == 512);
+
+    for (int i = 0; gdEnumDisplayModes(dev, i, &mode); i++) {
+        if (is_pal == (mode.height == 256 || mode.height == 512)) {
+            switch_mode(dev, &mode);
+            draw_mode(dev, pool, &mode);
+            sleep_ms(2000);
+            n++;
+        }
+    }
+
+    // Restore the colors first because the console only sets the ones that it uses
+    submit_colors(pool, 0, info.entryCount, old_clr);
+    assert_ok(gdWaitQueue(dev, GD_VBL_QUEUE));
+    switch_mode(dev, &old_mode);
+    printf("\033[?25h%d modes\n", n);
+
+    gdDestroyCommandBufferPool(pool);
+    gdDestroyDevice(dev);
+}
+
+
 #define WP_WIDTH        16
 #define WP_HEIGHT       5
 #define WP_SRC_STRIDE   6
@@ -810,6 +972,7 @@ void gd_write_pixels_test(int argc, char *argv[])
         {GD_COLOR_INDEX3, GD_COLOR_INDEX3, 3},
         {GD_COLOR_INDEX8, GD_COLOR_INDEX8, 8},
         {GD_RGB_EHB_6, GD_RGB_EHB_6, 6},
+        {GD_RGB_HAM_8, GD_RGB_HAM_8, 8},
         {GD_RGB_SPRITE_2, GD_COLOR_INDEX2, 2},
         {0, 0, 0}
     };
@@ -914,15 +1077,42 @@ void gd_sprite_test(int argc, char *argv[])
 void gd_enum_modes_test(int argc, char *argv[])
 {
     gd_display_mode_t mode;
+    gd_clut_info_t info;
     gd_device_t dev = gdCreateMainDevice();
     assert_not_null(dev);
     int i = 0;
+    int has_ham8 = 0;
 
+    errno = 0;
     while (gdEnumDisplayModes(dev, i, &mode) && i < 1000) {
+        // Every mode in the list is available
+        assert_ok(gdDisplayMode(dev, &mode, NULL, GD_CHECK));
+        if (mode.pixelFormat == GD_RGB_HAM_8) {
+            has_ham8 = 1;
+        }
         i++;
     }
     assert_int_eq(0, errno);
-    assert_int_ge(1, i);
+    printf("%d modes\n", i);
+
+    // AGA: 6 sizes with 9 formats. OCS and ECS: 5 formats with 320 pixels, 2 with 640
+    assert_ok(gdGetClutInfo(dev, &info));
+    assert_int_eq((info.entryCount == 256) ? 54 : 18, i);
+    assert_bool_eq(info.entryCount == 256, has_ham8 != 0);
+
+    // Modes that don't exist
+    assert_true(gdEnumDisplayModes(dev, 0, &mode));
+    mode.pixelFormat = GD_RGB_SPRITE_2;
+    errno = 0;
+    assert_int_eq(-1, gdDisplayMode(dev, &mode, NULL, GD_CHECK));
+    assert_int_eq(ENOTSUP, errno);
+    mode.pixelFormat = 1000;
+    assert_int_eq(-1, gdDisplayMode(dev, &mode, NULL, GD_CHECK));
+    mode.pixelFormat = -1;
+    assert_int_eq(-1, gdDisplayMode(dev, &mode, NULL, GD_CHECK));
+    mode.pixelFormat = GD_COLOR_INDEX3;
+    mode.width++;
+    assert_int_eq(-1, gdDisplayMode(dev, &mode, NULL, GD_CHECK));
 
     gdDestroyDevice(dev);
 }

@@ -4,6 +4,7 @@
 //
 
 #include "gdc_priv.h"
+#include <string.h>
 #include <hal/irq.h>
 
 // The vertical blank interrupt handler is the only one who changes the state of the
@@ -20,7 +21,8 @@
 // either written the old value before (1), and then (2) replaces it, or it writes the
 // new value itself.
 //
-// All this has to be done before the sprite DMA starts in line 20.
+// Sprites have to be done before the sprite DMA starts in line 20, and colors before the
+// display window opens in line 44.
 
 // Limits how much work the handler does per vertical blank: a command counts as 1 and
 // a CLUT command as 1 more for every 4 colors. All sprites and 32 colors together are
@@ -150,19 +152,27 @@ void _gdcWriteColors(size_t idx, size_t count)
         const size_t avail = COLOR_COUNT - first;
         const size_t n = (count < avail) ? count : avail;
         const uint16_t bplcon3 = BPLCON3_DEFAULT | ((idx >> 5) << 13);
-        volatile uint16_t* reg = &hw_chips->color[first];
+        const gd_clut_rgb8_t* clr_end = clr + n;
+        const gd_clut_rgb8_t* cp;
+        volatile uint16_t* reg;
 
         hw_chips->bplcon3 = bplcon3;
-        for (size_t i = 0; i < n; i++) {
-            reg[i] = clr[i].hi;
-        }
+        reg = &hw_chips->color[first];
+        cp = clr;
+        do {
+            *reg++ = cp->hi;
+            cp++;
+        } while (cp != clr_end);
 
         hw_chips->bplcon3 = bplcon3 | BPLCON3F_LOCT;
-        for (size_t i = 0; i < n; i++) {
-            reg[i] = clr[i].lo;
-        }
+        reg = &hw_chips->color[first];
+        cp = clr;
+        do {
+            *reg++ = cp->lo;
+            cp++;
+        } while (cp != clr_end);
 
-        clr += n;
+        clr = clr_end;
         idx += n;
         count -= n;
     }
@@ -171,9 +181,7 @@ void _gdcWriteColors(size_t idx, size_t count)
 
 static void _set_colors(size_t idx, size_t count, const gd_clut_rgb8_t* _Nonnull colors)
 {
-    for (size_t i = 0; i < count; i++) {
-        g_clut[idx + i] = colors[i];
-    }
+    memcpy(&g_clut[idx], colors, count * sizeof(gd_clut_rgb8_t));
     _gdcWriteColors(idx, count);
 }
 

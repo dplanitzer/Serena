@@ -35,6 +35,7 @@ static bool _is_valid_pixel_format(gd_pixfmt_t format)
         case GD_COLOR_INDEX7:
         case GD_COLOR_INDEX8:
         case GD_RGB_HAM_6:
+        case GD_RGB_HAM_8:
         case GD_RGB_EHB_6:
         case GD_RGB_SPRITE_2:
             return true;

@@ -18,7 +18,7 @@
 static size_t _calc_instruction_count(const video_conf_t* _Nonnull vc)
 {
     const int isLace = (vc->flags & VCFLAG_LACE) != 0;
-    size_t len = ((g_is_aga) ? 1 : 0)       // FMODE
+    size_t len = ((g_is_aga) ? 2 : 0)       // FMODE, BPLCON4
             + 2                             // DIWSTART, DIWSTOP
             + 2                             // DDFSTART, DDFSTOP
             + 3                             // BPLCON0, BPLCON1, BPLCON2
@@ -122,8 +122,14 @@ static copper_instr_t* _Nonnull _compile_field_prog(
 
 
     // BPLCON0
-    const uint16_t bp_cnt = (pFrontBuffer) ? pFrontBuffer->planeCount & 0x07 : 0;
-    uint16_t bplcon0 = BPLCON0F_COLOR | (bp_cnt << 12);
+    // AGA: the number of planes has a 4th bit in a different place
+    const uint16_t bp_cnt = (pFrontBuffer) ? pFrontBuffer->planeCount : 0;
+    const gd_pixfmt_t format = (pFrontBuffer) ? _gdcGetImagePixelFormat(pFrontBuffer) : GD_COLOR_INDEX1;
+    uint16_t bplcon0 = BPLCON0F_COLOR | ((bp_cnt & 0x07) << 12);
+
+    if (bp_cnt & 0x08) {
+        bplcon0 |= BPLCON0F_BPU3;
+    }
 
     if (isHires) {
         bplcon0 |= BPLCON0F_HIRES;
@@ -131,10 +137,8 @@ static copper_instr_t* _Nonnull _compile_field_prog(
     if (isLace) {
         bplcon0 |= BPLCON0F_LACE;
     }
-    if (pFrontBuffer) {
-        if (_gdcGetImagePixelFormat(pFrontBuffer) == GD_RGB_HAM_6) {
-            bplcon0 |= BPLCON0F_HAM;
-        }
+    if (format == GD_RGB_HAM_6 || format == GD_RGB_HAM_8) {
+        bplcon0 |= BPLCON0F_HAM;
     }
 
     if (locs) {
@@ -144,8 +148,14 @@ static copper_instr_t* _Nonnull _compile_field_prog(
 
 
     // BPLCONx
+    // 6 planes are extra half-bright unless this is turned off. Only AGA has this many
+    // real colors.
     *ip++ = COP_MOVE(BPLCON1, 0);
-    *ip++ = COP_MOVE(BPLCON2, 0x0024);
+    *ip++ = COP_MOVE(BPLCON2, (format == GD_COLOR_INDEX6) ? 0x0024 | BPLCON2F_KILLEHB : 0x0024);
+    if (g_is_aga) {
+        // Sprites use the colors 16 to 31
+        *ip++ = COP_MOVE(BPLCON4, 0x0011);
+    }
 
 
     // BPLxMOD

@@ -11,6 +11,7 @@
 extern void gd_blit_big_test(int argc, char *argv[]);
 extern void gd_blit_exit_test(int argc, char *argv[]);
 extern void gd_blit_invalid_test(int argc, char *argv[]);
+extern void gd_blit_planes_test(int argc, char *argv[]);
 extern void gd_blit_screen_test(int argc, char *argv[]);
 extern void gd_blit_test(int argc, char *argv[]);
 extern void gd_clut_fade_test(int argc, char *argv[]);
@@ -25,6 +26,7 @@ extern void gd_enum_modes_test(int argc, char *argv[]);
 extern void gd_exit_test(int argc, char *argv[]);
 extern void gd_gfx_queue_test(int argc, char *argv[]);
 extern void gd_image_id_test(int argc, char *argv[]);
+extern void gd_modes_test(int argc, char *argv[]);
 extern void gd_sprite_test(int argc, char *argv[]);
 extern void gd_vbl_queue_test(int argc, char *argv[]);
 extern void gd_vbl_sprite_test(int argc, char *argv[]);
@@ -45,6 +47,7 @@ static const test_t gTests[] = {
     {"blit_big", gd_blit_big_test},
     {"blit_exit", gd_blit_exit_test, 1},
     {"blit_invalid", gd_blit_invalid_test},
+    {"blit_planes", gd_blit_planes_test},
     {"blit_screen", gd_blit_screen_test, 1},
     {"clut", gd_clut_test},
     {"clut_fade", gd_clut_fade_test, 1},
@@ -58,6 +61,7 @@ static const test_t gTests[] = {
     {"exit", gd_exit_test, 1},
     {"gfx_queue", gd_gfx_queue_test},
     {"image_id", gd_image_id_test},
+    {"modes", gd_modes_test, 1},
     {"sprite", gd_sprite_test},
     {"vbl_queue", gd_vbl_queue_test},
     {"vbl_sprite", gd_vbl_sprite_test},

@@ -5,9 +5,11 @@
 
 #include "console_priv.h"
 #include <assert.h>
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 #include <ext/math.h>
+#include <ext/stdio.h>
 #include <gd/display.h>
 #include <serena/clock.h>
 
@@ -77,6 +79,32 @@ static int con_end_cmds(struct con* _Nonnull cp, gd_cmdbuf_t _Nonnull cb)
     return 0;
 }
 
+// Creates the image of the text cursor for a screen with 'screen_height' lines.
+static gd_image_t _Nullable con_create_cursor_image(struct con* _Nonnull cp, int screen_height)
+{
+    const bool is_lace = (screen_height > MAX_PAL_HEIGHT) ? true : false;
+    const void* cursor_planes[2];
+    cursor_planes[0] = (is_lace) ? &block4x4_plane0[0] : &block4x8_plane0[0];
+    cursor_planes[1] = (is_lace) ? &block4x4_plane1[0] : &block4x8_plane1[0];
+    const int cursor_width = (is_lace) ? block4x4_width : block4x8_width;
+    const int cursor_height = (is_lace) ? block4x4_height : block4x8_height;
+    gd_image_t img = gdCreateImage(cp->dev, cursor_width, cursor_height, GD_RGB_SPRITE_2);
+
+    if (img && gdWritePixels(img, cursor_planes, 2, GD_COLOR_INDEX2) != 0) {
+        gdDestroyImage(img);
+        img = NULL;
+    }
+    return img;
+}
+
+// Maps the framebuffer
+static int con_map_framebuffer(struct con* _Nonnull cp)
+{
+    cp->framebuffer = gdCreateFrontBufferImage(cp->dev);
+
+    return (cp->framebuffer && gdMapImage(cp->framebuffer, GD_MAP_RW, &cp->pixels) == 0) ? 0 : -1;
+}
+
 // Initializes the video subsystem. The caller releases the resources acquired so
 // far with con_deinit_video() if this fails.
 int con_init_video(struct con* _Nonnull cp)
@@ -101,11 +129,11 @@ int con_init_video(struct con* _Nonnull cp)
     cp->pixels_width = dpy_mode.width;
     cp->pixels_height = dpy_mode.height;
     cp->refresh_rate = dpy_mode.refreshRate;
+    cp->initial_mode = dpy_mode;
 
 
     // Map the framebuffer
-    cp->framebuffer = gdCreateFrontBufferImage(cp->dev);
-    if (cp->framebuffer == NULL || gdMapImage(cp->framebuffer, GD_MAP_RW, &cp->pixels) != 0) {
+    if (con_map_framebuffer(cp) != 0) {
         return -1;
     }
 
@@ -124,18 +152,8 @@ int con_init_video(struct con* _Nonnull cp)
         return -1;
     }
 
-    const bool is_lace = (cp->pixels_height > MAX_PAL_HEIGHT) ? true : false;
-    const void* cursor_planes[2];
-    cursor_planes[0] = (is_lace) ? &block4x4_plane0[0] : &block4x8_plane0[0];
-    cursor_planes[1] = (is_lace) ? &block4x4_plane1[0] : &block4x8_plane1[0];
-    const int cursor_width = (is_lace) ? block4x4_width : block4x8_width;
-    const int cursor_height = (is_lace) ? block4x4_height : block4x8_height;
-    cp->cursor_image = gdCreateImage(cp->dev, cursor_width, cursor_height, GD_RGB_SPRITE_2);
+    cp->cursor_image = con_create_cursor_image(cp, cp->pixels_height);
     if (cp->cursor_image == NULL) {
-        return -1;
-    }
-
-    if (gdWritePixels(cp->cursor_image, cursor_planes, 2, GD_COLOR_INDEX2) != 0) {
         return -1;
     }
 
@@ -172,6 +190,87 @@ void con_deinit_video(struct con* _Nonnull cp)
     cp->cmdpool = NULL;
     cp->dev = NULL;
     cp->line_planes = NULL;
+}
+
+// Looks up a display mode. Returns false if it doesn't exist.
+static bool con_find_mode(struct con* _Nonnull cp, int width, int height, gd_pixfmt_t format, gd_display_mode_t* _Nonnull mode)
+{
+    for (int i = 0; gdEnumDisplayModes(cp->dev, i, mode); i++) {
+        if (mode->width == width && mode->height == height && mode->pixelFormat == format) {
+            return true;
+        }
+    }
+    return false;
+}
+
+int con_switch_video(struct con* _Nonnull cp, int width, int height, gd_pixfmt_t format)
+{
+    gd_display_mode_t mode;
+    gd_cmdbuf_t cb = NULL;
+
+    if (width == 0) {
+        mode = cp->initial_mode;
+    }
+    else if (!con_find_mode(cp, width, height, format, &mode)) {
+        errno = ENOTSUP;
+        return -1;
+    }
+
+
+    // Do everything first that may fail
+    uint8_t* line_planes = calloc(mode.height >> 3, 1);
+    gd_image_t cursor_image = con_create_cursor_image(cp, mode.height);
+    if (line_planes && cursor_image) {
+        cb = con_begin_cmds(cp);
+    }
+    if (cb == NULL) {
+        gdDestroyImage(cursor_image);
+        free(line_planes);
+        return -1;
+    }
+
+
+    // The display mode can't change while the framebuffer is mapped
+    gdUnmapImage(cp->framebuffer);
+    gdDestroyImage(cp->framebuffer);
+    cp->framebuffer = NULL;
+
+    const int r = gdDisplayMode(cp->dev, &mode, NULL, GD_APPLY);
+    const int err = errno;
+
+    // We always need a framebuffer: the new one or the old one
+    if (con_map_framebuffer(cp) != 0) {
+        // Someone else has mapped it. systemd starts us again
+        fiprintf(stderr, "consoled: lost the framebuffer: %s\n", strerror(errno));
+        exit(EXIT_FAILURE);
+    }
+
+    if (r != 0) {
+        gdReleaseCommandBuffer(cb);
+        gdDestroyImage(cursor_image);
+        free(line_planes);
+        errno = err;
+        return -1;
+    }
+
+
+    cp->pixels_width = mode.width;
+    cp->pixels_height = mode.height;
+    cp->refresh_rate = mode.refreshRate;
+
+    // The driver has cleared the new framebuffer
+    free(cp->line_planes);
+    cp->line_planes = line_planes;
+
+    gdCmdBindSpriteImage(cb, cp->cursor_sprite, cursor_image);
+    (void)con_end_cmds(cp, cb);
+    gdDestroyImage(cp->cursor_image);
+    cp->cursor_image = cursor_image;
+
+    // Someone else may have changed the colors
+    cp->flags.is_display_valid = false;
+
+    return 0;
 }
 
 
