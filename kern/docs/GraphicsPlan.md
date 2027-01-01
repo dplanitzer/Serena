@@ -1,6 +1,6 @@
 # Graphics Driver: Design and Implementation Plan
 
-**Status:** 2026-12-31. Approved. Steps 1 to 3 are done. Step 4 is implemented and waits for testing.
+**Status:** 2026-12-31. Approved. Steps 1 to 4 are done. Step 5 is implemented and waits for testing.
 
 This plan gives the graphics driver (`IOGraphicsDriver`, `AGADriver`, `gdc`) and `libgd` a real command buffer lifecycle, two asynchronous queues and blitter support.
 
@@ -276,7 +276,7 @@ The pre-flight resolves the image and checks that the blit stays inside the plan
 * If the queue is idle, submitting sets the blitter interrupt request bit in INTREQ. So the first blit is started by the same handler and there is only one code path.
 * **The interrupt must be acknowledged before the handler runs.** Today `irq_asm.s` clears the request after the handlers, which is fine for the VBL. But a small blit can finish while the handler is still running, and its interrupt would get lost. The queue would hang.
 * The handler checks the blitter busy flag first and returns if it is still set. This makes an extra interrupt harmless. It reads the flag twice, because the first read can be wrong on old chips (HRM p. 186).
-* **Small blits:** the interrupt itself costs more than a tiny blit, and every plane needs one. So the handler prepares the next blit right after it has started one. If the blitter is already done by then, it starts the next one without leaving the handler. The number of blits per interrupt is limited, so that other interrupts aren't delayed for too long.
+* **Small blits:** the interrupt itself costs more than a tiny blit, and every plane needs one. So the handler doesn't leave after it has started a blit of at most 32 words (about 25 us). It prepares the next one in the meantime and waits for the blitter if necessary. The number of blits per interrupt is limited, so that other interrupts aren't delayed for too long.
 * "Blitter nasty" stays off, so the CPU always gets its share of the bus.
 
 ### Overlapping copies
@@ -358,6 +358,11 @@ Every step leaves a working system, and is built, tested and committed separatel
    | scroll screen | 44.3 ms | 44.3 ms | 39.7 ms |
 
    Big blits barely depend on the CPU, so the blitter itself is the limit. Small blits depend almost only on the CPU: recording, pre-flight and interrupts.
+
+   So the biggest win is to take fewer interrupts and not only to make the handler faster:
+   * The blitter handler is in assembler now (`gdc_blit_asm.s`) and stays in the handler for small blits. An 8 x 8 fill of 3 planes used to take 3 interrupts. Now about 4 of them are done with a single one.
+   * `blit_screen` also measures the recording and the pre-flight on their own. This shows where the remaining time goes.
+   * The VBL commands stay in C. There are only a few of them per frame (the text cursor needs one or two), so faster code would not make a measurable difference.
 
 The debug kernel has about 22 KB left in the ROM. I expect this to be enough, and I'll report the size after every step.
 

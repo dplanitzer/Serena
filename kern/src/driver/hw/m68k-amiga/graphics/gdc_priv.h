@@ -298,14 +298,31 @@ extern void _gdcChangeCursor(unsigned int changes, image_t* _Nullable img, int16
 
 
 // Graphics queue. Driven by the blitter interrupt
+// Keep in sync with gdc_blit_asm.s
+typedef struct gfx_queue {
+    // Submitted command buffers in the order of their submission
+    cmdbuf_t* _Nullable             first;
+    cmdbuf_t* _Nullable             last;
+
+    // Executed command buffers
+    cmdbuf_t* _Nullable             executed;
+
+    // The command buffer that is executing right now
+    cmdbuf_t* _Nullable             cur;
+
+    // The command that is executing right now. Only valid if 'planes' isn't 0
+    const gd_op_blit_t* _Nullable   op;
+    uint8_t* const* _Nullable       dstPlane;   // address of the next destination plane
+    uint8_t* const* _Nullable       srcPlane;   // address of the next source plane. NULL if there is no source
+    uint16_t                        bltcon0;    // the minterm isn't valid
+    uint8_t                         planes;     // planes that are left. Bit 0 is the next plane
+    uint8_t                         color;      // color bits of these planes
+} gfx_queue_t;
+
 extern void _gdcInitBlitter(void);
 
 // Stops the blitter for good. Only meant to be used by the fatal error path.
 extern void _gdcStopBlitter(void);
-
-// The parts of BLTCON0 and BLTCON1 that a command may set
-#define BLIT_CON0_MASK  (BLTCON0F_ASH | BLTCON0F_USEA | BLTCON0F_USEB | BLTCON0F_USEC | BLTCON0F_USED)
-#define BLIT_CON1_MASK  (BLTCON1F_BSH | BLTCON1F_DESC)
 
 // Adds the command buffer to the end of the queue
 extern void _gdcEnqueueGfxCmds(cmdbuf_t* _Nonnull cmdbuf);

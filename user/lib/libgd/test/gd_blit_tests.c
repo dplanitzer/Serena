@@ -601,7 +601,7 @@ static long elapsed_us(const nanotime_t* _Nonnull t0)
 void gd_blit_screen_test(int argc, char *argv[])
 {
     nanotime_t t0;
-    long us[4];
+    long us[7];
     gd_device_t dev = gdCreateMainDevice();
     assert_not_null(dev);
     gd_cmdpool_t pool = gdCreateCommandBufferPool(dev, 2, 4096, GD_POOL_PREALLOCATE);
@@ -658,7 +658,47 @@ void gd_blit_screen_test(int argc, char *argv[])
     assert_ok(gdWaitQueue(dev, GD_GRAPHICS_QUEUE));
     us[3] = elapsed_us(&t0) / 50;
 
+    // Parts of the 8x8 fill: recording only, and then also submitting. The driver has to
+    // look at the commands but there are no planes to draw
+    assert_ok(clock_time(CLOCK_MONOTONIC, &t0));
+    for (int i = 0; i < 200; i++) {
+        gd_cmdbuf_t cb = begin(pool);
+        for (int j = 0; j < 50; j++) {
+            gdCmdFillRect(cb, fb, rnd(-8, w), rnd(-8, h), 8, 8, rnd(0, 7));
+        }
+        gdReleaseCommandBuffer(cb);
+    }
+    us[4] = elapsed_us(&t0) / 10000;
+
+    assert_ok(clock_time(CLOCK_MONOTONIC, &t0));
+    for (int i = 0; i < 200; i++) {
+        gd_cmdbuf_t cb = begin(pool);
+        struct gd_cmdbuf* cbp = cb;
+        for (int j = 0; j < 50; j++) {
+            gdCmdFillRect(cb, fb, rnd(-8, w), rnd(-8, h), 8, 8, rnd(0, 7));
+        }
+        for (gd_op_blit_t* op = (gd_op_blit_t*)cbp->base_addr; (char*)op < cbp->next_addr; op++) {
+            op->planeMask = 0;
+        }
+        submit(cb);
+    }
+    assert_ok(gdWaitQueue(dev, GD_GRAPHICS_QUEUE));
+    us[5] = elapsed_us(&t0) / 10000;
+
+    // Unaligned 16x16 copy
+    assert_ok(clock_time(CLOCK_MONOTONIC, &t0));
+    for (int i = 0; i < 100; i++) {
+        gd_cmdbuf_t cb = begin(pool);
+        for (int j = 0; j < 50; j++) {
+            gdCmdCopyRect(cb, fb, 101 + (j & 7), 50, fb, 205, 50, 16, 16, GD_MINTERM_COPY);
+        }
+        submit(cb);
+    }
+    assert_ok(gdWaitQueue(dev, GD_GRAPHICS_QUEUE));
+    us[6] = elapsed_us(&t0) / 5000;
+
     printf("clear screen: %ld us\n8x8 fill: %ld us\n100x50 fill: %ld us\nscroll screen: %ld us\n", us[0], us[1], us[2], us[3]);
+    printf("8x8 fill, recording only: %ld us\n8x8 fill, nothing drawn: %ld us\n16x16 copy: %ld us\n", us[4], us[5], us[6]);
 
     gdDestroyImage(fb);
     gdDestroyCommandBufferPool(pool);
