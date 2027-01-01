@@ -92,6 +92,14 @@ IOCMD_MAKE(IOPROTO_FB, 7, _IOCMD_ACC_WR, 0)
 #define GDC_SPRITE_CONSTRAINTS \
 IOCMD_MAKE(IOPROTO_FB, 10, _IOCMD_ACC_RD, 0)
 
+// Returns the collisions of all frames since the last call, and clears them. The result is a
+// combination of GD_COLLISION_XXX bits. A process only gets collisions after it has set the
+// collision mode with a GD_OP_COLLISION command, and only until another process sets it. It
+// only gets the collisions of sprite pairs in which it owns at least one sprite.
+// gdcGetSpriteCollisions(unsigned int* _Nonnull pOutCollisions)
+#define GDC_GET_SPRITE_COLLISIONS \
+IOCMD_MAKE(IOPROTO_FB, 8, _IOCMD_ACC_RD, 0)
+
 
 //
 // Display
@@ -105,7 +113,9 @@ IOCMD_MAKE(IOPROTO_FB, 10, _IOCMD_ACC_RD, 0)
 // GD_CHECK - the call verifies whether the switch would succeed but it does not
 //            actually execute it. EOK is returned if the switch would be successful
 //            and a suitable error is returned if it would fail.
-// GD_APPLY returns EBUSY if a process has the current framebuffer mapped.
+// GD_APPLY returns EBUSY if a process has the current front or back buffer mapped.
+// Returns ENOTSUP if the display mode doesn't exist or if one of the parameters isn't
+// supported. All buffers are cleared.
 // gdcDisplayMode(const gd_display_mode_t* _Nonnull mode, const gd_display_params_t* _Nullable params, int op)
 #define GDC_DISPLAY_MODE \
 IOCMD_MAKE(IOPROTO_FB, 11, _IOCMD_ACC_WR, 0)
@@ -202,5 +212,11 @@ IOCMD_MAKE(IOPROTO_FB, 22, _IOCMD_ACC_WR, 0)
 // gdcDrainQueue(int queue_id)
 #define GDC_DRAIN_QUEUE \
 IOCMD_MAKE(IOPROTO_FB, 23, _IOCMD_ACC_WR, 0)
+
+// Returns the maximum size of a GD_OP_BLIT command. This doesn't change while the machine
+// is running.
+// gdcGetBlitConstraints(gd_blit_constraints_t* _Nonnull constraints)
+#define GDC_GET_BLIT_CONSTRAINTS \
+IOCMD_MAKE(IOPROTO_FB, 24, _IOCMD_ACC_RD, 0)
 
 #endif /* _KPI_GD_CORE_H */

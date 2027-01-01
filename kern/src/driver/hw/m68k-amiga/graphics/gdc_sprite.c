@@ -158,6 +158,7 @@ void gdcReleaseSpritesOwnedBy(pid_t pid)
             _release_sprite(&g_sprite[i]);
         }
     }
+    _gdcStopCollisions(pid);
 }
 
 void gdcGetSpriteConstraints(gd_sprite_constraints_t* _Nonnull cp)
@@ -169,4 +170,24 @@ void gdcGetSpriteConstraints(gd_sprite_constraints_t* _Nonnull cp)
     cp->maxPriority = 7;
     cp->xShift = _gdcGetSpriteXShift();
     cp->yShift = g_cur_video_config->vSprScale;
+}
+
+unsigned int gdcGetSpriteCollisions(pid_t pid)
+{
+    // The collisions that a pair of sprites is part of
+    static const uint16_t pair_mask[SPRITE_COUNT / 2] = {
+        CLXDATF_PF1SPR0 | CLXDATF_PF2SPR0 | CLXDATF_SPR0SPR2 | CLXDATF_SPR0SPR4 | CLXDATF_SPR0SPR6,
+        CLXDATF_PF1SPR2 | CLXDATF_PF2SPR2 | CLXDATF_SPR0SPR2 | CLXDATF_SPR2SPR4 | CLXDATF_SPR2SPR6,
+        CLXDATF_PF1SPR4 | CLXDATF_PF2SPR4 | CLXDATF_SPR0SPR4 | CLXDATF_SPR2SPR4 | CLXDATF_SPR4SPR6,
+        CLXDATF_PF1SPR6 | CLXDATF_PF2SPR6 | CLXDATF_SPR0SPR6 | CLXDATF_SPR2SPR6 | CLXDATF_SPR4SPR6
+    };
+    unsigned int mask = 0;
+
+    for (int i = 0; i < SPRITE_COUNT; i++) {
+        if (g_sprite[i].ownerPid == pid) {
+            mask |= CLXDATF_PF1PF2 | pair_mask[i >> 1];
+        }
+    }
+
+    return _gdcTakeCollisions(pid) & mask;
 }

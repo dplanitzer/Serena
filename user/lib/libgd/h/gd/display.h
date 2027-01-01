@@ -28,6 +28,12 @@ extern int gdGetClutInfo(gd_device_t _Nonnull device, gd_clut_info_t* _Nonnull i
 // Display
 //
 
+// Switches to another display mode. All buffers are cleared. Fails with EBUSY if a process has
+// the front or back buffer mapped, and with ENOTSUP if the display mode or one of the
+// parameters isn't supported.
+// Set GD_CAP_DOUBLE_BUFFERED in 'params->capabilities' to get a back buffer. It needs as much
+// memory as the front buffer. See gdGetBackBufferImage() and gdCmdSwapBuffers().
+// GD_CHECK only checks the arguments and doesn't change anything.
 extern int gdDisplayMode(gd_device_t _Nonnull device, const gd_display_mode_t* _Nonnull mode, const gd_display_params_t* _Nullable params, int op);
 extern int gdGetDisplayInfo(gd_device_t _Nonnull device, int flavor, gd_display_info_ref _Nonnull pOutInfo);
 

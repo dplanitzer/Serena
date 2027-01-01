@@ -14,17 +14,28 @@
 // EINVAL if it is wider than a sprite. See gdGetSpriteConstraints().
 extern gd_image_t _Nullable gdCreateImage(gd_device_t _Nonnull device, int width, int height, gd_pixfmt_t format);
 
-// Returns an image object that represents the front buffer of the display. The
-// front buffer can be mapped by one process at a time (EBUSY otherwise). Use
-// gdDestroyImage() to free the image object. This does not affect the front
-// buffer itself. The image object remembers the size of the front buffer: create a new
-// one after the display mode has changed.
-extern gd_image_t _Nullable gdCreateFrontBufferImage(gd_device_t _Nonnull device);
+// Return the image objects of the front and back buffer of the display. They belong to the
+// device and always have the same address. So you need to call this only once, and again after
+// another process has changed the display mode, because the image objects remember the size of
+// the buffers. gdDisplayMode() updates them on its own.
+// The front buffer is what is on the screen. The back buffer only exists if the display mode
+// was set with GD_CAP_DOUBLE_BUFFERED. gdGetBackBufferImage() returns NULL otherwise.
+// The names stay the same when the buffers are swapped: a drawing command always draws to the
+// image that has the name at the time when the command buffer is submitted.
+//
+// Every buffer can be mapped by one process at a time (EBUSY otherwise). A mapping belongs to
+// the memory and not to the name: a back buffer that is mapped while it is swapped is unmapped
+// with the image object of the front buffer. It is fine to map both buffers once and to trade
+// the addresses after every swap.
+extern gd_image_t _Nonnull gdGetFrontBufferImage(gd_device_t _Nonnull device);
+extern gd_image_t _Nullable gdGetBackBufferImage(gd_device_t _Nonnull device);
 
 // Destroys the image. Commands that were submitted before this call are still executed
 // correctly. A sprite continues to show the image until another image is bound to it or
 // the sprite is released.
-extern void gdDestroyImage(gd_image_t _Nullable image);
+// Returns 0 on success and -1 with errno set on failure: EBUSY if the image is mapped, and
+// EINVAL for the front and back buffer. The image continues to exist in this case.
+extern int gdDestroyImage(gd_image_t _Nullable image);
 
 // Returns 0 on success and -1 with errno set on failure.
 extern int gdGetImageInfo(gd_image_t _Nonnull image, gd_image_info_t* _Nonnull pOutInfo);

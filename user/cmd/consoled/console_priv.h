@@ -87,6 +87,10 @@ typedef struct color {
 //                          GD_RGB_xxx format, e.g. 3 for 8 colors. The screen is cleared
 //                          and the size of the terminal changes. Ignored if there is no
 //                          such display mode.
+//  CSI = Pw ; Ph ; Pf ; 2 z
+//                          Same, but the display mode is double buffered. This is for an
+//                          application that takes over the screen: the console doesn't draw
+//                          anything until another display mode is selected.
 //  CSI = z                 Switches back to the display mode that the console has started
 //                          with.
 
@@ -177,7 +181,7 @@ struct con {
 
     gd_device_t _Nullable       dev;
     gd_cmdpool_t _Nullable      cmdpool;
-    gd_image_t _Nullable        framebuffer;
+    gd_image_t _Nullable        framebuffer;    // NULL if it isn't mapped
     gd_image_data_t             pixels;
     int                         pixels_width;
     int                         pixels_height;
@@ -237,10 +241,11 @@ extern void con_deinit_video(struct con* _Nonnull cp);
 
 // Switches to the display mode with the given size in pixels and pixel format
 // (GD_COLOR_INDEX3, ...). Switches back to the mode that the console has started with if
-// 'width' is 0. The new screen is blank. Returns 0 on success and -1 with errno set on
+// 'width' is 0. The new screen is blank. Nothing is drawn while the display mode is double
+// buffered. Returns 0 on success and -1 with errno set on
 // failure. The display mode doesn't change in this case. Only con_set_display_mode()
 // should call this.
-extern int con_switch_video(struct con* _Nonnull cp, int width, int height, gd_pixfmt_t format);
+extern int con_switch_video(struct con* _Nonnull cp, int width, int height, gd_pixfmt_t format, bool is_double_buffered);
 
 extern void con_set_fg_color(struct con* _Nonnull cp, color_t color);
 extern void con_set_bg_color(struct con* _Nonnull cp, color_t color);
@@ -276,7 +281,7 @@ extern int con_reset(struct con* _Nonnull cp);
 // Switches to another display mode, see con_switch_video(). This changes the size of the
 // terminal. It also clears the screen, resets the margins and the tab stops and moves the
 // cursor to the home position. Does nothing if the display mode isn't available.
-extern void con_set_display_mode(struct con* _Nonnull cp, int width, int height, int format);
+extern void con_set_display_mode(struct con* _Nonnull cp, int width, int height, int format, bool is_double_buffered);
 extern void con_reset_rendition(struct con* _Nonnull cp);
 
 extern void con_clear_screen(struct con* _Nonnull cp, clear_screen_t mode);

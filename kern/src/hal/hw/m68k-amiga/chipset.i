@@ -181,6 +181,8 @@ BLTDPT      equ     $054
 BLTDPTH     equ     $054
 BLTDPTL     equ     $056
 BLTSIZE     equ     $058
+BLTSIZV     equ     $05c
+BLTSIZH     equ     $05e
 BLTCMOD     equ     $060
 BLTBMOD     equ     $062
 BLTAMOD     equ     $064

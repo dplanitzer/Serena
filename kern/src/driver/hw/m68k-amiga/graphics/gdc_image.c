@@ -17,6 +17,9 @@
 #define GD_MAX_IMAGE_HEIGHT 8192
 
 
+// The slots before this one belong to the pre-defined image names
+#define FIRST_DYNAMIC_SLOT  5
+
 // Images by slot number. The id of an image contains its slot. See _gdcGetImageSlot().
 // Slot 0 is never used
 static image_t* _Nullable   g_image_table[IMAGE_TABLE_SIZE];
@@ -187,7 +190,7 @@ void _gdcConcealImage(image_t* _Nonnull self)
 // slot.
 static int _new_image_id(void)
 {
-    for (int i = GD_FRONT_BUFFER + 1; i < IMAGE_TABLE_SIZE; i++) {
+    for (int i = FIRST_DYNAMIC_SLOT; i < IMAGE_TABLE_SIZE; i++) {
         if (g_image_table[i] == NULL) {
             g_image_generation++;
             if (g_image_generation > INT_MAX / IMAGE_TABLE_SIZE) {
@@ -266,6 +269,7 @@ errno_t gdcDestroyImage(pid_t pid, int id)
             return EOK;
 
         case GD_FRONT_BUFFER:
+        case GD_BACK_BUFFER:
             return EINVAL;
 
         default:

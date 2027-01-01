@@ -253,8 +253,8 @@ void gd_blit_test(int argc, char *argv[])
 #define BIG_WIDTH   1100
 #define BIG_HEIGHT  1040
 
-// Overlapping copies that are too big for a single blit. Only looks at some of the pixels.
-void gd_blit_big_test(int argc, char *argv[])
+// Overlapping copies and fills of a big image. Only looks at some of the pixels.
+static void test_big_blits(gd_device_t _Nonnull dev, gd_cmdpool_t _Nonnull pool)
 {
     static const struct {
         int dx, dy;
@@ -262,10 +262,6 @@ void gd_blit_big_test(int argc, char *argv[])
         {5, 0}, {-5, 0}, {0, 3}, {0, -3}, {5, 3}, {-5, 3}, {5, -3}, {-5, -3}
     };
     gd_image_data_t data;
-    gd_device_t dev = gdCreateMainDevice();
-    assert_not_null(dev);
-    gd_cmdpool_t pool = gdCreateCommandBufferPool(dev, 1, 1024, 0);
-    assert_not_null(pool);
     gd_image_t img = gdCreateImage(dev, BIG_WIDTH, BIG_HEIGHT, GD_COLOR_INDEX1);
     assert_not_null(img);
     assert_ok(gdMapImage(img, GD_MAP_RW, &data));
@@ -288,7 +284,7 @@ void gd_blit_big_test(int argc, char *argv[])
         submit(cb);
         assert_ok(gdWaitQueue(dev, GD_GRAPHICS_QUEUE));
 
-        for (int j = 0; j < 20000; j++) {
+        for (int j = 0; j < 10000; j++) {
             const int x = rnd(0, BIG_WIDTH - 1);
             const int y = (j & 1) ? rnd(0, BIG_HEIGHT - 1) : rnd(1015, 1035);
             const bool is_changed = (x - dx >= 0 && x - dx < BIG_WIDTH && y - dy >= 0 && y - dy < BIG_HEIGHT);
@@ -324,6 +320,25 @@ void gd_blit_big_test(int argc, char *argv[])
     free(old);
     assert_ok(gdUnmapImage(img));
     gdDestroyImage(img);
+}
+
+// ECS and AGA are able to do a blit of this size at once. The second pass splits it up like
+// on OCS.
+void gd_blit_big_test(int argc, char *argv[])
+{
+    gd_device_t dev = gdCreateMainDevice();
+    assert_not_null(dev);
+    gd_cmdpool_t pool = gdCreateCommandBufferPool(dev, 1, 1024, 0);
+    assert_not_null(pool);
+    struct gd_cmdpool* pp = pool;
+
+    test_big_blits(dev, pool);
+    if (pp->max_tile_words > 63) {
+        pp->max_tile_words = 63;
+        pp->max_tile_height = 1024;
+        test_big_blits(dev, pool);
+    }
+
     gdDestroyCommandBufferPool(pool);
     gdDestroyDevice(dev);
 }
@@ -339,7 +354,8 @@ static void init_raw_blit(gd_op_blit_t* _Nonnull op, gd_image_t _Nonnull img)
     op->bltcon0 = 0x0100;
     op->bltafwm = 0xffff;
     op->bltalwm = 0xffff;
-    op->bltsize = (4 << 6) | 2;
+    op->height = 4;
+    op->width = 2;
     op->planeMask = 0xff;
     op->color = 0xff;
     op->minterm[0] = 0x00;
@@ -409,6 +425,7 @@ void gd_blit_invalid_test(int argc, char *argv[])
 {
     gd_image_data_t data;
     gd_op_blit_t op;
+    gd_blit_constraints_t cons;
     gd_device_t dev = gdCreateMainDevice();
     assert_not_null(dev);
     gd_cmdpool_t pool = gdCreateCommandBufferPool(dev, 1, 256, 0);
@@ -444,15 +461,33 @@ void gd_blit_invalid_test(int argc, char *argv[])
     op.dstOffset = 1;
     assert_false(run_raw_blit(dev, pool, &op, &data));
 
-    // Too big. 0 stands for the maximum
+    // Too big for the image
     init_raw_blit(&op, img);
-    op.bltsize = (6 << 6) | 2;
+    op.height = 6;
     assert_false(run_raw_blit(dev, pool, &op, &data));
-    op.bltsize = 2;
+    op.height = 1;
+    op.width = 11;
     assert_false(run_raw_blit(dev, pool, &op, &data));
-    op.bltsize = (1 << 6);
+
+    // 0 is not valid
+    init_raw_blit(&op, img);
+    op.height = 0;
     assert_false(run_raw_blit(dev, pool, &op, &data));
-    op.bltsize = 0;
+    op.width = 0;
+    assert_false(run_raw_blit(dev, pool, &op, &data));
+    op.height = 4;
+    assert_false(run_raw_blit(dev, pool, &op, &data));
+
+    // The biggest height that the hardware supports, and one more row. The modulo makes
+    // sure that the blit never leaves the first row of the image
+    assert_ok(gdGetBlitConstraints(dev, &cons));
+    printf("max blit: %d words, %d rows\n", cons.maxWidth, cons.maxHeight);
+    assert_true(cons.maxWidth >= 64 && cons.maxHeight >= 1024);
+    init_raw_blit(&op, img);
+    op.dstModulo = -4;
+    op.height = cons.maxHeight;
+    assert_true(run_raw_blit(dev, pool, &op, &data));
+    op.height = cons.maxHeight + 1;
     assert_false(run_raw_blit(dev, pool, &op, &data));
 
     // Modulo
@@ -650,8 +685,7 @@ void gd_blit_screen_test(int argc, char *argv[])
     assert_not_null(dev);
     gd_cmdpool_t pool = gdCreateCommandBufferPool(dev, 2, 4096, GD_POOL_PREALLOCATE);
     assert_not_null(pool);
-    gd_image_t fb = gdCreateFrontBufferImage(dev);
-    assert_not_null(fb);
+    gd_image_t fb = gdGetFrontBufferImage(dev);
     const int w = ((struct gd_image*)fb)->width;
     const int h = ((struct gd_image*)fb)->height;
 
@@ -755,7 +789,6 @@ void gd_blit_screen_test(int argc, char *argv[])
     printf("clear screen: %ld us\n8x8 fill: %ld us\n100x50 fill: %ld us\nscroll screen: %ld us\n", us[0], us[1], us[2], us[3]);
     printf("8x8 fill, recording only: %ld us\n8x8 fill, nothing drawn: %ld us\n16x16 copy: %ld us\n", us[4], us[5], us[6]);
 
-    gdDestroyImage(fb);
     gdDestroyCommandBufferPool(pool);
     gdDestroyDevice(dev);
 }

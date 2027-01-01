@@ -795,7 +795,8 @@ void gd_exit_test(int argc, char *argv[])
 }
 
 
-#define MODE_MAX_RECTS  64
+#define MODE_MAX_RECTS      64
+#define MAX_SKIPPED_MODES   50  // PAL or NTSC on AGA: 45 modes
 
 static void fill_rect(gd_cmdpool_t _Nonnull pool, gd_cmdbuf_t* _Nonnull pcb, int* _Nonnull pcount, gd_image_t _Nonnull fb, int x, int y, int w, int h, int color)
 {
@@ -814,22 +815,31 @@ static void fill_rect(gd_cmdpool_t _Nonnull pool, gd_cmdbuf_t* _Nonnull pcb, int
     (*pcount)++;
 }
 
-// Asks the console to switch to the display mode and waits until this has happened
-static void switch_mode(gd_device_t _Nonnull dev, const gd_display_mode_t* _Nonnull mode)
+// Asks the console to switch to the display mode and waits until this has happened. Returns
+// false if the display mode doesn't change. 'cur' is the current display mode.
+static bool try_switch_mode(gd_device_t _Nonnull dev, const gd_display_mode_t* _Nonnull mode, gd_display_mode_t* _Nonnull cur)
 {
-    gd_display_mode_t cur;
-
     printf("\033[=%d;%d;%dz\033[?25l", mode->width, mode->height, mode->pixelFormat);
     fflush(stdout);
 
     for (int i = 0; i < 100; i++) {
-        assert_ok(gdGetDisplayInfo(dev, GD_DISPLAY_MODE, &cur));
-        if (cur.width == mode->width && cur.height == mode->height && cur.pixelFormat == mode->pixelFormat) {
+        assert_ok(gdGetDisplayInfo(dev, GD_DISPLAY_MODE, cur));
+        if (cur->width == mode->width && cur->height == mode->height && cur->pixelFormat == mode->pixelFormat) {
             // The console still has to map and to clear the screen
             sleep_ms(200);
-            return;
+            return true;
         }
         sleep_ms(20);
+    }
+    return false;
+}
+
+static void switch_mode(gd_device_t _Nonnull dev, const gd_display_mode_t* _Nonnull mode)
+{
+    gd_display_mode_t cur;
+
+    if (try_switch_mode(dev, mode, &cur)) {
+        return;
     }
     printf("\033[?25h%d x %d, format %d\n", mode->width, mode->height, mode->pixelFormat);
     // The display mode isn't available or this isn't the console
@@ -849,8 +859,7 @@ static void draw_mode(gd_device_t _Nonnull dev, gd_cmdpool_t _Nonnull pool, cons
     const int h = mode->height;
     const int format = mode->pixelFormat;
     const bool is_ham = (format == GD_RGB_HAM_6 || format == GD_RGB_HAM_8);
-    gd_image_t fb = gdCreateFrontBufferImage(dev);
-    assert_not_null(fb);
+    gd_image_t fb = gdGetFrontBufferImage(dev);
 
     // Colors: from dark blue to yellow. HAM: only black and white
     int ncolors = (format == GD_RGB_EHB_6) ? 32 : 1 << format;
@@ -911,7 +920,6 @@ static void draw_mode(gd_device_t _Nonnull dev, gd_cmdpool_t _Nonnull pool, cons
     gdCmdEnd(cb);
     assert_ok(gdSubmitCommandBuffer(cb, GD_GRAPHICS_QUEUE));
     assert_ok(gdWaitQueue(dev, GD_GRAPHICS_QUEUE));
-    gdDestroyImage(fb);
 }
 
 // Shows a picture in every display mode of the machine, for 2 seconds each. What it should
@@ -920,13 +928,16 @@ static void draw_mode(gd_device_t _Nonnull dev, gd_cmdpool_t _Nonnull pool, cons
 // - INDEXn: bars from dark blue to yellow. 8 bars with 3 planes, a smooth gradient with 8
 // - EHB: same with 32 bars. The lower half is darker
 // - HAM: red, green and blue ramps from black. 16 steps with HAM6, smooth with HAM8
+// The old and the new framebuffer exist at the same time during a switch: up to 1.3 MB with
+// 1280 x 512 pixels. Modes that don't fit into memory are skipped and listed at the end.
 // Needs to run on the console because it uses a control sequence of the console.
 void gd_modes_test(int argc, char *argv[])
 {
     static gd_rgb32_t old_clr[256];
-    gd_display_mode_t old_mode, mode;
+    gd_display_mode_t old_mode, mode, cur;
+    gd_display_mode_t skipped[MAX_SKIPPED_MODES];
     gd_clut_info_t info;
-    int n = 0;
+    int n = 0, nskipped = 0;
     gd_device_t dev = gdCreateMainDevice();
     assert_not_null(dev);
     gd_cmdpool_t pool = gdCreateCommandBufferPool(dev, 2, 4096, GD_POOL_PREALLOCATE);
@@ -939,10 +950,15 @@ void gd_modes_test(int argc, char *argv[])
 
     for (int i = 0; gdEnumDisplayModes(dev, i, &mode); i++) {
         if (is_pal == (mode.height == 256 || mode.height == 512)) {
-            switch_mode(dev, &mode);
-            draw_mode(dev, pool, &mode);
-            sleep_ms(2000);
-            n++;
+            if (try_switch_mode(dev, &mode, &cur)) {
+                draw_mode(dev, pool, &mode);
+                sleep_ms(2000);
+                n++;
+            }
+            else {
+                assert_true(nskipped < MAX_SKIPPED_MODES);
+                skipped[nskipped++] = mode;
+            }
         }
     }
 
@@ -951,6 +967,10 @@ void gd_modes_test(int argc, char *argv[])
     assert_ok(gdWaitQueue(dev, GD_VBL_QUEUE));
     switch_mode(dev, &old_mode);
     printf("\033[?25h%d modes\n", n);
+    for (int i = 0; i < nskipped; i++) {
+        printf("skipped: %d x %d, format %d\n", skipped[i].width, skipped[i].height, skipped[i].pixelFormat);
+    }
+    assert_true(n > 0);
 
     gdDestroyCommandBufferPool(pool);
     gdDestroyDevice(dev);
@@ -1173,8 +1193,7 @@ static void draw_sprites(gd_device_t _Nonnull dev, gd_cmdpool_t _Nonnull pool)
     assert_ok(gdGetSpriteConstraints(dev, &cons));
     assert_ok(gdGetDisplayInfo(dev, GD_DISPLAY_MODE, &mode));
     const int y = mode.height / 2;
-    gd_image_t fb = gdCreateFrontBufferImage(dev);
-    assert_not_null(fb);
+    gd_image_t fb = gdGetFrontBufferImage(dev);
 
     submit_colors(pool, TEST_CLR_IDX, TEST_CLR_COUNT, clr);
 
@@ -1216,7 +1235,6 @@ static void draw_sprites(gd_device_t _Nonnull dev, gd_cmdpool_t _Nonnull pool)
     sleep_ms(5000);
 
     gdReleaseSprites(spr, SW_COUNT);
-    gdDestroyImage(fb);
 }
 
 // Shows the 6 sprites that are not used by the console, for 5 seconds per display mode: first
@@ -1293,9 +1311,9 @@ void gd_enum_modes_test(int argc, char *argv[])
     assert_int_eq(0, errno);
     printf("%d modes\n", i);
 
-    // AGA: 6 sizes with 9 formats. OCS and ECS: 5 formats with 320 pixels, 2 with 640
+    // AGA: 10 sizes with 9 formats. OCS and ECS: 5 formats with 320 pixels, 2 with 640
     assert_ok(gdGetClutInfo(dev, &info));
-    assert_int_eq((info.entryCount == 256) ? 54 : 18, i);
+    assert_int_eq((info.entryCount == 256) ? 90 : 18, i);
     assert_bool_eq(info.entryCount == 256, has_ham8 != 0);
 
     // Modes that don't exist
@@ -1313,4 +1331,216 @@ void gd_enum_modes_test(int argc, char *argv[])
     assert_int_eq(-1, gdDisplayMode(dev, &mode, NULL, GD_CHECK));
 
     gdDestroyDevice(dev);
+}
+
+
+// The collisions that the collision test looks at. The sprites of the pointer and the cursor
+// are not part of it
+#define CT_ODD_45   GD_COLLISION_ODD_PLANES_SPRITE_45
+#define CT_ODD_67   GD_COLLISION_ODD_PLANES_SPRITE_67
+#define CT_EVEN_45  GD_COLLISION_EVEN_PLANES_SPRITE_45
+#define CT_EVEN_67  GD_COLLISION_EVEN_PLANES_SPRITE_67
+#define CT_45_67    GD_COLLISION_SPRITE_45_67
+#define CT_MASK     (CT_ODD_45 | CT_ODD_67 | CT_EVEN_45 | CT_EVEN_67 | CT_45_67)
+
+// Where a sprite is
+#define CT_AWAY     0       // on color 0. Every sprite has its own place
+#define CT_BOX      1       // on the box. Sprites on the box touch each other
+#define CT_TOUCH    2       // touches the sprite 4 if that one is away
+
+typedef struct collision_case {
+    int                 color;      // color of the box
+    int                 pos[3];     // sprites 4, 5 and 6
+    gd_collision_mode_t mode;
+    unsigned int        expected;
+} collision_case_t;
+
+typedef struct collision_test {
+    gd_device_t     dev;
+    gd_cmdpool_t    pool;
+    gd_sprite_t     spr[3];
+    gd_image_t      img[3];
+} collision_test_t;
+
+static void submit_collision_case(collision_test_t* _Nonnull self, const collision_case_t* _Nonnull cp)
+{
+    static const int away_x[3] = {40, 220, 100};
+    gd_cmdbuf_t cb = gdAcquireCommandBuffer(self->pool, 0);
+
+    assert_not_null(cb);
+    gdCmdBegin(cb);
+    gdCmdSetCollisionMode(cb, &cp->mode);
+    for (int i = 0; i < 3; i++) {
+        switch (cp->pos[i]) {
+            case CT_BOX:    gdCmdMoveSprite(cb, self->spr[i], 150 + i * 5, 110); break;
+            case CT_TOUCH:  gdCmdMoveSprite(cb, self->spr[i], 46, 106); break;
+            default:        gdCmdMoveSprite(cb, self->spr[i], away_x[i], 100); break;
+        }
+    }
+    gdCmdEnd(cb);
+    assert_ok(gdSubmitCommandBuffer(cb, GD_VBL_QUEUE));
+    assert_ok(gdWaitQueue(self->dev, GD_VBL_QUEUE));
+}
+
+static void check_collision(collision_test_t* _Nonnull self, int num, const collision_case_t* _Nonnull cp)
+{
+    unsigned int collisions;
+    gd_image_t fb = gdGetFrontBufferImage(self->dev);
+    gd_cmdbuf_t cb = gdAcquireCommandBuffer(self->pool, 0);
+
+    assert_not_null(cb);
+    gdCmdBegin(cb);
+    gdCmdFillRect(cb, fb, 140, 90, 64, 60, cp->color);
+    gdCmdEnd(cb);
+    assert_ok(gdSubmitCommandBuffer(cb, GD_GRAPHICS_QUEUE));
+    assert_ok(gdWaitQueue(self->dev, GD_GRAPHICS_QUEUE));
+
+    // The frame in which the change happens is not complete. Interlaced frames are slow
+    submit_collision_case(self, cp);
+    sleep_ms(100);
+    assert_ok(gdGetSpriteCollisions(self->dev, &collisions));
+    sleep_ms(100);
+    assert_ok(gdGetSpriteCollisions(self->dev, &collisions));
+
+    if ((collisions & CT_MASK) != cp->expected) {
+        printf("\033[H\033[?25hcase %d: $%x, expected $%x\n", num, collisions & CT_MASK, cp->expected);
+        assert_true(false);
+    }
+}
+
+// Lets sprites touch each other and boxes with different colors. Takes a few seconds.
+// Needs to run on the console because it uses a control sequence of the console.
+void gd_collision_test(int argc, char *argv[])
+{
+    static const collision_case_t cases[] = {
+        // Sprites only
+        {0, {CT_AWAY, CT_AWAY, CT_AWAY}, {0, 0, 0}, 0},
+        {0, {CT_AWAY, CT_AWAY, CT_TOUCH}, {0, 0, 0}, CT_45_67},
+        {7, {CT_BOX, CT_AWAY, CT_AWAY}, {0, 0, 0}, 0},
+        // Sprite 5 touches sprite 6 on the box. It only counts if this is turned on
+        {0, {CT_AWAY, CT_BOX, CT_BOX}, {0, 0, 0}, 0},
+        {0, {CT_AWAY, CT_BOX, CT_BOX}, {1 << 5, 0, 0}, CT_45_67},
+        {0, {CT_AWAY, CT_BOX, CT_BOX}, {(1 << 1) | (1 << 3) | (1 << 7), 0, 0}, 0},
+        // Odd planes
+        {1, {CT_AWAY, CT_AWAY, CT_AWAY}, {0, 0x01, 0x01}, 0},
+        {1, {CT_BOX, CT_AWAY, CT_AWAY}, {0, 0x01, 0x01}, CT_ODD_45},
+        {1, {CT_AWAY, CT_AWAY, CT_BOX}, {0, 0x01, 0x01}, CT_ODD_67},
+        {2, {CT_BOX, CT_AWAY, CT_AWAY}, {0, 0x01, 0x01}, 0},
+        {1, {CT_AWAY, CT_BOX, CT_AWAY}, {0, 0x01, 0x01}, 0},
+        {1, {CT_AWAY, CT_BOX, CT_AWAY}, {1 << 5, 0x01, 0x01}, CT_ODD_45},
+        // All odd planes have to match
+        {4, {CT_BOX, CT_AWAY, CT_AWAY}, {0, 0x05, 0x04}, CT_ODD_45},
+        {5, {CT_BOX, CT_AWAY, CT_AWAY}, {0, 0x05, 0x04}, 0},
+        {5, {CT_BOX, CT_AWAY, CT_AWAY}, {0, 0x05, 0x05}, CT_ODD_45},
+        // Color 0 counts too
+        {1, {CT_AWAY, CT_AWAY, CT_BOX}, {0, 0x01, 0x00}, CT_ODD_45},
+        // Even planes
+        {2, {CT_BOX, CT_AWAY, CT_AWAY}, {0, 0x02, 0x02}, CT_EVEN_45},
+        {1, {CT_BOX, CT_AWAY, CT_AWAY}, {0, 0x02, 0x02}, 0},
+        {2, {CT_AWAY, CT_AWAY, CT_BOX}, {0, 0x02, 0x02}, CT_EVEN_67},
+        // Everything together
+        {3, {CT_BOX, CT_AWAY, CT_BOX}, {0, 0x03, 0x03}, CT_MASK}
+    };
+    // The planes 7 and 8 have their own register
+    static const collision_case_t aga_cases[] = {
+        {0x40, {CT_BOX, CT_AWAY, CT_AWAY}, {0, 0x40, 0x40}, CT_ODD_45},
+        {0x80, {CT_BOX, CT_AWAY, CT_AWAY}, {0, 0x40, 0x40}, 0},
+        {0x80, {CT_BOX, CT_AWAY, CT_AWAY}, {0, 0x80, 0x80}, CT_EVEN_45},
+        {0x40, {CT_BOX, CT_AWAY, CT_AWAY}, {0, 0x80, 0x80}, 0},
+        {0xc0, {CT_AWAY, CT_AWAY, CT_BOX}, {0, 0xc0, 0xc0}, CT_ODD_67 | CT_EVEN_67},
+        {0x01, {CT_BOX, CT_AWAY, CT_AWAY}, {0, 0x01, 0x01}, CT_ODD_45}
+    };
+    static uint16_t pix[16];
+    const void* planes[2] = {pix, pix};
+    collision_test_t ct;
+    gd_display_mode_t old_mode, mode, cur;
+    gd_clut_info_t info;
+    unsigned int collisions;
+
+    ct.dev = gdCreateMainDevice();
+    assert_not_null(ct.dev);
+    ct.pool = gdCreateCommandBufferPool(ct.dev, 2, 512, 0);
+    assert_not_null(ct.pool);
+
+    // No sprites: the mode isn't changed and there are no collisions
+    gd_cmdbuf_t cb = gdAcquireCommandBuffer(ct.pool, 0);
+    assert_not_null(cb);
+    gdCmdBegin(cb);
+    gdCmdSetCollisionMode(cb, &cases[0].mode);
+    gdCmdEnd(cb);
+    assert_ok(gdSubmitCommandBuffer(cb, GD_VBL_QUEUE));
+    assert_ok(gdWaitQueue(ct.dev, GD_VBL_QUEUE));
+    collisions = 1;
+    assert_ok(gdGetSpriteCollisions(ct.dev, &collisions));
+    assert_uint_eq(0, collisions);
+
+
+    printf("\033[2J\033[?25l");
+    fflush(stdout);
+    sleep_ms(200);
+
+    memset(pix, 0xff, sizeof(pix));
+    for (int i = 0; i < 3; i++) {
+        ct.spr[i] = gdAcquireSprite(ct.dev, 4 + i);
+        assert_not_null(ct.spr[i]);
+        ct.img[i] = gdCreateImage(ct.dev, 16, 16, GD_RGB_SPRITE_2);
+        assert_not_null(ct.img[i]);
+        assert_ok(gdWritePixels(ct.img[i], planes, 2, GD_COLOR_INDEX2));
+        submit_sprite(ct.pool, ct.spr[i], ct.img[i]);
+        assert_ok(gdWaitQueue(ct.dev, GD_VBL_QUEUE));
+    }
+
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        check_collision(&ct, (int)i, &cases[i]);
+    }
+
+
+    // The sprites touch each other for a single frame. We don't miss this, no matter how late
+    // we ask. It is reported once
+    submit_collision_case(&ct, &cases[0]);
+    sleep_ms(100);
+    assert_ok(gdGetSpriteCollisions(ct.dev, &collisions));
+    submit_collision_case(&ct, &cases[1]);
+    submit_collision_case(&ct, &cases[0]);
+    sleep_ms(500);
+    assert_ok(gdGetSpriteCollisions(ct.dev, &collisions));
+    assert_uint_eq(CT_45_67, collisions & CT_MASK);
+    assert_ok(gdGetSpriteCollisions(ct.dev, &collisions));
+    assert_uint_eq(0, collisions & CT_MASK);
+
+
+    // AGA: 8 planes
+    assert_ok(gdGetClutInfo(ct.dev, &info));
+    if (info.entryCount == 256) {
+        assert_ok(gdGetDisplayInfo(ct.dev, GD_DISPLAY_MODE, &old_mode));
+        mode = old_mode;
+        mode.pixelFormat = GD_COLOR_INDEX8;
+
+        const bool has_switched = try_switch_mode(ct.dev, &mode, &cur);
+        if (has_switched) {
+            for (size_t i = 0; i < sizeof(aga_cases) / sizeof(aga_cases[0]); i++) {
+                check_collision(&ct, 100 + (int)i, &aga_cases[i]);
+            }
+        }
+        switch_mode(ct.dev, &old_mode);
+        if (!has_switched) {
+            printf("Not enough memory for 8 planes\n");
+        }
+    }
+
+
+    // No collisions anymore without sprites
+    submit_collision_case(&ct, &cases[1]);
+    sleep_ms(100);
+    gdReleaseSprites(ct.spr, 3);
+    assert_ok(gdGetSpriteCollisions(ct.dev, &collisions));
+    assert_uint_eq(0, collisions);
+
+    for (int i = 0; i < 3; i++) {
+        gdDestroyImage(ct.img[i]);
+    }
+    gdDestroyCommandBufferPool(ct.pool);
+    gdDestroyDevice(ct.dev);
+    printf("\033[?25h");
 }

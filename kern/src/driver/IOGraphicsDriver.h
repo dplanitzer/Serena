@@ -32,6 +32,7 @@ open_class_funcs(IOGraphicsDriver, IODriver,
     errno_t (*acquireSprites)(void* _Nonnull self, int basePriority, size_t count, int* _Nonnull pOutSpriteIds);
     errno_t (*releaseSprites)(void* _Nonnull self, const int* _Nullable spriteIds, size_t count);
     void (*getSpriteConstraints)(void* _Nonnull self, gd_sprite_constraints_t* _Nonnull cp);
+    errno_t (*getSpriteCollisions)(void* _Nonnull self, unsigned int* _Nonnull pOutCollisions);
 
 
     //
@@ -45,6 +46,7 @@ open_class_funcs(IOGraphicsDriver, IODriver,
     errno_t (*submitCommandBuffer)(void* _Nonnull self, int queue_id, int poolId, int index);
     errno_t (*waitQueue)(void* _Nonnull self, int queue_id);
     errno_t (*drainQueue)(void* _Nonnull self, int queue_id);
+    void (*getBlitConstraints)(void* _Nonnull self, gd_blit_constraints_t* _Nonnull cp);
 
 
     //
@@ -92,6 +94,9 @@ invoke_n(releaseSprites, IOGraphicsDriver, __self, __spriteIds, __count)
 #define IOGraphicsDriver_GetSpriteConstraints(__self, __cp) \
 invoke_n(getSpriteConstraints, IOGraphicsDriver, __self, __cp)
 
+#define IOGraphicsDriver_GetSpriteCollisions(__self, __pOutCollisions) \
+invoke_n(getSpriteCollisions, IOGraphicsDriver, __self, __pOutCollisions)
+
 
 // Command buffers
 #define IOGraphicsDriver_CreateCommandBufferPool(__self, __capacity, __byteSize, __flags, __pOutId) \
@@ -114,6 +119,9 @@ invoke_n(waitQueue, IOGraphicsDriver, __self, __queue_id)
 
 #define IOGraphicsDriver_DrainQueue(__self, __queue_id) \
 invoke_n(drainQueue, IOGraphicsDriver, __self, __queue_id)
+
+#define IOGraphicsDriver_GetBlitConstraints(__self, __cp) \
+invoke_n(getBlitConstraints, IOGraphicsDriver, __self, __cp)
 
 
 // CLUT

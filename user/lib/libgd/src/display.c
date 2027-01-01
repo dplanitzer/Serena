@@ -28,7 +28,12 @@ int gdDisplayMode(gd_device_t _Nonnull device, const gd_display_mode_t* _Nonnull
 {
     struct gd_device* dp = device;
 
-    return fd_cntl(dp->fd, GDC_DISPLAY_MODE, mode, params, op);
+    const int r = fd_cntl(dp->fd, GDC_DISPLAY_MODE, mode, params, op);
+
+    if (r == 0 && op == GD_APPLY) {
+        _gdUpdateFramebuffers(dp);
+    }
+    return r;
 }
 
 int gdGetDisplayInfo(gd_device_t _Nonnull device, int flavor, gd_display_info_ref _Nonnull pOutInfo)

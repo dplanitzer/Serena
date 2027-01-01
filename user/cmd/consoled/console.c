@@ -100,12 +100,12 @@ int con_reset(struct con* _Nonnull cp)
     return 0;
 }
 
-void con_set_display_mode(struct con* _Nonnull cp, int width, int height, int format)
+void con_set_display_mode(struct con* _Nonnull cp, int width, int height, int format, bool is_double_buffered)
 {
     struct tabs new_tabs;
     tty_bounds_t scr;
 
-    if (con_switch_video(cp, width, height, format) != 0) {
+    if (con_switch_video(cp, width, height, format, is_double_buffered) != 0) {
         return;
     }
 

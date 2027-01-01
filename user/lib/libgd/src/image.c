@@ -62,37 +62,62 @@ gd_image_t _Nullable gdCreateImage(gd_device_t _Nonnull device, int width, int h
     return ip;
 }
 
-gd_image_t _Nullable gdCreateFrontBufferImage(gd_device_t _Nonnull device)
+static void _gdUpdateFramebuffer(struct gd_device* _Nonnull dp, struct gd_image* _Nonnull ip, int id)
 {
-    struct gd_device* dp = device;
-    struct gd_image* ip = calloc(1, sizeof(struct gd_image));
     gd_image_info_t info;
 
-    if (ip == NULL) {
-        return NULL;
-    }
-
     ip->dev_d = dp->fd;
-    ip->img_d = GD_FRONT_BUFFER;
-    if (gdGetImageInfo(ip, &info) != 0) {
-        free(ip);
-        return NULL;
+    ip->img_d = id;
+    if (gdGetImageInfo(ip, &info) == 0) {
+        _gdInitGeometry(ip, info.width, info.height, info.pixelFormat);
     }
-    _gdInitGeometry(ip, info.width, info.height, info.pixelFormat);
-
-    return ip;
+    else {
+        ip->img_d = 0;
+    }
 }
 
-void gdDestroyImage(gd_image_t _Nullable image)
+void _gdUpdateFramebuffers(struct gd_device* _Nonnull dp)
+{
+    const int old_errno = errno;
+
+    _gdUpdateFramebuffer(dp, &dp->front_buffer, GD_FRONT_BUFFER);
+    _gdUpdateFramebuffer(dp, &dp->back_buffer, GD_BACK_BUFFER);
+    errno = old_errno;      // it's not an error if there is no back buffer
+}
+
+gd_image_t _Nonnull gdGetFrontBufferImage(gd_device_t _Nonnull device)
+{
+    struct gd_device* dp = device;
+
+    _gdUpdateFramebuffers(dp);
+    return &dp->front_buffer;
+}
+
+gd_image_t _Nullable gdGetBackBufferImage(gd_device_t _Nonnull device)
+{
+    struct gd_device* dp = device;
+
+    _gdUpdateFramebuffers(dp);
+    return (dp->back_buffer.img_d != 0) ? &dp->back_buffer : NULL;
+}
+
+int gdDestroyImage(gd_image_t _Nullable image)
 {
     struct gd_image* ip = image;
 
     if (ip) {
-        if (ip->img_d != GD_FRONT_BUFFER) {
-            fd_cntl(ip->dev_d, GDC_DESTROY_IMAGE, ip->img_d);
+        // The driver rejects the front and back buffer. 0 is a back buffer that doesn't exist
+        // anymore
+        if (ip->img_d == 0) {
+            errno = EINVAL;
+            return -1;
+        }
+        if (fd_cntl(ip->dev_d, GDC_DESTROY_IMAGE, ip->img_d) != 0) {
+            return -1;
         }
         free(ip);
     }
+    return 0;
 }
 
 int gdGetImageInfo(gd_image_t _Nonnull image, gd_image_info_t* _Nonnull pOutInfo)
