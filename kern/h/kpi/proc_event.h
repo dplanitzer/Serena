@@ -13,7 +13,7 @@
 #define PROC_EVT_QUIT               2   /* Process should quit. Default: terminate */
 #define PROC_EVT_SUSPEND            3   /* User has pressed Ctrl-Z. Default: suspend */
 #define PROC_EVT_RESUME             4   /* Process was resumed. Always resumes the process, even if the event is registered */
-#define PROC_EVT_WIN_CHANGE         5   /* The size of the terminal screen has changed. Default: ignore */
+#define PROC_EVT_TTY_SIZE           5   /* The size of the terminal screen has changed. Default: ignore */
 #define PROC_EVT_CPU_LIMIT          6   /* Process has exceeded its CPU time limit. Default: terminate */
 #define PROC_EVT_BKG_READ           7   /* Background process has tried to read from the terminal. Default: suspend */
 #define PROC_EVT_BKG_WRITE          8   /* Background process has tried to write to the terminal. Default: suspend */

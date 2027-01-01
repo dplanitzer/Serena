@@ -70,7 +70,7 @@ static ARG_DECL(params,
     ARG_COMMAND("resume", cmd, kProc_Resume, "<pid>", "Resumes the suspended process 'pid'."),
         ARG_REQUIRED_POSITIONAL_INT(pid, "expected a process id"),
 
-    ARG_COMMAND("send", cmd, kProc_Send, "<event> <pid>", "Sends an event to the process 'pid': interrupt, quit, suspend, resume, win-change, cpu-limit, bkg-read or bkg-write."),
+    ARG_COMMAND("send", cmd, kProc_Send, "<event> <pid>", "Sends an event to the process 'pid': interrupt, quit, suspend, resume, tty-size, cpu-limit, bkg-read or bkg-write."),
         ARG_REQUIRED_POSITIONAL_STRING(event, "expected a process event"),
         ARG_REQUIRED_POSITIONAL_INT(pid, "expected a process id"),
 
@@ -92,7 +92,7 @@ static const event_name_t gEventNames[] = {
     {"quit",        PROC_EVT_QUIT},
     {"suspend",     PROC_EVT_SUSPEND},
     {"resume",      PROC_EVT_RESUME},
-    {"win-change",  PROC_EVT_WIN_CHANGE},
+    {"tty-size",    PROC_EVT_TTY_SIZE},
     {"cpu-limit",   PROC_EVT_CPU_LIMIT},
     {"bkg-read",    PROC_EVT_BKG_READ},
     {"bkg-write",   PROC_EVT_BKG_WRITE},

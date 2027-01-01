@@ -43,6 +43,8 @@ static size_t       g_rps_capacity;
 static int          g_sort_by = COL_PID;
 static table_t*     g_table;
 static int          g_monitor = -1;
+static int          g_screen_width;
+static int          g_screen_height;
 
 
 static const table_column_t g_table_cols[] = {
@@ -226,6 +228,25 @@ static void display_status(void)
     ft_flush();
 }
 
+// Adapts the output buffer and the table to the size of the screen. Does nothing if the
+// size hasn't changed.
+static void update_screen_size(void)
+{
+    int w, h;
+
+    ft_screensize(&w, &h);
+    if (w == g_screen_width && h == g_screen_height) {
+        return;
+    }
+    g_screen_width = w;
+    g_screen_height = h;
+
+    setvbuf(stdout, NULL, _IOFBF, w*h);
+
+    // 7: the lines above the first row of the table
+    table_set_viewport(g_table, 0, w, __max(h - 7, 0));
+}
+
 // Returns NULL on success and an error message otherwise
 static const char* _Nullable init(void)
 {    
@@ -236,10 +257,6 @@ static const char* _Nullable init(void)
     ft_cursor(FT_OFF);
     ft_flush();
 
-    int w, h;
-    ft_screensize(&w, &h);
-    setvbuf(stdout, NULL, _IOFBF, w*h);
-    
 
     if (run_procs_setup() != 0) {
         return "unable to get the CPU information";
@@ -251,9 +268,9 @@ static const char* _Nullable init(void)
     }
 
     table_set_cell_func(g_table, display_rp, NULL);
-    table_set_viewport(g_table, 0, h - 7); 
     table_set_fill_viewport(g_table, true);
-    
+    update_screen_size();
+
     return NULL;
 }
 
@@ -309,8 +326,10 @@ static void main_loop(void)
     while (!isDone && !should_quit()) {
         clock_time(CLOCK_MONOTONIC, &now);
         if (nanotime_ge(&now, &deadline)) {
-            // Someone else may have turned it on while we were in the background
+            // Someone else may have turned them on while we were in the background. Lines
+            // that are too long for the screen are cut off
             ft_cursor(FT_OFF);
+            ft_autowrap(FT_OFF);
             display_status();
             nanotime_add(&deadline, &now, &interval);
         }
@@ -323,7 +342,11 @@ static void main_loop(void)
                     break;
 
                 case PROC_EVT_RESUME:
-                    // We are back from the background. Update the screen right away
+                case PROC_EVT_TTY_SIZE:
+                    // We are back from the background or the size of the screen has changed.
+                    // The latter may have happened while we were in the background. Update the
+                    // screen right away
+                    update_screen_size();
                     clock_time(CLOCK_MONOTONIC, &deadline);
                     break;
 
@@ -343,7 +366,8 @@ int main(int argc, char* argv[])
     g_monitor = evm_create(0);
     if (g_monitor == -1
         || add_source(EVM_SRC_PROC, PROC_EVT_INTERRUPT) != 0
-        || add_source(EVM_SRC_PROC, PROC_EVT_RESUME) != 0) {
+        || add_source(EVM_SRC_PROC, PROC_EVT_RESUME) != 0
+        || add_source(EVM_SRC_PROC, PROC_EVT_TTY_SIZE) != 0) {
         fiprintf(stderr, "%s: %s\n", argv[0], strerror(errno));
         return EXIT_FAILURE;
     }

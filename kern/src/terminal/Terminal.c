@@ -173,7 +173,7 @@ errno_t Terminal_SetScreenSize(TerminalRef _Nonnull self, const tty_bounds_t* _N
     // Don't hold our lock while sending the event. It doesn't matter if the group is
     // gone in the meantime
     if (hasChanged && pgrp != 0) {
-        (void)ProcessManager_SendEvent(gProcessManager, UID_ROOT, PROC_TARGET_GROUP, pgrp, PROC_EVT_WIN_CHANGE);
+        (void)ProcessManager_SendEvent(gProcessManager, UID_ROOT, PROC_TARGET_GROUP, pgrp, PROC_EVT_TTY_SIZE);
     }
 
     return EOK;

@@ -278,15 +278,15 @@ static void check_proc_event(size_t minConcurrency, size_t maxConcurrency)
 
 
     // The item can be used again
-    init_item(&item, on_event, PROC_EVT_WIN_CHANGE);
-    assert_ok(dispatch_item_on_proc_event(dq, PROC_EVT_WIN_CHANGE, &item.super));
-    send_event(PROC_EVT_WIN_CHANGE);
+    init_item(&item, on_event, PROC_EVT_TTY_SIZE);
+    assert_ok(dispatch_item_on_proc_event(dq, PROC_EVT_TTY_SIZE, &item.super));
+    send_event(PROC_EVT_TTY_SIZE);
     wait_for(&item.runCount, 1);
 
     // Termination cancels the item
     terminate_and_destroy(dq);
     assert_int_eq(1, item.retireCount);
-    send_event(PROC_EVT_WIN_CHANGE);
+    send_event(PROC_EVT_TTY_SIZE);
     sleep_ms(100);
     assert_int_eq(1, item.runCount);
 }
@@ -417,7 +417,7 @@ static void check_func(size_t minConcurrency, size_t maxConcurrency)
     int fds[2];
 
     // Process events. Only the function and the argument matter for a cancel
-    assert_ok(dispatch_on_proc(dq, PROC_EVT_WIN_CHANGE, on_func, &a));
+    assert_ok(dispatch_on_proc(dq, PROC_EVT_TTY_SIZE, on_func, &a));
     assert_ok(dispatch_on_proc(dq, PROC_EVT_INTERRUPT, on_func, &b));
     errno = 0;
     assert_int_eq(-1, dispatch_on_proc(dq, PROC_EVT_INTERRUPT, on_slow_func, &b));
@@ -426,13 +426,13 @@ static void check_func(size_t minConcurrency, size_t maxConcurrency)
     assert_int_eq(-1, dispatch_on_proc(dq, PROC_EVT_QUIT, NULL, NULL));
     assert_int_eq(EINVAL, errno);
     for (int i = 1; i <= 20; i++) {
-        send_event(PROC_EVT_WIN_CHANGE);
+        send_event(PROC_EVT_TTY_SIZE);
         wait_for(&a.runCount, i);
     }
     send_event(PROC_EVT_INTERRUPT);
     wait_for(&b.runCount, 1);
     dispatch_cancel(dq, 0, (dispatch_item_func_t)on_func, &a);
-    send_event(PROC_EVT_WIN_CHANGE);
+    send_event(PROC_EVT_TTY_SIZE);
     send_event(PROC_EVT_INTERRUPT);
     wait_for(&b.runCount, 2);
     sleep_ms(50);
@@ -523,14 +523,14 @@ void ev_busy_test(int argc, char *argv[])
     dispatch_t dq = create_dispatcher(1, 3);
     event_item_t item;
 
-    init_item(&item, on_event, PROC_EVT_WIN_CHANGE);
-    assert_ok(dispatch_item_on_proc_event(dq, PROC_EVT_WIN_CHANGE, &item.super));
+    init_item(&item, on_event, PROC_EVT_TTY_SIZE);
+    assert_ok(dispatch_item_on_proc_event(dq, PROC_EVT_TTY_SIZE, &item.super));
     assert_ok(dispatch_async(dq, on_block, (void*)3000));
     assert_ok(dispatch_async(dq, on_block, (void*)3000));
     sleep_ms(300);
     dispatch_concurrency_info(dq, &info);
     assert_size_eq(3, info.current);
-    send_event(PROC_EVT_WIN_CHANGE);
+    send_event(PROC_EVT_TTY_SIZE);
     sleep_ms(500);
     assert_int_eq(1, item.runCount);
 
@@ -538,13 +538,13 @@ void ev_busy_test(int argc, char *argv[])
     sleep_ms(20000);
     dispatch_concurrency_info(dq, &info);
     assert_size_eq(1, info.current);
-    send_event(PROC_EVT_WIN_CHANGE);
+    send_event(PROC_EVT_TTY_SIZE);
     wait_for(&item.runCount, 2);
 
     // One worker is blocked for longer than it takes for the other one to give up
     assert_ok(dispatch_async(dq, on_block, (void*)14000));
     sleep_ms(12000);
-    send_event(PROC_EVT_WIN_CHANGE);
+    send_event(PROC_EVT_TTY_SIZE);
     sleep_ms(500);
     assert_int_eq(3, item.runCount);
 
@@ -562,15 +562,15 @@ static void check_cancel(size_t minConcurrency, size_t maxConcurrency)
     int fds[2];
 
     // Executing
-    init_item(&item, on_event, PROC_EVT_WIN_CHANGE);
+    init_item(&item, on_event, PROC_EVT_TTY_SIZE);
     item.delay = 500;
-    assert_ok(dispatch_item_on_proc_event(dq, PROC_EVT_WIN_CHANGE, &item.super));
-    send_event(PROC_EVT_WIN_CHANGE);
+    assert_ok(dispatch_item_on_proc_event(dq, PROC_EVT_TTY_SIZE, &item.super));
+    send_event(PROC_EVT_TTY_SIZE);
     sleep_ms(200);
     assert_true(item.isInside);
     dispatch_cancel_item(dq, &item.super);
     assert_int_eq(0, item.retireCount);
-    send_event(PROC_EVT_WIN_CHANGE);
+    send_event(PROC_EVT_TTY_SIZE);
     wait_for(&item.retireCount, 1);
     sleep_ms(100);
     assert_int_eq(1, item.runCount);
@@ -610,11 +610,11 @@ void ev_cancel_test(int argc, char *argv[])
     event_item_t item;
 
     // Waiting: the event has arrived but the only worker is busy with a different item
-    init_item(&item, on_event, PROC_EVT_WIN_CHANGE);
+    init_item(&item, on_event, PROC_EVT_TTY_SIZE);
     assert_ok(dispatch_suspend(dq));
     assert_ok(dispatch_async(dq, on_block, (void*)500));
-    assert_ok(dispatch_item_on_proc_event(dq, PROC_EVT_WIN_CHANGE, &item.super));
-    send_event(PROC_EVT_WIN_CHANGE);
+    assert_ok(dispatch_item_on_proc_event(dq, PROC_EVT_TTY_SIZE, &item.super));
+    send_event(PROC_EVT_TTY_SIZE);
     dispatch_resume(dq);
     dispatch_cancel_item(dq, &item.super);
     assert_int_eq(1, item.retireCount);
@@ -717,7 +717,7 @@ void ev_error_test(int argc, char *argv[])
     // The item is in use
     assert_ok(dispatch_item_on_fd(dq, fds[0], FD_EVT_READABLE, &item.super));
     errno = 0;
-    assert_int_eq(-1, dispatch_item_on_proc_event(dq, PROC_EVT_WIN_CHANGE, &item.super));
+    assert_int_eq(-1, dispatch_item_on_proc_event(dq, PROC_EVT_TTY_SIZE, &item.super));
     assert_int_eq(EBUSY, errno);
     errno = 0;
     assert_int_eq(-1, dispatch_item_async(dq, 0, &item.super));
@@ -761,7 +761,7 @@ static void check_signal(size_t minConcurrency, size_t maxConcurrency, bool hasM
     init_item(&item2, on_event, 0);
     assert_ok(dispatch_item_on_signal(dq, signo, &item.super));
     if (hasMonitor) {
-        assert_ok(dispatch_item_on_proc_event(dq, PROC_EVT_WIN_CHANGE, &item2.super));
+        assert_ok(dispatch_item_on_proc_event(dq, PROC_EVT_TTY_SIZE, &item2.super));
     }
 
     for (int i = 1; i <= SIGNAL_COUNT; i++) {
@@ -772,7 +772,7 @@ static void check_signal(size_t minConcurrency, size_t maxConcurrency, bool hasM
         }
         assert_ok(dispatch_send_signal(dq, signo));
         if (hasMonitor) {
-            send_event(PROC_EVT_WIN_CHANGE);
+            send_event(PROC_EVT_TTY_SIZE);
         }
         wait_for(&item.runCount, i);
         if (hasMonitor) {

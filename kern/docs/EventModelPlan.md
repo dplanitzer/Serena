@@ -265,7 +265,7 @@ Idea for later: a flag for `evm_wait()` that enables the sources again that the 
 * **Reasons:** `PROC_REASON_FORCED` and `PROC_REASON_EVENT`. `signo_causing_termination` is replaced by a reason and an argument.
 * Process control and process events use the existing `perm_check_proc_control()`. The kernel sends its events as root.
 * `proc_resume()` and `PROC_EVT_RESUME` are reported even if the process wasn't suspended.
-* `Terminal_SetScreenSize()` sends `PROC_EVT_WIN_CHANGE` if the size has changed. It has to drop the terminal lock first, like `_signal_foreground_group()` does.
+* `Terminal_SetScreenSize()` sends `PROC_EVT_TTY_SIZE` if the size has changed. It has to drop the terminal lock first, like `_signal_foreground_group()` does.
 
 The terminal still sends the old signals for Ctrl-C and friends. Nothing changes for existing programs.
 

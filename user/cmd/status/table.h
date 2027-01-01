@@ -31,7 +31,7 @@ typedef struct table {
 
     char* _Nonnull              cellChars;  // Includes left/right padding and column separator character. Big enough for the widest column
 
-    int                         tableWidth;
+    int                         vpWidth;    // Columns that don't fit completely are not drawn
     int                         vpY;        // First visible table row
     int                         vpHeight;   // Number of visible table rows
 
@@ -50,7 +50,7 @@ extern void table_free(table_t* _Nullable t);
 extern void table_set_cell_func(table_t* _Nonnull t, table_cell_func_t _Nullable f, void* _Nullable ctx);
 extern void table_set_row_count(table_t* _Nonnull t, int count);
 
-extern void table_set_viewport(table_t* _Nonnull t, int yOrigin, int height);
+extern void table_set_viewport(table_t* _Nonnull t, int yOrigin, int width, int height);
 extern void table_set_fill_viewport(table_t* _Nonnull t, bool flag);
 
 extern void table_draw(table_t* _Nonnull t);

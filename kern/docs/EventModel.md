@@ -168,7 +168,7 @@ extern int proc_sendevent(int target, pid_t id, int event);
 | `PROC_EVT_QUIT` | Terminate | Terminal |
 | `PROC_EVT_SUSPEND` | Suspend | Terminal |
 | `PROC_EVT_RESUME` | Resume, always executed | `proc_resume()` |
-| `PROC_EVT_WIN_CHANGE` | Ignore | Nobody, will be the terminal |
+| `PROC_EVT_TTY_SIZE` | Ignore | Terminal |
 | `PROC_EVT_CPU_LIMIT` | Terminate | Nobody, deferred |
 | `PROC_EVT_BKG_READ` | Suspend | Terminal |
 | `PROC_EVT_BKG_WRITE` | Suspend | Terminal, if `TTY_BKG_WRITE` is set |
@@ -176,7 +176,7 @@ extern int proc_sendevent(int target, pid_t id, int event);
 | `PROC_EVT_SHUTDOWN_REQUEST` | Ignore | Shell (temporary) |
 
 * `PROC_EVT_RESUME` is the counterpart to `PROC_EVT_SUSPEND`. Sending it does the same as calling `proc_resume()`. The process is always resumed, whether a monitor has registered the event or not. The monitors are told in addition, so that a full-screen program can redraw.
-* `PROC_EVT_WIN_CHANGE` is sent by the terminal to the foreground process group when its screen size has really changed. The receiver calls `tty_bounds()` to get the new size. A program that wasn't in the foreground at that time has to check the size when it returns to the foreground.
+* `PROC_EVT_TTY_SIZE` is sent by the terminal to the foreground process group when its screen size has really changed. The receiver calls `tty_bounds()` to get the new size. A program that wasn't in the foreground at that time has to check the size when it returns to the foreground.
 * `PROC_EVT_BKG_READ` and `PROC_EVT_BKG_WRITE` are sent to the process group of a program that tries to read from or write to its terminal while another group is in the foreground. The terminal flags `TTY_BKG_READ` (on by default) and `TTY_BKG_WRITE` (off by default) control this. See `tty_setflags()`.
   * The program never receives input that is meant for the foreground group, whether it has registered the event or not. The read waits until the group of the program is in the foreground, or fails with `EAGAIN` if the descriptor is non-blocking.
   * Nothing happens if there is no foreground group. A shell should therefore stay the foreground group while the user enters a line. It turns the hot keys off if it wants to receive all keys.
@@ -543,7 +543,7 @@ extern bool IOTimer_Cancel(IOTimerRef _Nonnull self);
 |---|---|
 | `SIG_FORCE_QUIT`, `SIG_FORCE_STOP`, `SIG_CONTINUE` | `proc_terminate()`, `proc_suspend()`, `proc_resume()` |
 | `SIG_INTERRUPT`, `SIG_QUIT`, `SIG_STOP` | `PROC_EVT_XXX` |
-| `SIG_WIN_CHANGE`, `SIG_CPU_LIMIT`, `SIG_BKG_READ`, `SIG_BKG_WRITE` | `PROC_EVT_XXX` |
+| `SIG_WIN_CHANGE`, `SIG_CPU_LIMIT`, `SIG_BKG_READ`, `SIG_BKG_WRITE` | `PROC_EVT_XXX`. `SIG_WIN_CHANGE` is called `PROC_EVT_TTY_SIZE` |
 | `SIG_LOGOUT` | Removed |
 | `SIG_CHILD` | `proc_waitchild()` and `EVM_SRC_CHILD` |
 | `SIG_URGENT` | Privileged signal 30 |

@@ -713,7 +713,7 @@ Sends an event to a process. The process decides how it reacts to the event. The
 | `quit`       | Terminate      | The process should quit                                              |
 | `suspend`    | Suspend        | Same as if the user had pressed Ctrl-z                               |
 | `resume`     | Resume         | Resumes the process. The process can not prevent this                |
-| `win-change` | None           | The size of the terminal screen has changed                          |
+| `tty-size`   | None           | The size of the terminal screen has changed                          |
 | `cpu-limit`  | Terminate      | The process has exceeded its CPU time limit                          |
 | `bkg-read`   | Suspend        | The process has tried to read from the terminal in the background    |
 | `bkg-write`  | Suspend        | The process has tried to write to the terminal in the background     |

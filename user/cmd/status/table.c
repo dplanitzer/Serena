@@ -32,12 +32,6 @@ table_t* _Nullable table_create(const table_column_t* _Nonnull tableColumns, int
         if (tcp[c].width > widestColumnWidth) {
             widestColumnWidth = tcp[c].width;
         }
-        
-        tp->tableWidth += tcp[c].width;
-        if (c < count - 1) {
-            // column separator character
-            tp->tableWidth += 1;
-        }
     }
 
     tp->cellChars = malloc(widestColumnWidth + 1);
@@ -69,9 +63,10 @@ void table_set_row_count(table_t* _Nonnull t, int count)
     t->rowCount = count;
 }
 
-void table_set_viewport(table_t* _Nonnull t, int yOrigin, int height)
+void table_set_viewport(table_t* _Nonnull t, int yOrigin, int width, int height)
 {
     t->vpY = yOrigin;
+    t->vpWidth = width;
     t->vpHeight = height;
 }
 
@@ -80,7 +75,7 @@ void table_set_fill_viewport(table_t* _Nonnull t, bool flag)
     t->flags.fillViewport = flag;
 }
 
-static void _draw_cell(table_t* _Nonnull t, int col, int align, const char* _Nonnull str)
+static void _draw_cell(table_t* _Nonnull t, int col, bool isLast, int align, const char* _Nonnull str)
 {
     const size_t len = strlen(str);
     const size_t col_len = t->tableColumn[col].width;
@@ -116,7 +111,7 @@ static void _draw_cell(table_t* _Nonnull t, int col, int align, const char* _Non
     else {
         memset(t->cellChars, ' ', col_len);
     }
-    if (col < t->columnCount - 1) {
+    if (!isLast) {
         t->cellChars[col_len] = t->colSepChar;
         sep_len = 1;
     }
@@ -144,19 +139,42 @@ static void _draw_h_line(int width, int type)
     }
 }
 
+// Returns the number of columns that fit in the viewport and their width, including the
+// column separator characters
+static int _get_visible_columns(const table_t* _Nonnull t, int* _Nonnull pOutWidth)
+{
+    int width = 0, count = 0;
+
+    while (count < t->columnCount) {
+        const int w = ((count > 0) ? width + 1 : 0) + t->tableColumn[count].width;
+
+        if (w > t->vpWidth) {
+            break;
+        }
+        width = w;
+        count++;
+    }
+
+    *pOutWidth = width;
+    return count;
+}
+
 void table_draw(table_t* _Nonnull t)
 {
-    if (t->columnCount == 0) {
+    int width;
+    const int columnCount = _get_visible_columns(t, &width);
+
+    if (columnCount == 0) {
         return;
     }
 
 
     // draw table header. Column titles are always left aligned
-    for (int col = 0; col < t->columnCount; col++) {
-        _draw_cell(t, col, TABLE_ALIGN_LEFT, t->tableColumn[col].title);
+    for (int col = 0; col < columnCount; col++) {
+        _draw_cell(t, col, col == columnCount - 1, TABLE_ALIGN_LEFT, t->tableColumn[col].title);
     }
     fputc('\n', stdout);
-    _draw_h_line(t->tableWidth, DASH_LINE);
+    _draw_h_line(width, DASH_LINE);
     fputc('\n', stdout);
 
 
@@ -169,12 +187,12 @@ void table_draw(table_t* _Nonnull t)
         }
 
         if (row >= 0 && row < t->rowCount && t->cellFunc) {
-            for (int col = 0; col < t->columnCount; col++) {
-                _draw_cell(t, col, t->tableColumn[col].align, t->cellFunc(t->cellCtx, row, col));
+            for (int col = 0; col < columnCount; col++) {
+                _draw_cell(t, col, col == columnCount - 1, t->tableColumn[col].align, t->cellFunc(t->cellCtx, row, col));
             }
         }
         else {
-            _draw_h_line(t->tableWidth, BLANK_LINE);
+            _draw_h_line(width, BLANK_LINE);
         }
 
         if (vpRow < t->vpHeight - 1) {

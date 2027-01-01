@@ -331,7 +331,7 @@ if (proc umask) != (proc umask 0) {
     echo "FAILED: optional integer argument"
     $failed = $failed + 1
 }
-if (try { proc send foo 0 } catch { $message }) != "unknown process event 'foo'" || (try { proc send interrupt } catch { $message }) != "expected a process id" || (try { proc send win-change 0; "ok" } catch { $message }) != "ok" {
+if (try { proc send foo 0 } catch { $message }) != "unknown process event 'foo'" || (try { proc send interrupt } catch { $message }) != "expected a process id" || (try { proc send tty-size 0; "ok" } catch { $message }) != "ok" {
     echo "FAILED: proc send"
     $failed = $failed + 1
 }

@@ -129,7 +129,7 @@ Sprites share the colors 16 to 31 with the picture, as in the 32 color modes tod
 * The sequence is ignored if the mode doesn't exist, if there isn't enough memory, or if another process has the framebuffer mapped.
 * There is no answer. A program that needs to know calls `gdGetDisplayInfo()`.
 * Text is not readable with HAM8, because the modify bits are in the planes 0 and 1.
-* A program that is already running isn't told about the new size. This needs a process event, and is a topic of its own.
+* `consoled` tells the terminal about the new size once the new screen is ready. The terminal then sends `PROC_EVT_TTY_SIZE` to the foreground process group. A program in the background has to check the size when it returns to the foreground.
 
 The command `display` lists the modes and selects one with this sequence. It asks the terminal for its status after that. The answer comes when the switch is done.
 

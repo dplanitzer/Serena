@@ -257,7 +257,7 @@ void evm_proc_event_test(int argc, char *argv[])
 
 
     // An event that was sent before the registration isn't delivered
-    send_to_self(PROC_EVT_WIN_CHANGE);
+    send_to_self(PROC_EVT_TTY_SIZE);
     for (int i = PROC_EVT_MIN; i <= PROC_EVT_MAX; i++) {
         assert_int_eq(1, update(d1, EVM_OP_ADD, EVM_SRC_PROC, i));
     }
@@ -446,13 +446,13 @@ void evm_proc_target_test(int argc, char *argv[])
 
 
     // Own group and session. Nobody else cares about this event
-    assert_int_eq(1, update(d, EVM_OP_ADD, EVM_SRC_PROC, PROC_EVT_WIN_CHANGE));
-    assert_ok(proc_sendevent(PROC_TARGET_GROUP, PROC_SELF, PROC_EVT_WIN_CHANGE));
-    expect_event(d, EVM_SRC_PROC, PROC_EVT_WIN_CHANGE);
-    assert_int_eq(1, update(d, EVM_OP_ENABLE, EVM_SRC_PROC, PROC_EVT_WIN_CHANGE));
-    assert_ok(proc_sendevent(PROC_TARGET_SESSION, PROC_SELF, PROC_EVT_WIN_CHANGE));
-    expect_event(d, EVM_SRC_PROC, PROC_EVT_WIN_CHANGE);
-    assert_int_eq(1, update(d, EVM_OP_ENABLE, EVM_SRC_PROC, PROC_EVT_WIN_CHANGE));
+    assert_int_eq(1, update(d, EVM_OP_ADD, EVM_SRC_PROC, PROC_EVT_TTY_SIZE));
+    assert_ok(proc_sendevent(PROC_TARGET_GROUP, PROC_SELF, PROC_EVT_TTY_SIZE));
+    expect_event(d, EVM_SRC_PROC, PROC_EVT_TTY_SIZE);
+    assert_int_eq(1, update(d, EVM_OP_ENABLE, EVM_SRC_PROC, PROC_EVT_TTY_SIZE));
+    assert_ok(proc_sendevent(PROC_TARGET_SESSION, PROC_SELF, PROC_EVT_TTY_SIZE));
+    expect_event(d, EVM_SRC_PROC, PROC_EVT_TTY_SIZE);
+    assert_int_eq(1, update(d, EVM_OP_ENABLE, EVM_SRC_PROC, PROC_EVT_TTY_SIZE));
 
 
     // The terminal tells its foreground group about a new screen size
@@ -470,7 +470,7 @@ void evm_proc_target_test(int argc, char *argv[])
     expect_nothing(d);
     bounds.rows = 21;
     assert_ok(tty_setbounds(ctl, &bounds));
-    expect_event(d, EVM_SRC_PROC, PROC_EVT_WIN_CHANGE);
+    expect_event(d, EVM_SRC_PROC, PROC_EVT_TTY_SIZE);
     assert_ok(tty_setforeground(app, 0));
     assert_ok(fd_close(app));
     assert_ok(fd_close(ctl));
@@ -512,22 +512,22 @@ void evm_proc_perm_test(int argc, char *argv[])
     assert_true(info.uid != UID_ROOT);
 
     // kerneld and a process that runs as a different user
-    expect_send_error(PROC_TARGET_PROCESS, PID_KERNELD, PROC_EVT_WIN_CHANGE, EPERM);
-    expect_send_error(PROC_TARGET_GROUP, PID_KERNELD, PROC_EVT_WIN_CHANGE, EPERM);
-    expect_send_error(PROC_TARGET_SESSION, PID_KERNELD, PROC_EVT_WIN_CHANGE, EPERM);
-    expect_send_error(PROC_TARGET_PROCESS, PID_SYSTEMD, PROC_EVT_WIN_CHANGE, EPERM);
+    expect_send_error(PROC_TARGET_PROCESS, PID_KERNELD, PROC_EVT_TTY_SIZE, EPERM);
+    expect_send_error(PROC_TARGET_GROUP, PID_KERNELD, PROC_EVT_TTY_SIZE, EPERM);
+    expect_send_error(PROC_TARGET_SESSION, PID_KERNELD, PROC_EVT_TTY_SIZE, EPERM);
+    expect_send_error(PROC_TARGET_PROCESS, PID_SYSTEMD, PROC_EVT_TTY_SIZE, EPERM);
     expect_control_error(PID_KERNELD, EPERM);
     expect_control_error(PID_SYSTEMD, EPERM);
 
     // Processes that don't exist
-    expect_send_error(PROC_TARGET_PROCESS, INT_MAX, PROC_EVT_WIN_CHANGE, ESRCH);
-    expect_send_error(PROC_TARGET_CHILDREN, INT_MAX, PROC_EVT_WIN_CHANGE, ESRCH);
-    expect_send_error(PROC_TARGET_GROUP, INT_MAX, PROC_EVT_WIN_CHANGE, ESRCH);
-    expect_send_error(PROC_TARGET_SESSION, INT_MAX, PROC_EVT_WIN_CHANGE, ESRCH);
+    expect_send_error(PROC_TARGET_PROCESS, INT_MAX, PROC_EVT_TTY_SIZE, ESRCH);
+    expect_send_error(PROC_TARGET_CHILDREN, INT_MAX, PROC_EVT_TTY_SIZE, ESRCH);
+    expect_send_error(PROC_TARGET_GROUP, INT_MAX, PROC_EVT_TTY_SIZE, ESRCH);
+    expect_send_error(PROC_TARGET_SESSION, INT_MAX, PROC_EVT_TTY_SIZE, ESRCH);
     expect_control_error(INT_MAX, ESRCH);
 
     // Invalid arguments
-    expect_send_error(99, PROC_SELF, PROC_EVT_WIN_CHANGE, EINVAL);
+    expect_send_error(99, PROC_SELF, PROC_EVT_TTY_SIZE, EINVAL);
     expect_send_error(PROC_TARGET_PROCESS, PROC_SELF, PROC_EVT_MIN - 1, EINVAL);
     expect_send_error(PROC_TARGET_PROCESS, PROC_SELF, PROC_EVT_MAX + 1, EINVAL);
 }
@@ -662,16 +662,16 @@ void evm_proc_level_test(int argc, char *argv[])
     evm_event_t evt;
 
     // A process event is reported once. No need to enable it again
-    add_level(d, EVM_SRC_PROC, PROC_EVT_WIN_CHANGE);
+    add_level(d, EVM_SRC_PROC, PROC_EVT_TTY_SIZE);
     expect_nothing(d);
     for (int i = 0; i < 3; i++) {
-        send_to_self(PROC_EVT_WIN_CHANGE);
-        expect_one(d, EVM_SRC_PROC, PROC_EVT_WIN_CHANGE);
+        send_to_self(PROC_EVT_TTY_SIZE);
+        expect_one(d, EVM_SRC_PROC, PROC_EVT_TTY_SIZE);
         expect_nothing(d);
     }
-    send_to_self(PROC_EVT_WIN_CHANGE);
-    send_to_self(PROC_EVT_WIN_CHANGE);
-    expect_one(d, EVM_SRC_PROC, PROC_EVT_WIN_CHANGE);
+    send_to_self(PROC_EVT_TTY_SIZE);
+    send_to_self(PROC_EVT_TTY_SIZE);
+    expect_one(d, EVM_SRC_PROC, PROC_EVT_TTY_SIZE);
     expect_nothing(d);
 
 
