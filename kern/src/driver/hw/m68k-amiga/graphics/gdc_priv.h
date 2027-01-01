@@ -34,13 +34,16 @@
 // right before the first or right after the last word of a plane. Must be a multiple of 4
 #define IMAGE_GUARD_SIZE    4
 
+// Every plane starts at a multiple of this. Required by the 64 bit fetches of AGA
+#define PLANE_ALIGNMENT     8
+
 typedef struct image {
     int                 id;
     pid_t               ownerPid;
     pid_t               mapperPid;  // Process that has the image mapped. Only valid if GD_IMAGE_MAPPED is set
     int                 refCount;
-    uint8_t* _Nullable  mem;        // The memory of all planes, with room for IMAGE_GUARD_SIZE more bytes at both ends
-    uint8_t* _Nullable  plane[8];   // Pointers into 'mem'
+    uint8_t* _Nullable  mem;        // The memory of all planes, with room for at least IMAGE_GUARD_SIZE more bytes at both ends
+    uint8_t* _Nullable  plane[8];   // Pointers into 'mem'. Aligned to PLANE_ALIGNMENT
     int                 width;
     int                 height;
     size_t              bytesPerRow;
@@ -351,6 +354,7 @@ extern vcpu_t _Nonnull  g_gdc_vp;
 extern uint16_t* _Nonnull       g_null_sprite_data;
 extern sprite_channel_t         g_sprite[SPRITE_COUNT];
 extern bool                     g_light_pen_enabled;
+extern bool                     g_is_aga;
 extern uint16_t                 g_clut[CLUT_SIZE];
 extern uint8_t                  g_clut_size;
 extern image_t*                 g_cur_front_buffer;

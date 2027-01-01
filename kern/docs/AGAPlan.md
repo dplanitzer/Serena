@@ -1,0 +1,193 @@
+# AGA Support: Design and Implementation Plan
+
+**Status:** 2026-12-31. Approved. Step 1 is implemented, but not built and tested yet.
+
+This plan adds support for the AGA chipset (Alice and Lisa: A1200, A4000) to the graphics driver (`gdc`, `AGADriver`) and `libgd`: faster bitplane DMA, 256 colors with 24 bits each, 8 bitplanes, HAM8 and 64 pixel wide sprites. It builds on [GraphicsPlan.md](GraphicsPlan.md).
+
+## Principles
+
+* One driver and one kernel API for OCS, ECS and AGA. An application asks what the hardware can do (`gdEnumDisplayModes()`, `gdGetClutInfo()`, `gdGetSpriteConstraints()`) and never has to ask for the chipset.
+* The chipset is looked at when something is set up: a Copper program, an image, a list of modes. The code that runs for every command has as few chipset checks as possible.
+* No mode switch for features that cost nothing. AGA machines always use the widest fetch.
+* Nothing changes for OCS and ECS, except where the new way is simpler for everybody.
+
+## What AGA changes
+
+| | OCS/ECS | AGA |
+|---|---|---|
+| Bitplane fetch | 16 bits | 16, 32 or 64 bits (`FMODE`) |
+| Bitplanes, 320 pixels | 6 | 8 |
+| Bitplanes, 640 pixels | 4 | 8 |
+| Colors | 32 with 12 bits | 256 with 24 bits |
+| HAM | 6 planes | 6 and 8 planes |
+| Sprite width | 16 | 16, 32 or 64, the same for all sprites |
+| Blitter | | the same as in ECS |
+
+**Most important for existing software:** the 64 bit fetch. It needs a quarter of the bus cycles for the same picture. Bus cycles per scanline (a line has 227):
+
+| | 16 bit | 32 bit | 64 bit |
+|---|---|---|---|
+| 640 pixels, 3 planes (boot screen) | 120 | 60 | **30** |
+| 640 pixels, 4 planes | 160 | 80 | **40** |
+| 640 pixels, 8 planes | not possible | 160 | **80** |
+
+The CPU and the blitter get these cycles back. For a 640 x 200 screen with 3 planes that's about 30% of all bus cycles. Clearing such a screen takes 19 to 22 ms today and the blitter can't do it in less than 13.4 ms. We should get closer to this number. `consoled` profits too, without any change.
+
+## Detecting AGA
+
+`sys_desc_t.chipset_version` already holds the version of Agnus/Alice. `AGNUS_8374_rev2` and `AGNUS_8374_rev3` are AGA. New function in `chipset.h`: `chipset_is_aga()`. `gdc` calls it once in its init function and keeps the result in `g_is_aga`.
+
+All AGA machines have both Alice and Lisa, so there is no separate check for Lisa.
+
+`chipset_reset()` also sets `FMODE` to 0, `BPLCON3` to `0x0c00` and `BPLCON4` to `0x0011`. These are the values after a hardware reset. OCS ignores the writes.
+
+## Bitplane fetch
+
+* `FMODE` = `0x000f` on AGA: 64 bits for bitplanes and for sprites. It is part of the Copper program. OCS/ECS programs don't contain the instruction.
+* The fetch window depends on the fetch width. Values for our display windows (start at `0x81`):
+
+| | 16 bit | 64 bit |
+|---|---|---|
+| 320 pixels | `$38` to `$d0` | `$38` to `$b8` |
+| 640 pixels | `$3c` to `$d4` | `$38` to `$c8` |
+
+* The DMA cycles of all 8 sprites are before `$34`. So no sprite is lost.
+* The 16 bit values are the ones that the driver uses today. Both columns are calculated with the rules in the comments of the Linux frame buffer driver (`amifb.c`), which has a 64 bit mode too.
+
+**Alignment.** The start of every plane, the bytes per row of a displayed image and the modulos must be multiples of 8:
+
+* *Bytes per row:* 320 and 640 pixels are 40 and 80 bytes. Nothing to do. Offscreen images keep rows with a multiple of 2 bytes. Otherwise small images would need up to four times the memory. `libgd` doesn't change.
+* *Start of a plane:* `kalloc()` only aligns to 4 bytes. `_alloc_mem()` allocates 8 bytes more (`PLANE_ALIGNMENT`) and rounds the start up. `IMAGE_GUARD_SIZE` stays. The distance between the planes is rounded up to 8 instead of 4 bytes.
+* This is done on all machines and for all images. It costs a few bytes and saves a special case.
+
+## Colors
+
+### Who writes the colors
+
+Today every Copper program contains all colors, and the VBL handler writes a new color twice: to the Copper program and to the hardware register. With 256 colors of 24 bits that would be 528 Copper instructions per field: 9 scanlines and 2 KB of chip memory, just to write the same values again in every frame.
+
+**Proposal: remove the colors from the Copper program.** The color registers keep their values. So it is enough that the VBL handler writes a color once, when it changes. This is simpler on OCS and ECS too: `copper_prog_set_color()` and `loc.clut` go away, and `copper_prog_sync()` only has to take care of the sprites and the light pen.
+
+* `BPLCON3` selects the color bank and the half of the color (`LOCT`) for the next write. So it must have a single owner: the VBL handler. **A Copper program must not write to `BPLCON3`.** Otherwise the Copper could change the bank while the handler is in the middle of writing colors.
+* `_gdcInitCopper()` writes all colors and `BPLCON3` once.
+* The handler leaves `BPLCON3` with bank 0 and `LOCT` off.
+* Price: a future Copper program that changes colors in the middle of the screen has to restore them on its own.
+
+### Kernel command
+
+`GD_OP_CLUT_RGB8` replaces `GD_OP_CLUT_RGB4`:
+
+```c
+// A color in the format of the color registers
+typedef struct gd_clut_rgb8 {
+    uint16_t    hi;     // 0x0RGB: upper 4 bits of every component
+    uint16_t    lo;     // 0x0RGB: lower 4 bits of every component
+} gd_clut_rgb8_t;
+```
+
+* `libgd` does the conversion, the kernel copies the words to the registers. Same split as today.
+* OCS/ECS: the kernel ignores `lo`. `libgd` doesn't have to know the chipset.
+* `gdCmdClut()` keeps its interface. It already takes 24 bit colors.
+* The handler writes the `hi` words of a bank, then the `lo` words. That's 2 writes to `BPLCON3` per bank and not per color.
+* `g_clut` has 256 entries. `g_clut_size` is 32 or 256 and becomes a `uint16_t`.
+* `gdcGetClut()` copies the colors directly to the buffer of the caller and converts them there. A copy on the stack would be 1 KB.
+
+### Time
+
+256 colors are 528 register writes. I estimate 0.5 to 1 ms on the A1200. The handler should be done before the sprite DMA starts in line 20 (1.3 ms). Such a command uses up the whole budget of a frame (`VBL_BUDGET`), so the commands after it run in the next frame. To be measured in step 2. If it's too slow: a loop in assembly, or two frames.
+
+## Display modes
+
+New modes on AGA, for NTSC and PAL:
+
+| | New formats |
+|---|---|
+| 320 x 200/256 | `INDEX6`, `INDEX7`, `INDEX8`, `HAM_8` |
+| 640 x 200/256 and 640 x 400/512 | `INDEX5` to `INDEX8`, `EHB_6`, `HAM_6`, `HAM_8` |
+
+* The table `g_video_conf` has an entry per combination of size and format, and the geometry is repeated in all of them. It would grow from 18 to 54 entries. **Instead:** 6 entries, one per geometry, each with two masks of pixel formats: one for OCS/ECS and one for AGA. This is smaller than today's table. `gdcEnumDisplayModes()` walks over the bits. The order of the existing modes stays the same.
+* `_gdGetMatchingVideoConfig()` then no longer implies the format. The Copper compiler takes it from the front buffer, as it already does for HAM.
+* New pixel format `GD_RGB_HAM_8`. The modify bits are in planes 0 and 1, the value is in planes 2 to 7. This differs from HAM6, where they are in the two highest planes.
+* `BPLCON0`: 8 planes are `BPU3` with the other three plane bits set to 0.
+* `BPLCON2`: 6 planes mean EHB unless `KILLEHB` is set. Needed for `INDEX6`.
+* `BPLCON4` = `0x0011`: sprites use the colors 16 to 31 as before. Part of the AGA Copper program.
+* An 8 plane screen needs a lot of chip memory: 125 KB for 640 x 200 and 320 KB for 640 x 512. The boot screen stays at 3 planes.
+
+Sprites share the colors 16 to 31 with the picture, as in the 32 color modes today. `consoled` isn't affected, because it uses 3 planes.
+
+## Sprites
+
+The fetch width applies to all sprites at the same time, and it also determines the layout of the sprite data:
+
+| | 16 bit | 64 bit |
+|---|---|---|
+| Control words | word 0 and 1 | word 0 and 4 |
+| First row | word 2 | word 8 |
+| A row | 2 x 1 word | 2 x 4 words |
+
+An image that was made for one width can't be shown with another one. So we'd have a problem if an application wanted wide sprites while the mouse pointer is 16 pixels wide.
+
+**Proposal: always 64 on AGA.** A sprite uses the same number of bus cycles per scanline at all widths, so this costs nothing but memory. An image may have any width from 1 to 64. The pixels to the right of it are transparent. The mouse pointer and the text cursor work without a change.
+
+* `_gdcCreateImage()` lays out a `GD_RGB_SPRITE_2` image for the chipset and clears it, because `gdWritePixels()` only writes the visible part of a row. It fails with `EINVAL` if the image is wider than the hardware allows.
+* `_gdcGetImageData()` already returns an address per plane and the distance between two rows. `gdMapImage()` and `gdWritePixels()` therefore need no change.
+* `_update_sprite_ctl()` writes the two control words separately, because they are no longer next to each other.
+* The empty sprite (`g_null_sprite_data`) has the size and alignment of the 64 bit layout.
+* `gdGetSpriteConstraints()`: `minWidth` is 1 and `maxWidth` is 16 or 64. The pre-flight checks the width against this.
+* A 16 x 16 pointer needs 288 bytes instead of 72.
+
+Sprites keep the resolution of 320 pixels per line for now. See *Later*.
+
+## Effects on existing code
+
+| Where | What |
+|---|---|
+| `chipset.h`, `chipset.i`, `chipset.c`, `reset_asm.s` | bits of `FMODE`, `BPLCON3`, `BPLCON4`; `chipset_is_aga()`; reset values |
+| `video_conf.c` | new mode table |
+| `copper_prog.c` | fetch window, `FMODE`, `BPLCON0/2/4`; no colors anymore |
+| `gdc_vbl.c` | writes colors with banks, sprite control words |
+| `gdc_display.c` | `g_clut`, `gdcGetClut()`, `gdcGetClutInfo()`, modes |
+| `gdc_image.c`, `gdc_sprite.c` | alignment, sprite layout, constraints |
+| `gd_types.h`, `libgd` | `GD_OP_CLUT_RGB8`, `GD_RGB_HAM_8` |
+| `gdc_blit.c`, `gdc_blit_asm.s` | nothing. Up to 8 planes are already supported |
+| `consoled` | nothing |
+| Kernel console | nothing |
+
+The debug kernel has 18 KB left in the ROM. I expect this project to need 1 to 2 KB.
+
+## Steps
+
+Every step can be tested on its own. OCS/ECS must still work after every step (A3000).
+
+1. **Fetch.** Detection, reset values, alignment, `FMODE`, fetch window. The sprite bits of `FMODE` stay 0 until step 4. *Test:* the screen looks the same in all existing modes including interlace; mouse pointer and text cursor; `blit_screen` and `ctest speed` before and after.
+2. **Colors.** No colors in the Copper program, 256 colors, `GD_OP_CLUT_RGB8`. *Test:* `gdGetClut()` returns what was set, on AGA with all 24 bits; a gradient that is visibly smoother on AGA; no color glitches during a mode switch; time of a 256 color change.
+3. **Display modes.** Mode table, 5 to 8 planes, `GD_RGB_HAM_8`. *Test:* a test program that shows every mode of the machine with a picture that uses all colors; blits with 8 planes; `INDEX6` versus `EHB_6`.
+4. **Sprites.** 64 pixel fetch and layout. *Test:* sprites with the widths 1, 16, 33 and 64; all 8 sprites at the same time in 640 x 200 with 8 planes; pointer and cursor; a width of 65 (or 17 on OCS/ECS) is rejected.
+
+The steps 1 and 2 are the most valuable ones for the system as it is today.
+
+## Later
+
+* Sprites with 640 pixels per line (`SPRES`). The mouse pointer would look better on a 640 pixel screen. It changes the constraints, and both cursors need new images.
+* Sprite colors outside of 16 to 31 (`ESPRM`, `OSPRM`), e.g. 240 to 255 on a 256 color screen.
+* Attached sprites with 15 colors. Not specific to AGA.
+* 1280 pixel modes, and 31 kHz modes for VGA monitors. The latter need other sync timings (`BEAMCON0`) and a way to select the monitor type.
+* `BPLAM` in `BPLCON4`: exchanges the colors of the whole screen with a single write.
+* Interleaved planes. Nothing here stands in the way: the rows of an interleaved 640 pixel image are still a multiple of 8 bytes. To be decided together with `consoled`, as planned.
+
+## To be verified
+
+* The register bits come from `amifb.c` and the *HowToCode* documentation, because the AA and Lisa specifications are scans that I couldn't read. The two sources disagree on which half of the low byte of `BPLCON4` is for the even sprites. This doesn't matter as long as both halves have the same value.
+* The fetch windows are calculated and not tested. Step 1 shows whether they are right: a wrong value shifts the picture or cuts off its edge.
+* WinUAE is fine for testing the picture. Speed has to be measured on real machines.
+
+## Decisions
+
+Decided:
+
+1. Colors are removed from the Copper program, and only the VBL handler writes to `BPLCON3`.
+2. Sprites always use the 64 pixel layout on AGA.
+3. `GD_OP_CLUT_RGB8` replaces `GD_OP_CLUT_RGB4` instead of being added to it.
+4. One mode table entry per geometry, with masks of pixel formats.
+5. The boot screen stays at 3 planes.
+6. Not part of this project: 640 pixel sprites, 1280 pixel and 31 kHz modes.

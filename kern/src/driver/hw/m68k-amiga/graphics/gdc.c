@@ -9,6 +9,7 @@
 
 mtx_t   gdc_mtx;
 bool    g_light_pen_enabled;
+bool    g_is_aga;
 
 vcpu_t _Nonnull         g_gdc_vp;
 static struct waitqueue g_gdc_wq;
@@ -44,6 +45,7 @@ errno_t gdcInit(void)
     decl_try_err();
 
     mtx_init(&gdc_mtx);
+    g_is_aga = chipset_is_aga();
 
 
     // Create a null sprite

@@ -46,10 +46,10 @@ static bool _is_valid_pixel_format(gd_pixfmt_t format)
 
 static errno_t _alloc_mem(image_t* _Nonnull self, size_t nbytes)
 {
-    const errno_t err = kalloc_options(nbytes + 2*IMAGE_GUARD_SIZE, KALLOC_OPTION_UNIFIED, (void**) &self->mem);
+    const errno_t err = kalloc_options(nbytes + 2*IMAGE_GUARD_SIZE + PLANE_ALIGNMENT, KALLOC_OPTION_UNIFIED, (void**) &self->mem);
 
     if (err == EOK) {
-        self->plane[0] = self->mem + IMAGE_GUARD_SIZE;
+        self->plane[0] = __Ceil_Ptr_PowerOf2(self->mem + IMAGE_GUARD_SIZE, PLANE_ALIGNMENT);
     }
     return err;
 }
@@ -89,7 +89,7 @@ static errno_t _alloc_multi_plane(image_t* _Nonnull self)
 {
     decl_try_err();
     const size_t bytesPerPlane = self->bytesPerRow * self->height;
-    const size_t bytesPerClusteredPlane = __Ceil_PowerOf2(bytesPerPlane, 4);
+    const size_t bytesPerClusteredPlane = __Ceil_PowerOf2(bytesPerPlane, PLANE_ALIGNMENT);
     const size_t clusteredSize = self->planeCount * bytesPerClusteredPlane;
 
     // Allocate the planes. Note that we try to cluster the planes whenever possible.
@@ -97,7 +97,7 @@ static errno_t _alloc_multi_plane(image_t* _Nonnull self)
     // hold all planes. We only allocate independent planes if we're not able to
     // allocate a big enough contiguous memory region because DMA memory has become
     // too fragmented to pull this off. Individual planes in a clustered planes
-    // configuration are aligned on an 4 byte boundary.
+    // configuration are aligned to PLANE_ALIGNMENT.
 
     err = _alloc_mem(self, clusteredSize);
     if (err == EOK) {

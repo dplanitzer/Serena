@@ -18,7 +18,8 @@
 static size_t _calc_instruction_count(const video_conf_t* _Nonnull vc)
 {
     const int isLace = (vc->flags & VCFLAG_LACE) != 0;
-    size_t len = 2                          // DIWSTART, DIWSTOP
+    size_t len = ((g_is_aga) ? 1 : 0)       // FMODE
+            + 2                             // DIWSTART, DIWSTOP
             + 2                             // DDFSTART, DDFSTOP
             + 3                             // BPLCON0, BPLCON1, BPLCON2
             + 2                             // BPL1MOD, BPL2MOD
@@ -29,6 +30,37 @@ static size_t _calc_instruction_count(const video_conf_t* _Nonnull vc)
             + 1;                            // COP_END
 
     return (isLace) ? 2 * len : len;
+}
+
+// Calculates when the bitplane DMA starts and when it fetches for the last time in a
+// scanline. In color clocks.
+static void _calc_fetch_window(const video_conf_t* _Nonnull vc, uint16_t* _Nonnull pOutStart, uint16_t* _Nonnull pOutStop)
+{
+    const int isHires = (vc->flags & VCFLAG_HIRES) != 0;
+    uint16_t start, stop;
+
+    if (g_is_aga) {
+        // 64 bit fetch: the DMA works in units of 64 pixels. A unit starts at a multiple
+        // of its own length, minus the 8 color clocks that the data needs to get to the
+        // screen. The width of the display has to be a multiple of 64 pixels.
+        const uint16_t unit = (isHires) ? 16 : 32;
+
+        start = (((vc->hDwStart - 1) >> 1) & ~(unit - 1)) - 8;
+        stop = start + ((vc->width >> 6) - 1) * unit;
+    }
+    else {
+        // DDFSTART = low res:  DIWSTART / 2 - 8
+        //            high res: DIWSTART / 2 - 4
+        // DDFSTOP  = low res:  DDFSTART + 8*(nwords - 1)
+        //            high res: DDFSTART + 4*(nwords - 2)
+        const uint16_t nVisibleWords = vc->width >> 4;
+
+        start = (vc->hDwStart >> 1) - ((isHires) ? 4 : 8);
+        stop = start + ((isHires) ? (nVisibleWords - 2) << 2 : (nVisibleWords - 1) << 3);
+    }
+
+    *pOutStart = start;
+    *pOutStop = stop;
 }
 
 // Compiles the Copper program for a single field. The program is made up of the
@@ -66,19 +98,23 @@ static copper_instr_t* _Nonnull _compile_field_prog(
     // 1. Video control registers
     //
 
+    // FMODE
+    // Bitplanes are fetched with 64 bits at a time. So the DMA needs only a quarter of
+    // the bus cycles. Planes and modulos have to be a multiple of 8 bytes. Sprites are
+    // still fetched with 16 bits.
+    if (g_is_aga) {
+        *ip++ = COP_MOVE(FMODE, FMODEF_BPAGEM | FMODEF_BPL32);
+    }
+
+
     // DIWSTART / DIWSTOP
     *ip++ = COP_MOVE(DIWSTART, ((uint16_t)vc->vDwStart << 8) | vc->hDwStart);
     *ip++ = COP_MOVE(DIWSTOP, ((uint16_t)vc->vDwStop << 8) | vc->hDwStop);
 
 
     // DDFSTART / DDFSTOP
-    // DDFSTART = low res:  DIWSTART / 2 - 8
-    //            high res: DIWSTART / 2 - 4
-    // DDFSTOP  = low res:  DDFSTART + 8*(nwords - 1)
-    //            high res: DDFSTART + 4*(nwords - 2)
-    const uint16_t nVisibleWords = w >> 4;
-    const uint16_t ddfStart = (vc->hDwStart >> 1) - ((isHires) ?  4 : 8);
-    const uint16_t ddfStop = ddfStart + ((isHires) ? (nVisibleWords - 2) << 2 : (nVisibleWords - 1) << 3);
+    uint16_t ddfStart, ddfStop;
+    _calc_fetch_window(vc, &ddfStart, &ddfStop);
     *ip++ = COP_MOVE(DDFSTART, ddfStart);
     *ip++ = COP_MOVE(DDFSTOP, ddfStop);
 
