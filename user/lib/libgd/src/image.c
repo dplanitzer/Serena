@@ -10,6 +10,33 @@
 #include <string.h>
 
 
+// Remembers the geometry of the image. So the drawing commands don't have to ask the
+// driver for it.
+static void _gdInitGeometry(struct gd_image* _Nonnull ip, int width, int height, gd_pixfmt_t format)
+{
+    ip->width = width;
+    ip->height = height;
+    // Amiga: a row is a multiple of 16 pixels
+    ip->bytesPerRow = ((width + 15) >> 4) << 1;
+
+    switch (format) {
+        case GD_RGB_HAM_6:
+        case GD_RGB_EHB_6:
+            ip->planeCount = 6;
+            break;
+
+        case GD_RGB_SPRITE_2:
+            // Amiga: the planes are interleaved
+            ip->planeCount = 0;
+            break;
+
+        default:
+            // GD_COLOR_INDEXn has n planes
+            ip->planeCount = format - GD_COLOR_INDEX1 + 1;
+            break;
+    }
+}
+
 gd_image_t _Nullable gdCreateImage(gd_device_t _Nonnull device, int width, int height, gd_pixfmt_t format)
 {
     struct gd_device* dp = device;
@@ -25,6 +52,7 @@ gd_image_t _Nullable gdCreateImage(gd_device_t _Nonnull device, int width, int h
         free(ip);
         return NULL;
     }
+    _gdInitGeometry(ip, width, height, format);
 
     return ip;
 }
@@ -33,11 +61,19 @@ gd_image_t _Nullable gdCreateFrontBufferImage(gd_device_t _Nonnull device)
 {
     struct gd_device* dp = device;
     struct gd_image* ip = calloc(1, sizeof(struct gd_image));
+    gd_image_info_t info;
 
-    if (ip) {
-        ip->dev_d = dp->fd;
-        ip->img_d = GD_FRONT_BUFFER;
+    if (ip == NULL) {
+        return NULL;
     }
+
+    ip->dev_d = dp->fd;
+    ip->img_d = GD_FRONT_BUFFER;
+    if (gdGetImageInfo(ip, &info) != 0) {
+        free(ip);
+        return NULL;
+    }
+    _gdInitGeometry(ip, info.width, info.height, info.pixelFormat);
 
     return ip;
 }

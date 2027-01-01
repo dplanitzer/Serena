@@ -152,11 +152,42 @@ typedef struct gd_op {
 #define GD_OP_NOP           0       // gd_op_t
 #define GD_OP_END           1       // gd_op_t
 
+// Graphics queue command set
+#define GD_OP_BLIT          200     // gd_op_blit_t
+
 // VBL queue command set
 #define GD_OP_SPRITE_MOVE   300     // gd_op_sprite_move_t
 #define GD_OP_SPRITE_SHOW   301     // gd_op_sprite_show_t
 #define GD_OP_SPRITE_IMAGE  302     // gd_op_sprite_image_t
 #define GD_OP_CLUT_RGB4     303     // gd_op_clut_rgb4_t
+
+
+// Graphics queue command set
+
+// Amiga: executes one blit per plane. The values go straight to the registers of the
+// blitter. All offsets and modulos are even. The command is skipped if an image doesn't
+// exist or if the blit leaves one of the images. Exception: a blit may include the word
+// right before the first word of a plane and the word right after its last word.
+// The channels C and D use the destination image and the channels A and B the source
+// image. Channel A supplies 0xffff if it is turned off.
+typedef struct gd_op_blit {
+    gd_op_t     op;
+    int         dstImageId;
+    int         srcImageId;     // 0 -> none
+    int32_t     dstOffset;      // byte offset of the first word that is processed, relative to the start of a plane
+    int32_t     srcOffset;
+    uint16_t    bltcon0;        // shift and channels. The minterm is ignored
+    uint16_t    bltcon1;        // shift and direction. Everything else is ignored
+    uint16_t    bltafwm;
+    uint16_t    bltalwm;
+    int16_t     dstModulo;
+    int16_t     srcModulo;
+    uint16_t    bltsize;
+    uint8_t     planeMask;      // planes to process. Planes that don't exist are ignored
+    uint8_t     color;          // bit N selects the minterm for plane N
+    uint8_t     minterm[2];
+    uint16_t    reserved;
+} gd_op_blit_t;
 
 
 // VBL queue command set

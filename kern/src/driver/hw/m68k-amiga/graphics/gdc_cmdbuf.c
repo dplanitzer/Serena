@@ -42,6 +42,16 @@ static cmdpool_t* _Nullable _cmdpool_for_id(pid_t pid, int id)
     return NULL;
 }
 
+static cmdpool_t* _Nullable _cmdpool_for_pid(pid_t pid)
+{
+    deque_for_each(&g_cmdpool_list, struct cmdpool, it,
+        if (it->ownerPid == pid) {
+            return it;
+        }
+    )
+    return NULL;
+}
+
 // Returns the command buffer if it is currently owned by the application
 static cmdbuf_t* _Nullable _acquired_cmdbuf(pid_t pid, int poolId, int index)
 {
@@ -62,15 +72,16 @@ static void _signal_change(void)
 }
 
 // Waits for the next call of _signal_change(). Drops the gdc lock while it is waiting.
-// Returns EABORTED if the wait was interrupted.
-static errno_t _wait_for_change(void)
+// Returns EABORTED if the wait was interrupted. This doesn't happen if 'flags' contains
+// SIGWAIT_NOABORT.
+static errno_t _wait_for_change(int flags)
 {
     // A change that happens after we have dropped the lock makes the wait return
     // right away
     const int change = atomic_int_load(&g_cmdbuf_change);
 
     gdcUnlock();
-    const errno_t err = wq_wait_addr(&g_cmdbuf_wq, &g_cmdbuf_change, change, 0, TICKS_MAX);
+    const errno_t err = wq_wait_addr(&g_cmdbuf_wq, &g_cmdbuf_change, change, flags, TICKS_MAX);
     gdcLock();
 
     return err;
@@ -125,13 +136,34 @@ static void _free_cmdpool(cmdpool_t* _Nonnull pool)
     kfree(pool);
 }
 
+static bool _has_submitted_cmdbufs(const cmdpool_t* _Nonnull pool)
+{
+    for (size_t i = 0; i < pool->count; i++) {
+        if (pool->cmdbuf[i]->state == CMDBUF_STATE_SUBMITTED) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Drops the gdc lock if it has to wait for a running blit
 static void _destroy_cmdpool(cmdpool_t* _Nonnull pool)
 {
-    // Take all its command buffers away from the interrupt handler
+    // No one else is able to find and use the pool from now on
+    deque_remove(&g_cmdpool_list, &pool->chain);
+
+
+    // Take all its command buffers away from the interrupt handlers. Aborts are ignored
+    // because the process may be terminating, and it is a short wait
     _gdcDrainVblQueue(pool->ownerPid, pool);
+    _gdcDrainGfxQueue(pool->ownerPid, pool);
     _gdcRetire();
 
-    deque_remove(&g_cmdpool_list, &pool->chain);
+    while (_has_submitted_cmdbufs(pool)) {
+        (void)_wait_for_change(SIGWAIT_NOABORT);
+    }
+
+
     _free_cmdpool(pool);
     _signal_change();
 }
@@ -193,11 +225,12 @@ errno_t gdcDestroyCommandBufferPool(pid_t pid, int id)
 
 void gdcDestroyCommandBufferPoolsOwnedBy(pid_t pid)
 {
-    deque_for_each(&g_cmdpool_list, struct cmdpool, it,
-        if (it->ownerPid == pid) {
-            _destroy_cmdpool(it);
-        }
-    )
+    // The list may change while a pool is destroyed
+    cmdpool_t* pool;
+
+    while ((pool = _cmdpool_for_pid(pid)) != NULL) {
+        _destroy_cmdpool(pool);
+    }
 }
 
 errno_t gdcAcquireCommandBuffer(pid_t pid, int poolId, int flags, gd_cmdbuf_desc_t* _Nonnull pOutDesc)
@@ -231,7 +264,7 @@ errno_t gdcAcquireCommandBuffer(pid_t pid, int poolId, int flags, gd_cmdbuf_desc
             return EAGAIN;
         }
 
-        err = _wait_for_change();
+        err = _wait_for_change(0);
         if (err != EOK) {
             return err;
         }
@@ -356,6 +389,75 @@ static errno_t _preflight_vbl_cmd(cmdbuf_t* _Nonnull cmdbuf, gd_op_t* _Nonnull o
     }
 }
 
+// Returns true if a channel of a blit stays inside of a plane. One more word is allowed
+// at both ends. See IMAGE_GUARD_SIZE.
+static bool _is_valid_channel(const gd_op_blit_t* _Nonnull ip, const image_t* _Nonnull img, int32_t offset, int16_t modulo)
+{
+    const int32_t planeSize = _gdcGetImageBytesPerRow(img) * _gdcGetImageHeight(img);
+    const int32_t w = ip->bltsize & BLTSIZE_WIDTH;
+    const int32_t h = ip->bltsize >> 6;
+    const int32_t rowSize = ((w > 0) ? w : 64) << 1;
+    const int32_t lastRow = (((h > 0) ? h : 1024) - 1) * (rowSize + modulo);
+    int32_t lo, hi;     // first and last word
+
+    if (((offset | modulo) & 1) != 0 || offset < -2 || offset > planeSize) {
+        return false;
+    }
+
+    if ((ip->bltcon1 & BLTCON1F_DESC) == 0) {
+        lo = offset + __min(lastRow, 0);
+        hi = offset + __max(lastRow, 0) + rowSize - 2;
+    }
+    else {
+        lo = offset - __max(lastRow, 0) - (rowSize - 2);
+        hi = offset - __min(lastRow, 0);
+    }
+
+    return lo >= -2 && hi <= planeSize;
+}
+
+static image_t* _Nullable _get_blit_image(pid_t pid, int id)
+{
+    image_t* img = _gdcGetImageById(pid, id);
+
+    // The planes of a sprite image are not separate
+    return (img && _gdcGetImagePixelFormat(img) != GD_RGB_SPRITE_2) ? img : NULL;
+}
+
+static errno_t _preflight_gfx_cmd(cmdbuf_t* _Nonnull cmdbuf, gd_op_t* _Nonnull op, size_t size)
+{
+    if (op->opcode != GD_OP_BLIT) {
+        // Not for this queue
+        return EOK;
+    }
+    if (size < sizeof(gd_op_blit_t)) {
+        return EINVAL;
+    }
+
+
+    const gd_op_blit_t* ip = (const gd_op_blit_t*)op;
+    const pid_t pid = cmdbuf->pool->ownerPid;
+    image_t* dst = _get_blit_image(pid, ip->dstImageId);
+    image_t* src = NULL;
+    bool isValid = (dst && _is_valid_channel(ip, dst, ip->dstOffset, ip->dstModulo));
+
+    if (isValid && (ip->bltcon0 & (BLTCON0F_USEA | BLTCON0F_USEB)) != 0) {
+        src = _get_blit_image(pid, ip->srcImageId);
+        isValid = (src && _is_valid_channel(ip, src, ip->srcOffset, ip->srcModulo));
+    }
+
+    if (isValid) {
+        _retain_image(cmdbuf, dst);
+        if (src) {
+            _retain_image(cmdbuf, src);
+        }
+    }
+    else {
+        op->opcode = GD_OP_NOP;
+    }
+    return EOK;
+}
+
 // Checks all commands before any of them is executed, and retains the images that they
 // refer to. A command that refers to an image that doesn't exist or that can't be used for
 // the command is turned into a NOP.
@@ -380,9 +482,12 @@ static errno_t _preflight(cmdbuf_t* _Nonnull cmdbuf, int queue_id)
 
         if (queue_id == GD_VBL_QUEUE) {
             err = _preflight_vbl_cmd(cmdbuf, op, size);
-            if (err != EOK) {
-                break;
-            }
+        }
+        else {
+            err = _preflight_gfx_cmd(cmdbuf, op, size);
+        }
+        if (err != EOK) {
+            break;
         }
 
         ip += size;
@@ -421,9 +526,7 @@ errno_t gdcSubmitCommandBuffer(pid_t pid, int queue_id, int poolId, int index)
         _gdcEnqueueVblCmds(cmdbuf);
     }
     else {
-        // There are no graphics commands yet
-        _put_cmdbuf(cmdbuf);
-        _signal_change();
+        _gdcEnqueueGfxCmds(cmdbuf);
     }
 
     return EOK;
@@ -449,6 +552,18 @@ static void _sync_sprite_images(void)
     }
 }
 
+// Releases the images of the executed command buffers and returns them to their pools
+static void _retire_cmdbufs(cmdbuf_t* _Nullable cmdbuf)
+{
+    while (cmdbuf) {
+        cmdbuf_t* next = cmdbuf->next;
+
+        _release_images(cmdbuf);
+        _put_cmdbuf(cmdbuf);
+        cmdbuf = next;
+    }
+}
+
 void _gdcRetire(void)
 {
     _gdcFreeRetiredCopperProgs();
@@ -457,14 +572,9 @@ void _gdcRetire(void)
     // before the sprites have retained them
     cmdbuf_t* cmdbuf = _gdcTakeExecutedVblCmds();
     _sync_sprite_images();
+    _retire_cmdbufs(cmdbuf);
 
-    while (cmdbuf) {
-        cmdbuf_t* next = cmdbuf->next;
-
-        _release_images(cmdbuf);
-        _put_cmdbuf(cmdbuf);
-        cmdbuf = next;
-    }
+    _retire_cmdbufs(_gdcTakeExecutedGfxCmds());
 
     _signal_change();
 }
@@ -475,12 +585,14 @@ void _gdcRetire(void)
 // MARK: Waiting
 ////////////////////////////////////////////////////////////////////////////////
 
+#define ANY_PID -1
+
 // Returns true if the process has submitted a command buffer to the queue that isn't
-// retired yet and isn't newer than 'seqNo'
+// retired yet and isn't newer than 'seqNo'. ANY_PID stands for all processes.
 static bool _has_submitted(pid_t pid, int queue_id, unsigned int seqNo)
 {
     deque_for_each(&g_cmdpool_list, struct cmdpool, it,
-        if (it->ownerPid == pid) {
+        if (it->ownerPid == pid || pid == ANY_PID) {
             for (size_t i = 0; i < it->count; i++) {
                 const cmdbuf_t* cp = it->cmdbuf[i];
 
@@ -502,7 +614,7 @@ errno_t gdcWaitQueue(pid_t pid, int queue_id)
     }
 
     while (_has_submitted(pid, queue_id, seqNo)) {
-        const errno_t err = _wait_for_change();
+        const errno_t err = _wait_for_change(0);
 
         if (err != EOK) {
             return err;
@@ -521,12 +633,32 @@ errno_t gdcDrainQueue(pid_t pid, int queue_id)
         _gdcDrainVblQueue(pid, NULL);
         _gdcRetire();
     }
+    else {
+        const unsigned int seqNo = g_submit_seq_no;
+
+        _gdcDrainGfxQueue(pid, NULL);
+        _gdcRetire();
+
+        // Wait for the blit that is running right now
+        while (_has_submitted(pid, queue_id, seqNo)) {
+            (void)_wait_for_change(SIGWAIT_NOABORT);
+        }
+    }
     return EOK;
 }
 
 errno_t _gdcWaitForPendingImages(void)
 {
+    decl_try_err();
+    const unsigned int seqNo = g_submit_seq_no;
+
     _gdcRetire();
 
-    return (_gdcIsVblWorkPending()) ? _wait_for_change() : EOK;
+    if (_gdcIsVblWorkPending()) {
+        err = _wait_for_change(0);
+    }
+    while (err == EOK && _has_submitted(ANY_PID, GD_GRAPHICS_QUEUE, seqNo)) {
+        err = _wait_for_change(0);
+    }
+    return err;
 }

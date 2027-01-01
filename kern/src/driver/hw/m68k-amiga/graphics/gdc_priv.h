@@ -30,12 +30,17 @@
 
 #define GD_IMAGE_MAPPED 2   // Image is mapped
 
+// A blit may have to read and write back one word more than it changes. This word may be
+// right before the first or right after the last word of a plane. Must be a multiple of 4
+#define IMAGE_GUARD_SIZE    4
+
 typedef struct image {
     int                 id;
     pid_t               ownerPid;
     pid_t               mapperPid;  // Process that has the image mapped. Only valid if GD_IMAGE_MAPPED is set
     int                 refCount;
-    uint8_t* _Nullable  plane[8];   // plane[0] is the buffer base pointer used for kfree(); plane[1..] are internal pointers into this buffer
+    uint8_t* _Nullable  mem;        // The memory of all planes, with room for IMAGE_GUARD_SIZE more bytes at both ends
+    uint8_t* _Nullable  plane[8];   // Pointers into 'mem'
     int                 width;
     int                 height;
     size_t              bytesPerRow;
@@ -87,6 +92,10 @@ extern image_t* _Nullable _gdcGetImageById(pid_t pid, int id);
 // Returns the n-th plane of the surface.
 #define _gdcGetImagePlane(__self, __idx) \
 ((__self)->plane[__idx])
+
+// Returns a mask with one bit per plane
+#define _gdcGetPlaneMask(__self) \
+((uint8_t)((1 << (__self)->planeCount) - 1))
 
 // Returns the plane pointers and the layout of the surface
 extern void _gdcGetImageData(const image_t* _Nonnull self, gd_image_data_t* _Nonnull pOutData);
@@ -286,6 +295,28 @@ extern void _gdcResetSprite(int spriteId);
 #define CURSOR_CHANGED_POSITION     2
 #define CURSOR_CHANGED_VISIBILITY   4
 extern void _gdcChangeCursor(unsigned int changes, image_t* _Nullable img, int16_t x, int16_t y, bool isVisible);
+
+
+// Graphics queue. Driven by the blitter interrupt
+extern void _gdcInitBlitter(void);
+
+// Stops the blitter for good. Only meant to be used by the fatal error path.
+extern void _gdcStopBlitter(void);
+
+// The parts of BLTCON0 and BLTCON1 that a command may set
+#define BLIT_CON0_MASK  (BLTCON0F_ASH | BLTCON0F_USEA | BLTCON0F_USEB | BLTCON0F_USEC | BLTCON0F_USED)
+#define BLIT_CON1_MASK  (BLTCON1F_BSH | BLTCON1F_DESC)
+
+// Adds the command buffer to the end of the queue
+extern void _gdcEnqueueGfxCmds(cmdbuf_t* _Nonnull cmdbuf);
+
+// Same as _gdcDrainVblQueue(), but one of the command buffers may still be executing.
+// Its remaining commands are skipped. It moves to the list of executed command buffers
+// once the blit that is running right now is done.
+extern void _gdcDrainGfxQueue(pid_t pid, const cmdpool_t* _Nullable pool);
+
+// Returns the list of executed command buffers and clears it
+extern cmdbuf_t* _Nullable _gdcTakeExecutedGfxCmds(void);
 
 
 // Sent to the gdc vcpu when there is work for _gdcRetire()

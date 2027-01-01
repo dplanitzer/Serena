@@ -204,6 +204,9 @@ bool gdcGetFrontBuffer(gd_image_data_t* _Nonnull pOutData, int* _Nonnull pOutWid
         return false;
     }
 
+    // Keep blits from drawing on top of the message
+    _gdcStopBlitter();
+
     _gdcGetImageData(fb, pOutData);
     *pOutWidth = _gdcGetImageWidth(fb);
     *pOutHeight = _gdcGetImageHeight(fb);

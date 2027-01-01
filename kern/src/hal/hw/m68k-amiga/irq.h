@@ -30,7 +30,7 @@
 #define IRQ_ID_AUDIO2           9
 #define IRQ_ID_AUDIO1           8
 #define IRQ_ID_AUDIO0           7
-#define IRQ_ID_BLITTER          6
+#define IRQ_ID_BLITTER          6     // Direct Hook: graphics queue
 #define IRQ_ID_VBLANK           5
 #define IRQ_ID_COPPER           4
 #define IRQ_ID_PORTS            3

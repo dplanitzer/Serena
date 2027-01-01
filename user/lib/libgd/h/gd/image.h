@@ -13,7 +13,8 @@ extern gd_image_t _Nullable gdCreateImage(gd_device_t _Nonnull device, int width
 // Returns an image object that represents the front buffer of the display. The
 // front buffer can be mapped by one process at a time (EBUSY otherwise). Use
 // gdDestroyImage() to free the image object. This does not affect the front
-// buffer itself.
+// buffer itself. The image object remembers the size of the front buffer: create a new
+// one after the display mode has changed.
 extern gd_image_t _Nullable gdCreateFrontBufferImage(gd_device_t _Nonnull device);
 
 // Destroys the image. Commands that were submitted before this call are still executed

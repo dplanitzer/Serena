@@ -16,11 +16,7 @@
 //XXX
 
 
-// Reserves 'size' bytes for a command in the command buffer, writes the command
-// header and returns a pointer to the command. 'size' must be a multiple of 4.
-// Space for the end command is always kept free. Returns NULL, marks the buffer as
-// overflowed and sets errno to ENOSPC if the command does not fit.
-static void* _Nullable _gdAllocCmd(struct gd_cmdbuf* _Nonnull cbp, int opcode, size_t size)
+void* _Nullable _gdAllocCmd(struct gd_cmdbuf* _Nonnull cbp, int opcode, size_t size)
 {
     const size_t avail = cbp->end_addr - cbp->next_addr;
 

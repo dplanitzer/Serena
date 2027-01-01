@@ -17,8 +17,12 @@ struct gd_device {
 
 
 struct gd_image {
-    int dev_d;
-    int img_d;
+    int     dev_d;
+    int     img_d;
+    int     width;
+    int     height;
+    size_t  bytesPerRow;
+    size_t  planeCount;     // 0 -> drawing commands don't support this image
 };
 
 
@@ -44,5 +48,11 @@ struct gd_cmdpool {
     int                 pool_d;
     struct gd_cmdbuf    cmdbuf[1];      // one entry per command buffer
 };
+
+// Reserves 'size' bytes for a command in the command buffer, writes the command
+// header and returns a pointer to the command. 'size' must be a multiple of 4.
+// Space for the end command is always kept free. Returns NULL, marks the buffer as
+// overflowed and sets errno to ENOSPC if the command does not fit.
+extern void* _Nullable _gdAllocCmd(struct gd_cmdbuf* _Nonnull cbp, int opcode, size_t size);
 
 #endif /* _GD_PRIV_H */

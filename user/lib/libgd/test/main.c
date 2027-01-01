@@ -8,6 +8,11 @@
 #include <string.h>
 
 
+extern void gd_blit_big_test(int argc, char *argv[]);
+extern void gd_blit_exit_test(int argc, char *argv[]);
+extern void gd_blit_invalid_test(int argc, char *argv[]);
+extern void gd_blit_screen_test(int argc, char *argv[]);
+extern void gd_blit_test(int argc, char *argv[]);
 extern void gd_cmdbuf_format_test(int argc, char *argv[]);
 extern void gd_cmdbuf_overflow_test(int argc, char *argv[]);
 extern void gd_cmdpool_hang_test(int argc, char *argv[]);
@@ -15,6 +20,7 @@ extern void gd_cmdpool_test(int argc, char *argv[]);
 extern void gd_cmdpool_wait_test(int argc, char *argv[]);
 extern void gd_enum_modes_test(int argc, char *argv[]);
 extern void gd_exit_test(int argc, char *argv[]);
+extern void gd_gfx_queue_test(int argc, char *argv[]);
 extern void gd_image_id_test(int argc, char *argv[]);
 extern void gd_sprite_test(int argc, char *argv[]);
 extern void gd_vbl_queue_test(int argc, char *argv[]);
@@ -32,6 +38,11 @@ typedef struct test {
 
 
 static const test_t gTests[] = {
+    {"blit", gd_blit_test},
+    {"blit_big", gd_blit_big_test},
+    {"blit_exit", gd_blit_exit_test, 1},
+    {"blit_invalid", gd_blit_invalid_test},
+    {"blit_screen", gd_blit_screen_test, 1},
     {"cmdbuf_format", gd_cmdbuf_format_test},
     {"cmdbuf_overflow", gd_cmdbuf_overflow_test},
     {"cmdpool", gd_cmdpool_test},
@@ -39,6 +50,7 @@ static const test_t gTests[] = {
     {"cmdpool_wait", gd_cmdpool_wait_test},
     {"enum_modes", gd_enum_modes_test},
     {"exit", gd_exit_test, 1},
+    {"gfx_queue", gd_gfx_queue_test},
     {"image_id", gd_image_id_test},
     {"sprite", gd_sprite_test},
     {"vbl_queue", gd_vbl_queue_test},

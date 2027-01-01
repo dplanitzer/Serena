@@ -29,6 +29,44 @@ extern void gdCmdEnd(gd_cmdbuf_t _Nonnull cmdbuf);
 
 
 //
+// Graphics Queue Commands
+//
+
+// The commands are executed one after the other, as soon as possible. They do not wait
+// for the display. Call gdWaitQueue() before you access the pixels of an image with the
+// CPU that a submitted command reads or changes.
+// Rectangles are clipped to the images. A single call may record more than one command if
+// the rectangle is big: more than about 1000 pixels wide or high.
+// Amiga: executed by the blitter. Images with the format GD_RGB_SPRITE_2 are not
+// supported, the commands have no effect.
+
+// Fills the rectangle with the color index 'color'.
+extern void gdCmdFillRect(gd_cmdbuf_t _Nonnull cmdbuf, gd_image_t _Nonnull dst, int x, int y, int width, int height, int color);
+
+// Sets all pixels to the color index 0. This includes the unused bits at the end of a row
+// if the width of the image isn't a multiple of 16.
+extern void gdCmdClearPixels(gd_cmdbuf_t _Nonnull cmdbuf, gd_image_t _Nonnull dst);
+
+
+// gdCmdCopyRect() minterms: how the bits of the source S and the destination D are
+// combined.
+// Amiga: this is the minterm of the blitter with A = 1 inside of the rectangle and 0
+// outside, B = S and C = D. All minterms must preserve the destination if A is 0. So the
+// lower 4 bits are always $A.
+#define GD_MINTERM_COPY         0xca    // S
+#define GD_MINTERM_COPY_NOT     0x3a    // ~S
+#define GD_MINTERM_AND          0x8a    // S & D
+#define GD_MINTERM_AND_NOT      0x2a    // ~S & D
+#define GD_MINTERM_OR           0xea    // S | D
+#define GD_MINTERM_XOR          0x6a    // S ^ D
+
+// Copies the rectangle 'width' x 'height' at 'sx', 'sy' in 'src' to 'dx', 'dy' in 'dst'.
+// The source and destination may overlap. Planes that only one of the images has are
+// ignored.
+extern void gdCmdCopyRect(gd_cmdbuf_t _Nonnull cmdbuf, gd_image_t _Nonnull dst, int dx, int dy, gd_image_t _Nonnull src, int sx, int sy, int width, int height, int minterm);
+
+
+//
 // VBL Queue Commands
 //
 

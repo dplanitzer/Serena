@@ -1,6 +1,6 @@
 # Graphics Driver: Design and Implementation Plan
 
-**Status:** 2026-12-31. Approved. Steps 1 and 2 are done. Step 3 is implemented and waits for testing.
+**Status:** 2026-12-31. Approved. Steps 1 to 3 are done. Step 4 is implemented and waits for testing.
 
 This plan gives the graphics driver (`IOGraphicsDriver`, `AGADriver`, `gdc`) and `libgd` a real command buffer lifecycle, two asynchronous queues and blitter support.
 
@@ -244,8 +244,8 @@ typedef struct gd_op_blit {
     gd_op_t     op;
     int         dstImageId;     // channel D, and C if it is used
     int         srcImageId;     // channel B (or A if aligned); 0 -> none
-    uint32_t    dstOffset;      // byte offset of the first word inside a plane
-    uint32_t    srcOffset;
+    int32_t     dstOffset;      // byte offset of the first word, relative to the start of a plane
+    int32_t     srcOffset;
     uint16_t    bltcon0;        // shift and channels. The minterm is added by the kernel
     uint16_t    bltcon1;        // shift and direction
     uint16_t    bltafwm;
@@ -256,6 +256,7 @@ typedef struct gd_op_blit {
     uint8_t     planeMask;      // planes to process
     uint8_t     color;          // selects the minterm for every plane
     uint8_t     minterm[2];     // for color bit 0 and 1
+    uint16_t    reserved;
 } gd_op_blit_t;
 ```
 
@@ -280,7 +281,16 @@ The pre-flight resolves the image and checks that the blit stays inside the plan
 
 ### Overlapping copies
 
-`libgd` uses ascending mode if the destination is in front of the source and descending mode otherwise. Sometimes the bits have to be shifted against the direction of the copy. Then the blitter has to process one more word, which may lie right before the first or after the last word of a plane. It is written back unchanged. So image memory gets one spare word at both ends, and the bounds check allows for it.
+The order of the words in a row (ascending or descending mode) and the order of the rows (top down or bottom up) are independent of each other, because the modulo may be negative. `libgd` picks them separately:
+
+* If the rectangle moves up or down, then the order of the rows is given: top down if it moves up and bottom up if it moves down. The order of the words is free.
+* If it only moves to the left or right, then the order of the words is given: ascending if it moves to the left and descending if it moves to the right. The order of the rows is free.
+
+Sometimes the bits have to be shifted against the direction of the copy. Then the blitter has to process one more word, which may lie right before the first or after the last word of a plane. It is written back unchanged. So image memory gets one spare word at both ends, and the bounds check allows for it.
+
+The blitter is a pipeline: it reads the first word of a row before it has written the last word of the previous row. The extra word may be that last word, and then the blitter would write back its old value. So the free order is chosen such that the extra word is always processed before the row that it belongs to.
+
+The mask is not shifted if there is no extra word. With an extra word, it describes the source and is shifted together with it. This needs a source that spans one word more than the destination. If it doesn't, `libgd` splits the rectangle into two blits.
 
 ## Images
 
@@ -338,6 +348,16 @@ Every step leaves a working system, and is built, tested and committed separatel
 4. **Graphics queue.** Blitter interrupt, `gdCmdFillRect()`, `gdCmdCopyRect()`.
    *Test:* a program that compares blits with the same operation done by the CPU, for all alignments, directions, overlaps and edges of the image. Destroy images and exit in the middle of a queue.
 5. **Tuning.** Measure first, then move the blitter handler and the frequent VBL commands to assembler.
+   First numbers from `libgd_tests blit_screen` (C version, 3 planes, one blit per plane):
+
+   | | A1200 | A3000 | A4000T |
+   |---|---|---|---|
+   | clear screen | 21.7 ms | 21.7 ms | 19.2 ms |
+   | 8 x 8 fill | 450 us | 233 us | about 50 us |
+   | 100 x 50 fill | 1000 us | 916 us | 833 us |
+   | scroll screen | 44.3 ms | 44.3 ms | 39.7 ms |
+
+   Big blits barely depend on the CPU, so the blitter itself is the limit. Small blits depend almost only on the CPU: recording, pre-flight and interrupts.
 
 The debug kernel has about 22 KB left in the ROM. I expect this to be enough, and I'll report the size after every step.
 

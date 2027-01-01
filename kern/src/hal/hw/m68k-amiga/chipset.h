@@ -506,6 +506,20 @@ __STATIC_ASSERT(sizeof(struct chipset) == 0x200, chipset_size);
 #define BEAMCON0F_LPENDIS   0x2000
 #define BEAMCON0F_HARDDIS   0x4000
 
+#define BLTCON0F_LF         0x00ff      /* mask (0..7) */
+#define BLTCON0F_USED       0x0100
+#define BLTCON0F_USEC       0x0200
+#define BLTCON0F_USEB       0x0400
+#define BLTCON0F_USEA       0x0800
+#define BLTCON0F_ASH        0xf000      /* mask (12..15) */
+
+#define BLTCON1F_LINE       0x0001
+#define BLTCON1F_DESC       0x0002
+#define BLTCON1F_FCI        0x0004
+#define BLTCON1F_IFE        0x0008
+#define BLTCON1F_EFE        0x0010
+#define BLTCON1F_BSH        0xf000      /* mask (12..15) */
+
 #define BLTSIZE_WIDTH       0x003f      /* mask (0..5) */
 #define BLTSIZE_HEIGHT      0xffc0      /* mask (6..15) */
 

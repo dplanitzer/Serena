@@ -69,6 +69,7 @@ errno_t gdcInit(void)
     wq_init(&g_gdc_wq);
     try(IOAcquireVirtualProcessor(_gdc_vcpu, NULL, VCPU_QOS_URGENT, VCPU_PRI_NORMAL, IO_ACQUIRE_RESUMED, &g_gdc_vp));
     _gdcInitCopper();
+    _gdcInitBlitter();
 
 
     // Allocate the cursor image buffer

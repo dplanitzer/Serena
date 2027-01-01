@@ -44,6 +44,16 @@ static bool _is_valid_pixel_format(gd_pixfmt_t format)
     }
 }
 
+static errno_t _alloc_mem(image_t* _Nonnull self, size_t nbytes)
+{
+    const errno_t err = kalloc_options(nbytes + 2*IMAGE_GUARD_SIZE, KALLOC_OPTION_UNIFIED, (void**) &self->mem);
+
+    if (err == EOK) {
+        self->plane[0] = self->mem + IMAGE_GUARD_SIZE;
+    }
+    return err;
+}
+
 static errno_t _alloc_single_plane(image_t* _Nonnull self)
 {
     decl_try_err();
@@ -60,7 +70,7 @@ static errno_t _alloc_single_plane(image_t* _Nonnull self)
             break;
     }
 
-    try(kalloc_options(nbytes, KALLOC_OPTION_UNIFIED, (void**) &self->plane[0]));
+    try(_alloc_mem(self, nbytes));
 
     if (self->pixelFormat == GD_RGB_SPRITE_2) {
         uint16_t* p = (uint16_t*)self->plane[0];
@@ -89,7 +99,7 @@ static errno_t _alloc_multi_plane(image_t* _Nonnull self)
     // too fragmented to pull this off. Individual planes in a clustered planes
     // configuration are aligned on an 4 byte boundary.
 
-    err = kalloc_options(clusteredSize, KALLOC_OPTION_UNIFIED, (void**) &self->plane[0]);
+    err = _alloc_mem(self, clusteredSize);
     if (err == EOK) {
         for (int8_t i = 1; i < self->planeCount; i++) {
             self->plane[i] = self->plane[i - 1] + bytesPerClusteredPlane;
@@ -102,7 +112,7 @@ static errno_t _alloc_multi_plane(image_t* _Nonnull self)
 static void _destroy(image_t* _Nonnull self)
 {
     _gdcConcealImage(self);
-    kfree(self->plane[0]);
+    kfree(self->mem);
     kfree(self);
 }
 

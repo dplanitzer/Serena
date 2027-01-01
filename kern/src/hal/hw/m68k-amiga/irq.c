@@ -34,6 +34,9 @@ void* _Nullable     g_irq_key_arg;
 irq_direct_func_t   g_irq_disk_block_func = _nop_direct_irq_handler;
 void* _Nullable     g_irq_disk_block_arg;
 
+irq_direct_func_t   g_irq_blitter_func = _nop_direct_irq_handler;
+void* _Nullable     g_irq_blitter_arg;
+
 
 // irq_handlers_for_id() is defined in the platform specific irq.c file
 void irq_add_handler(irq_handler_t* _Nonnull h)
@@ -140,6 +143,11 @@ void irq_set_direct_handler(int irq_id, irq_direct_func_t _Nonnull f, void* _Nul
         case IRQ_ID_DISK_BLOCK:
             g_irq_disk_block_func = f;
             g_irq_disk_block_arg = arg;
+            break;
+
+        case IRQ_ID_BLITTER:
+            g_irq_blitter_func = f;
+            g_irq_blitter_arg = arg;
             break;
 
         case IRQ_ID_MONOTONIC_CLOCK:
