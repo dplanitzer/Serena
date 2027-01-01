@@ -143,12 +143,21 @@ typedef struct sprite_channel {
 
 extern uint32_t _calc_sprite_ctl(const sprite_channel_t* _Nonnull self);
 
+// Returns by how much a display x coordinate has to be shifted to get a sprite x coordinate.
+// All sprites have the same resolution: AGA sprites have the resolution of the display and
+// OCS/ECS sprites always have 320 pixels per line.
+extern int _gdcGetSpriteXShift(void);
+
 // Returns the address that the hardware sprite pointer should be set to
 extern uint32_t _gdcGetSpritePointer(const sprite_channel_t* _Nonnull self);
 
 
 // Cursor
 extern errno_t _gdcInitCursor(void);
+
+// Recalculates the position of the mouse cursor. Has to be called after the display mode
+// has changed, because the size of the cursor pixels depends on it.
+extern void _gdcRefreshCursor(void);
 
 
 // Copper program instruction

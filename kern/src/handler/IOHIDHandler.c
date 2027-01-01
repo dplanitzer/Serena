@@ -124,6 +124,19 @@ errno_t IOHIDHandler_control(struct IOHIDHandler* _Nonnull self, int cmd, va_lis
             return IOHIDManager_SetKeyRepeatDelays(gIOHIDManager, initialp, repeatp);
         }
 
+        case HID_CMD_GET_CURSOR_CONSTRAINTS: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
+            hid_cursor_constraints_t* constraints = va_arg(ap, hid_cursor_constraints_t*);
+
+            if (constraints == NULL) {
+                return EINVAL;
+            }
+            return IOHIDManager_GetCursorConstraints(gIOHIDManager, constraints);
+        }
+
         case HID_CMD_SET_CURSOR: {
             if (!Handler_HasCommandAccess(self, cmd)) {
                 return EBADF;

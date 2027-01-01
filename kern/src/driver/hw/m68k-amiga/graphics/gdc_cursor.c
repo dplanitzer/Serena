@@ -4,10 +4,13 @@
 //
 
 #include "gdc_priv.h"
+#include <string.h>
 #include <ext/math.h>
 #include <kpi/process.h>
 
-static int16_t              g_hot_spot_x;
+#define MAX_CURSOR_HEIGHT   64
+
+static int16_t              g_hot_spot_x;   // in pixels of the cursor image
 static int16_t              g_hot_spot_y;
 static int16_t              g_cursor_x;     // without the hot spot
 static int16_t              g_cursor_y;
@@ -17,29 +20,57 @@ static int                  g_cursor_sprite_id;
 errno_t _gdcInitCursor(void)
 {
     g_cursor_sprite_id = -1;
-    return _gdcCreateImage(PID_KERNELD, HID_CURSOR_WIDTH, HID_CURSOR_HEIGHT, GD_RGB_SPRITE_2, &g_cursor_image);
+    return _gdcCreateImage(PID_KERNELD, _gdcGetMaxSpriteWidth(), MAX_CURSOR_HEIGHT, GD_RGB_SPRITE_2, &g_cursor_image);
 }
 
-// Copies the pixels of the cursor to the cursor image
+// Copies the pixels of the cursor to the cursor image. The rest of the cursor image becomes
+// transparent.
 static void _write_cursor_pixels(const IOHIDCursor* _Nonnull cursor)
 {
-    const uint8_t* sp0 = cursor->planes[0];
-    const uint8_t* sp1 = cursor->planes[1];
+    const size_t width = cursor->width;
+    const size_t nbytes = (width + 7) >> 3;
+    const uint8_t last_mask = 0xff << ((nbytes << 3) - width);
     gd_image_data_t data;
 
     _gdcGetImageData(g_cursor_image, &data);
 
-    uint8_t* dp0 = data.plane[0];
-    uint8_t* dp1 = data.plane[1];
+    for (int p = 0; p < 2; p++) {
+        const uint8_t* sp = cursor->planes[p];
+        uint8_t* dp = data.plane[p];
 
-    for (int y = 0; y < HID_CURSOR_HEIGHT; y++) {
-        *(uint16_t*)dp0 = *(const uint16_t*)sp0;
-        *(uint16_t*)dp1 = *(const uint16_t*)sp1;
-        sp0 += cursor->bytesPerRow;
-        sp1 += cursor->bytesPerRow;
-        dp0 += data.bytesPerRow;
-        dp1 += data.bytesPerRow;
+        for (size_t y = 0; y < MAX_CURSOR_HEIGHT; y++) {
+            size_t i = 0;
+
+            if (y < cursor->height) {
+                while (i < nbytes) {
+                    dp[i] = sp[i];
+                    i++;
+                }
+                dp[nbytes - 1] &= last_mask;
+                sp += cursor->bytesPerRow;
+            }
+            while (i < _gdcGetImageBytesPerRow(g_cursor_image)) {
+                dp[i++] = 0;
+            }
+            dp += data.bytesPerRow;
+        }
     }
+}
+
+void gdcGetCursorConstraints(IOHIDCursorConstraints* _Nonnull cp)
+{
+    gd_sprite_constraints_t cons;
+
+    gdcGetSpriteConstraints(&cons);
+
+    memset(cp, 0, sizeof(IOHIDCursorConstraints));
+    cp->minWidth = cons.minWidth;
+    cp->maxWidth = cons.maxWidth;
+    cp->minHeight = cons.minHeight;
+    cp->maxHeight = MAX_CURSOR_HEIGHT;
+    cp->xShift = cons.xShift;
+    cp->yShift = cons.yShift;
+    cp->pixelFormat[0] = GD_COLOR_INDEX2;
 }
 
 errno_t gdcSetCursor(const IOHIDCursor* _Nullable cursor)
@@ -50,13 +81,15 @@ errno_t gdcSetCursor(const IOHIDCursor* _Nullable cursor)
         if (cursor->type != HID_STRUCTURE_TYPE_CURSOR) {
             return EINVAL;
         }
-        if (cursor->width != HID_CURSOR_WIDTH || cursor->height != HID_CURSOR_HEIGHT || cursor->pixelFormat != HID_CURSOR_PIXELFORMAT) {
+        if (cursor->width < 1 || cursor->width > _gdcGetMaxSpriteWidth()
+            || cursor->height < 1 || cursor->height > MAX_CURSOR_HEIGHT
+            || cursor->pixelFormat != GD_COLOR_INDEX2) {
             return EINVAL;
         }
-        // The cursor image is 16 pixels wide and has two planes (GD_COLOR_INDEX2):
-        // every row needs at least 2 bytes and both planes must exist
+        // The cursor image has two planes (GD_COLOR_INDEX2). Both must exist and every
+        // row must be big enough
         if (cursor->planes == NULL || cursor->planes[0] == NULL || cursor->planes[1] == NULL
-            || cursor->bytesPerRow < ((HID_CURSOR_WIDTH + 7) >> 3)) {
+            || cursor->bytesPerRow < ((cursor->width + 7) >> 3)) {
             return EINVAL;
         }
         if (cursor->hotSpotX < 0 || cursor->hotSpotX >= cursor->width || cursor->hotSpotY < 0 || cursor->hotSpotY >= cursor->height) {
@@ -119,5 +152,14 @@ void gdcUpdateCursor(int16_t x, int16_t y, unsigned int flags)
         changes |= CURSOR_CHANGED_POSITION;
     }
 
-    _gdcChangeCursor(changes, NULL, g_cursor_x - g_hot_spot_x, g_cursor_y - g_hot_spot_y, (flags & IOHID_CURSOR_VISIBLE) != 0);
+    // The hot spot is in cursor pixels and the position is in display pixels
+    const int16_t spr_x = g_cursor_x - (g_hot_spot_x << _gdcGetSpriteXShift());
+    const int16_t spr_y = g_cursor_y - (g_hot_spot_y << g_cur_video_config->vSprScale);
+
+    _gdcChangeCursor(changes, NULL, spr_x, spr_y, (flags & IOHID_CURSOR_VISIBLE) != 0);
+}
+
+void _gdcRefreshCursor(void)
+{
+    gdcUpdateCursor(g_cursor_x, g_cursor_y, IOHID_CURSOR_CHANGE_POSITION);
 }

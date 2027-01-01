@@ -179,6 +179,22 @@ void IOHIDManager_GetDeviceKeysDown(IOHIDManagerRef _Nonnull self, const hid_key
     *nKeysDown = oi;
 }
 
+errno_t IOHIDManager_GetCursorConstraints(IOHIDManagerRef _Nonnull self, hid_cursor_constraints_t* _Nonnull constraints)
+{
+    decl_try_err();
+
+    mtx_lock(&self->mtx);
+    if (self->hidDisplay) {
+        IOHIDDisplay_GetCursorConstraints(self->hidDisplay, constraints);
+    }
+    else {
+        err = ENODEV;
+    }
+    mtx_unlock(&self->mtx);
+
+    return err;
+}
+
 errno_t IOHIDManager_SetCursor(IOHIDManagerRef _Nonnull self, const hid_cursor_t* _Nullable cursor)
 {
     decl_try_err();

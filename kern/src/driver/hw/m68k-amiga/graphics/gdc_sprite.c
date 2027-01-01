@@ -18,15 +18,26 @@ uint16_t* _Nonnull  g_null_sprite_data;
 // MARK: Sprites
 ////////////////////////////////////////////////////////////////////////////////
 
+int _gdcGetSpriteXShift(void)
+{
+    if (g_is_aga) {
+        return 0;
+    }
+    else {
+        return g_cur_video_config->hSprScale;
+    }
+}
+
 // Calculates the sprxpos and sprxctl control words for the image and position of the
 // sprite. Called from the interrupt context.
 uint32_t _calc_sprite_ctl(const sprite_channel_t* _Nonnull self)
 {
     const uint16_t h = _gdcGetImageHeight(self->image);
     const video_conf_t * vc = g_cur_video_config;
-    const int16_t sprX = vc->hSprOrigin - 1 + (self->x >> vc->hSprScale);
+    // In units of a quarter of a 320 pixel
+    const int sprX = ((vc->hSprOrigin - 1) << 2) + self->x * (4 >> vc->hSprScale);
     const int16_t sprY = vc->vSprOrigin + (self->y >> vc->vSprScale);
-    uint16_t x = __max(__min(sprX, MAX_SPRITE_HPOS), 0);
+    uint16_t x = __max(__min(sprX, (MAX_SPRITE_HPOS << 2) + 3), 0);
     uint16_t y = __max(__min(sprY, MAX_SPRITE_VPOS), 0);
     uint16_t ye = y + h;
 
@@ -35,8 +46,14 @@ uint32_t _calc_sprite_ctl(const sprite_channel_t* _Nonnull self)
         y = ye - h;
     }
 
-    const uint32_t hw = ((y & 0x00ff) << 8) | ((x & 0x01fe) >> 1);
-    const uint32_t lw = ((ye & 0x00ff) << 8) | (((y >> 8) & 0x0001) << 2) | (((ye >> 8) & 0x0001) << 1) | (x & 0x0001);
+    if (!g_is_aga) {
+        // The bits for the exact position don't exist
+        x &= ~3;
+    }
+
+    const uint32_t hw = ((y & 0x00ff) << 8) | ((x >> 3) & 0x00ff);
+    const uint32_t lw = ((ye & 0x00ff) << 8) | (((y >> 8) & 0x0001) << 2) | (((ye >> 8) & 0x0001) << 1) | ((x >> 2) & 0x0001)
+                        | ((x & 0x0003) << 3);
 
     return (hw << 16) | lw;
 }
@@ -150,6 +167,6 @@ void gdcGetSpriteConstraints(gd_sprite_constraints_t* _Nonnull cp)
     cp->minHeight = 1;
     cp->maxHeight = 256;
     cp->maxPriority = 7;
-    cp->xShift = g_cur_video_config->hSprScale;
+    cp->xShift = _gdcGetSpriteXShift();
     cp->yShift = g_cur_video_config->vSprScale;
 }

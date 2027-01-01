@@ -18,54 +18,43 @@
 #include <serena/vcpu_acquire.h>
 #include "asserts.h"
 
-#define PACK_U16(_15, _14, _13, _12, _11, _10, _9, _8, _7, _6, _5, _4, _3, _2, _1, _0) \
-    (uint16_t)(((_15) << 15) | ((_14) << 14) | ((_13) << 13) | ((_12) << 12) | ((_11) << 11) |\
-             ((_10) << 10) |  ((_9) <<  9) |  ((_8) <<  8) |  ((_7) <<  7) |  ((_6) <<  6) |\
-              ((_5) <<  5) |  ((_4) <<  4) |  ((_3) <<  3) |  ((_2) <<  2) |  ((_1) <<  1) | (_0))
-
-#define _ 0
-#define o 1
-
-#define ARROW_BITS_PLANE0 \
-PACK_U16( o,o,_,_,_,_,_,_,_,_,_,_,_,_,_,_ ), \
-PACK_U16( o,o,o,_,_,_,_,_,_,_,_,_,_,_,_,_ ), \
-PACK_U16( o,o,o,o,_,_,_,_,_,_,_,_,_,_,_,_ ), \
-PACK_U16( o,o,o,o,o,_,_,_,_,_,_,_,_,_,_,_ ), \
-PACK_U16( o,o,o,o,o,o,_,_,_,_,_,_,_,_,_,_ ), \
-PACK_U16( o,o,o,o,o,o,o,_,_,_,_,_,_,_,_,_ ), \
-PACK_U16( o,o,o,o,o,o,o,o,_,_,_,_,_,_,_,_ ), \
-PACK_U16( o,o,o,o,o,o,o,o,o,_,_,_,_,_,_,_ ), \
-PACK_U16( o,o,o,o,o,o,o,o,o,o,_,_,_,_,_,_ ), \
-PACK_U16( o,o,o,o,o,o,o,o,o,o,o,_,_,_,_,_ ), \
-PACK_U16( o,o,o,o,o,o,o,_,_,_,_,_,_,_,_,_ ), \
-PACK_U16( o,o,o,_,o,o,o,o,_,_,_,_,_,_,_,_ ), \
-PACK_U16( o,o,_,_,o,o,o,o,_,_,_,_,_,_,_,_ ), \
-PACK_U16( o,_,_,_,_,o,o,o,o,_,_,_,_,_,_,_ ), \
-PACK_U16( _,_,_,_,_,o,o,o,o,_,_,_,_,_,_,_ ), \
-PACK_U16( _,_,_,_,_,_,o,o,o,_,_,_,_,_,_,_ ),
+// An arrow with 16 x 16 pixels. 'o' is the frame (color 1) and '#' is the interior (color 3).
 static const uint16_t gArrow_Plane0[] = {
-    ARROW_BITS_PLANE0
+    0xc000,     // oo..............
+    0xe000,     // o#o.............
+    0xf000,     // o##o............
+    0xf800,     // o###o...........
+    0xfc00,     // o####o..........
+    0xfe00,     // o#####o.........
+    0xff00,     // o######o........
+    0xff80,     // o#######o.......
+    0xffc0,     // o########o......
+    0xffe0,     // o#####ooooo.....
+    0xfe00,     // o##o##o.........
+    0xef00,     // o#o.o##o........
+    0xcf00,     // oo..o##o........
+    0x8780,     // o....o##o.......
+    0x0780,     // .....o##o.......
+    0x0380,     // ......ooo.......
 };
 
-#define ARROW_BITS_PLANE1 \
-PACK_U16( _,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_ ), \
-PACK_U16( _,o,_,_,_,_,_,_,_,_,_,_,_,_,_,_ ), \
-PACK_U16( _,o,o,_,_,_,_,_,_,_,_,_,_,_,_,_ ), \
-PACK_U16( _,o,o,o,_,_,_,_,_,_,_,_,_,_,_,_ ), \
-PACK_U16( _,o,o,o,o,_,_,_,_,_,_,_,_,_,_,_ ), \
-PACK_U16( _,o,o,o,o,o,_,_,_,_,_,_,_,_,_,_ ), \
-PACK_U16( _,o,o,o,o,o,o,_,_,_,_,_,_,_,_,_ ), \
-PACK_U16( _,o,o,o,o,o,o,o,_,_,_,_,_,_,_,_ ), \
-PACK_U16( _,o,o,o,o,o,o,o,o,_,_,_,_,_,_,_ ), \
-PACK_U16( _,o,o,o,o,o,_,_,_,_,_,_,_,_,_,_ ), \
-PACK_U16( _,o,o,_,o,o,_,_,_,_,_,_,_,_,_,_ ), \
-PACK_U16( _,o,_,_,_,o,o,_,_,_,_,_,_,_,_,_ ), \
-PACK_U16( _,_,_,_,_,o,o,_,_,_,_,_,_,_,_,_ ), \
-PACK_U16( _,_,_,_,_,_,o,o,_,_,_,_,_,_,_,_ ), \
-PACK_U16( _,_,_,_,_,_,o,o,_,_,_,_,_,_,_,_ ), \
-PACK_U16( _,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_ ),
 static const uint16_t gArrow_Plane1[] = {
-    ARROW_BITS_PLANE1
+    0x0000,     // oo..............
+    0x4000,     // o#o.............
+    0x6000,     // o##o............
+    0x7000,     // o###o...........
+    0x7800,     // o####o..........
+    0x7c00,     // o#####o.........
+    0x7e00,     // o######o........
+    0x7f00,     // o#######o.......
+    0x7f80,     // o########o......
+    0x7c00,     // o#####ooooo.....
+    0x6c00,     // o##o##o.........
+    0x4600,     // o#o.o##o........
+    0x0600,     // oo..o##o........
+    0x0300,     // o....o##o.......
+    0x0300,     // .....o##o.......
+    0x0000,     // ......ooo.......
 };
 
 static const uint16_t* gArrow_Planes[2] = {
@@ -75,6 +64,55 @@ static const uint16_t* gArrow_Planes[2] = {
 
 static const int gArrow_Width = 16;
 static const int gArrow_Height = 16;
+
+
+// The same arrow for displays with 640 pixels per line, where a pixel is only half as wide.
+// 32 x 16 pixels.
+static const uint32_t gHiresArrow_Plane0[] = {
+    0xc0000000,     // oo......................
+    0xf0000000,     // oooo....................
+    0xfc000000,     // oo##oo..................
+    0xff000000,     // oo####oo................
+    0xffc00000,     // oo######oo..............
+    0xfff80000,     // oo########ooo...........
+    0xfffe0000,     // oo###########oo.........
+    0xffff8000,     // oo#############oo.......
+    0xffffe000,     // oo###############oo.....
+    0xfffff800,     // oo###########oooooooo...
+    0xfff80000,     // oo###oo####oo...........
+    0xf9fc0000,     // oo#oo..oo###oo..........
+    0xe0fe0000,     // ooo.....oo###oo.........
+    0x807f0000,     // o........oo###oo........
+    0x003f8000,     // ..........oo###oo.......
+    0x001e0000,     // ...........oooo.........
+};
+
+static const uint32_t gHiresArrow_Plane1[] = {
+    0x00000000,     // oo......................
+    0x00000000,     // oooo....................
+    0x30000000,     // oo##oo..................
+    0x3c000000,     // oo####oo................
+    0x3f000000,     // oo######oo..............
+    0x3fc00000,     // oo########ooo...........
+    0x3ff80000,     // oo###########oo.........
+    0x3ffe0000,     // oo#############oo.......
+    0x3fff8000,     // oo###############oo.....
+    0x3ff80000,     // oo###########oooooooo...
+    0x39e00000,     // oo###oo####oo...........
+    0x20700000,     // oo#oo..oo###oo..........
+    0x00380000,     // ooo.....oo###oo.........
+    0x001c0000,     // o........oo###oo........
+    0x000e0000,     // ..........oo###oo.......
+    0x00000000,     // ...........oooo.........
+};
+
+static const uint32_t* gHiresArrow_Planes[2] = {
+    gHiresArrow_Plane0,
+    gHiresArrow_Plane1
+};
+
+static const int gHiresArrow_Width = 32;
+static const int gHiresArrow_Height = 16;
 
 
 
@@ -101,9 +139,66 @@ static void _select_port_device(int fd, int type)
     }
 }
 
+static int _get_display_width(void)
+{
+    gd_display_mode_t mode;
+    const int fd = fs_open(NULL, "/dev/gd0", O_RDONLY);
+
+    assert_int_ge(0, fd);
+    assert_ok(fd_cntl(fd, GDC_GET_DISPLAY_INFO, GD_DISPLAY_MODE, &mode));
+    assert_ok(fd_close(fd));
+
+    return mode.width;
+}
+
+// Selects the image that is the best match for the size of the cursor pixels in the
+// current display mode.
+static void _select_cursor(int fd)
+{
+    hid_cursor_constraints_t cons;
+    hid_cursor_t cursor;
+
+    assert_ok(fd_cntl(fd, HID_CMD_GET_CURSOR_CONSTRAINTS, &cons));
+    printf("Cursor: %dx%d to %dx%d pixels, shift: %d, %d\n",
+        cons.minWidth, cons.minHeight, cons.maxWidth, cons.maxHeight, cons.xShift, cons.yShift);
+
+    // Every display has to support this
+    assert_true(cons.minWidth <= 16 && cons.maxWidth >= 16);
+    assert_true(cons.minHeight <= 16 && cons.maxHeight >= 16);
+    assert_int_eq(GD_COLOR_INDEX2, cons.pixelFormat[0]);
+
+    // The number of cursor pixels per line tells us how wide a cursor pixel is
+    const int pixelsPerLine = _get_display_width() >> cons.xShift;
+
+    cursor.type = HID_STRUCTURE_TYPE_CURSOR;
+    cursor.pixelFormat = cons.pixelFormat[0];
+    if (pixelsPerLine >= 640 && cons.maxWidth >= gHiresArrow_Width) {
+        cursor.hotSpotX = 2;
+        cursor.hotSpotY = 1;
+        cursor.planes = (void**)gHiresArrow_Planes;
+        cursor.bytesPerRow = 4;
+        cursor.width = gHiresArrow_Width;
+        cursor.height = gHiresArrow_Height;
+    }
+    else {
+        cursor.hotSpotX = 1;
+        cursor.hotSpotY = 1;
+        cursor.planes = (void**)gArrow_Planes;
+        cursor.bytesPerRow = 2;
+        cursor.width = gArrow_Width;
+        cursor.height = gArrow_Height;
+    }
+    printf("Cursor image: %dx%d\n\n", (int)cursor.width, (int)cursor.height);
+    assert_ok(fd_cntl(fd, HID_CMD_SET_CURSOR, &cursor));
+
+    // Images that don't meet the constraints are rejected
+    cursor.width = cons.maxWidth + 1;
+    assert_int_eq(-1, fd_cntl(fd, HID_CMD_SET_CURSOR, &cursor));
+    assert_int_eq(EINVAL, errno);
+}
+
 void hid_test(int argc, char *argv[])
 {
-    hid_cursor_t cursor;
     hid_event_t evt;
     bool mc_vis = true;
     bool done = false;
@@ -134,15 +229,7 @@ void hid_test(int argc, char *argv[])
     printf("Press '3' to '7' to set port #2 to: none, mouse, light pen, paddle, joystick.\n");
     printf("Press 'q' to quit.\n\n");
 
-    cursor.type = HID_STRUCTURE_TYPE_CURSOR;
-    cursor.hotSpotX = 1;
-    cursor.hotSpotY = 1;
-    cursor.planes = (void**)gArrow_Planes;
-    cursor.bytesPerRow = 2;
-    cursor.width = HID_CURSOR_WIDTH;
-    cursor.height = HID_CURSOR_HEIGHT;
-    cursor.pixelFormat = HID_CURSOR_PIXELFORMAT;
-    assert_int_ge(0, fd_cntl(fd, HID_CMD_SET_CURSOR, &cursor));
+    _select_cursor(fd);
 
     while (!done) {
         assert_int_ge(0, fd_cntl(fd, HID_CMD_GET_EVENT, &NANOTIME_INF, &evt));

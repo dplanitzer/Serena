@@ -52,6 +52,7 @@ extern void IOHIDManager_GetDeviceKeysDown(IOHIDManagerRef _Nonnull self, const 
 
 
 // Mouse cursor state
+extern errno_t IOHIDManager_GetCursorConstraints(IOHIDManagerRef _Nonnull self, hid_cursor_constraints_t* _Nonnull constraints);
 extern errno_t IOHIDManager_SetCursor(IOHIDManagerRef _Nonnull self, const hid_cursor_t* _Nullable cursor);
 extern void IOHIDManager_ShowCursor(IOHIDManagerRef _Nonnull self);
 extern void IOHIDManager_HideCursor(IOHIDManagerRef _Nonnull self);

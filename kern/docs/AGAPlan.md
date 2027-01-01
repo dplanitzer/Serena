@@ -167,7 +167,14 @@ An image that was made for one width can't be shown with another one. So we'd ha
 * `gdGetSpriteConstraints()`: `minWidth` is 1 and `maxWidth` is 16 or 64. The pre-flight doesn't have to check the width, because there are no images that are too wide.
 * A 16 x 16 pointer needs 288 bytes instead of 72.
 
-Sprites keep the resolution of 320 pixels per line for now. See *Later*.
+### Sprite resolution
+
+Added after the project. On AGA all sprites have the same horizontal resolution as the display (`SPRES` in `BPLCON3`). On OCS/ECS they always have 320 pixels per line.
+
+* `SPRES` applies to all sprites at the same time. So the mouse pointer, the text cursor and the sprites of applications always change together. The VBL handler sets it when it switches to the Copper program of a new display mode, because only the handler writes to `BPLCON3`.
+* `SPRxCTL` has two more bits for the horizontal position: bit 4 (half of a 320 pixel) and bit 3 (a quarter). `_calc_sprite_ctl()` calculates the position in quarters.
+* `gdGetSpriteConstraints()` and `HID_CMD_GET_CURSOR_CONSTRAINTS` return the size of a sprite pixel in the current display mode: `xShift` is 0 on AGA. An existing image isn't changed by a mode switch. It becomes narrower or wider.
+* The vertical resolution doesn't change: a sprite line is two lines high on an interlaced display.
 
 ## Effects on existing code
 
@@ -211,7 +218,6 @@ The steps 1 and 2 are the most valuable ones for the system as it is today.
 
 ## Later
 
-* Sprites with 640 pixels per line (`SPRES`). The mouse pointer would look better on a 640 pixel screen. It changes the constraints, and both cursors need new images.
 * Sprite colors outside of 16 to 31 (`ESPRM`, `OSPRM`), e.g. 240 to 255 on a 256 color screen.
 * Attached sprites with 15 colors. Not specific to AGA.
 * 1280 pixel modes, and 31 kHz modes for VGA monitors. The latter need other sync timings (`BEAMCON0`) and a way to select the monitor type.
@@ -240,4 +246,4 @@ Decided:
 3. `GD_OP_CLUT_RGB8` replaces `GD_OP_CLUT_RGB4` instead of being added to it.
 4. One mode table entry per geometry, with masks of pixel formats.
 5. The boot screen stays at 3 planes.
-6. Not part of this project: 640 pixel sprites, 1280 pixel and 31 kHz modes.
+6. Not part of this project: 640 pixel sprites (added later, see *Sprite resolution*), 1280 pixel and 31 kHz modes.

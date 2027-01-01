@@ -45,6 +45,9 @@ static cmdbuf_t* _Nullable  g_vbl_executed;
 // Bit N is set if sprite N was released
 static volatile uint8_t     g_sprite_reset_pending;
 
+// BPLCON3 with the sprite resolution for the current display mode and color bank 0
+static uint16_t             g_bplcon3 = BPLCON3_DEFAULT;
+
 // Mouse cursor changes
 static uint8_t              g_cursor_pending;   // CURSOR_CHANGED_XXX
 static bool                 g_cursor_is_visible;
@@ -155,7 +158,7 @@ void _gdcWriteColors(size_t idx, size_t count)
         const size_t first = idx & (COLOR_COUNT - 1);
         const size_t avail = COLOR_COUNT - first;
         const size_t n = (count < avail) ? count : avail;
-        const uint16_t bplcon3 = BPLCON3_DEFAULT | ((idx >> 5) << 13);
+        const uint16_t bplcon3 = g_bplcon3 | ((idx >> 5) << 13);
         const gd_clut_rgb8_t* clr_end = clr + n;
         const gd_clut_rgb8_t* cp;
         volatile uint16_t* reg;
@@ -180,7 +183,18 @@ void _gdcWriteColors(size_t idx, size_t count)
         idx += n;
         count -= n;
     }
-    hw_chips->bplcon3 = BPLCON3_DEFAULT;
+    hw_chips->bplcon3 = g_bplcon3;
+}
+
+// Gives the sprites the same horizontal resolution as the display. This applies to all
+// sprites at the same time. Only supported by AGA.
+static void _update_sprite_resolution(void)
+{
+    if (g_is_aga) {
+        // 1: 320 pixels, 2: 640 pixels, 3: 1280 pixels
+        g_bplcon3 = BPLCON3_DEFAULT | ((g_cur_video_config->hSprScale + 1) << 6);
+        hw_chips->bplcon3 = g_bplcon3;
+    }
 }
 
 static void _set_colors(size_t idx, size_t count, const gd_clut_rgb8_t* _Nonnull colors)
@@ -305,7 +319,8 @@ static void _vbl_irq(void* _Nullable arg)
 
     // Start the right Copper program first
     if (copper_run_field()) {
-        // The display mode has changed. The position of a sprite depends on it
+        // The display mode has changed. The resolution and position of a sprite depend on it
+        _update_sprite_resolution();
         for (int i = 0; i < SPRITE_COUNT; i++) {
             _update_sprite_ctl(&g_sprite[i]);
         }

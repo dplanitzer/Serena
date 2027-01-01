@@ -82,6 +82,7 @@ extern bool gdcGetFrontBuffer(gd_image_data_t* _Nonnull pOutData, int* _Nonnull 
 
 
 // Cursor
+extern void gdcGetCursorConstraints(IOHIDCursorConstraints* _Nonnull cp);
 extern errno_t gdcSetCursor(const IOHIDCursor* _Nullable cursor);
 extern void gdcUpdateCursor(int16_t x, int16_t y, unsigned int flags);
 

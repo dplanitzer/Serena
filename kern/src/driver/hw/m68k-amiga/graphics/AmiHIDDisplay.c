@@ -27,6 +27,13 @@ catch:
     return err;
 }
 
+void AmiHIDDisplay_getCursorConstraints(AmiHIDDisplayRef _Nonnull self, IOHIDCursorConstraints* _Nonnull constraints)
+{
+    gdcLock();
+    gdcGetCursorConstraints(constraints);
+    gdcUnlock();
+}
+
 errno_t AmiHIDDisplay_setCursor(AmiHIDDisplayRef _Nonnull self, const IOHIDCursor* _Nullable cursor)
 {
     gdcLock();
@@ -65,6 +72,7 @@ void AmiHIDDisplay_setChangeSignal(AmiHIDDisplayRef _Nonnull self, vcpu_t _Nulla
 class_func_defs(AmiHIDDisplay, IOHIDDisplay,
 override_func_def(getScreenResolution, AmiHIDDisplay, IOHIDDisplay)
 override_func_def(setChangeSignal, AmiHIDDisplay, IOHIDDisplay)
+override_func_def(getCursorConstraints, AmiHIDDisplay, IOHIDDisplay)
 override_func_def(setCursor, AmiHIDDisplay, IOHIDDisplay)
 override_func_def(updateCursor, AmiHIDDisplay, IOHIDDisplay)
 );

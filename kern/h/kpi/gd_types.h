@@ -83,6 +83,8 @@ typedef unsigned int gd_rgb32_t;
 #define GD_RGB32_WHITE  0xffffffff
 
 
+// Describes what kind of sprites the display supports. 'xShift' and 'yShift' tell how big a
+// sprite pixel is. They depend on the current display mode and are the same for all sprites.
 typedef struct gd_sprite_constraints {
     int minWidth, maxWidth;
     int minHeight, maxHeight;

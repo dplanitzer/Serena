@@ -9,11 +9,6 @@
 #include <kpi/gd_core.h>
 
 
-#define HID_CURSOR_WIDTH    16
-#define HID_CURSOR_HEIGHT   16
-#define HID_CURSOR_PIXELFORMAT  GD_COLOR_INDEX2
-
-
 //
 // HID Manager
 //
@@ -55,11 +50,31 @@ IOCMD_MAKE(IOPROTO_HID, 3, _IOCMD_ACC_RD, 0)
 IOCMD_MAKE(IOPROTO_HID, 4, _IOCMD_ACC_WR, 0)
 
 
+#define HID_CURSOR_MAX_PIXELFORMATS 4
+
+// Describes what kind of mouse cursor the display supports. A cursor with 16x16 pixels
+// is always supported.
+typedef struct hid_cursor_constraints {
+    int         minWidth, maxWidth;
+    int         minHeight, maxHeight;
+    int         xShift;         // Convert display coordinates to cursor coordinates by shifting display pixels by 'xShift'/'yShift' to get cursor coordinates
+    int         yShift;
+    gd_pixfmt_t pixelFormat[HID_CURSOR_MAX_PIXELFORMATS];   // Supported pixel formats. Filled from the start. Unused entries are 0
+} hid_cursor_constraints_t;
+
+// Returns the constraints for the image of the mouse cursor. They depend on the
+// current display mode. E.g. a pixel of the cursor is twice as wide as a pixel of
+// the display if 'xShift' is 1. Use this information to select a suitable image.
+// get_cursor_constraints(hid_cursor_constraints_t* _Nonnull constraints)
+#define HID_CMD_GET_CURSOR_CONSTRAINTS \
+IOCMD_MAKE(IOPROTO_HID, 14, _IOCMD_ACC_RDWR, 0)
+
+
 #define HID_STRUCTURE_TYPE_CURSOR   0
 
 typedef struct hid_cursor {
     int                             type;
-    int                             hotSpotX;
+    int                             hotSpotX;       // in pixels of the cursor image
     int                             hotSpotY;
     const void* _Nonnull * _Nonnull planes;
     size_t                          bytesPerRow;
@@ -71,8 +86,9 @@ typedef struct hid_cursor {
 // Sets the appearance of the mouse cursor to the image described by the
 // cursor structure 'cursor'. If 'cursor' is NULL then the cursor is removed
 // from the screen and cursor related resources are freed.
-// Note that only some pixel formats are supported:
-// GD_COLOR_INDEX2
+// Returns EINVAL if the size or the pixel format isn't supported. See
+// HID_CMD_GET_CURSOR_CONSTRAINTS. The image isn't changed when the display mode
+// changes, even if its pixels have a different size from then on.
 // Color index #0 is interpreted as transparent for all indexed pixel formats.
 // set_cursor(const hid_cursor_t* _Nullable cursor)
 #define HID_CMD_SET_CURSOR \

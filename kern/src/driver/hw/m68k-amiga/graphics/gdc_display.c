@@ -126,6 +126,7 @@ errno_t gdcDisplayMode(const gd_display_mode_t* _Nonnull mode, const gd_display_
     g_cur_display_mode = *mode;
     g_cur_display_params = (params) ? *params : (gd_display_params_t){0};
     g_cur_front_buffer = front_buf;
+    _gdcRefreshCursor();
 
 
     if (g_display_change_vp) {

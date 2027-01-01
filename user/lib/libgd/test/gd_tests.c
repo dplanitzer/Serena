@@ -1224,7 +1224,8 @@ static void draw_sprites(gd_device_t _Nonnull dev, gd_cmdpool_t _Nonnull pool)
 // planes on AGA). All 8 sprites are on the screen together with the pointer and the cursor.
 // What it should look like: 6 boxes with a frame that is complete on all 4 sides, and a
 // diagonal line without jumps from the top left to the bottom right corner. Widths: 1, 16,
-// 33, 64, 48, 64 pixels (1 and 16 on OCS/ECS). The white bars below the boxes start and end
+// 33, 64, 48, 64 sprite pixels (1 and 16 on OCS/ECS). A sprite pixel is as wide as a display
+// pixel on AGA, and as wide as a 320 pixel on OCS/ECS. The white bars below the boxes start and end
 // at the same positions as the boxes. The colors of the first two boxes are those of the
 // pointer and the cursor, which means that the diagonal is hard to see.
 // Needs to run on the console because it uses a control sequence of the console.

@@ -12,6 +12,7 @@
 #include <sched/vcpu.h>
 
 typedef struct hid_cursor IOHIDCursor;
+typedef struct hid_cursor_constraints IOHIDCursorConstraints;
 
 // UpdateCursor() flags
 #define IOHID_CURSOR_CHANGE_POSITION    0x100   // Update cursor position
@@ -23,6 +24,12 @@ typedef struct hid_cursor IOHIDCursor;
 // A HID display is an abstraction over a video/graphics card which is used by
 // the HID manager to manage the mouse cursor. It provides support for a
 // hardware (preferable) or software mouse cursor.
+//
+// These are the minimum requirements for the mouse cursor of a HID display:
+// - it supports a size of 16x16 pixels
+// - it supports at least two colors plus transparency
+// - the resolution with which the cursor moves is as close as possible to the
+//   resolution of the current display mode
 //
 // A HID display which implements the mouse cursor in software must implement
 // support for mouse cursor shielding. NO shield is active by default. It is
@@ -71,7 +78,15 @@ open_class_funcs(IOHIDDisplay, IODriver,
     // Mouse Cursor
     //
 
-    // Sets the pixel image of the mouse cursor.
+    // Returns the sizes and pixel formats that the mouse cursor supports, and how
+    // the size of a cursor pixel relates to the size of a display pixel. The
+    // constraints apply to the current display mode.
+    // Override: Required
+    // Default: Sets all constraints to 0
+    void (*getCursorConstraints)(void* _Nonnull self, IOHIDCursorConstraints* _Nonnull constraints);
+
+    // Sets the pixel image of the mouse cursor. Returns EINVAL if the image doesn't
+    // meet the constraints.
     // Override: Required
     // Default: Does nothing and returns EINVAL
     errno_t (*setCursor)(void* _Nonnull self, const IOHIDCursor* _Nullable cursor);
@@ -120,6 +135,9 @@ invoke_n(getScreenResolution, IOHIDDisplay, __self, __w, __h)
 #define IOHIDDisplay_SetChangeSignal(__self, __vp, __signo) \
 invoke_n(setChangeSignal, IOHIDDisplay, __self, __vp, __signo)
 
+
+#define IOHIDDisplay_GetCursorConstraints(__self, __constraints) \
+invoke_n(getCursorConstraints, IOHIDDisplay, __self, __constraints)
 
 #define IOHIDDisplay_SetCursor(__self, __cursor) \
 invoke_n(setCursor, IOHIDDisplay, __self, __cursor)

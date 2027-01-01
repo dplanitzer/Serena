@@ -4,6 +4,7 @@
 //
 
 #include "IOHIDDisplay.h"
+#include <string.h>
 
 //
 // Screens
@@ -23,6 +24,11 @@ void IOHIDDisplay_setChangeSignal(IOHIDDisplayRef _Nonnull self, vcpu_t _Nullabl
 //
 // Mouse Cursor
 //
+
+void IOHIDDisplay_getCursorConstraints(IOHIDDisplayRef _Nonnull self, IOHIDCursorConstraints* _Nonnull constraints)
+{
+    memset(constraints, 0, sizeof(IOHIDCursorConstraints));
+}
 
 errno_t IOHIDDisplay_setCursor(IOHIDDisplayRef _Nonnull self, const IOHIDCursor* _Nullable cursor)
 {
@@ -46,6 +52,7 @@ void IOHIDDisplay_shieldCursor(IOHIDDisplayRef _Nonnull self, int x, int y, int 
 class_func_defs(IOHIDDisplay, IODriver,
 func_def(getScreenResolution, IOHIDDisplay)
 func_def(setChangeSignal, IOHIDDisplay)
+func_def(getCursorConstraints, IOHIDDisplay)
 func_def(setCursor, IOHIDDisplay)
 func_def(updateCursor, IOHIDDisplay)
 func_def(isCursorShieldingRequired, IOHIDDisplay)
