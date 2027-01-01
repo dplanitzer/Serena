@@ -386,7 +386,8 @@ static void assert_color(gd_device_t _Nonnull dev, size_t idx, gd_rgb32_t expect
 // Asynchronous execution on the VBL queue: order, colors, waiting and draining.
 void gd_vbl_queue_test(int argc, char *argv[])
 {
-    gd_rgb32_t old_clr[TEST_CLR_COUNT], clr[TEST_CLR_COUNT];
+    gd_rgb32_t old_clr[TEST_CLR_COUNT], clr[TEST_CLR_COUNT], last_clr;
+    gd_clut_info_t info;
     nanotime_t t0, t1;
     gd_device_t dev = gdCreateMainDevice();
     assert_not_null(dev);
@@ -416,12 +417,15 @@ void gd_vbl_queue_test(int argc, char *argv[])
         assert_color(dev, TEST_CLR_IDX + i, clr[i]);
     }
 
-    // Skipped because there are only 32 colors
-    submit_colors(pool, 31, 2, clr);
-    submit_colors(pool, 32, 1, clr);
+    // Skipped because not all of these colors exist
+    assert_ok(gdGetClutInfo(dev, &info));
+    assert_ok(gdGetClut(dev, info.entryCount - 1, 1, &last_clr));
+    clr[0] = last_clr ^ 0xf0f0f0;
+    submit_colors(pool, info.entryCount - 1, 2, clr);
+    submit_colors(pool, info.entryCount, 1, clr);
     submit_colors(pool, 0xffff, 1, clr);
     assert_ok(gdWaitQueue(dev, GD_VBL_QUEUE));
-    assert_color(dev, 31, clr[7]);
+    assert_color(dev, info.entryCount - 1, last_clr & 0xf0f0f0);
 
     // Nothing to set
     submit_colors(pool, TEST_CLR_IDX, 0, clr);
@@ -432,7 +436,7 @@ void gd_vbl_queue_test(int argc, char *argv[])
     gdCmdBegin(cb);
     gdCmdClut(cb, TEST_CLR_IDX, 2, clr);
     gdCmdEnd(cb);
-    ((gd_op_clut_rgb4_t*)((struct gd_cmdbuf*)cb)->base_addr)->count = 1000;
+    ((gd_op_clut_rgb8_t*)((struct gd_cmdbuf*)cb)->base_addr)->count = 1000;
     assert_malformed(cb, GD_VBL_QUEUE);
     gdReleaseCommandBuffer(cb);
 
@@ -499,6 +503,162 @@ void gd_vbl_queue_test(int argc, char *argv[])
     for (int i = 0; i < 8; i++) {
         submit_colors(pool, TEST_CLR_IDX, TEST_CLR_COUNT, old_clr);
     }
+    gdDestroyCommandBufferPool(pool);
+    gdDestroyDevice(dev);
+}
+
+
+// Changes all colors that the console doesn't use and reads them back.
+void gd_clut_test(int argc, char *argv[])
+{
+    static gd_rgb32_t old_clr[256], clr[256], cur_clr[256];
+    gd_clut_info_t info;
+    gd_device_t dev = gdCreateMainDevice();
+    assert_not_null(dev);
+    gd_cmdpool_t pool = gdCreateCommandBufferPool(dev, 2, 2048, 0);
+    assert_not_null(pool);
+
+    assert_ok(gdGetClutInfo(dev, &info));
+    printf("%d colors, %d bits per component\n", (int)info.entryCount, (int)info.redBits);
+    assert_true(info.entryCount == 32 || info.entryCount == 256);
+    assert_true(info.redBits == 4 || info.redBits == 8);
+    assert_int_eq((int)info.redBits, (int)info.greenBits);
+    assert_int_eq((int)info.redBits, (int)info.blueBits);
+
+    const gd_rgb32_t mask = (info.redBits == 8) ? 0xffffff : 0xf0f0f0;
+    const size_t count = info.entryCount - TEST_CLR_IDX;
+
+    assert_ok(gdGetClut(dev, TEST_CLR_IDX, count, old_clr));
+    errno = 0;
+    assert_int_eq(-1, gdGetClut(dev, TEST_CLR_IDX, count + 1, cur_clr));
+    assert_int_eq(EINVAL, errno);
+
+    // Every color has different upper and lower bits
+    for (size_t i = 0; i < count; i++) {
+        clr[i] = GD_RGB32_MAKE(i * 7 + 1, 255 - i, i * 29 + 3);
+    }
+    submit_colors(pool, TEST_CLR_IDX, count, clr);
+    assert_ok(gdWaitQueue(dev, GD_VBL_QUEUE));
+    assert_ok(gdGetClut(dev, TEST_CLR_IDX, count, cur_clr));
+    for (size_t i = 0; i < count; i++) {
+        assert_uint_eq(clr[i] & mask, cur_clr[i] & 0xffffff);
+    }
+
+    // A few colors in the middle. Crosses a bank of 32 colors on AGA
+    if (count > 16) {
+        for (size_t i = 0; i < 16; i++) {
+            clr[32 + i] = GD_RGB32_MAKE(i, i << 4, 0xa5);
+        }
+        submit_colors(pool, TEST_CLR_IDX + 32, 16, &clr[32]);
+        assert_ok(gdWaitQueue(dev, GD_VBL_QUEUE));
+        assert_ok(gdGetClut(dev, TEST_CLR_IDX, count, cur_clr));
+        for (size_t i = 0; i < count; i++) {
+            assert_uint_eq(clr[i] & mask, cur_clr[i] & 0xffffff);
+        }
+    }
+
+    submit_colors(pool, TEST_CLR_IDX, count, old_clr);
+    assert_ok(gdWaitQueue(dev, GD_VBL_QUEUE));
+
+    gdDestroyCommandBufferPool(pool);
+    gdDestroyDevice(dev);
+}
+
+// What it should look like: the background slowly changes from black to blue, to white and
+// then back to the original color. AGA: every frame has a new color and there are no
+// visible steps. OCS and ECS: 16 steps for every color.
+void gd_clut_fade_test(int argc, char *argv[])
+{
+    gd_rgb32_t old_clr;
+    gd_device_t dev = gdCreateMainDevice();
+    assert_not_null(dev);
+    gd_cmdpool_t pool = gdCreateCommandBufferPool(dev, 2, 64, 0);
+    assert_not_null(pool);
+
+    assert_ok(gdGetClut(dev, 0, 1, &old_clr));
+    for (int i = 0; i < 512; i++) {
+        const int w = (i < 256) ? 0 : i - 256;
+        const gd_rgb32_t clr = GD_RGB32_MAKE(w, w, (i < 256) ? i : 255);
+
+        submit_colors(pool, 0, 1, &clr);
+        assert_ok(gdWaitQueue(dev, GD_VBL_QUEUE));
+    }
+    submit_colors(pool, 0, 1, &old_clr);
+    assert_ok(gdWaitQueue(dev, GD_VBL_QUEUE));
+
+    gdDestroyCommandBufferPool(pool);
+    gdDestroyDevice(dev);
+}
+
+
+#define CS_BUFFERS  32
+#define CS_CMDS     7
+
+static long spin(long nloops)
+{
+    nanotime_t t0, t1;
+    volatile long sum = 0;
+
+    assert_ok(clock_time(CLOCK_MONOTONIC, &t0));
+    for (long i = 0; i < nloops; i++) {
+        sum += i;
+    }
+    assert_ok(clock_time(CLOCK_MONOTONIC, &t1));
+    nanotime_sub(&t1, &t1, &t0);
+
+    return (long)nanotime_ms(&t1);
+}
+
+// Measures how long the vertical blank interrupt handler needs to change all 256 colors.
+// It does this once per frame while a loop is running. The loop takes longer then.
+void gd_clut_speed_test(int argc, char *argv[])
+{
+    static gd_rgb32_t clr[256];
+    gd_clut_info_t info;
+    gd_display_mode_t mode;
+    gd_device_t dev = gdCreateMainDevice();
+    assert_not_null(dev);
+
+    assert_ok(gdGetClutInfo(dev, &info));
+    assert_ok(gdGetDisplayInfo(dev, GD_DISPLAY_MODE, &mode));
+    if (info.entryCount < 256) {
+        puts("needs 256 colors");
+        gdDestroyDevice(dev);
+        return;
+    }
+
+    gd_cmdpool_t pool = gdCreateCommandBufferPool(dev, CS_BUFFERS, 8192, 0);
+    assert_not_null(pool);
+    assert_ok(gdGetClut(dev, 0, 256, clr));
+
+    // Number of loops that take about 2 seconds
+    long nloops = 10000;
+    long ms = spin(nloops);
+    while (ms < 500) {
+        nloops *= 2;
+        ms = spin(nloops);
+    }
+    nloops = nloops / ms * 2000;
+    const long idle_ms = spin(nloops);
+
+    for (int i = 0; i < CS_BUFFERS; i++) {
+        gd_cmdbuf_t cb = gdAcquireCommandBuffer(pool, 0);
+
+        assert_not_null(cb);
+        gdCmdBegin(cb);
+        for (int j = 0; j < CS_CMDS; j++) {
+            gdCmdClut(cb, 0, 256, clr);
+        }
+        gdCmdEnd(cb);
+        assert_ok(gdSubmitCommandBuffer(cb, GD_VBL_QUEUE));
+    }
+    const long busy_ms = spin(nloops);
+    assert_ok(gdWaitQueue(dev, GD_VBL_QUEUE));
+
+    // The refresh rate of an interlaced mode counts both fields as one
+    const long fields = busy_ms * ((mode.refreshRate < 40) ? 2 * mode.refreshRate : mode.refreshRate) / 1000;
+    printf("loop: %ld ms, with color changes: %ld ms\n256 colors: %ld us\n", idle_ms, busy_ms, (busy_ms - idle_ms) * 1000 / fields);
+
     gdDestroyCommandBufferPool(pool);
     gdDestroyDevice(dev);
 }

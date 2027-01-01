@@ -63,9 +63,13 @@ errno_t gdcInit(void)
     }
 
 
+    g_clut_size = (g_is_aga) ? 256 : 32;
     for (int i = 0; i < ANSI_COLOR_COUNT; i++) {
-        g_clut[i] = ansi_clrs[i];
+        // 0x0 -> 0x00, 0xf -> 0xff
+        g_clut[i].hi = ansi_clrs[i];
+        g_clut[i].lo = ansi_clrs[i];
     }
+    _gdcWriteColors(0, g_clut_size);
 
 
     wq_init(&g_gdc_wq);

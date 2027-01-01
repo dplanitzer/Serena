@@ -13,6 +13,9 @@ extern void gd_blit_exit_test(int argc, char *argv[]);
 extern void gd_blit_invalid_test(int argc, char *argv[]);
 extern void gd_blit_screen_test(int argc, char *argv[]);
 extern void gd_blit_test(int argc, char *argv[]);
+extern void gd_clut_fade_test(int argc, char *argv[]);
+extern void gd_clut_speed_test(int argc, char *argv[]);
+extern void gd_clut_test(int argc, char *argv[]);
 extern void gd_cmdbuf_format_test(int argc, char *argv[]);
 extern void gd_cmdbuf_overflow_test(int argc, char *argv[]);
 extern void gd_cmdpool_hang_test(int argc, char *argv[]);
@@ -43,6 +46,9 @@ static const test_t gTests[] = {
     {"blit_exit", gd_blit_exit_test, 1},
     {"blit_invalid", gd_blit_invalid_test},
     {"blit_screen", gd_blit_screen_test, 1},
+    {"clut", gd_clut_test},
+    {"clut_fade", gd_clut_fade_test, 1},
+    {"clut_speed", gd_clut_speed_test, 1},
     {"cmdbuf_format", gd_cmdbuf_format_test},
     {"cmdbuf_overflow", gd_cmdbuf_overflow_test},
     {"cmdpool", gd_cmdpool_test},

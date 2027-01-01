@@ -377,8 +377,8 @@ static errno_t _preflight_vbl_cmd(cmdbuf_t* _Nonnull cmdbuf, gd_op_t* _Nonnull o
         case GD_OP_SPRITE_SHOW:
             return (size >= sizeof(gd_op_sprite_show_t)) ? EOK : EINVAL;
 
-        case GD_OP_CLUT_RGB4: {
-            const gd_op_clut_rgb4_t* ip = (const gd_op_clut_rgb4_t*)op;
+        case GD_OP_CLUT_RGB8: {
+            const gd_op_clut_rgb8_t* ip = (const gd_op_clut_rgb8_t*)op;
 
             return (size >= _gdcGetClutCmdSize(0) && size >= _gdcGetClutCmdSize((size_t)ip->count)) ? EOK : EINVAL;
         }

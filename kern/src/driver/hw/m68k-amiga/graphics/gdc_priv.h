@@ -149,7 +149,6 @@ typedef uint32_t  copper_instr_t;
 // Same for the odd and the even field program
 typedef struct copper_locs {
     int16_t     bplcon0;
-    int16_t     clut;
     int16_t     sprptr;
 } copper_locs_t;
 
@@ -179,7 +178,7 @@ typedef struct copper_prog* copper_prog_t;
 
 // Creates a Copper program for the given video configuration and framebuffer. There will
 // always be at least an odd field program. The even field program will only exist for
-// an interlaced screen. The colors, the sprites and the light pen bit are not set up.
+// an interlaced screen. The sprites and the light pen bit are not set up.
 // See copper_prog_sync().
 extern errno_t copper_prog_create(const video_conf_t* _Nonnull vc, image_t* _Nonnull pFrontBuffer, copper_prog_t _Nullable * _Nonnull pOutProg);
 
@@ -190,10 +189,9 @@ extern void copper_prog_destroy(copper_prog_t _Nullable prog);
 // These functions edit a Copper program. It may be running.
 // @IRQ Context Safe
 extern void copper_prog_set_lp_enabled(copper_prog_t _Nonnull self, bool isEnabled);
-extern void copper_prog_set_color(copper_prog_t _Nonnull self, int idx, uint16_t color);
 extern void copper_prog_set_sprptr(copper_prog_t _Nonnull self, int spridx, uint32_t ptr);
 
-// Copies the current colors, sprite pointers and the light pen state to the program.
+// Copies the current sprite pointers and the light pen state to the program.
 // @IRQ Context Safe
 extern void copper_prog_sync(copper_prog_t _Nonnull self);
 
@@ -256,9 +254,9 @@ typedef struct cmdpool {
 // @IRQ Context Safe
 extern size_t _gdcGetCmdSize(const cmdbuf_t* _Nonnull cmdbuf, const char* _Nonnull ip);
 
-// Minimum size of a GD_OP_CLUT_RGB4 command with 'count' colors
+// Minimum size of a GD_OP_CLUT_RGB8 command with 'count' colors
 #define _gdcGetClutCmdSize(__count) \
-(offsetof(gd_op_clut_rgb4_t, color) + (__count) * sizeof(uint16_t))
+(offsetof(gd_op_clut_rgb8_t, color) + (__count) * sizeof(gd_clut_rgb8_t))
 
 // Cleans up after the interrupt handlers: frees retired Copper programs, updates the
 // image references of the sprites, releases the images of all executed command buffers
@@ -273,6 +271,10 @@ extern errno_t _gdcWaitForPendingImages(void);
 
 // Vertical blank queue
 extern void _gdcStartVbl(void);
+
+// Writes the colors 'idx' to 'idx' + 'count' - 1 of g_clut to the color registers. Only
+// the vertical blank interrupt handler may do this once it is running.
+extern void _gdcWriteColors(size_t idx, size_t count);
 
 // Adds the command buffer to the end of the queue
 extern void _gdcEnqueueVblCmds(cmdbuf_t* _Nonnull cmdbuf);
@@ -349,14 +351,14 @@ extern vcpu_t _Nonnull  g_gdc_vp;
 
 
 #define MOUSE_SPRITE_PRI 0
-#define CLUT_SIZE   32
+#define CLUT_SIZE   256     // AGA. See g_clut_size
 
 extern uint16_t* _Nonnull       g_null_sprite_data;
 extern sprite_channel_t         g_sprite[SPRITE_COUNT];
 extern bool                     g_light_pen_enabled;
 extern bool                     g_is_aga;
-extern uint16_t                 g_clut[CLUT_SIZE];
-extern uint8_t                  g_clut_size;
+extern gd_clut_rgb8_t           g_clut[CLUT_SIZE];
+extern uint16_t                 g_clut_size;            // number of colors that exist
 extern image_t*                 g_cur_front_buffer;
 extern const video_conf_t*      g_cur_video_config;
 

@@ -9,8 +9,8 @@
 
 static vcpu_t _Nullable     g_display_change_vp;
 static int                  g_display_change_signo;
-uint16_t                    g_clut[CLUT_SIZE];
-uint8_t                     g_clut_size = CLUT_SIZE;
+gd_clut_rgb8_t              g_clut[CLUT_SIZE];
+uint16_t                    g_clut_size;
 static gd_display_mode_t    g_cur_display_mode;
 static gd_display_params_t  g_cur_display_params;
 const video_conf_t*         g_cur_video_config;     // belongs to the running Copper program
@@ -24,8 +24,9 @@ errno_t gdcGetClut(size_t idx, size_t count, gd_rgb32_t* _Nonnull entries)
     }
 
 
-    // The colors of a command buffer belong together
-    uint16_t clut[CLUT_SIZE];
+    // The colors of a command buffer belong together. Copy them to 'entries' first because
+    // all of them are too big for the kernel stack
+    gd_clut_rgb8_t* clut = (gd_clut_rgb8_t*)entries;
     const unsigned sim = irq_disable();
     for (size_t i = 0; i < count; i++) {
         clut[i] = g_clut[idx + i];
@@ -34,10 +35,11 @@ errno_t gdcGetClut(size_t idx, size_t count, gd_rgb32_t* _Nonnull entries)
 
 
     for (size_t i = 0; i < count; i++) {
-        const uint16_t color = clut[i];
-        const uint16_t r = ((color >> 8) & 0x0f) << 4;
-        const uint16_t g = ((color >> 4) & 0x0f) << 4;
-        const uint16_t b = (color & 0x0f) << 4;
+        const uint32_t hi = clut[i].hi;
+        const uint32_t lo = (g_is_aga) ? clut[i].lo : 0;
+        const uint32_t r = ((hi >> 4) & 0xf0) | ((lo >> 8) & 0x0f);
+        const uint32_t g = (hi & 0xf0) | ((lo >> 4) & 0x0f);
+        const uint32_t b = ((hi << 4) & 0xf0) | (lo & 0x0f);
 
         entries[i] = GD_RGB32_MAKE(r, g, b);
     }
@@ -48,9 +50,9 @@ errno_t gdcGetClut(size_t idx, size_t count, gd_rgb32_t* _Nonnull entries)
 errno_t gdcGetClutInfo(gd_clut_info_t* _Nonnull info)
 {
     info->entryCount = g_clut_size;
-    info->redBits = 4;
-    info->blueBits = 4;
-    info->greenBits = 4;
+    info->redBits = (g_is_aga) ? 8 : 4;
+    info->greenBits = info->redBits;
+    info->blueBits = info->redBits;
     return EOK;
 }
 

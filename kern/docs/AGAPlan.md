@@ -1,6 +1,6 @@
 # AGA Support: Design and Implementation Plan
 
-**Status:** 2026-12-31. Approved. Step 1 is implemented, but not built and tested yet.
+**Status:** 2027-01-01. Approved. Step 1 is done and tested. Step 2 is implemented, but not built and tested yet.
 
 This plan adds support for the AGA chipset (Alice and Lisa: A1200, A4000) to the graphics driver (`gdc`, `AGADriver`) and `libgd`: faster bitplane DMA, 256 colors with 24 bits each, 8 bitplanes, HAM8 and 64 pixel wide sprites. It builds on [GraphicsPlan.md](GraphicsPlan.md).
 
@@ -31,7 +31,7 @@ This plan adds support for the AGA chipset (Alice and Lisa: A1200, A4000) to the
 | 640 pixels, 4 planes | 160 | 80 | **40** |
 | 640 pixels, 8 planes | not possible | 160 | **80** |
 
-The CPU and the blitter get these cycles back. For a 640 x 200 screen with 3 planes that's about 30% of all bus cycles. Clearing such a screen takes 19 to 22 ms today and the blitter can't do it in less than 13.4 ms. We should get closer to this number. `consoled` profits too, without any change.
+The CPU and the blitter get these cycles back. Clearing a screen of 640 x 256 pixels with 3 planes took 19 to 22 ms before, and the blitter can't do it in less than 17.3 ms. `consoled` profits too, without any change.
 
 ## Detecting AGA
 
@@ -69,7 +69,7 @@ Today every Copper program contains all colors, and the VBL handler writes a new
 **Proposal: remove the colors from the Copper program.** The color registers keep their values. So it is enough that the VBL handler writes a color once, when it changes. This is simpler on OCS and ECS too: `copper_prog_set_color()` and `loc.clut` go away, and `copper_prog_sync()` only has to take care of the sprites and the light pen.
 
 * `BPLCON3` selects the color bank and the half of the color (`LOCT`) for the next write. So it must have a single owner: the VBL handler. **A Copper program must not write to `BPLCON3`.** Otherwise the Copper could change the bank while the handler is in the middle of writing colors.
-* `_gdcInitCopper()` writes all colors and `BPLCON3` once.
+* `gdcInit()` writes all colors once.
 * The handler leaves `BPLCON3` with bank 0 and `LOCT` off.
 * Price: a future Copper program that changes colors in the middle of the screen has to restore them on its own.
 
@@ -94,7 +94,7 @@ typedef struct gd_clut_rgb8 {
 
 ### Time
 
-256 colors are 528 register writes. I estimate 0.5 to 1 ms on the A1200. The handler should be done before the sprite DMA starts in line 20 (1.3 ms). Such a command uses up the whole budget of a frame (`VBL_BUDGET`), so the commands after it run in the next frame. To be measured in step 2. If it's too slow: a loop in assembly, or two frames.
+256 colors are 528 register writes. I estimate 0.5 to 1 ms on the A1200. The handler should be done before the sprite DMA starts in line 20 (1.3 ms). Such a command uses up the whole budget of a frame (`VBL_BUDGET`), so the commands after it run in the next frame. To be measured in step 2 with `libgd_tests clut_speed`. If it's too slow: a loop in assembly, or two frames.
 
 ## Display modes
 
@@ -164,6 +164,18 @@ Every step can be tested on its own. OCS/ECS must still work after every step (A
 3. **Display modes.** Mode table, 5 to 8 planes, `GD_RGB_HAM_8`. *Test:* a test program that shows every mode of the machine with a picture that uses all colors; blits with 8 planes; `INDEX6` versus `EHB_6`.
 4. **Sprites.** 64 pixel fetch and layout. *Test:* sprites with the widths 1, 16, 33 and 64; all 8 sprites at the same time in 640 x 200 with 8 planes; pointer and cursor; a width of 65 (or 17 on OCS/ECS) is rejected.
 
+Results of step 1 (PAL, 640 x 256, 3 planes). The A3000 hasn't changed:
+
+| | A1200 before | A1200 | A4000T before | A4000T |
+|---|---|---|---|---|
+| Clear screen | 19.2 ms | 17.5 ms | 21.7 ms | 17.5 ms |
+| Scroll screen | 40.0 ms | 35.7 ms | 44.0 ms | 35.3 ms |
+| 100 x 50 fill | 900 us | 816 us | 916 us | 750 us |
+| 16 x 16 copy | 410 us | 400 us | 150 us | 116 us |
+| 8 x 8 fill | 171 us | 168 us | 43 us | 35 us |
+
+The clear now runs at the full speed of the blitter.
+
 The steps 1 and 2 are the most valuable ones for the system as it is today.
 
 ## Later
@@ -175,11 +187,18 @@ The steps 1 and 2 are the most valuable ones for the system as it is today.
 * `BPLAM` in `BPLCON4`: exchanges the colors of the whole screen with a single write.
 * Interleaved planes. Nothing here stands in the way: the rows of an interleaved 640 pixel image are still a multiple of 8 bytes. To be decided together with `consoled`, as planned.
 
-## To be verified
+## Facts from the Commodore specifications
 
-* The register bits come from `amifb.c` and the *HowToCode* documentation, because the AA and Lisa specifications are scans that I couldn't read. The two sources disagree on which half of the low byte of `BPLCON4` is for the even sprites. This doesn't matter as long as both halves have the same value.
-* The fetch windows are calculated and not tested. Step 1 shows whether they are right: a wrong value shifts the picture or cuts off its edge.
-* WinUAE is fine for testing the picture. Speed has to be measured on real machines.
+Looked up in the Alice and Lisa specifications:
+
+* `BPLCON4`: bits 7 to 4 are `ESPRM7` to `ESPRM4`, bits 3 to 0 are `OSPRM7` to `OSPRM4`. The value after a reset is `0x0011`.
+* Colors: a write with `LOCT` = 0 also sets the lower 4 bits of every component. So the upper bits have to be written first. Old software gets the full range this way (`0xf` becomes `0xff`).
+* `SPRxPOS` bits 7 to 0 are `SH10` to `SH3`. `SPRxCTL`: bit 0 is `SH2` (140 ns), bit 4 is `SH1` (70 ns) and bit 3 is `SH0` (35 ns).
+* The Alice specification lists `$38` and `$d0` as the normal values of `DDFSTRT` and `DDFSTOP`. It says nothing about the wider fetches.
+
+Still open: the position of the control words in the data of a 64 bit sprite. The plan uses the layout of the Linux driver.
+
+WinUAE is fine for testing the picture. Speed has to be measured on real machines.
 
 ## Decisions
 

@@ -553,6 +553,7 @@ __STATIC_ASSERT(sizeof(struct chipset) == 0x200, chipset_size);
 
 #define BPLCON3F_BRDNTRAN   0x0010
 #define BPLCON3F_BRDRBLNK   0x0020
+#define BPLCON3_DEFAULT     0x0c00      /* value after a hardware reset */
 #define BPLCON3F_SPRES      0x00c0      /* mask (6..7) AGA: sprite resolution */
 #define BPLCON3F_LOCT       0x0200      /* AGA: write the lower 4 bits of the color components */
 #define BPLCON3F_PF2OF      0x1c00      /* mask (10..12) AGA: color offset of playfield 2 */

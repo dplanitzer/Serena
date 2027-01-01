@@ -65,7 +65,7 @@ static void copper_csw(void)
     }
 
 
-    // The colors and sprites may have changed since the program was compiled
+    // The sprites may have changed since the program was compiled
     copper_prog_sync(prog);
 
     prog->state = COP_STATE_RUNNING;

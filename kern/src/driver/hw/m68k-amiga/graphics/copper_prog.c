@@ -25,7 +25,6 @@ static size_t _calc_instruction_count(const video_conf_t* _Nonnull vc)
             + 2                             // BPL1MOD, BPL2MOD
             + 2 * PLANE_COUNT               // BPLxPT[nplanes]
             + 2 * SPRITE_COUNT              // SPRxPT
-            + COLOR_COUNT                   // CLUT
             + 1                             // DMACON
             + 1;                            // COP_END
 
@@ -68,19 +67,22 @@ static void _calc_fetch_window(const video_conf_t* _Nonnull vc, uint16_t* _Nonnu
 //
 // 1. video control registers
 // 2. bitplane and sprite pointers
-// 3. color palette
-// 4. turn the raster DMA on and wait for the end of the frame
+// 3. turn the raster DMA on and wait for the end of the frame
 //
 // The Copper starts executing the program at the top of the vertical blank. The
 // program does not wait for a specific scanline: it takes less than two scanlines
 // to execute and so all registers are set up long before the sprite DMA starts to
 // fetch the sprite control words and long before the display window opens.
 //
-// Every program sets up the complete video state. It does not rely on register
-// values that were left behind by the program that ran before it.
+// Every program sets up the complete video state except for the colors. It does not rely
+// on register values that were left behind by the program that ran before it.
 //
-// The values for the sprite pointers, the color palette and the light pen bit are
-// filled in by copper_prog_sync().
+// The color registers keep their values. They are written by the vertical blank interrupt
+// handler when a color changes. A program must not write to BPLCON3 because this register
+// selects the color bank for the handler.
+//
+// The values for the sprite pointers and the light pen bit are filled in by
+// copper_prog_sync().
 static copper_instr_t* _Nonnull _compile_field_prog(
     copper_instr_t* _Nonnull ip, 
     copper_locs_t* _Nullable locs,
@@ -184,19 +186,7 @@ static copper_instr_t* _Nonnull _compile_field_prog(
 
 
     //
-    // 3. Color palette
-    //
-
-    if (locs) {
-        locs->clut = ip - orig;
-    }
-    for (int i = 0, r = COLOR_BASE; i < COLOR_COUNT; i++, r += 2) {
-        *ip++ = COP_MOVE(r, 0);
-    }
-
-
-    //
-    // 4. Turn the raster DMA on and wait for the end of the frame
+    // 3. Turn the raster DMA on and wait for the end of the frame
     //
 
     // DMACON
@@ -298,16 +288,6 @@ void copper_prog_set_lp_enabled(copper_prog_t _Nonnull self, bool isEnabled)
     }
 }
 
-void copper_prog_set_color(copper_prog_t _Nonnull self, int idx, uint16_t color)
-{
-    const int i = self->loc.clut + idx;
-
-    _set_cop_value(&self->odd_entry[i], color);
-    if (self->even_entry) {
-        _set_cop_value(&self->even_entry[i], color);
-    }
-}
-
 void copper_prog_set_sprptr(copper_prog_t _Nonnull self, int spridx, uint32_t ptr)
 {
     const int i = self->loc.sprptr + (spridx << 1);
@@ -324,9 +304,6 @@ void copper_prog_set_sprptr(copper_prog_t _Nonnull self, int spridx, uint32_t pt
 
 void copper_prog_sync(copper_prog_t _Nonnull self)
 {
-    for (int i = 0; i < COLOR_COUNT; i++) {
-        copper_prog_set_color(self, i, g_clut[i]);
-    }
     for (int i = 0; i < SPRITE_COUNT; i++) {
         copper_prog_set_sprptr(self, i, _gdcGetSpritePointer(&g_sprite[i]));
     }

@@ -11,7 +11,9 @@
 // buffer on the VBL queue or leave a request behind that the handler executes on the
 // next vertical blank.
 //
-// The handler edits the running Copper program in place. It changes a value like this:
+// The handler writes colors directly to the color registers. They keep their values.
+//
+// It edits the running Copper program in place to change a sprite, like this:
 // 1. it writes the new value to the Copper program. This is for all following frames
 // 2. it writes the new value to the hardware register. This is for the current frame
 // The order matters because the Copper executes the program at the same time. It has
@@ -21,8 +23,9 @@
 // All this has to be done before the sprite DMA starts in line 20.
 
 // Limits how much work the handler does per vertical blank: a command counts as 1 and
-// a CLUT command as 1 more for every 4 colors. All sprites and all colors together are
-// less than 40. The handler continues on the next vertical blank if there's more to do.
+// a CLUT command as 1 more for every 4 colors. All sprites and 32 colors together are
+// less than 40. A command that changes all 256 colors of AGA uses up the whole budget,
+// but it is never split. The handler continues on the next vertical blank if there's more to do.
 // Note that we can't look at the beam position instead because the light pen stops the
 // beam counters.
 #define VBL_BUDGET  64
@@ -124,15 +127,54 @@ static void _update_cursor(void)
     g_cursor_pending = 0;
 }
 
-static void _set_colors(size_t idx, size_t count, const uint16_t* _Nonnull colors)
+void _gdcWriteColors(size_t idx, size_t count)
 {
-    for (size_t i = idx; i < idx + count; i++) {
-        const uint16_t color = *colors++;
+    const gd_clut_rgb8_t* clr = &g_clut[idx];
 
-        g_clut[i] = color;
-        copper_prog_set_color(g_copper_running_prog, i, color);
-        hw_chips->color[i] = color;
+    if (!g_is_aga) {
+        volatile uint16_t* reg = &hw_chips->color[idx];
+
+        while (count > 0) {
+            *reg++ = clr->hi;
+            clr++;
+            count--;
+        }
+        return;
     }
+
+
+    // BPLCON3 selects which 32 colors the color registers refer to. Writing the upper 4
+    // bits of the components also sets the lower 4 bits. So write the lower ones last
+    while (count > 0) {
+        const size_t first = idx & (COLOR_COUNT - 1);
+        const size_t avail = COLOR_COUNT - first;
+        const size_t n = (count < avail) ? count : avail;
+        const uint16_t bplcon3 = BPLCON3_DEFAULT | ((idx >> 5) << 13);
+        volatile uint16_t* reg = &hw_chips->color[first];
+
+        hw_chips->bplcon3 = bplcon3;
+        for (size_t i = 0; i < n; i++) {
+            reg[i] = clr[i].hi;
+        }
+
+        hw_chips->bplcon3 = bplcon3 | BPLCON3F_LOCT;
+        for (size_t i = 0; i < n; i++) {
+            reg[i] = clr[i].lo;
+        }
+
+        clr += n;
+        idx += n;
+        count -= n;
+    }
+    hw_chips->bplcon3 = BPLCON3_DEFAULT;
+}
+
+static void _set_colors(size_t idx, size_t count, const gd_clut_rgb8_t* _Nonnull colors)
+{
+    for (size_t i = 0; i < count; i++) {
+        g_clut[idx + i] = colors[i];
+    }
+    _gdcWriteColors(idx, count);
 }
 
 // Returns the sprite if it belongs to the process that has submitted the commands
@@ -182,12 +224,12 @@ static int _exec_cmd(const cmdbuf_t* _Nonnull cmdbuf, const gd_op_t* _Nonnull op
             return 1;
         }
 
-        case GD_OP_CLUT_RGB4: {
-            const gd_op_clut_rgb4_t* ip = (const gd_op_clut_rgb4_t*)op;
+        case GD_OP_CLUT_RGB8: {
+            const gd_op_clut_rgb8_t* ip = (const gd_op_clut_rgb8_t*)op;
             const size_t idx = ip->index;
             const size_t count = ip->count;
 
-            if (idx + count > CLUT_SIZE || _gdcGetClutCmdSize(count) > size) {
+            if (idx + count > g_clut_size || _gdcGetClutCmdSize(count) > size) {
                 return 1;
             }
             _set_colors(idx, count, &ip->color[0]);
