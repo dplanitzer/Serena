@@ -43,9 +43,12 @@ errno_t gdcCreateCommandBuffer(pid_t pid, size_t reqSize, gd_cmdbuf_desc_t* _Non
     cmdbuf_t* cmdbuf;
     void* opbuf;
 
-    if (reqSize < sizeof(gd_opcode_t) || reqSize > SIZE_KB(8)) {
+    if (reqSize < sizeof(gd_op_t) || reqSize > SIZE_KB(8)) {
         return EINVAL;
     }
+
+    // The size of a command is always a multiple of 4
+    reqSize = __Ceil_PowerOf2(reqSize, 4);
 
     err = kalloc_cleared(sizeof(struct cmdbuf), (void**)&cmdbuf);
     if (err != EOK) {
@@ -106,162 +109,94 @@ void gdcDestroyCommandBuffersOwnedBy(pid_t pid)
     )
 }
 
-// Returns true if a command of size '__ilen' bytes that starts at '__ip' fits
-// completely inside the command buffer '__cmdbuf'. Expects that '__ip' lies
-// inside the command buffer.
-#define _cmd_fits(__cmdbuf, __ip, __ilen) \
-((size_t)((__cmdbuf)->opEnd - (const char*)(__ip)) >= (size_t)(__ilen))
 
-
-// Note that the executors below validate that a command fits completely inside
-// the command buffer before they look at anything but the opcode. A command
-// buffer that ends without a GD_OPCODE_END command is treated as if it would
-// end with one.
-static errno_t _exec_sprite_cmds(cmdbuf_t* cmdbuf)
+// Executes a single VBL queue command. 'op->size' is valid. A command that refers
+// to a sprite or an image that doesn't exist has no effect.
+static errno_t _exec_vbl_cmd(pid_t pid, const gd_op_t* _Nonnull op, size_t size)
 {
-    decl_try_err();
-    const union vio_op* ip = (const union vio_op*)cmdbuf->op;
-    size_t ilen;
+    switch (op->opcode) {
+        case GD_OP_SPRITE_IMAGE: {
+            const gd_op_sprite_image_t* ip = (const gd_op_sprite_image_t*)op;
 
-    while ((const char*)ip < cmdbuf->opEnd) {
-        if (!_cmd_fits(cmdbuf, ip, sizeof(gd_opcode_t))) {
-            return EINVAL;
-        }
-
-        switch (ip->opcode) {
-            case GD_OPCODE_END:                // gd_opcode_t
-                return EOK;
-
-            case GD_OPCODE_SPRITE_IMAGE:       // gd_op_sprite_image   //XXX will turn into gdCmdSpriteBufferLevel
-                ilen = sizeof(struct gd_op_sprite_image);
-                if (!_cmd_fits(cmdbuf, ip, ilen)) {
-                    return EINVAL;
-                }
-                try(gdcBindSpriteImage(cmdbuf->ownerPid, ip->sprite_image.spriteId, ip->sprite_image.imageId));
-                break;
-
-            case GD_OPCODE_SPRITE_MOVE:        // struct gd_op_sprite_move
-                ilen = sizeof(struct gd_op_sprite_move);
-                if (!_cmd_fits(cmdbuf, ip, ilen)) {
-                    return EINVAL;
-                }
-                try(gdcMoveSprite(cmdbuf->ownerPid, ip->sprite_move.spriteId, ip->sprite_move.x, ip->sprite_move.y));
-                break;
-
-            case GD_OPCODE_SPRITE_SHOW:        // struct gd_op_sprite_show
-                ilen = sizeof(struct gd_op_sprite_show);
-                if (!_cmd_fits(cmdbuf, ip, ilen)) {
-                    return EINVAL;
-                }
-                try(gdcShowSprite(cmdbuf->ownerPid, ip->sprite_show.spriteId, ip->sprite_show.visible != 0));
-                break;
-
-            default:
+            if (size < sizeof(gd_op_sprite_image_t)) {
                 return EINVAL;
-        }
-
-        ip = (const union vio_op*)((const char*)ip + ilen);
-    }
-
-catch:
-    return err;
-}
-
-static errno_t _exec_transfer_cmds(cmdbuf_t* _Nonnull cmdbuf)
-{
-    decl_try_err();
-    const union vio_op* ip = (const union vio_op*)cmdbuf->op;
-    size_t ilen;
-
-    while ((const char*)ip < cmdbuf->opEnd) {
-        if (!_cmd_fits(cmdbuf, ip, sizeof(gd_opcode_t))) {
-            return EINVAL;
-        }
-
-        switch (ip->opcode) {
-            case GD_OPCODE_END:                // gd_opcode_t
-                return EOK;
-
-            case GD_OPCODE_WRITE_PIXELS: {     // struct gd_op_write_pixels
-                // The size of the command depends on the number of plane
-                // pointers, which depends on the pixel format. Read the format
-                // once so that the size check and the command use the same value.
-                if (!_cmd_fits(cmdbuf, ip, sizeof(struct gd_op_write_pixels))) {
-                    return EINVAL;
-                }
-
-                const gd_pixfmt_t format = ip->write_pixels.format;
-                ilen = sizeof(struct gd_op_write_pixels) + (_gdGetPlaneCount(format) - 1) * sizeof(void*);
-                if (!_cmd_fits(cmdbuf, ip, ilen)) {
-                    return EINVAL;
-                }
-                try(gdcWritePixels(cmdbuf->ownerPid, ip->write_pixels.dstImageId, &ip->write_pixels.plane[0], ip->write_pixels.bytesPerRow, format));
-                break;
             }
-
-            default:
-                return EINVAL;
+            (void)gdcBindSpriteImage(pid, ip->spriteId, ip->imageId);
+            break;
         }
 
-        ip = (const union vio_op*)((const char*)ip + ilen);
+        case GD_OP_SPRITE_MOVE: {
+            const gd_op_sprite_move_t* ip = (const gd_op_sprite_move_t*)op;
+
+            if (size < sizeof(gd_op_sprite_move_t)) {
+                return EINVAL;
+            }
+            (void)gdcMoveSprite(pid, ip->spriteId, ip->x, ip->y);
+            break;
+        }
+
+        case GD_OP_SPRITE_SHOW: {
+            const gd_op_sprite_show_t* ip = (const gd_op_sprite_show_t*)op;
+
+            if (size < sizeof(gd_op_sprite_show_t)) {
+                return EINVAL;
+            }
+            (void)gdcShowSprite(pid, ip->spriteId, ip->visible != 0);
+            break;
+        }
+
+        default:
+            // Not for this queue
+            break;
     }
 
-catch:
-    return err;
+    return EOK;
 }
 
-static errno_t _exec_blit_cmds(cmdbuf_t* _Nonnull cmdbuf)
+// Executes the commands in the command buffer. Skips the commands that the queue
+// does not support. Stops with EINVAL at a command that has an invalid size. A
+// command buffer that ends without a GD_OP_END command is treated as if it would
+// end with one.
+static errno_t _exec_cmds(const cmdbuf_t* _Nonnull cmdbuf, int queue_id)
 {
     decl_try_err();
-    const union vio_op* ip = (const union vio_op*)cmdbuf->op;
-    size_t ilen;
+    const char* ip = cmdbuf->op;
 
-    while ((const char*)ip < cmdbuf->opEnd) {
-        if (!_cmd_fits(cmdbuf, ip, sizeof(gd_opcode_t))) {
+    while (err == EOK && ip < cmdbuf->opEnd) {
+        // There is always room for a header because the size of the buffer and the
+        // sizes of all commands are multiples of the header size
+        const gd_op_t* op = (const gd_op_t*)ip;
+        const size_t size = op->size;
+
+        if (size < sizeof(gd_op_t) || (size & 3) != 0 || size > (size_t)(cmdbuf->opEnd - ip)) {
             return EINVAL;
         }
-
-        switch (ip->opcode) {
-            case GD_OPCODE_END:                // gd_opcode_t
-                return EOK;
-
-            case GD_OPCODE_CLEAR_PIXELS:       // struct gd_op_clear_pixels
-                ilen = sizeof(struct gd_op_clear_pixels);
-                if (!_cmd_fits(cmdbuf, ip, ilen)) {
-                    return EINVAL;
-                }
-                try(gdcClearPixels(cmdbuf->ownerPid, ip->clear_pixels.dstImageId));
-                break;
-
-            default:
-                return EINVAL;
+        if (op->opcode == GD_OP_END) {
+            break;
         }
 
-        ip = (const union vio_op*)((const char*)ip + ilen);
+        if (queue_id == GD_VBL_QUEUE) {
+            err = _exec_vbl_cmd(cmdbuf->ownerPid, op, size);
+        }
+
+        ip += size;
     }
 
-catch:
     return err;
 }
 
 errno_t gdcSubmitCommandBuffer(pid_t pid, int queue_id, int cmds_id)
 {
-    decl_try_err();
-    cmdbuf_t* cmdbuf = _cmdbuf_for_id(pid, cmds_id);
+    const cmdbuf_t* cmdbuf = _cmdbuf_for_id(pid, cmds_id);
 
     if (cmdbuf == NULL) {
         return EINVAL;
     }
 
     switch (queue_id) {
-        case GD_BLIT_QUEUE:
-            return _exec_blit_cmds(cmdbuf);
-
-        case GD_TRANSFER_QUEUE:
-            return _exec_transfer_cmds(cmdbuf);
-
-        case GD_SPRITE_QUEUE:
-            return _exec_sprite_cmds(cmdbuf);
+        case GD_GRAPHICS_QUEUE:
+        case GD_VBL_QUEUE:
+            return _exec_cmds(cmdbuf, queue_id);
 
         default:
             return EINVAL;

@@ -49,7 +49,7 @@ typedef struct gd_image_info {
 typedef struct gd_image_data {
     void* _Nonnull  plane[8];
     size_t          planeCount;
-    size_t          bytesPerRow;
+    size_t          bytesPerRow;    // distance in bytes from one row of a plane to the next one
 } gd_image_data_t;
 
 
@@ -139,76 +139,44 @@ typedef struct gd_clut_info {
 // Command Buffers
 //
 
+// Every command starts with this header. 'size' is the size of the whole command
+// in bytes, including the header. It must be a multiple of 4. A command queue uses
+// it to skip commands that it does not support.
+typedef struct gd_op {
+    uint16_t    opcode;
+    uint16_t    size;
+} gd_op_t;
+
+
 // Common command set
-#define GD_OPCODE_NOP          0       // gd_opcode_t
-#define GD_OPCODE_END          1       // gd_opcode_t
+#define GD_OP_NOP           0       // gd_op_t
+#define GD_OP_END           1       // gd_op_t
 
-// Blit command set
-#define GD_OPCODE_CLEAR_PIXELS 100     // struct gd_op_clear_pixels
-
-// Transfer command set
-#define GD_OPCODE_WRITE_PIXELS 200     // struct gd_op_write_pixels
-
-// Sprite command set
-#define GD_OPCODE_SPRITE_MOVE   300     // struct gd_op_sprite_move
-#define GD_OPCODE_SPRITE_SHOW   301     // struct gd_op_sprite_show
-#define GD_OPCODE_SPRITE_IMAGE    302     // struct gd_op_sprite_image 
-
-typedef unsigned short gd_opcode_t;
+// VBL queue command set
+#define GD_OP_SPRITE_MOVE   300     // gd_op_sprite_move_t
+#define GD_OP_SPRITE_SHOW   301     // gd_op_sprite_show_t
+#define GD_OP_SPRITE_IMAGE  302     // gd_op_sprite_image_t
 
 
-// Blit command set
-struct gd_op_clear_pixels {
-    gd_opcode_t opcode;
-    int         dstImageId;
-};
+// VBL queue command set
+typedef struct gd_op_sprite_image {
+    gd_op_t op;
+    int     spriteId;
+    int     imageId;
+} gd_op_sprite_image_t;
 
+typedef struct gd_op_sprite_move {
+    gd_op_t op;
+    int     spriteId;
+    int16_t x;
+    int16_t y;
+} gd_op_sprite_move_t;
 
-// Transfer command set
-struct gd_op_write_pixels {
-    gd_opcode_t             opcode;
-    int                     dstImageId;
-    gd_pixfmt_t             format;
-    size_t                  bytesPerRow;
-    const void* _Nonnull    plane[1];   // 'n' plane pointers follow here where 'n' depends on 'format'
-};
-
-
-// Sprite command set
-struct gd_op_sprite_image {
-    gd_opcode_t opcode;
-    int         spriteId;
-    int         imageId;
-};
-
-struct gd_op_sprite_move {
-    gd_opcode_t opcode;
-    int         spriteId;
-    int16_t     x;
-    int16_t     y;
-};
-
-struct gd_op_sprite_show {
-    gd_opcode_t opcode;
-    int         spriteId;
-    int16_t     visible;    // 'visible' != 0 -> show; otherwise hide
-};
-
-
-union vio_op {
-    gd_opcode_t opcode;
-
-    // Blit
-    struct gd_op_clear_pixels   clear_pixels;
-
-    // Transfer
-    struct gd_op_write_pixels   write_pixels;
-
-    // Sprite
-    struct gd_op_sprite_image   sprite_image;
-    struct gd_op_sprite_move    sprite_move;
-    struct gd_op_sprite_show    sprite_show;
-};
+typedef struct gd_op_sprite_show {
+    gd_op_t op;
+    int     spriteId;
+    int     visible;    // 'visible' != 0 -> show; otherwise hide
+} gd_op_sprite_show_t;
 
 
 typedef struct gd_cmdbuf_desc {
@@ -218,9 +186,9 @@ typedef struct gd_cmdbuf_desc {
 } gd_cmdbuf_desc_t;
 
 
-// gdSubmitCommandBuffer() command queues
-#define GD_BLIT_QUEUE       0       // 2d blit/render commands
-#define GD_TRANSFER_QUEUE   256     // copying data from/to RAM and a GD buffer
-#define GD_SPRITE_QUEUE     512     // 2d sprite engine
+// gdSubmitCommandBuffer() command queues. Every queue accepts every command buffer
+// and skips the commands that it does not support.
+#define GD_GRAPHICS_QUEUE   0       // 2d drawing commands
+#define GD_VBL_QUEUE        1       // commands that take effect at the start of a frame: sprites
 
 #endif /* _KPI_GD_TYPES_H */

@@ -35,8 +35,6 @@ extern void gdcUnmapImagesMappedBy(pid_t pid);
 extern errno_t gdcGetImageInfo(pid_t pid, int id, gd_image_info_t* _Nonnull pOutInfo);
 extern errno_t gdcMapImage(pid_t pid, int id, int mode, gd_image_data_t* _Nonnull pOutMapping);
 extern errno_t gdcUnmapImage(pid_t pid, int id);
-extern errno_t gdcClearPixels(pid_t pid, int id);   // For use by AGADriver (clearing default framebuffer)
-extern errno_t gdcWritePixels(pid_t pid, int id, const void* _Nonnull planes[], size_t bytesPerRow, gd_pixfmt_t format);   // For use by HIDDisplay (cursor pixel image update)
 
 extern errno_t _gdcCreateImage(pid_t pid, int width, int height, gd_pixfmt_t pixelFormat, struct image* _Nullable * _Nonnull pOutSelf);
 extern void _gdcDestroyImage(struct image* _Nonnull self);

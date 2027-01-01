@@ -15,6 +15,9 @@
 // and marks the buffer as overflowed. gdSubmitCommandBuffer() refuses to submit
 // an overflowed buffer. gdCmdBegin() clears the overflow state. Space for the
 // end command is always reserved.
+//
+// Every command may be recorded in every command buffer. A queue skips the commands
+// that it does not support.
 
 //
 // Universal Commands
@@ -25,15 +28,7 @@ extern void gdCmdEnd(gd_cmdbuf_t _Nonnull cmdbuf);
 
 
 //
-// Transfer Queue Commands
-//
-
-extern void gdCmdWritePixels(gd_cmdbuf_t _Nonnull cmdbuf, gd_image_t _Nonnull img, const void* _Nonnull planes[], size_t bytesPerRow, gd_pixfmt_t format);
-extern void gdCmdClearPixels(gd_cmdbuf_t _Nonnull cmdbuf, gd_image_t _Nonnull img);
-
-
-//
-// Sprite Queue Commands
+// VBL Queue Commands
 //
 
 extern void gdCmdBindSpriteImage(gd_cmdbuf_t _Nonnull cmdbuf, gd_sprite_t _Nonnull spr, gd_image_t _Nonnull img);

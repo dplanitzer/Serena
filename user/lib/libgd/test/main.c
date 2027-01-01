@@ -8,10 +8,11 @@
 #include <string.h>
 
 
+extern void gd_cmdbuf_format_test(int argc, char *argv[]);
 extern void gd_cmdbuf_overflow_test(int argc, char *argv[]);
 extern void gd_enum_modes_test(int argc, char *argv[]);
 extern void gd_sprite_test(int argc, char *argv[]);
-extern void gd_write_pixels_size_test(int argc, char *argv[]);
+extern void gd_write_pixels_test(int argc, char *argv[]);
 
 
 typedef void (*test_func_t)(int argc, char *argv[]);
@@ -23,10 +24,11 @@ typedef struct test {
 
 
 static const test_t gTests[] = {
+    {"cmdbuf_format", gd_cmdbuf_format_test},
     {"cmdbuf_overflow", gd_cmdbuf_overflow_test},
     {"enum_modes", gd_enum_modes_test},
     {"sprite", gd_sprite_test},
-    {"write_pixels_size", gd_write_pixels_size_test},
+    {"write_pixels", gd_write_pixels_test},
 
     {"", NULL}
 };

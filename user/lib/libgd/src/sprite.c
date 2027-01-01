@@ -15,17 +15,17 @@ int gdAcquireSprites(gd_device_t _Nonnull device, int basePriority, size_t count
     struct gd_device* dp = device;
     int sprite_ids[MAX_SPRITE_COUNT];
 
+    // All entries are NULL if we fail for whatever reason
+    for (size_t i = 0 ; i < count; i++) {
+        pOutSprites[i] = NULL;
+    }
+
     if (count == 0) {
         return 0;
     }
     if (count > MAX_SPRITE_COUNT) {    //XX define per-platform constant or so
         errno = EINVAL;
         return -1;
-    }
-
-    
-    for (size_t i = 0 ; i < count; i++) {
-        pOutSprites[i] = NULL;
     }
 
 

@@ -294,6 +294,15 @@ errno_t gdcGetImageInfo(pid_t pid, int id, gd_image_info_t* _Nonnull pOutInfo)
 
 void _gdcGetImageData(const image_t* _Nonnull self, gd_image_data_t* _Nonnull pOutData)
 {
+    if (_gdcGetImagePixelFormat(self) == GD_RGB_SPRITE_2) {
+        // The rows of the two planes alternate. They start after the control words
+        pOutData->planeCount = 2;
+        pOutData->bytesPerRow = 2 * _gdcGetImageBytesPerRow(self);
+        pOutData->plane[0] = _gdcGetImagePlane(self, 0) + 2*sizeof(uint16_t);
+        pOutData->plane[1] = _gdcGetImagePlane(self, 0) + 2*sizeof(uint16_t) + _gdcGetImageBytesPerRow(self);
+        return;
+    }
+
     pOutData->planeCount = _gdcGetImagePlaneCount(self);
     pOutData->bytesPerRow = _gdcGetImageBytesPerRow(self);
     for (size_t i = 0; i < pOutData->planeCount; i++) {
@@ -310,10 +319,6 @@ errno_t gdcMapImage(pid_t pid, int id, int mode, gd_image_data_t* _Nonnull pOutM
     }
     if (_gdcIsImageMapped(self)) {
         return EBUSY;
-    }
-    if (_gdcGetImagePixelFormat(self) == GD_RGB_SPRITE_2) {
-        // Disallow mapping sprite surfaces for now
-        return ENOTSUP;
     }
 
     _gdcGetImageData(self, pOutMapping);
@@ -352,51 +357,6 @@ void gdcUnmapImagesMappedBy(pid_t pid)
     )
 }
 
-errno_t _gdcWritePixels(image_t* self, const void* _Nonnull planes[], size_t bytesPerRow, gd_pixfmt_t format)
-{
-    if (self->pixelFormat == GD_RGB_SPRITE_2 && format == GD_COLOR_INDEX2) {
-        const uint8_t* sp0 = planes[0];
-        const uint8_t* sp1 = planes[1];
-        uint16_t* pp = (uint16_t*)self->plane[0];
-        uint16_t* dp = &pp[2];
-
-        for (int y = 0; y < self->height; y++) {
-            *dp++ = *(uint16_t*)sp0; sp0 += bytesPerRow;
-            *dp++ = *(uint16_t*)sp1; sp1 += bytesPerRow;
-        }
-
-        return EOK;
-    }
-    else if (self->pixelFormat == format) {
-        for (int8_t p = 0; p < self->planeCount; p++) {
-            const uint8_t* sp = planes[p];
-            uint8_t* dp = self->plane[p];
-
-            for (int y = 0; y < self->height; y++) {
-                memcpy(dp, sp, (self->width + 7) >> 3);
-                dp += self->bytesPerRow;
-                sp += bytesPerRow;
-            }
-        }
-
-        return EOK;
-    }
-    else {
-        return ENOTSUP;
-    }
-}
-
-errno_t gdcWritePixels(pid_t pid, int id, const void* _Nonnull planes[], size_t bytesPerRow, gd_pixfmt_t format)
-{
-    image_t* pbo = _gdcGetImageById(pid, id);
-
-    if (pbo == NULL) {
-        return EINVAL;
-    }
-
-    return _gdcWritePixels(pbo, planes, bytesPerRow, format);
-}
-
 void _gdcClearPixels(image_t* _Nonnull self)
 {
     if (self->pixelFormat == GD_RGB_SPRITE_2) {
@@ -413,16 +373,4 @@ void _gdcClearPixels(image_t* _Nonnull self)
             memset(self->plane[p], 0, self->bytesPerRow * self->height);
         }
     }
-}
-
-errno_t gdcClearPixels(pid_t pid, int id)
-{
-    image_t* self = _gdcGetImageById(pid, id);
-
-    if (self == NULL) {
-        return EINVAL;
-    }
-
-    _gdcClearPixels(self);
-    return EOK;
 }

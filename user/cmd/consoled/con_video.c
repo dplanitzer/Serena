@@ -96,7 +96,7 @@ int con_init_video(struct con* _Nonnull cp)
     const bool is_lace = (cp->pixels_height > MAX_PAL_HEIGHT) ? true : false;
     const void* cursor_planes[2];
     cursor_planes[0] = (is_lace) ? &block4x4_plane0[0] : &block4x8_plane0[0];
-    cursor_planes[1] = (is_lace) ? &block4x4_plane0[1] : &block4x8_plane0[1];
+    cursor_planes[1] = (is_lace) ? &block4x4_plane1[0] : &block4x8_plane1[0];
     const int cursor_width = (is_lace) ? block4x4_width : block4x8_width;
     const int cursor_height = (is_lace) ? block4x4_height : block4x8_height;
     cp->cursor_image = gdCreateImage(cp->dev, cursor_width, cursor_height, GD_RGB_SPRITE_2);
@@ -104,10 +104,7 @@ int con_init_video(struct con* _Nonnull cp)
         return -1;
     }
 
-    gdCmdBegin(cp->cmdbuf);
-    gdCmdWritePixels(cp->cmdbuf, cp->cursor_image, cursor_planes, 2, GD_COLOR_INDEX2);
-    gdCmdEnd(cp->cmdbuf);
-    if (gdSubmitCommandBuffer(cp->cmdbuf, GD_TRANSFER_QUEUE) != 0) {
+    if (gdWritePixels(cp->cursor_image, cursor_planes, 2, GD_COLOR_INDEX2) != 0) {
         return -1;
     }
 
@@ -116,7 +113,7 @@ int con_init_video(struct con* _Nonnull cp)
     gdCmdBindSpriteImage(cp->cmdbuf, cp->cursor_sprite, cp->cursor_image);
     gdCmdEnd(cp->cmdbuf);
 
-    return gdSubmitCommandBuffer(cp->cmdbuf, GD_SPRITE_QUEUE);
+    return gdSubmitCommandBuffer(cp->cmdbuf, GD_VBL_QUEUE);
 }
 
 // Deinitializes the video output subsystem. Releases only the resources that
@@ -272,7 +269,7 @@ void con_blink_cursor(struct con* _Nonnull cp)
         gdCmdBegin(cp->cmdbuf);
         gdCmdShowSprite(cp->cmdbuf, cp->cursor_sprite, cp->flags.is_cursor_on);
         gdCmdEnd(cp->cmdbuf);
-        (void)gdSubmitCommandBuffer(cp->cmdbuf, GD_SPRITE_QUEUE);
+        (void)gdSubmitCommandBuffer(cp->cmdbuf, GD_VBL_QUEUE);
     }
 }
 
@@ -297,7 +294,7 @@ void con_update_cursor(struct con* _Nonnull cp)
         gdCmdShowSprite(cp->cmdbuf, cp->cursor_sprite, is_on);
     }
     gdCmdEnd(cp->cmdbuf);
-    (void)gdSubmitCommandBuffer(cp->cmdbuf, GD_SPRITE_QUEUE);
+    (void)gdSubmitCommandBuffer(cp->cmdbuf, GD_VBL_QUEUE);
 }
 
 static void con_draw_glyph(struct con* _Nonnull cp, const char* _Nonnull gp, int xc, int yc, const color_t* _Nonnull fg_color, const color_t* _Nonnull bg_color)

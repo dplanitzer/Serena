@@ -42,6 +42,9 @@ IOCMD_MAKE(IOPROTO_FB, 3, _IOCMD_ACC_RD, 0)
 // writing. Returns with 'pOutMapping' filled in. GD_MAP_RDONLY requires read
 // access and GD_MAP_RW requires read and write access to the device (EBADF
 // otherwise). Any other mode returns EINVAL.
+// Note that the rows of a plane are not necessarily contiguous in memory. E.g. the
+// rows of the two planes of a sprite image alternate. Always use 'bytesPerRow' to
+// get from one row to the next one.
 // gdcMapImage(int id, int mode, gd_image_data_t* _Nonnull pOutMapping)
 #define GDC_MAP_IMAGE \
 IOCMD_MAKE(IOPROTO_FB, 4, _IOCMD_ACC_RDWR, 0)
@@ -166,10 +169,10 @@ IOCMD_MAKE(IOPROTO_FB, 17, _IOCMD_ACC_WR, 0)
 IOCMD_MAKE(IOPROTO_FB, 18, _IOCMD_ACC_WR, 0)
 
 // Submits the command buffer 'cmds_id' to the command queue 'queue_id' for
-// execution. Depending on the targeted queue, the command may be executed
-// asynchronously or synchronously. Malformed commands are ignored and execution
-// is terminated if either an end command is encountered or a malformed command
-// is encountered from which the command queue can not recover.
+// execution. Commands that the queue does not support and commands that refer to
+// a sprite or image that does not exist are skipped. Returns EINVAL if the size of
+// a command is not valid. The commands in front of it are executed, but the rest of
+// the command buffer is ignored.
 // gdcSubmitCommandBuffer(int queue_id, int cmds_id)
 #define GDC_SUBMIT_CMDBUF \
 IOCMD_MAKE(IOPROTO_FB, 19, _IOCMD_ACC_WR, 0)

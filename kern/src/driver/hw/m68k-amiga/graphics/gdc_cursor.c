@@ -21,6 +21,28 @@ errno_t _gdcInitCursor(void)
     return _gdcCreateImage(PID_KERNELD, HID_CURSOR_WIDTH, HID_CURSOR_HEIGHT, GD_RGB_SPRITE_2, &g_cursor_image);
 }
 
+// Copies the pixels of the cursor to the cursor image
+static void _write_cursor_pixels(const IOHIDCursor* _Nonnull cursor)
+{
+    const uint8_t* sp0 = cursor->planes[0];
+    const uint8_t* sp1 = cursor->planes[1];
+    gd_image_data_t data;
+
+    _gdcGetImageData(g_cursor_image, &data);
+
+    uint8_t* dp0 = data.plane[0];
+    uint8_t* dp1 = data.plane[1];
+
+    for (int y = 0; y < HID_CURSOR_HEIGHT; y++) {
+        *(uint16_t*)dp0 = *(const uint16_t*)sp0;
+        *(uint16_t*)dp1 = *(const uint16_t*)sp1;
+        sp0 += cursor->bytesPerRow;
+        sp1 += cursor->bytesPerRow;
+        dp0 += data.bytesPerRow;
+        dp1 += data.bytesPerRow;
+    }
+}
+
 errno_t gdcSetCursor(const IOHIDCursor* _Nullable cursor)
 {
     decl_try_err();
@@ -60,7 +82,7 @@ errno_t gdcSetCursor(const IOHIDCursor* _Nullable cursor)
 
         if (err == EOK) {
             // Update the mouse cursor image and hot spot
-            _gdcWritePixels(g_cursor_image, cursor->planes, cursor->bytesPerRow, cursor->pixelFormat);
+            _write_cursor_pixels(cursor);
 
             if (g_hot_spot_x != cursor->hotSpotX || g_hot_spot_y != cursor->hotSpotY) {
                 const int16_t newX = g_sprite[MOUSE_SPRITE_PRI].x + g_hot_spot_x;   // gdcUpdateCursor() does the (x) - cursor->hotSpot term

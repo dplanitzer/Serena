@@ -56,7 +56,6 @@ extern void _gdcReleaseImage(image_t* _Nullable self);
 extern void _gdcPublishImage(image_t* _Nonnull self, int id);
 extern void _gdcConcealImage(image_t* _Nonnull self);
 extern image_t* _Nullable _gdcGetImageById(pid_t pid, int id);
-extern errno_t _gdcWritePixels(struct image* self, const void* _Nonnull planes[], size_t bytesPerRow, gd_pixfmt_t format);
 
 
 #define _gdcGetImageId(__self) \

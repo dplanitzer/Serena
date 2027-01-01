@@ -5,7 +5,9 @@
 
 #include "gd_priv.h"
 #include <gd/image.h>
+#include <errno.h>
 #include <stdlib.h>
+#include <string.h>
 
 
 gd_image_t _Nullable gdCreateImage(gd_device_t _Nonnull device, int width, int height, gd_pixfmt_t format)
@@ -71,4 +73,39 @@ int gdUnmapImage(gd_image_t _Nonnull image)
     struct gd_image* ip = image;
 
     return fd_cntl(ip->dev_d, GDC_UNMAP_IMAGE, ip->img_d);
+}
+
+int gdWritePixels(gd_image_t _Nonnull image, const void* _Nonnull planes[], size_t bytesPerRow, gd_pixfmt_t format)
+{
+    gd_image_info_t info;
+    gd_image_data_t data;
+
+    if (gdGetImageInfo(image, &info) != 0) {
+        return -1;
+    }
+
+    // Amiga: the pixels of a sprite image are the same as those of a 2 plane image
+    if (format != ((info.pixelFormat == GD_RGB_SPRITE_2) ? GD_COLOR_INDEX2 : info.pixelFormat)) {
+        errno = ENOTSUP;
+        return -1;
+    }
+
+    if (gdMapImage(image, GD_MAP_RW, &data) != 0) {
+        return -1;
+    }
+
+    const size_t nbytes = (info.width + 7) >> 3;
+
+    for (size_t p = 0; p < data.planeCount; p++) {
+        const char* sp = planes[p];
+        char* dp = data.plane[p];
+
+        for (int y = 0; y < info.height; y++) {
+            memcpy(dp, sp, nbytes);
+            sp += bytesPerRow;
+            dp += data.bytesPerRow;
+        }
+    }
+
+    return gdUnmapImage(image);
 }
