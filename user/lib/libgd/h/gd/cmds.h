@@ -90,6 +90,18 @@ extern void gdCmdDrawLine(gd_cmdbuf_t _Nonnull cmdbuf, gd_image_t _Nonnull dst, 
 // on the next frame. Setting 4 colors counts as one command. All sprites and all colors
 // together are less than 40.
 
+// The front and the back buffer trade places. The content is not copied: the back buffer
+// contains the picture before the last one after that. Has no effect without double buffering.
+// The command buffer waits until everything that was submitted to the graphics queue before it
+// is done. So only complete pictures appear on the screen. There is one swap per vertical
+// blank. A second one waits for the next vertical blank, together with everything behind it.
+// The swap is done when gdWaitQueue() returns or when the command buffer is available again.
+// Don't submit commands that draw the next picture before that, because they would still draw
+// to the old back buffer.
+// Record this command first if the command buffer changes more than about 200 colors. All
+// changes appear in the same frame in this case.
+extern void gdCmdSwapBuffers(gd_cmdbuf_t _Nonnull cmdbuf);
+
 // Shows the image 'img' in the sprite. NULL removes the current image. The sprite keeps
 // the image alive, even if the image is destroyed. An image can only be bound to a single
 // sprite at a time.

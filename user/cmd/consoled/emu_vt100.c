@@ -508,7 +508,8 @@ static void vt100_csi_y(struct vt100* _Nonnull vp)
 // Serena specific: selects the display mode. See console_priv.h
 static void vt100_csi_display_mode(struct vt100* _Nonnull vp)
 {
-    con_set_display_mode(vp->emu.cp, get_nth_csi_parameter(vp, 0, 0), get_nth_csi_parameter(vp, 1, 0), get_nth_csi_parameter(vp, 2, 0));
+    con_set_display_mode(vp->emu.cp, get_nth_csi_parameter(vp, 0, 0), get_nth_csi_parameter(vp, 1, 0), get_nth_csi_parameter(vp, 2, 0),
+        get_nth_csi_parameter(vp, 3, 1) == 2);
 }
 
 static void vt100_csi(struct vt100* _Nonnull vp, unsigned char ch)

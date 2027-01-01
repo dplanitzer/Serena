@@ -1,6 +1,6 @@
 # More Graphics Features: Design and Implementation Plan
 
-**Status:** 2027-01-01. Reviewed. The steps 1 to 5 are agreed, everything else is deferred. The steps 1 to 3 are done. Step 4 is implemented but not tested yet.
+**Status:** 2027-01-01. Reviewed. The steps 1 to 5 are agreed, everything else is deferred. The steps 1 to 4 are done. Step 5 is implemented but not tested yet.
 
 This plan adds more features of the Amiga graphics hardware to the graphics driver and `libgd`: 1280 pixel modes, bigger blits, lines, sprite collisions, double buffering, hardware scrolling, 15 color sprites, overlays and 31 kHz modes. It builds on [GraphicsPlan.md](GraphicsPlan.md) and [AGAPlan.md](AGAPlan.md).
 
@@ -18,8 +18,8 @@ This plan adds more features of the Amiga graphics hardware to the graphics driv
 | 1 | 1280 pixel modes | AGA | small | done |
 | 2 | Bigger blits | ECS, AGA | small | done |
 | 3 | Lines and rectangle outlines | all | medium | done |
-| 4 | Sprite collisions | all | small | implemented |
-| 5 | Double buffering | all | small to medium | agreed |
+| 4 | Sprite collisions | all | small | done |
+| 5 | Double buffering | all | small to medium | implemented |
 | | 15 color sprites | all | medium | design agreed, deferred |
 | | Overlay | all | medium | design agreed, deferred |
 | | Hardware scrolling | all | medium | deferred, API open |
@@ -250,7 +250,7 @@ More rules:
 
 * **The names change when the swap is executed.** The driver looks up the image of a drawing command when the command buffer is submitted. So drawing commands that are submitted before the swap is done still draw to the old back buffer.
 * **The content is not copied.** After a swap, the back buffer contains the picture before the last one. A game that only draws changes has to draw the changes of two frames.
-* **One swap per frame.** A second swap waits for the next frame, together with everything behind it.
+* **One swap per vertical blank.** A second swap waits for the next one, together with everything behind it. On an interlaced display this means one swap per field, 50 or 60 per second. Every picture of a fast animation is then shown with half of its rows, like on a TV.
 * Without double buffering, the command has no effect.
 
 ### CPU access
@@ -267,10 +267,11 @@ The mapping is never invalid, but after a swap the mapped memory is the one on t
 * The two buffers are separate images. Two blocks of half the size are easier to find in fragmented memory than a big one.
 * **The VBL handler** writes the addresses of the other image to the running Copper program and to the bitplane pointers, in the same way as it changes sprites today. The display window opens in line 44, so there is enough time. An interlaced display has two field programs, and both are changed.
 * **The names** are exchanged by the gdc vcpu in `_gdcRetire()`, which holds the gdc lock. This happens before the command buffer returns to its pool and before `gdWaitQueue()` returns. So the image table is still only changed while the lock is held, and the lookup of images stays as it is.
-* **Waiting for the drawing:** the graphics queue counts the command buffers that were submitted and the ones that are done. It executes them in order. So a command buffer with a swap only has to remember the first number when it is submitted, and the VBL handler compares it with the second one. Commands of other processes behind it in the VBL queue wait too, but not the mouse pointer.
+* **Waiting for the drawing:** every command buffer gets a sequence number when it is submitted, and the graphics queue executes them in order. So the VBL handler compares the number of the command buffer with the swap with the number of the oldest one in the graphics queue that isn't done. Commands of other processes behind it in the VBL queue wait too, but not the mouse pointer.
 * The Copper program holds a reference to both images. The display mode can't be changed while one of them is mapped (`EBUSY`), as today.
 * The fatal error screen uses the buffer that is being shown.
 * Both buffers are cleared when the display mode is set.
+* **`consoled` always has the front buffer mapped**, so that an application isn't able to change the display mode. Until there is a window server, the control sequence for the display mode takes a fourth parameter: `CSI = Pw ; Ph ; Pf ; 2 z` selects double buffering. `consoled` doesn't map the buffers and doesn't draw anything until another display mode is selected. So the screen belongs to the application.
 * `gdDisplayMode()` returns `ENOTSUP` for parameters that aren't supported yet: overlay, pan and overscan sizes, and genlock.
 
 **This is straightforward.** All the pieces exist, and I expect about 1 KB of kernel code. `consoled` and the boot screen don't use it and need no more memory.
@@ -313,7 +314,7 @@ Every step leaves a working system, and is built, tested and committed separatel
 | `copper_prog.c` | 1, 5 |
 | `gdc_blit_asm.s`, `gdc_cmdbuf.c` (pre-flight) | 2, 3 |
 | `gdc_vbl.c` | 4, 5 |
-| `gdc_blit.c`, `gdc_blit_asm.s` (counters) | 5 |
+| `gdc_blit.c` (waiting for the drawing) | 5 |
 | `consoled`, `libgd_tests` (`gdCreateFrontBufferImage()`) | 5 |
 | `gdc_image.c`, `gdc_display.c` | 5 |
 | `libgd` | 2 to 5 |

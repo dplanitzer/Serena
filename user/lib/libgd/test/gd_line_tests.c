@@ -477,8 +477,7 @@ void gd_line_screen_test(int argc, char *argv[])
     assert_not_null(dev);
     gd_cmdpool_t pool = gdCreateCommandBufferPool(dev, 2, 4096, GD_POOL_PREALLOCATE);
     assert_not_null(pool);
-    gd_image_t fb = gdCreateFrontBufferImage(dev);
-    assert_not_null(fb);
+    gd_image_t fb = gdGetFrontBufferImage(dev);
     const int w = ((struct gd_image*)fb)->width;
     const int h = ((struct gd_image*)fb)->height;
 
@@ -548,7 +547,6 @@ void gd_line_screen_test(int argc, char *argv[])
     printf("\033[2J\033[H16 pixel line: %ld us\n100 pixel line: %ld us\n32x16 outline: %ld us\n100x50 outline: %ld us\n", us[0], us[1], us[2], us[3]);
     printf("line, recording only: %ld us\n", us[4]);
 
-    gdDestroyImage(fb);
     gdDestroyCommandBufferPool(pool);
     gdDestroyDevice(dev);
 }

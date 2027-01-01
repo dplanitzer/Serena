@@ -182,6 +182,10 @@ static copper_instr_t* _Nonnull _compile_field_prog(
     if (pFrontBuffer) {
         const uint32_t firstLineByteOffset = isOddField ? 0 : ddfMod;
 
+        if (locs) {
+            locs->bplptr = ip - orig;
+        }
+
         for (int i = 0, r = BPL_BASE; i < pFrontBuffer->planeCount; i++, r += 4) {
             const uint32_t bplpt = (uint32_t)pFrontBuffer->plane[i] + firstLineByteOffset;
         
@@ -241,7 +245,7 @@ static void _compile(copper_prog_t _Nonnull self, const video_conf_t* _Nonnull v
 // MARK: Lifecycle
 ////////////////////////////////////////////////////////////////////////////////
 
-errno_t copper_prog_create(const video_conf_t* _Nonnull vc, image_t* _Nonnull pFrontBuffer, copper_prog_t _Nullable * _Nonnull pOutProg)
+errno_t copper_prog_create(const video_conf_t* _Nonnull vc, image_t* _Nonnull pFrontBuffer, image_t* _Nullable pBackBuffer, copper_prog_t _Nullable * _Nonnull pOutProg)
 {
     decl_try_err();
     copper_prog_t prog = NULL;
@@ -260,8 +264,12 @@ errno_t copper_prog_create(const video_conf_t* _Nonnull vc, image_t* _Nonnull pF
 
     prog->state = COP_STATE_IDLE;
     prog->video_config = vc;
-    prog->front_buffer = pFrontBuffer;
+    prog->buffer[0] = pFrontBuffer;
     _gdcRetainImage(pFrontBuffer);
+    if (pBackBuffer) {
+        prog->buffer[1] = pBackBuffer;
+        _gdcRetainImage(pBackBuffer);
+    }
     _compile(prog, vc, pFrontBuffer);
 
     *pOutProg = prog;
@@ -271,7 +279,8 @@ errno_t copper_prog_create(const video_conf_t* _Nonnull vc, image_t* _Nonnull pF
 void copper_prog_destroy(copper_prog_t _Nullable prog)
 {
     if (prog) {
-        _gdcReleaseImage(prog->front_buffer);
+        _gdcReleaseImage(prog->buffer[0]);
+        _gdcReleaseImage(prog->buffer[1]);
         kfree(prog->prog);
         kfree(prog);
     }
@@ -304,18 +313,49 @@ void copper_prog_set_lp_enabled(copper_prog_t _Nonnull self, bool isEnabled)
     }
 }
 
+// Changes the pair of instructions that sets a DMA pointer
+static void _set_pointer(copper_instr_t* _Nonnull ip, uint32_t ptr)
+{
+    _set_cop_value(&ip[0], ptr >> 16);
+    _set_cop_value(&ip[1], ptr & UINT16_MAX);
+}
+
 void copper_prog_set_sprptr(copper_prog_t _Nonnull self, int spridx, uint32_t ptr)
 {
     const int i = self->loc.sprptr + (spridx << 1);
-    const uint16_t hp = ptr >> 16;
-    const uint16_t lp = ptr & UINT16_MAX;
 
-    _set_cop_value(&self->odd_entry[i + 0], hp);
-    _set_cop_value(&self->odd_entry[i + 1], lp);
+    _set_pointer(&self->odd_entry[i], ptr);
     if (self->even_entry) {
-        _set_cop_value(&self->even_entry[i + 0], hp);
-        _set_cop_value(&self->even_entry[i + 1], lp);
+        _set_pointer(&self->even_entry[i], ptr);
     }
+}
+
+bool copper_prog_swap_buffers(copper_prog_t _Nonnull self)
+{
+    const image_t* img = self->buffer[self->shown ^ 1];
+
+    if (img == NULL) {
+        return false;
+    }
+    self->shown ^= 1;
+
+
+    // The even field starts with the second row. The Copper may already be executing the
+    // program for this field. So change the program first and then the registers
+    const uint32_t evenOffset = _gdcGetImageBytesPerRow(img);
+    const bool isEvenField = self->even_entry && (hw_chips->vposr & 0x8000) == 0;
+
+    for (int p = 0, i = self->loc.bplptr; p < img->planeCount; p++, i += 2) {
+        const uint32_t ptr = (uint32_t)_gdcGetImagePlane(img, p);
+
+        _set_pointer(&self->odd_entry[i], ptr);
+        if (self->even_entry) {
+            _set_pointer(&self->even_entry[i], ptr + evenOffset);
+        }
+        hw_chips->bplpt[p] = (void*)((isEvenField) ? ptr + evenOffset : ptr);
+    }
+
+    return true;
 }
 
 void copper_prog_sync(copper_prog_t _Nonnull self)

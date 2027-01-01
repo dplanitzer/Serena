@@ -153,6 +153,15 @@ void _gdcDrainGfxQueue(pid_t pid, const cmdpool_t* _Nullable pool)
     irq_restore(sim);
 }
 
+// The queue executes the command buffers in the order of their sequence numbers. So it is
+// enough to look at the oldest one that isn't done.
+bool _gdcIsDrawingDone(unsigned int seqNo)
+{
+    const cmdbuf_t* cp = (g_gfx_queue.cur) ? g_gfx_queue.cur : g_gfx_queue.first;
+
+    return cp == NULL || (int)(cp->seqNo - seqNo) > 0;
+}
+
 cmdbuf_t* _Nullable _gdcTakeExecutedGfxCmds(void)
 {
     const unsigned sim = irq_disable();

@@ -56,7 +56,7 @@ typedef struct image {
 // - image table: on behalf of the application, until the image is destroyed
 // - command buffer: from submit until it has been executed
 // - sprite: while the image is bound to it. Retained by _gdcRetire()
-// - Copper program: the front buffer, until the program is retired
+// - Copper program: the front and back buffer, until the program is retired
 // The reference count is protected by the gdc lock. Thus interrupt handlers can not
 // retain or release images.
 #define _gdcRetainImage(__self) \
@@ -179,6 +179,7 @@ typedef uint32_t  copper_instr_t;
 // Same for the odd and the even field program
 typedef struct copper_locs {
     int16_t     bplcon0;
+    int16_t     bplptr;
     int16_t     sprptr;
 } copper_locs_t;
 
@@ -187,7 +188,9 @@ typedef struct copper_locs {
 // an additional even field sub-program. We assume that both field programs have
 // the same number of instructions and are pretty much identical except for the
 // differences that are required to make the fields work correctly.
-// A Copper program holds a reference to the front buffer while it is alive.
+// A Copper program holds references to the front and back buffer while it is alive. The
+// vertical blank interrupt handler swaps them by editing the running program. _gdcRetire()
+// updates g_cur_front_buffer, g_cur_back_buffer and the ids of the images after that.
 struct copper_prog {
     struct copper_prog* _Nullable   next;
     
@@ -196,21 +199,22 @@ struct copper_prog {
     copper_instr_t* _Nullable       even_entry; // event field entry point only exists for interlaced programs
 
     volatile int8_t                 state;
-    int8_t                          reserved[3];
+    volatile int8_t                 shown;      // index of the buffer that is on the screen
+    int8_t                          reserved[2];
 
     copper_locs_t                   loc;        // locations of instructions that may be edited
 
     const video_conf_t* _Nonnull    video_config;
-    image_t* _Nonnull               front_buffer;
+    image_t* _Nullable              buffer[2];  // the second one only exists with double buffering
 };
 typedef struct copper_prog* copper_prog_t;
 
 
-// Creates a Copper program for the given video configuration and framebuffer. There will
+// Creates a Copper program for the given video configuration and framebuffers. There will
 // always be at least an odd field program. The even field program will only exist for
 // an interlaced screen. The sprites and the light pen bit are not set up.
 // See copper_prog_sync().
-extern errno_t copper_prog_create(const video_conf_t* _Nonnull vc, image_t* _Nonnull pFrontBuffer, copper_prog_t _Nullable * _Nonnull pOutProg);
+extern errno_t copper_prog_create(const video_conf_t* _Nonnull vc, image_t* _Nonnull pFrontBuffer, image_t* _Nullable pBackBuffer, copper_prog_t _Nullable * _Nonnull pOutProg);
 
 // Frees the given Copper program.
 extern void copper_prog_destroy(copper_prog_t _Nullable prog);
@@ -220,6 +224,11 @@ extern void copper_prog_destroy(copper_prog_t _Nullable prog);
 // @IRQ Context Safe
 extern void copper_prog_set_lp_enabled(copper_prog_t _Nonnull self, bool isEnabled);
 extern void copper_prog_set_sprptr(copper_prog_t _Nonnull self, int spridx, uint32_t ptr);
+
+// Shows the other buffer, starting with the field that is about to begin. Returns false if
+// there is no other buffer. The program must be running. Only for the vertical blank
+// interrupt handler.
+extern bool copper_prog_swap_buffers(copper_prog_t _Nonnull self);
 
 // Copies the current sprite pointers and the light pen state to the program.
 // @IRQ Context Safe
@@ -252,6 +261,7 @@ typedef struct cmdbuf {
     int8_t                      state;
     int8_t                      imageCount; // number of images in 'images'
     int8_t                      queueId;    // the queue that it was submitted to
+    bool                        hasSwap;    // contains a GD_OP_SWAP_BUFFERS. Only valid for the VBL queue
     unsigned int                seqNo;      // submission sequence number
     char* _Nonnull              op;
     char* _Nonnull              opEnd;
@@ -288,9 +298,10 @@ extern size_t _gdcGetCmdSize(const cmdbuf_t* _Nonnull cmdbuf, const char* _Nonnu
 #define _gdcGetClutCmdSize(__count) \
 (offsetof(gd_op_clut_rgb8_t, color) + (__count) * sizeof(gd_clut_rgb8_t))
 
-// Cleans up after the interrupt handlers: frees retired Copper programs, updates the
-// image references of the sprites, releases the images of all executed command buffers
-// and returns the command buffers to their pools. Called by the gdc vcpu.
+// Cleans up after the interrupt handlers: frees retired Copper programs, updates the names
+// of the front and back buffer and the image references of the sprites, releases the images
+// of all executed command buffers and returns the command buffers to their pools. Called by
+// the gdc vcpu.
 // @Entry Condition: gdc lock is held
 extern void _gdcRetire(void);
 
@@ -388,6 +399,11 @@ extern void _gdcDrainGfxQueue(pid_t pid, const cmdpool_t* _Nullable pool);
 // Returns the list of executed command buffers and clears it
 extern cmdbuf_t* _Nullable _gdcTakeExecutedGfxCmds(void);
 
+// Returns true if all command buffers that were submitted to the graphics queue before the
+// command buffer with the sequence number 'seqNo' are done.
+// @IRQ Context Safe if the blitter interrupt isn't able to preempt the caller
+extern bool _gdcIsDrawingDone(unsigned int seqNo);
+
 
 // Sent to the gdc vcpu when there is work for _gdcRetire()
 #define SIG_RETIRE  0
@@ -404,7 +420,12 @@ extern bool                     g_is_aga;
 extern gd_clut_rgb8_t           g_clut[CLUT_SIZE];
 extern uint16_t                 g_clut_size;            // number of colors that exist
 extern image_t*                 g_cur_front_buffer;
+extern image_t* _Nullable       g_cur_back_buffer;      // only with double buffering
 extern const video_conf_t*      g_cur_video_config;
+
+// Makes sure that GD_FRONT_BUFFER is the image that is on the screen
+// @Entry Condition: gdc lock is held
+extern void _gdcUpdateBufferNames(void);
 
 extern void _gdcInitCopper(void);
 

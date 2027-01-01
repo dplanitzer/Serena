@@ -859,8 +859,7 @@ static void draw_mode(gd_device_t _Nonnull dev, gd_cmdpool_t _Nonnull pool, cons
     const int h = mode->height;
     const int format = mode->pixelFormat;
     const bool is_ham = (format == GD_RGB_HAM_6 || format == GD_RGB_HAM_8);
-    gd_image_t fb = gdCreateFrontBufferImage(dev);
-    assert_not_null(fb);
+    gd_image_t fb = gdGetFrontBufferImage(dev);
 
     // Colors: from dark blue to yellow. HAM: only black and white
     int ncolors = (format == GD_RGB_EHB_6) ? 32 : 1 << format;
@@ -921,7 +920,6 @@ static void draw_mode(gd_device_t _Nonnull dev, gd_cmdpool_t _Nonnull pool, cons
     gdCmdEnd(cb);
     assert_ok(gdSubmitCommandBuffer(cb, GD_GRAPHICS_QUEUE));
     assert_ok(gdWaitQueue(dev, GD_GRAPHICS_QUEUE));
-    gdDestroyImage(fb);
 }
 
 // Shows a picture in every display mode of the machine, for 2 seconds each. What it should
@@ -1195,8 +1193,7 @@ static void draw_sprites(gd_device_t _Nonnull dev, gd_cmdpool_t _Nonnull pool)
     assert_ok(gdGetSpriteConstraints(dev, &cons));
     assert_ok(gdGetDisplayInfo(dev, GD_DISPLAY_MODE, &mode));
     const int y = mode.height / 2;
-    gd_image_t fb = gdCreateFrontBufferImage(dev);
-    assert_not_null(fb);
+    gd_image_t fb = gdGetFrontBufferImage(dev);
 
     submit_colors(pool, TEST_CLR_IDX, TEST_CLR_COUNT, clr);
 
@@ -1238,7 +1235,6 @@ static void draw_sprites(gd_device_t _Nonnull dev, gd_cmdpool_t _Nonnull pool)
     sleep_ms(5000);
 
     gdReleaseSprites(spr, SW_COUNT);
-    gdDestroyImage(fb);
 }
 
 // Shows the 6 sprites that are not used by the console, for 5 seconds per display mode: first
@@ -1389,8 +1385,7 @@ static void submit_collision_case(collision_test_t* _Nonnull self, const collisi
 static void check_collision(collision_test_t* _Nonnull self, int num, const collision_case_t* _Nonnull cp)
 {
     unsigned int collisions;
-    gd_image_t fb = gdCreateFrontBufferImage(self->dev);
-    assert_not_null(fb);
+    gd_image_t fb = gdGetFrontBufferImage(self->dev);
     gd_cmdbuf_t cb = gdAcquireCommandBuffer(self->pool, 0);
 
     assert_not_null(cb);
@@ -1399,7 +1394,6 @@ static void check_collision(collision_test_t* _Nonnull self, int num, const coll
     gdCmdEnd(cb);
     assert_ok(gdSubmitCommandBuffer(cb, GD_GRAPHICS_QUEUE));
     assert_ok(gdWaitQueue(self->dev, GD_GRAPHICS_QUEUE));
-    gdDestroyImage(fb);
 
     // The frame in which the change happens is not complete. Interlaced frames are slow
     submit_collision_case(self, cp);

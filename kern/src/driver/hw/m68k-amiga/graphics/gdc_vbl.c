@@ -21,8 +21,8 @@
 // either written the old value before (1), and then (2) replaces it, or it writes the
 // new value itself.
 //
-// Sprites have to be done before the sprite DMA starts in line 20, and colors before the
-// display window opens in line 44.
+// Sprites have to be done before the sprite DMA starts in line 20, and colors and the swap of
+// the front and back buffer before the display window opens in line 44.
 
 // Limits how much work the handler does per vertical blank: a command counts as 1 and
 // a CLUT command as 1 more for every 4 colors. All sprites and 32 colors together are
@@ -52,6 +52,9 @@ static uint16_t             g_bplcon3 = BPLCON3_DEFAULT;
 static pid_t                g_clx_owner;        // process that has set the collision mode. 0 if none
 static uint16_t             g_clx_mask;         // collisions that are possible in the current mode
 static uint16_t             g_clx_data;         // all collisions since the last _gdcTakeCollisions()
+
+// True if the front and back buffer were swapped on the current vertical blank
+static bool                 g_has_swapped;
 
 // Mouse cursor changes
 static uint8_t              g_cursor_pending;   // CURSOR_CHANGED_XXX
@@ -323,6 +326,10 @@ static int _exec_cmd(const cmdbuf_t* _Nonnull cmdbuf, const gd_op_t* _Nonnull op
             return 1 + (count >> 2);
         }
 
+        case GD_OP_SWAP_BUFFERS:
+            g_has_swapped = copper_prog_swap_buffers(g_copper_running_prog);
+            return 4;
+
         case GD_OP_COLLISION: {
             const gd_op_collision_t* ip = (const gd_op_collision_t*)op;
             const pid_t pid = cmdbuf->pool->ownerPid;
@@ -339,6 +346,16 @@ static int _exec_cmd(const cmdbuf_t* _Nonnull cmdbuf, const gd_op_t* _Nonnull op
     }
 }
 
+// Returns true if the command buffer has to wait for the next vertical blank. A swap needs a
+// complete picture, and there is at most one per vertical blank. The commands before the swap
+// wait too because all changes of a command buffer should appear together.
+static bool _has_to_wait(const cmdbuf_t* _Nonnull cmdbuf)
+{
+    return cmdbuf->hasSwap && cmdbuf->ip == cmdbuf->op
+        && g_copper_running_prog->buffer[1]
+        && (g_has_swapped || !_gdcIsDrawingDone(cmdbuf->seqNo));
+}
+
 // Executes the submitted command buffers. Returns true if at least one of them is done.
 // A command buffer that ends without a GD_OP_END command is treated as if it would end
 // with one.
@@ -351,6 +368,10 @@ static bool _exec_queue(void)
     while ((cmdbuf = g_vbl_queue_first) != NULL) {
         const char* ip = cmdbuf->ip;
 
+        if (_has_to_wait(cmdbuf)) {
+            break;
+        }
+
         while (ip < cmdbuf->opEnd && budget > 0) {
             const gd_op_t* op = (const gd_op_t*)ip;
             const size_t size = _gdcGetCmdSize(cmdbuf, ip);
@@ -358,6 +379,10 @@ static bool _exec_queue(void)
             // The application may have changed the size after the preflight
             if (size == 0 || op->opcode == GD_OP_END) {
                 ip = cmdbuf->opEnd;
+                break;
+            }
+            if (op->opcode == GD_OP_SWAP_BUFFERS && g_has_swapped) {
+                // The second swap of this command buffer
                 break;
             }
 
@@ -415,8 +440,10 @@ static void _vbl_irq(void* _Nullable arg)
         needsRetire |= (g_cursor_pending & CURSOR_CHANGED_IMAGE) != 0;
         _update_cursor();
     }
+    g_has_swapped = false;
     if (g_vbl_queue_first) {
         needsRetire |= _exec_queue();
+        needsRetire |= g_has_swapped;
     }
 
 

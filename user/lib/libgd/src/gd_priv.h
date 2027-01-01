@@ -11,12 +11,6 @@
 #include <kpi/gd_core.h>
 #include <serena/fd.h>
 
-struct gd_device {
-    int                     fd;
-    gd_blit_constraints_t   blit_cons;
-};
-
-
 struct gd_image {
     int     dev_d;
     int     img_d;
@@ -25,6 +19,14 @@ struct gd_image {
     size_t  bytesPerRow;
     size_t  planeCount;     // 0 -> drawing commands don't support this image
     uint8_t planeMask;      // one bit per plane
+};
+
+
+struct gd_device {
+    int                     fd;
+    gd_blit_constraints_t   blit_cons;
+    struct gd_image         front_buffer;
+    struct gd_image         back_buffer;    // 'img_d' is 0 if there is none
 };
 
 
@@ -52,6 +54,10 @@ struct gd_cmdpool {
     int                 max_tile_height;
     struct gd_cmdbuf    cmdbuf[1];      // one entry per command buffer
 };
+
+// Updates the image objects of the front and back buffer. Has to be called after the display
+// mode has changed.
+extern void _gdUpdateFramebuffers(struct gd_device* _Nonnull dp);
 
 // Reserves 'size' bytes for a command in the command buffer, writes the command
 // header and returns a pointer to the command. 'size' must be a multiple of 4.

@@ -380,6 +380,10 @@ static errno_t _preflight_vbl_cmd(cmdbuf_t* _Nonnull cmdbuf, gd_op_t* _Nonnull o
         case GD_OP_COLLISION:
             return (size >= sizeof(gd_op_collision_t)) ? EOK : EINVAL;
 
+        case GD_OP_SWAP_BUFFERS:
+            cmdbuf->hasSwap = true;
+            return EOK;
+
         case GD_OP_CLUT_RGB8: {
             const gd_op_clut_rgb8_t* ip = (const gd_op_clut_rgb8_t*)op;
 
@@ -553,6 +557,8 @@ static errno_t _preflight_vbl(cmdbuf_t* _Nonnull cmdbuf)
 {
     char* ip = cmdbuf->op;
 
+    cmdbuf->hasSwap = false;
+
     while (ip < cmdbuf->opEnd) {
         gd_op_t* op = (gd_op_t*)ip;
         const size_t size = _gdcGetCmdSize(cmdbuf, ip);
@@ -663,6 +669,10 @@ void _gdcRetire(void)
     // before the sprites have retained them
     cmdbuf_t* cmdbuf = _gdcTakeExecutedVblCmds();
     _sync_sprite_images();
+
+    // The back buffer must have its new name before the application is told that the swap
+    // is done
+    _gdcUpdateBufferNames();
     _retire_cmdbufs(cmdbuf);
 
     _retire_cmdbufs(_gdcTakeExecutedGfxCmds());

@@ -29,8 +29,11 @@
 typedef int gd_pixfmt_t;
 
 
-// Pre-defined image names
+// Pre-defined image names. The ids 3 and 4 are reserved.
+// The names stay the same when the buffers are swapped: GD_FRONT_BUFFER is always the image
+// that is on the screen, and GD_BACK_BUFFER is always the other one.
 #define GD_FRONT_BUFFER 1
+#define GD_BACK_BUFFER  2       // exists only if the display mode was set with GD_CAP_DOUBLE_BUFFERED
 
 
 // Geometry and pixel encoding of a pixel buffer
@@ -147,6 +150,8 @@ typedef struct gd_display_mode {
 #define GD_CAP_SPRITES          4
 #define GD_CAP_CURSOR           8
 
+// Only 'capabilities' is supported at this time, and everything except for GD_CAP_GENLOCK.
+// The other fields must be 0.
 typedef struct gd_display_params {
 	gd_pixfmt_t overlayPixelFormat;
 	int	        panWidth;
@@ -201,6 +206,7 @@ typedef struct gd_op {
 #define GD_OP_SPRITE_IMAGE  302     // gd_op_sprite_image_t
 #define GD_OP_CLUT_RGB8     303     // gd_op_clut_rgb8_t
 #define GD_OP_COLLISION     304     // gd_op_collision_t
+#define GD_OP_SWAP_BUFFERS  305     // gd_op_t
 
 
 // Graphics queue command set
@@ -305,6 +311,11 @@ typedef struct gd_op_collision {
     gd_collision_mode_t mode;
     uint8_t             reserved;
 } gd_op_collision_t;
+
+// GD_OP_SWAP_BUFFERS: the front and the back buffer trade places. A command buffer with this
+// command isn't executed before all command buffers that were submitted to the graphics queue
+// earlier are done. There is one swap per vertical blank: a second one waits for the next
+// vertical blank, together with everything behind it. Has no effect without a back buffer.
 
 
 // gdCreateCommandBufferPool() flags

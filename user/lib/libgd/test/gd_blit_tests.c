@@ -685,8 +685,7 @@ void gd_blit_screen_test(int argc, char *argv[])
     assert_not_null(dev);
     gd_cmdpool_t pool = gdCreateCommandBufferPool(dev, 2, 4096, GD_POOL_PREALLOCATE);
     assert_not_null(pool);
-    gd_image_t fb = gdCreateFrontBufferImage(dev);
-    assert_not_null(fb);
+    gd_image_t fb = gdGetFrontBufferImage(dev);
     const int w = ((struct gd_image*)fb)->width;
     const int h = ((struct gd_image*)fb)->height;
 
@@ -790,7 +789,6 @@ void gd_blit_screen_test(int argc, char *argv[])
     printf("clear screen: %ld us\n8x8 fill: %ld us\n100x50 fill: %ld us\nscroll screen: %ld us\n", us[0], us[1], us[2], us[3]);
     printf("8x8 fill, recording only: %ld us\n8x8 fill, nothing drawn: %ld us\n16x16 copy: %ld us\n", us[4], us[5], us[6]);
 
-    gdDestroyImage(fb);
     gdDestroyCommandBufferPool(pool);
     gdDestroyDevice(dev);
 }

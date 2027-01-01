@@ -113,7 +113,9 @@ IOCMD_MAKE(IOPROTO_FB, 8, _IOCMD_ACC_RD, 0)
 // GD_CHECK - the call verifies whether the switch would succeed but it does not
 //            actually execute it. EOK is returned if the switch would be successful
 //            and a suitable error is returned if it would fail.
-// GD_APPLY returns EBUSY if a process has the current framebuffer mapped.
+// GD_APPLY returns EBUSY if a process has the current front or back buffer mapped.
+// Returns ENOTSUP if the display mode doesn't exist or if one of the parameters isn't
+// supported. All buffers are cleared.
 // gdcDisplayMode(const gd_display_mode_t* _Nonnull mode, const gd_display_params_t* _Nullable params, int op)
 #define GDC_DISPLAY_MODE \
 IOCMD_MAKE(IOPROTO_FB, 11, _IOCMD_ACC_WR, 0)

@@ -109,12 +109,30 @@ static int con_draw_cursor_image(struct con* _Nonnull cp)
     return gdWritePixels(cp->cursor_image, planes, sizeof(uint16_t), GD_COLOR_INDEX2);
 }
 
-// Maps the framebuffer
+// Maps the framebuffer. Double buffering is only meant for an application that takes over the
+// screen. It decides what is in the two buffers. So we don't map them and nothing is drawn:
+// the number of planes is 0.
 static int con_map_framebuffer(struct con* _Nonnull cp)
 {
-    cp->framebuffer = gdCreateFrontBufferImage(cp->dev);
+    memset(&cp->pixels, 0, sizeof(cp->pixels));
+    if (gdGetBackBufferImage(cp->dev)) {
+        return 0;
+    }
 
-    return (cp->framebuffer && gdMapImage(cp->framebuffer, GD_MAP_RW, &cp->pixels) == 0) ? 0 : -1;
+    cp->framebuffer = gdGetFrontBufferImage(cp->dev);
+    if (gdMapImage(cp->framebuffer, GD_MAP_RW, &cp->pixels) != 0) {
+        cp->framebuffer = NULL;
+        return -1;
+    }
+    return 0;
+}
+
+static void con_unmap_framebuffer(struct con* _Nonnull cp)
+{
+    if (cp->framebuffer) {
+        gdUnmapImage(cp->framebuffer);
+        cp->framebuffer = NULL;
+    }
 }
 
 // Initializes the video subsystem. The caller releases the resources acquired so
@@ -142,6 +160,13 @@ int con_init_video(struct con* _Nonnull cp)
     cp->pixels_height = dpy_mode.height;
     cp->refresh_rate = dpy_mode.refreshRate;
     cp->initial_mode = dpy_mode;
+
+
+    // An application may have left double buffering on when the previous consoled terminated.
+    // Nothing would be visible
+    if (gdGetBackBufferImage(cp->dev) && gdDisplayMode(cp->dev, &dpy_mode, NULL, GD_APPLY) != 0) {
+        return -1;
+    }
 
 
     // Map the framebuffer
@@ -189,17 +214,13 @@ void con_deinit_video(struct con* _Nonnull cp)
 {
     gdReleaseSprite(cp->cursor_sprite);
     gdDestroyImage(cp->cursor_image);
-    if (cp->framebuffer) {
-        gdUnmapImage(cp->framebuffer);
-        gdDestroyImage(cp->framebuffer);
-    }
+    con_unmap_framebuffer(cp);
     gdDestroyCommandBufferPool(cp->cmdpool);
     gdDestroyDevice(cp->dev);
     free(cp->line_planes);
 
     cp->cursor_sprite = NULL;
     cp->cursor_image = NULL;
-    cp->framebuffer = NULL;
     cp->cmdpool = NULL;
     cp->dev = NULL;
     cp->line_planes = NULL;
@@ -216,8 +237,9 @@ static bool con_find_mode(struct con* _Nonnull cp, int width, int height, gd_pix
     return false;
 }
 
-int con_switch_video(struct con* _Nonnull cp, int width, int height, gd_pixfmt_t format)
+int con_switch_video(struct con* _Nonnull cp, int width, int height, gd_pixfmt_t format, bool is_double_buffered)
 {
+    gd_display_params_t params = {0};
     gd_display_mode_t mode;
 
     if (width == 0) {
@@ -236,11 +258,12 @@ int con_switch_video(struct con* _Nonnull cp, int width, int height, gd_pixfmt_t
 
 
     // The display mode can't change while the framebuffer is mapped
-    gdUnmapImage(cp->framebuffer);
-    gdDestroyImage(cp->framebuffer);
-    cp->framebuffer = NULL;
+    con_unmap_framebuffer(cp);
 
-    const int r = gdDisplayMode(cp->dev, &mode, NULL, GD_APPLY);
+    if (is_double_buffered) {
+        params.capabilities = GD_CAP_DOUBLE_BUFFERED;
+    }
+    const int r = gdDisplayMode(cp->dev, &mode, &params, GD_APPLY);
     const int err = errno;
 
     // We always need a framebuffer: the new one or the old one
