@@ -23,6 +23,7 @@ struct gd_image {
     int     height;
     size_t  bytesPerRow;
     size_t  planeCount;     // 0 -> drawing commands don't support this image
+    uint8_t planeMask;      // one bit per plane
 };
 
 

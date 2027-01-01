@@ -5,7 +5,6 @@
 
 #include "gd_priv.h"
 #include <gd/cmds.h>
-#include <string.h>
 #include <ext/math.h>
 
 // Amiga: everything in this file is specific to the blitter. It translates rectangles to
@@ -42,8 +41,7 @@
 
 
 // Clips one dimension of a rectangle. 'a' and 'b' are the positions in two images with
-// the sizes 'a_size' and 'b_size'. They must not be the same variable. Returns false if
-// nothing is left.
+// the sizes 'a_size' and 'b_size'. Returns false if nothing is left.
 static bool clip(int* _Nonnull a, int a_size, int* _Nonnull b, int b_size, int* _Nonnull len)
 {
     if (*len <= 0 || *a >= a_size || *b >= b_size) {
@@ -65,48 +63,90 @@ static bool clip(int* _Nonnull a, int a_size, int* _Nonnull b, int b_size, int* 
     return *len > 0;
 }
 
-static gd_op_blit_t* _Nullable alloc_blit(gd_cmdbuf_t _Nonnull cmdbuf)
-{
-    gd_op_blit_t* op = _gdAllocCmd(cmdbuf, GD_OP_BLIT, sizeof(gd_op_blit_t));
-
-    if (op) {
-        memset(((char*)op) + sizeof(gd_op_t), 0, sizeof(gd_op_blit_t) - sizeof(gd_op_t));
-    }
-    return op;
-}
-
-static uint8_t plane_mask(size_t planeCount)
-{
-    return (uint8_t)((1 << planeCount) - 1);
-}
-
 
 ////////////////////////////////////////////////////////////////////////////////
 // MARK: -
 // MARK: Fill
 ////////////////////////////////////////////////////////////////////////////////
 
-static void fill_tile(gd_cmdbuf_t _Nonnull cmdbuf, const struct gd_image* _Nonnull dst, int x, int y, int width, int height, int color)
+// Fills a rectangle that is too big for a single blit
+static void fill_tiles(gd_cmdbuf_t _Nonnull cmdbuf, gd_image_t _Nonnull dst, int x, int y, int width, int height, int color)
 {
-    gd_op_blit_t* op = alloc_blit(cmdbuf);
+    for (int ty = y; ty < y + height; ty += MAX_TILE_HEIGHT) {
+        const int th = __min(y + height - ty, MAX_TILE_HEIGHT);
+        int tx = x;
 
-    if (op == NULL) {
+        while (tx < x + width) {
+            // All tiles except the first one start at a word boundary
+            const int tx_end = __min(((tx >> 4) + MAX_TILE_WORDS) << 4, x + width);
+
+            gdCmdFillRect(cmdbuf, dst, tx, ty, tx_end - tx, th, color);
+            tx = tx_end;
+        }
+    }
+}
+
+// Applications call this a lot for small rectangles and recording takes longer than the
+// blit itself on a slow machine. That's why this does as much as possible on its own.
+void gdCmdFillRect(gd_cmdbuf_t _Nonnull cmdbuf, gd_image_t _Nonnull dst, int x, int y, int width, int height, int color)
+{
+    const struct gd_image* dp = dst;
+    struct gd_cmdbuf* cbp = cmdbuf;
+
+    // Clip
+    if (width <= 0 || height <= 0 || x >= dp->width || y >= dp->height) {
+        return;
+    }
+    if (x < 0) {
+        width += x;
+        x = 0;
+    }
+    if (y < 0) {
+        height += y;
+        y = 0;
+    }
+    if (width > dp->width - x) {
+        width = dp->width - x;
+    }
+    if (height > dp->height - y) {
+        height = dp->height - y;
+    }
+    if (width <= 0 || height <= 0 || dp->planeMask == 0) {
         return;
     }
 
+
+    const int last_x = x + width - 1;
     const int first = x >> 4;
-    const int nwords = ((x + width - 1) >> 4) - first + 1;
+    const int nwords = (last_x >> 4) - first + 1;
 
-    op->dstImageId = dst->img_d;
-    op->dstOffset = y * (int)dst->bytesPerRow + (first << 1);
-    op->dstModulo = (int)dst->bytesPerRow - (nwords << 1);
-    op->bltafwm = first_mask(x);
-    op->bltalwm = last_mask(x + width - 1);
-    op->bltsize = ((height & 1023) << 6) | (nwords & 63);
-    op->planeMask = plane_mask(dst->planeCount);
-    op->color = color;
+    if (nwords > MAX_TILE_WORDS || height > MAX_TILE_HEIGHT) {
+        fill_tiles(cmdbuf, dst, x, y, width, height, color);
+        return;
+    }
 
-    if (op->bltafwm == 0xffff && op->bltalwm == 0xffff) {
+
+    // Same as _gdAllocCmd()
+    gd_op_blit_t* op = (gd_op_blit_t*)cbp->next_addr;
+    if (cbp->overflowed || (size_t)(cbp->end_addr - cbp->next_addr) < sizeof(gd_op_blit_t) + sizeof(gd_op_t)) {
+        // Marks the buffer as overflowed
+        (void)_gdAllocCmd(cbp, GD_OP_BLIT, sizeof(gd_op_blit_t));
+        return;
+    }
+    cbp->next_addr = (char*)(op + 1);
+
+
+    const int bpr = (int)dp->bytesPerRow;
+    const uint16_t l_mask = first_mask(x);
+    const uint16_t r_mask = last_mask(last_x);
+
+    op->op.opcode = GD_OP_BLIT;
+    op->op.size = sizeof(gd_op_blit_t);
+    op->dstImageId = dp->img_d;
+    op->srcImageId = 0;
+    op->dstOffset = y * bpr + (first << 1);
+    op->srcOffset = 0;
+    if (l_mask == 0xffff && r_mask == 0xffff) {
         // No need to read the destination
         op->bltcon0 = USED;
         op->minterm[0] = 0x00;
@@ -118,48 +158,25 @@ static void fill_tile(gd_cmdbuf_t _Nonnull cmdbuf, const struct gd_image* _Nonnu
         op->minterm[0] = 0x0a;
         op->minterm[1] = 0xfa;
     }
-}
-
-// The rectangle must be inside of the memory of the image
-static void fill_rect(gd_cmdbuf_t _Nonnull cmdbuf, const struct gd_image* _Nonnull dst, int x, int y, int width, int height, int color)
-{
-    for (int ty = y; ty < y + height; ty += MAX_TILE_HEIGHT) {
-        const int th = __min(y + height - ty, MAX_TILE_HEIGHT);
-        int tx = x;
-
-        while (tx < x + width) {
-            // All tiles except the first one start at a word boundary
-            const int tx_end = __min(((tx >> 4) + MAX_TILE_WORDS) << 4, x + width);
-
-            fill_tile(cmdbuf, dst, tx, ty, tx_end - tx, th, color);
-            tx = tx_end;
-        }
-    }
-}
-
-void gdCmdFillRect(gd_cmdbuf_t _Nonnull cmdbuf, gd_image_t _Nonnull dst, int x, int y, int width, int height, int color)
-{
-    const struct gd_image* dp = dst;
-    int src_x = x, src_y = y;   // there is no source, but clip() wants two positions
-
-    if (dp->planeCount == 0
-        || !clip(&x, dp->width, &src_x, dp->width, &width)
-        || !clip(&y, dp->height, &src_y, dp->height, &height)) {
-        return;
-    }
-
-    fill_rect(cmdbuf, dp, x, y, width, height, color);
+    op->bltcon1 = 0;
+    op->bltafwm = l_mask;
+    op->bltalwm = r_mask;
+    op->dstModulo = bpr - (nwords << 1);
+    op->srcModulo = 0;
+    op->bltsize = ((height & 1023) << 6) | nwords;
+    op->planeMask = dp->planeMask;
+    op->color = color;
+    op->reserved = 0;
 }
 
 void gdCmdClearPixels(gd_cmdbuf_t _Nonnull cmdbuf, gd_image_t _Nonnull dst)
 {
-    const struct gd_image* dp = dst;
-
     // Includes the unused bits at the end of a row. So there is no need to read the
     // destination, no matter how wide the image is
-    if (dp->planeCount > 0) {
-        fill_rect(cmdbuf, dp, 0, 0, (int)dp->bytesPerRow << 3, dp->height, 0);
-    }
+    struct gd_image img = *(struct gd_image*)dst;
+
+    img.width = (int)img.bytesPerRow << 3;
+    gdCmdFillRect(cmdbuf, &img, 0, 0, img.width, img.height, 0);
 }
 
 
@@ -256,7 +273,7 @@ static void copy_tile(const copy_t* _Nonnull cp, int dx, int dy, int sx, int sy,
     }
 
 
-    gd_op_blit_t* op = alloc_blit(cp->cmdbuf);
+    gd_op_blit_t* op = _gdAllocCmd(cp->cmdbuf, GD_OP_BLIT, sizeof(gd_op_blit_t));
     if (op == NULL) {
         return;
     }
@@ -311,7 +328,10 @@ static void copy_tile(const copy_t* _Nonnull cp, int dx, int dy, int sx, int sy,
     op->bltafwm = (is_desc) ? r_mask : l_mask;
     op->bltalwm = (is_desc) ? l_mask : r_mask;
     op->bltsize = ((height & 1023) << 6) | (nwords & 63);
-    op->planeMask = plane_mask(__min(cp->dst->planeCount, cp->src->planeCount));
+    op->planeMask = cp->dst->planeMask & cp->src->planeMask;
+    op->color = 0;
+    op->minterm[1] = 0;     // not used because the color is 0
+    op->reserved = 0;
 
     if (cp->minterm == GD_MINTERM_COPY && shift == 0 && l_mask == 0xffff && r_mask == 0xffff) {
         // No need to read the destination
@@ -339,7 +359,7 @@ void gdCmdCopyRect(gd_cmdbuf_t _Nonnull cmdbuf, gd_image_t _Nonnull dst, int dx,
     c.x_order = ORDER_ANY;
     c.y_order = ORDER_ANY;
 
-    if (c.dst->planeCount == 0 || c.src->planeCount == 0
+    if (c.dst->planeMask == 0 || c.src->planeMask == 0
         || !clip(&dx, c.dst->width, &sx, c.src->width, &width)
         || !clip(&dy, c.dst->height, &sy, c.src->height, &height)) {
         return;

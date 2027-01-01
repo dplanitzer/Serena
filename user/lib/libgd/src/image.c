@@ -35,6 +35,7 @@ static void _gdInitGeometry(struct gd_image* _Nonnull ip, int width, int height,
             ip->planeCount = format - GD_COLOR_INDEX1 + 1;
             break;
     }
+    ip->planeMask = (1 << ip->planeCount) - 1;
 }
 
 gd_image_t _Nullable gdCreateImage(gd_device_t _Nonnull device, int width, int height, gd_pixfmt_t format)

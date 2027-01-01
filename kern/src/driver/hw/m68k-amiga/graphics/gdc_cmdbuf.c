@@ -389,11 +389,38 @@ static errno_t _preflight_vbl_cmd(cmdbuf_t* _Nonnull cmdbuf, gd_op_t* _Nonnull o
     }
 }
 
+// An image that a blit refers to
+typedef struct blit_image {
+    int     id;
+    int32_t planeSize;  // NO_PLANES if the image doesn't exist or can't be used
+} blit_image_t;
+
+// No blit is valid with this plane size. See _is_valid_channel()
+#define NO_PLANES   (-4)
+
+
+// Looks the image up and retains it. Commands that follow each other usually refer to the
+// same image. So this isn't done for every single command.
+static void _get_blit_image(cmdbuf_t* _Nonnull cmdbuf, int id, blit_image_t* _Nonnull pOutImage)
+{
+    image_t* img = _gdcGetImageById(cmdbuf->pool->ownerPid, id);
+
+    pOutImage->id = id;
+
+    // The planes of a sprite image are not separate
+    if (img && _gdcGetImagePixelFormat(img) != GD_RGB_SPRITE_2) {
+        pOutImage->planeSize = _gdcGetImageBytesPerRow(img) * _gdcGetImageHeight(img);
+        _retain_image(cmdbuf, img);
+    }
+    else {
+        pOutImage->planeSize = NO_PLANES;
+    }
+}
+
 // Returns true if a channel of a blit stays inside of a plane. One more word is allowed
 // at both ends. See IMAGE_GUARD_SIZE.
-static bool _is_valid_channel(const gd_op_blit_t* _Nonnull ip, const image_t* _Nonnull img, int32_t offset, int16_t modulo)
+static bool _is_valid_channel(const gd_op_blit_t* _Nonnull ip, int32_t planeSize, int32_t offset, int16_t modulo)
 {
-    const int32_t planeSize = _gdcGetImageBytesPerRow(img) * _gdcGetImageHeight(img);
     const int32_t w = ip->bltsize & BLTSIZE_WIDTH;
     const int32_t h = ip->bltsize >> 6;
     const int32_t rowSize = ((w > 0) ? w : 64) << 1;
@@ -416,45 +443,78 @@ static bool _is_valid_channel(const gd_op_blit_t* _Nonnull ip, const image_t* _N
     return lo >= -2 && hi <= planeSize;
 }
 
-static image_t* _Nullable _get_blit_image(pid_t pid, int id)
+// An application may submit many small blits. So this has to be fast
+static errno_t _preflight_gfx(cmdbuf_t* _Nonnull cmdbuf)
 {
-    image_t* img = _gdcGetImageById(pid, id);
+    blit_image_t dst = {0, NO_PLANES};  // 0 is never a valid id
+    blit_image_t src = {0, NO_PLANES};
+    const char* end = cmdbuf->opEnd;
+    char* ip = cmdbuf->op;
 
-    // The planes of a sprite image are not separate
-    return (img && _gdcGetImagePixelFormat(img) != GD_RGB_SPRITE_2) ? img : NULL;
+    while (ip < end) {
+        gd_op_blit_t* op = (gd_op_blit_t*)ip;
+        const size_t size = op->op.size;
+        const int opcode = op->op.opcode;
+
+        // See _gdcGetCmdSize()
+        if (size == 0 || (size & 3) != 0 || size > (size_t)(end - ip)) {
+            return EINVAL;
+        }
+        if (opcode == GD_OP_END) {
+            break;
+        }
+
+        if (opcode == GD_OP_BLIT) {
+            if (size < sizeof(gd_op_blit_t)) {
+                return EINVAL;
+            }
+
+            if (op->dstImageId != dst.id) {
+                _get_blit_image(cmdbuf, op->dstImageId, &dst);
+            }
+            bool isValid = _is_valid_channel(op, dst.planeSize, op->dstOffset, op->dstModulo);
+
+            if (isValid && (op->bltcon0 & (BLTCON0F_USEA | BLTCON0F_USEB)) != 0) {
+                if (op->srcImageId != src.id) {
+                    _get_blit_image(cmdbuf, op->srcImageId, &src);
+                }
+                isValid = _is_valid_channel(op, src.planeSize, op->srcOffset, op->srcModulo);
+            }
+
+            if (!isValid) {
+                op->op.opcode = GD_OP_NOP;
+            }
+        }
+
+        ip += size;
+    }
+
+    return EOK;
 }
 
-static errno_t _preflight_gfx_cmd(cmdbuf_t* _Nonnull cmdbuf, gd_op_t* _Nonnull op, size_t size)
+static errno_t _preflight_vbl(cmdbuf_t* _Nonnull cmdbuf)
 {
-    if (op->opcode != GD_OP_BLIT) {
-        // Not for this queue
-        return EOK;
-    }
-    if (size < sizeof(gd_op_blit_t)) {
-        return EINVAL;
-    }
+    char* ip = cmdbuf->op;
 
+    while (ip < cmdbuf->opEnd) {
+        gd_op_t* op = (gd_op_t*)ip;
+        const size_t size = _gdcGetCmdSize(cmdbuf, ip);
 
-    const gd_op_blit_t* ip = (const gd_op_blit_t*)op;
-    const pid_t pid = cmdbuf->pool->ownerPid;
-    image_t* dst = _get_blit_image(pid, ip->dstImageId);
-    image_t* src = NULL;
-    bool isValid = (dst && _is_valid_channel(ip, dst, ip->dstOffset, ip->dstModulo));
-
-    if (isValid && (ip->bltcon0 & (BLTCON0F_USEA | BLTCON0F_USEB)) != 0) {
-        src = _get_blit_image(pid, ip->srcImageId);
-        isValid = (src && _is_valid_channel(ip, src, ip->srcOffset, ip->srcModulo));
-    }
-
-    if (isValid) {
-        _retain_image(cmdbuf, dst);
-        if (src) {
-            _retain_image(cmdbuf, src);
+        if (size == 0) {
+            return EINVAL;
         }
+        if (op->opcode == GD_OP_END) {
+            break;
+        }
+
+        const errno_t err = _preflight_vbl_cmd(cmdbuf, op, size);
+        if (err != EOK) {
+            return err;
+        }
+
+        ip += size;
     }
-    else {
-        op->opcode = GD_OP_NOP;
-    }
+
     return EOK;
 }
 
@@ -465,33 +525,7 @@ static errno_t _preflight_gfx_cmd(cmdbuf_t* _Nonnull cmdbuf, gd_op_t* _Nonnull o
 // Commands that the queue does not support are skipped.
 static errno_t _preflight(cmdbuf_t* _Nonnull cmdbuf, int queue_id)
 {
-    decl_try_err();
-    char* ip = cmdbuf->op;
-
-    while (ip < cmdbuf->opEnd) {
-        gd_op_t* op = (gd_op_t*)ip;
-        const size_t size = _gdcGetCmdSize(cmdbuf, ip);
-
-        if (size == 0) {
-            err = EINVAL;
-            break;
-        }
-        if (op->opcode == GD_OP_END) {
-            break;
-        }
-
-        if (queue_id == GD_VBL_QUEUE) {
-            err = _preflight_vbl_cmd(cmdbuf, op, size);
-        }
-        else {
-            err = _preflight_gfx_cmd(cmdbuf, op, size);
-        }
-        if (err != EOK) {
-            break;
-        }
-
-        ip += size;
-    }
+    const errno_t err = (queue_id == GD_VBL_QUEUE) ? _preflight_vbl(cmdbuf) : _preflight_gfx(cmdbuf);
 
     if (err != EOK) {
         _release_images(cmdbuf);

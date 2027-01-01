@@ -1,6 +1,6 @@
 # Graphics Driver: Design and Implementation Plan
 
-**Status:** 2026-12-31. Approved. Steps 1 to 4 are done. Step 5 is implemented and waits for testing.
+**Status:** 2026-12-31. Approved. Done. All steps are implemented and tested.
 
 This plan gives the graphics driver (`IOGraphicsDriver`, `AGADriver`, `gdc`) and `libgd` a real command buffer lifecycle, two asynchronous queues and blitter support.
 
@@ -363,6 +363,20 @@ Every step leaves a working system, and is built, tested and committed separatel
    * The blitter handler is in assembler now (`gdc_blit_asm.s`) and stays in the handler for small blits. An 8 x 8 fill of 3 planes used to take 3 interrupts. Now about 4 of them are done with a single one.
    * `blit_screen` also measures the recording and the pre-flight on their own. This shows where the remaining time goes.
    * First result for the 8 x 8 fill: 320 us on the A1200 and 185 us on the A3000, but 58 us instead of 48 us on the A4000T. So the 68040 and 68060 don't wait for small blits anymore. Most of the rest is recording and submitting. These numbers include the `rand()` calls of the test, which are no longer part of the measured time.
+
+   Final numbers. Submitting includes the pre-flight, drawing is the rest:
+
+   | | A1200 | A3000 | A4000T |
+   |---|---|---|---|
+   | 8 x 8 fill | 285 us | 160 us | 40 us |
+   | - recording | 136 us | 70 us | 13 us |
+   | - submitting | 100 us | 53 us | 10 us |
+   | - drawing 3 planes | 49 us | 37 us | 17 us |
+   | 16 x 16 copy, not aligned | 483 us | 313 us | 133 us |
+
+   Recording and submitting were optimized after that, both still in C:
+   * `gdCmdFillRect()` clips against one image instead of two, writes every field only once and calls no other function in the normal case.
+   * The pre-flight looks an image up and retains it only if it isn't the same one as in the previous command.
    * The VBL commands stay in C. There are only a few of them per frame (the text cursor needs one or two), so faster code would not make a measurable difference.
 
 The debug kernel has about 22 KB left in the ROM. I expect this to be enough, and I'll report the size after every step.
