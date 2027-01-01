@@ -131,7 +131,7 @@ Sprites share the colors 16 to 31 with the picture, as in the 32 color modes tod
 * Text is not readable with HAM8, because the modify bits are in the planes 0 and 1.
 * A program that is already running isn't told about the new size. This needs a process event, and is a topic of its own.
 
-Later: a command line tool that lists the modes and selects one.
+The command `display` lists the modes and selects one with this sequence. It asks the terminal for its status after that. The answer comes when the switch is done.
 
 ### Later: games and the window server
 

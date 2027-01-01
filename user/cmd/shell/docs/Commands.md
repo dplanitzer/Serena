@@ -205,6 +205,38 @@ Unmounts a filesystem. This command ensures that all cached data is first writte
 
 Unmounts the filesystem mounted at the directory `/Volumes/FD1`. All data that is stored in the disk cache and hasn't been written to the disk yet is automatically written to the disk before the filesystem is unmounted. Once unmounted the contents of the filesystem is no longer accessible until it is mounted again.
 
+## `display`
+
+Prints the current display mode, lists all display modes or switches to another one. The screen is cleared if you switch to another mode and its size in characters changes too. The mode stays the same until you change it again or the computer is restarted.
+
+A display mode is written as `<width>x<height>x<format>`. The width and height are in pixels. The format is one of these:
+
+| Format         | Colors                                                         |
+|----------------|----------------------------------------------------------------|
+| `1` to `8`     | Number of bitplanes. 3 bitplanes are 8 colors and 8 are 256    |
+| `ham6`, `ham8` | Hold-And-Modify with 6 or 8 bitplanes                          |
+| `ehb6`         | Extra-Half-Bright: 32 colors, and the same with half the brightness |
+
+Which display modes are available depends on the graphics chips of the computer. Use a format with at least 3 bitplanes to work with text. Text needs 8 colors, and it is not readable with `ham8`. Enter `display default` if you can't read the screen anymore.
+
+You can only change the display mode on the console of the computer.
+
+### Signature
+
+`display [list | default | <width>x<height>[x<format>]]`
+
+### Parameters
+
+* `list`: lists all display modes. There is one line per screen size, with the formats that are available for it
+* `default`: switches back to the display mode that the system has started with
+* `<width>x<height>x<format>`: switches to this display mode. The format doesn't change if you leave it out
+
+### Example
+
+```
+> display 640x512x3
+```
+
 ## `do`
 
 Executes a block. The result is the value of the last expression in the block.
