@@ -130,6 +130,8 @@ errno_t gdcDisplayMode(const gd_display_mode_t* _Nonnull mode, const gd_display_
     copper_schedule(prog, COPFLAG_WAIT_RUNNING);
 
     if (g_cur_front_buffer) {
+        // A command buffer may still hold a reference to the image
+        _gdcConcealImage(g_cur_front_buffer);
         _gdcReleaseImage(g_cur_front_buffer);
         g_cur_front_buffer = NULL;
     }

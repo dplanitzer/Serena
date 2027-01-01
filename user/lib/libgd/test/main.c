@@ -10,7 +10,11 @@
 
 extern void gd_cmdbuf_format_test(int argc, char *argv[]);
 extern void gd_cmdbuf_overflow_test(int argc, char *argv[]);
+extern void gd_cmdpool_hang_test(int argc, char *argv[]);
+extern void gd_cmdpool_test(int argc, char *argv[]);
+extern void gd_cmdpool_wait_test(int argc, char *argv[]);
 extern void gd_enum_modes_test(int argc, char *argv[]);
+extern void gd_image_id_test(int argc, char *argv[]);
 extern void gd_sprite_test(int argc, char *argv[]);
 extern void gd_write_pixels_test(int argc, char *argv[]);
 
@@ -20,13 +24,18 @@ typedef void (*test_func_t)(int argc, char *argv[]);
 typedef struct test {
     const char* name;
     test_func_t func;
+    int         is_manual;  // Needs the help of the user. Not part of 'all'
 } test_t;
 
 
 static const test_t gTests[] = {
     {"cmdbuf_format", gd_cmdbuf_format_test},
     {"cmdbuf_overflow", gd_cmdbuf_overflow_test},
+    {"cmdpool", gd_cmdpool_test},
+    {"cmdpool_hang", gd_cmdpool_hang_test, 1},
+    {"cmdpool_wait", gd_cmdpool_wait_test},
     {"enum_modes", gd_enum_modes_test},
+    {"image_id", gd_image_id_test},
     {"sprite", gd_sprite_test},
     {"write_pixels", gd_write_pixels_test},
 
@@ -56,8 +65,10 @@ int main(int argc, char *argv[])
 
     if (!strcmp(name, "all")) {
         while(test->func) {
-            printf("Running Test: %s\n", test->name);
-            test->func(argc, argv);
+            if (!test->is_manual) {
+                printf("Running Test: %s\n", test->name);
+                test->func(argc, argv);
+            }
             test++;
         }
 

@@ -179,10 +179,16 @@ typedef struct gd_op_sprite_show {
 } gd_op_sprite_show_t;
 
 
+// gdCreateCommandBufferPool() flags
+#define GD_POOL_PREALLOCATE 1   // allocate all command buffers when the pool is created
+
+// gdAcquireCommandBuffer() flags
+#define GD_NONBLOCK         1   // fail with EAGAIN if no command buffer is available
+
 typedef struct gd_cmdbuf_desc {
     void* _Nonnull  addr;
     size_t          size;
-    int             id;
+    int             index;  // index of the command buffer in its pool
 } gd_cmdbuf_desc_t;
 
 

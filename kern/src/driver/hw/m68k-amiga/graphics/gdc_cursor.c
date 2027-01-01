@@ -72,7 +72,7 @@ errno_t gdcSetCursor(const IOHIDCursor* _Nullable cursor)
             // Acquire the mouse cursor sprite, since we previously didn't have it
             err = gdcAcquireSprites(PID_KERNELD, MOUSE_SPRITE_PRI, 1, &g_cursor_sprite_id);
             if (err == EOK) {
-                err = _gdcBindSpriteImage(PID_KERNELD, g_cursor_sprite_id, g_cursor_image);
+                err = gdcBindSpriteImage(PID_KERNELD, g_cursor_sprite_id, g_cursor_image);
                 if (err != EOK) {
                     doRelease = true;
                 }

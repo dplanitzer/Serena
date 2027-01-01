@@ -38,9 +38,11 @@ open_class_funcs(IOGraphicsDriver, IODriver,
     // Command Buffers
     //
 
-    errno_t (*createCommandBuffer)(void* _Nonnull self, size_t size, gd_cmdbuf_desc_t* _Nonnull desc);
-    errno_t (*destroyCommandBuffer)(void* _Nonnull self, int id);
-    errno_t (*submitCommandBuffer)(void* _Nonnull self, int queue_id, int cmds_id);
+    errno_t (*createCommandBufferPool)(void* _Nonnull self, size_t capacity, size_t byteSize, int flags, int* _Nonnull pOutId);
+    errno_t (*destroyCommandBufferPool)(void* _Nonnull self, int id);
+    errno_t (*acquireCommandBuffer)(void* _Nonnull self, int poolId, int flags, gd_cmdbuf_desc_t* _Nonnull pOutDesc);
+    errno_t (*releaseCommandBuffer)(void* _Nonnull self, int poolId, int index);
+    errno_t (*submitCommandBuffer)(void* _Nonnull self, int queue_id, int poolId, int index);
 
 
     //
@@ -91,14 +93,20 @@ invoke_n(getSpriteConstraints, IOGraphicsDriver, __self, __cp)
 
 
 // Command buffers
-#define IOGraphicsDriver_CreateCommandBuffer(__self, __size, __desc) \
-invoke_n(createCommandBuffer, IOGraphicsDriver, __self, __size, __desc)
+#define IOGraphicsDriver_CreateCommandBufferPool(__self, __capacity, __byteSize, __flags, __pOutId) \
+invoke_n(createCommandBufferPool, IOGraphicsDriver, __self, __capacity, __byteSize, __flags, __pOutId)
 
-#define IOGraphicsDriver_DestroyCommandBuffer(__self, __id) \
-invoke_n(destroyCommandBuffer, IOGraphicsDriver, __self, __id)
+#define IOGraphicsDriver_DestroyCommandBufferPool(__self, __id) \
+invoke_n(destroyCommandBufferPool, IOGraphicsDriver, __self, __id)
 
-#define IOGraphicsDriver_SubmitCommandBuffer(__self, __queue_id, __cmds_id) \
-invoke_n(submitCommandBuffer, IOGraphicsDriver, __self, __queue_id, __cmds_id)
+#define IOGraphicsDriver_AcquireCommandBuffer(__self, __poolId, __flags, __pOutDesc) \
+invoke_n(acquireCommandBuffer, IOGraphicsDriver, __self, __poolId, __flags, __pOutDesc)
+
+#define IOGraphicsDriver_ReleaseCommandBuffer(__self, __poolId, __index) \
+invoke_n(releaseCommandBuffer, IOGraphicsDriver, __self, __poolId, __index)
+
+#define IOGraphicsDriver_SubmitCommandBuffer(__self, __queue_id, __poolId, __index) \
+invoke_n(submitCommandBuffer, IOGraphicsDriver, __self, __queue_id, __poolId, __index)
 
 
 // CLUT

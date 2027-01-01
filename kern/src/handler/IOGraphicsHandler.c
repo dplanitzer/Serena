@@ -91,28 +91,52 @@ errno_t IOGraphicsHandler_control(struct IOGraphicsHandler* _Nonnull self, int c
 
 
         //
-        // Command Buffer
+        // Command Buffers
         //
-        
-        case GDC_CREATE_CMDBUF: {
+
+        case GDC_CREATE_CMDPOOL: {
             if (!Handler_HasCommandAccess(self, cmd)) {
                 return EBADF;
             }
 
-            size_t size = va_arg(ap, size_t);
-            gd_cmdbuf_desc_t* desc = va_arg(ap, gd_cmdbuf_desc_t*);
+            const size_t capacity = va_arg(ap, size_t);
+            const size_t byteSize = va_arg(ap, size_t);
+            const int flags = va_arg(ap, int);
 
-            return IOGraphicsDriver_CreateCommandBuffer(drv, size, desc);
+            return IOGraphicsDriver_CreateCommandBufferPool(drv, capacity, byteSize, flags, pOutResult);
         }
 
-        case GDC_DESTROY_CMDBUF: {
+        case GDC_DESTROY_CMDPOOL: {
             if (!Handler_HasCommandAccess(self, cmd)) {
                 return EBADF;
             }
 
-            int cmdimg_id = va_arg(ap, int);
+            const int pool_id = va_arg(ap, int);
 
-            return IOGraphicsDriver_DestroyCommandBuffer(drv, cmdimg_id);
+            return IOGraphicsDriver_DestroyCommandBufferPool(drv, pool_id);
+        }
+
+        case GDC_ACQUIRE_CMDBUF: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
+            const int pool_id = va_arg(ap, int);
+            const int flags = va_arg(ap, int);
+            gd_cmdbuf_desc_t* desc = va_arg(ap, gd_cmdbuf_desc_t*);
+
+            return IOGraphicsDriver_AcquireCommandBuffer(drv, pool_id, flags, desc);
+        }
+
+        case GDC_RELEASE_CMDBUF: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
+            const int pool_id = va_arg(ap, int);
+            const int index = va_arg(ap, int);
+
+            return IOGraphicsDriver_ReleaseCommandBuffer(drv, pool_id, index);
         }
 
         case GDC_SUBMIT_CMDBUF: {
@@ -120,10 +144,11 @@ errno_t IOGraphicsHandler_control(struct IOGraphicsHandler* _Nonnull self, int c
                 return EBADF;
             }
 
-            int queue_id = va_arg(ap, int);
-            int cmdimg_id = va_arg(ap, int);
+            const int queue_id = va_arg(ap, int);
+            const int pool_id = va_arg(ap, int);
+            const int index = va_arg(ap, int);
 
-            return IOGraphicsDriver_SubmitCommandBuffer(drv, queue_id, cmdimg_id);
+            return IOGraphicsDriver_SubmitCommandBuffer(drv, queue_id, pool_id, index);
         }
 
 

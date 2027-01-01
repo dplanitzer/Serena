@@ -197,7 +197,7 @@ void gdcReleaseSpritesOwnedBy(pid_t pid)
     }
 }
 
-errno_t _gdcBindSpriteImage(pid_t pid, int spriteId, image_t* _Nullable img)
+errno_t gdcBindSpriteImage(pid_t pid, int spriteId, image_t* _Nullable img)
 {
     sprite_channel_t* scp = _sprite_channel_for_id(pid, spriteId);
 
@@ -219,18 +219,6 @@ errno_t _gdcBindSpriteImage(pid_t pid, int spriteId, image_t* _Nullable img)
     }
 
     return EOK;
-}
-
-errno_t gdcBindSpriteImage(pid_t pid, int spriteId, int imageId)
-{
-    image_t* img = (imageId != 0) ? _gdcGetImageById(pid, imageId) : NULL;
-    
-    if (img || imageId == 0) {
-        return _gdcBindSpriteImage(pid, spriteId, img);
-    }
-    else {
-        return EINVAL;
-    }
 }
 
 errno_t gdcMoveSprite(pid_t pid, int spriteId, int16_t x, int16_t y)

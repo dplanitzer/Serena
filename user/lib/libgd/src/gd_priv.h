@@ -29,13 +29,20 @@ struct gd_sprite {
 
 
 struct gd_cmdbuf {
-    int             dev_d;
-    int             cmdbuf_d;
-    size_t          size;
-    char* _Nonnull  base_addr;      // first byte in the command buffer
-    char* _Nonnull  end_addr;       // first byte after end of command buffer
-    char* _Nonnull  next_addr;      // where tp lay down the next command
-    bool            overflowed;     // true if a command did not fit into the buffer since the last gdCmdBegin()
+    struct gd_cmdpool* _Nonnull pool;
+    int                         index;          // index in the pool
+    size_t                      size;
+    char* _Nullable             base_addr;      // first byte in the command buffer. NULL if the command buffer isn't acquired
+    char* _Nullable             end_addr;       // first byte after end of command buffer
+    char* _Nullable             next_addr;      // where to lay down the next command
+    bool                        overflowed;     // true if a command did not fit into the buffer since the last gdCmdBegin()
+};
+
+
+struct gd_cmdpool {
+    int                 dev_d;
+    int                 pool_d;
+    struct gd_cmdbuf    cmdbuf[1];      // one entry per command buffer
 };
 
 #endif /* _GD_PRIV_H */

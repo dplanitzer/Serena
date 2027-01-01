@@ -6,6 +6,10 @@
 #include <gd/gd.h>
 #include <gd/display.h>
 #include <stdlib.h>
+#include <ext/nanotime.h>
+#include <serena/clock.h>
+#include <serena/vcpu.h>
+#include <serena/vcpu_acquire.h>
 #include "gd_priv.h"
 #include "asserts.h"
 
@@ -19,7 +23,9 @@ void gd_cmdbuf_overflow_test(int argc, char *argv[])
     assert_not_null(dev);
     gd_sprite_t spr = gdAcquireSprite(dev, -1);
     assert_not_null(spr);
-    gd_cmdbuf_t cb = gdCreateCommandBuffer(dev, 64);
+    gd_cmdpool_t pool = gdCreateCommandBufferPool(dev, 1, 64, 0);
+    assert_not_null(pool);
+    gd_cmdbuf_t cb = gdAcquireCommandBuffer(pool, 0);
     assert_not_null(cb);
     struct gd_cmdbuf* cbp = cb;
     int n = 0;
@@ -59,7 +65,7 @@ void gd_cmdbuf_overflow_test(int argc, char *argv[])
     assert_false(cbp->overflowed);
     assert_ok(gdSubmitCommandBuffer(cb, GD_VBL_QUEUE));
 
-    gdDestroyCommandBuffer(cb);
+    gdDestroyCommandBufferPool(pool);
     gdReleaseSprite(spr);
     gdDestroyDevice(dev);
 }
@@ -74,11 +80,21 @@ static void put_op(gd_cmdbuf_t _Nonnull cb, size_t offset, int opcode, int size)
     op->size = size;
 }
 
+// Submits 'cb', which must be the only command buffer of 'pool', and acquires it again
+static void assert_well_formed(gd_cmdpool_t _Nonnull pool, gd_cmdbuf_t _Nonnull cb, int queue_id)
+{
+    assert_ok(gdSubmitCommandBuffer(cb, queue_id));
+    assert_ptr_eq(cb, gdAcquireCommandBuffer(pool, 0));
+}
+
 static void assert_malformed(gd_cmdbuf_t _Nonnull cb, int queue_id)
 {
     errno = 0;
     assert_int_eq(-1, gdSubmitCommandBuffer(cb, queue_id));
     assert_int_eq(EINVAL, errno);
+
+    // Still ours
+    assert_not_null(((struct gd_cmdbuf*)cb)->base_addr);
 }
 
 // Queues must skip the commands that they don't know and must detect commands with
@@ -88,11 +104,14 @@ void gd_cmdbuf_format_test(int argc, char *argv[])
     static const int queues[2] = {GD_GRAPHICS_QUEUE, GD_VBL_QUEUE};
     gd_device_t dev = gdCreateMainDevice();
     assert_not_null(dev);
-    gd_cmdbuf_t cb = gdCreateCommandBuffer(dev, 64);
+    gd_cmdpool_t pool = gdCreateCommandBufferPool(dev, 1, 62, 0);
+    assert_not_null(pool);
+    gd_cmdbuf_t cb = gdAcquireCommandBuffer(pool, 0);
     assert_not_null(cb);
-    struct gd_cmdbuf* cbp = cb;
+    const int size = ((struct gd_cmdbuf*)cb)->size;
 
-    assert_ulong_eq(0, cbp->size & 3);
+    // Rounded up to a multiple of 4
+    assert_int_eq(64, size);
 
     for (int i = 0; i < 2; i++) {
         const int q = queues[i];
@@ -100,16 +119,17 @@ void gd_cmdbuf_format_test(int argc, char *argv[])
         // Unknown command, then end
         put_op(cb, 0, 0x7fff, 12);
         put_op(cb, 12, GD_OP_END, 4);
-        assert_ok(gdSubmitCommandBuffer(cb, q));
+        assert_well_formed(pool, cb, q);
 
         // The command after an unknown one is looked at
+        put_op(cb, 0, 0x7fff, 12);
         put_op(cb, 12, 0x7fff, 0);
         assert_malformed(cb, q);
 
         // Nothing is looked at after the end command
         put_op(cb, 0, GD_OP_END, 4);
         put_op(cb, 4, 0x7fff, 0);
-        assert_ok(gdSubmitCommandBuffer(cb, q));
+        assert_well_formed(pool, cb, q);
 
         // Smaller than the header
         put_op(cb, 0, 0x7fff, 0);
@@ -120,21 +140,220 @@ void gd_cmdbuf_format_test(int argc, char *argv[])
         assert_malformed(cb, q);
 
         // Goes past the end of the buffer
-        put_op(cb, 0, 0x7fff, cbp->size + 4);
+        put_op(cb, 0, 0x7fff, size + 4);
         assert_malformed(cb, q);
 
         // Fills the whole buffer. The end command is missing
-        put_op(cb, 0, 0x7fff, cbp->size);
-        assert_ok(gdSubmitCommandBuffer(cb, q));
+        put_op(cb, 0, 0x7fff, size);
+        assert_well_formed(pool, cb, q);
     }
 
     // Known command that is too small. Only the VBL queue knows it
     put_op(cb, 0, GD_OP_SPRITE_MOVE, 4);
     put_op(cb, 4, GD_OP_END, 4);
     assert_malformed(cb, GD_VBL_QUEUE);
-    assert_ok(gdSubmitCommandBuffer(cb, GD_GRAPHICS_QUEUE));
+    assert_well_formed(pool, cb, GD_GRAPHICS_QUEUE);
 
-    gdDestroyCommandBuffer(cb);
+    gdDestroyCommandBufferPool(pool);
+    gdDestroyDevice(dev);
+}
+
+
+static void assert_acquire_fails(int expected_err, gd_cmdpool_t _Nonnull pool, int flags)
+{
+    errno = 0;
+    assert_null(gdAcquireCommandBuffer(pool, flags));
+    assert_int_eq(expected_err, errno);
+}
+
+static void assert_create_pool_fails(gd_device_t _Nonnull dev, size_t capacity, size_t byteSize, int flags)
+{
+    errno = 0;
+    assert_null(gdCreateCommandBufferPool(dev, capacity, byteSize, flags));
+    assert_int_eq(EINVAL, errno);
+}
+
+// Acquires, releases and submits command buffers.
+void gd_cmdpool_test(int argc, char *argv[])
+{
+    static const int flags[2] = {0, GD_POOL_PREALLOCATE};
+    gd_cmdbuf_t cb[3];
+    gd_device_t dev = gdCreateMainDevice();
+    assert_not_null(dev);
+
+    assert_create_pool_fails(dev, 0, 64, 0);
+    assert_create_pool_fails(dev, 65, 64, 0);
+    assert_create_pool_fails(dev, 1, 0, 0);
+    assert_create_pool_fails(dev, 1, 8*1024 + 1, 0);
+    assert_create_pool_fails(dev, 1, 64, 0x1000);
+
+    for (int i = 0; i < 2; i++) {
+        gd_cmdpool_t pool = gdCreateCommandBufferPool(dev, 3, 64, flags[i]);
+        assert_not_null(pool);
+
+        // Use up the pool
+        for (int j = 0; j < 3; j++) {
+            cb[j] = gdAcquireCommandBuffer(pool, GD_NONBLOCK);
+            assert_not_null(cb[j]);
+            for (int k = 0; k < j; k++) {
+                assert_true(cb[j] != cb[k]);
+                assert_true(((struct gd_cmdbuf*)cb[j])->base_addr != ((struct gd_cmdbuf*)cb[k])->base_addr);
+            }
+        }
+        assert_acquire_fails(EAGAIN, pool, GD_NONBLOCK);
+
+        // A released buffer is available again. It can't be used anymore
+        gdReleaseCommandBuffer(cb[1]);
+        gdCmdBegin(cb[1]);
+        gdCmdEnd(cb[1]);
+        errno = 0;
+        assert_int_eq(-1, gdSubmitCommandBuffer(cb[1], GD_VBL_QUEUE));
+        assert_int_eq(EINVAL, errno);
+        gdReleaseCommandBuffer(cb[1]);
+        assert_ptr_eq(cb[1], gdAcquireCommandBuffer(pool, GD_NONBLOCK));
+        assert_acquire_fails(EAGAIN, pool, GD_NONBLOCK);
+
+        // A submitted buffer becomes available again
+        for (int j = 0; j < 20; j++) {
+            gdCmdBegin(cb[2]);
+            gdCmdEnd(cb[2]);
+            assert_ok(gdSubmitCommandBuffer(cb[2], (j & 1) ? GD_VBL_QUEUE : GD_GRAPHICS_QUEUE));
+            cb[2] = gdAcquireCommandBuffer(pool, 0);
+            assert_not_null(cb[2]);
+        }
+
+        // Unknown queue
+        gdCmdBegin(cb[2]);
+        gdCmdEnd(cb[2]);
+        errno = 0;
+        assert_int_eq(-1, gdSubmitCommandBuffer(cb[2], 1234));
+        assert_int_eq(EINVAL, errno);
+
+        // There are still acquired buffers
+        gdDestroyCommandBufferPool(pool);
+    }
+
+    gdDestroyDevice(dev);
+}
+
+
+static void sleep_ms(int ms)
+{
+    nanotime_t delay;
+
+    nanotime_from_ms(&delay, ms);
+    clock_sleep(CLOCK_MONOTONIC, 0, &delay);
+}
+
+static void release_later(void* _Nullable arg)
+{
+    sleep_ms(250);
+    gdReleaseCommandBuffer(arg);
+}
+
+// Waits for a command buffer that another vcpu releases.
+void gd_cmdpool_wait_test(int argc, char *argv[])
+{
+    vcpu_attr_t attr;
+    gd_device_t dev = gdCreateMainDevice();
+    assert_not_null(dev);
+    gd_cmdpool_t pool = gdCreateCommandBufferPool(dev, 1, 64, 0);
+    assert_not_null(pool);
+    gd_cmdbuf_t cb = gdAcquireCommandBuffer(pool, 0);
+    assert_not_null(cb);
+
+    vcpu_attr_init(&attr);
+    vcpu_attr_setqos(&attr, VCPU_QOS_INTERACTIVE, VCPU_PRI_NORMAL);
+    assert_not_null(vcpu_acquire(release_later, cb, &attr));
+    vcpu_attr_destroy(&attr);
+
+    assert_acquire_fails(EAGAIN, pool, GD_NONBLOCK);
+    assert_ptr_eq(cb, gdAcquireCommandBuffer(pool, 0));
+
+    gdDestroyCommandBufferPool(pool);
+    gdDestroyDevice(dev);
+}
+
+// Waits forever. Press Ctrl-C to check that the wait can be interrupted. This also
+// checks that the driver cleans up after us.
+void gd_cmdpool_hang_test(int argc, char *argv[])
+{
+    gd_device_t dev = gdCreateMainDevice();
+    assert_not_null(dev);
+    gd_cmdpool_t pool = gdCreateCommandBufferPool(dev, 1, 64, 0);
+    assert_not_null(pool);
+    assert_not_null(gdAcquireCommandBuffer(pool, 0));
+
+    puts("Press Ctrl-C");
+    (void)gdAcquireCommandBuffer(pool, 0);
+    assert_true(false);
+}
+
+
+#define MAX_IMAGES  64
+
+// The ids of destroyed images must not be reused right away, the number of images is
+// limited and commands may refer to images that don't exist anymore.
+void gd_image_id_test(int argc, char *argv[])
+{
+    static gd_image_t img[MAX_IMAGES];
+    gd_image_info_t info;
+    int n = 0;
+    gd_device_t dev = gdCreateMainDevice();
+    assert_not_null(dev);
+    gd_sprite_t spr = gdAcquireSprite(dev, -1);
+    assert_not_null(spr);
+    gd_cmdpool_t pool = gdCreateCommandBufferPool(dev, 1, 256, 0);
+    assert_not_null(pool);
+
+    // Stale id
+    gd_image_t img1 = gdCreateImage(dev, 16, 16, GD_RGB_SPRITE_2);
+    assert_not_null(img1);
+    struct gd_image stale = *(struct gd_image*)img1;
+    gdDestroyImage(img1);
+    gd_image_t img2 = gdCreateImage(dev, 16, 16, GD_RGB_SPRITE_2);
+    assert_not_null(img2);
+    assert_true(((struct gd_image*)img2)->img_d != stale.img_d);
+    errno = 0;
+    assert_int_eq(-1, gdGetImageInfo(&stale, &info));
+    assert_int_eq(EINVAL, errno);
+    assert_ok(gdGetImageInfo(img2, &info));
+
+    // The same image several times, plus a stale one
+    gd_cmdbuf_t cb = gdAcquireCommandBuffer(pool, 0);
+    assert_not_null(cb);
+    gdCmdBegin(cb);
+    gdCmdShowSprite(cb, spr, false);
+    gdCmdBindSpriteImage(cb, spr, img2);
+    gdCmdBindSpriteImage(cb, spr, &stale);
+    gdCmdBindSpriteImage(cb, spr, img2);
+    gdCmdEnd(cb);
+    assert_ok(gdSubmitCommandBuffer(cb, GD_VBL_QUEUE));
+
+    // Destroy the image while it is bound to the sprite
+    gdDestroyImage(img2);
+
+    // Use up all images
+    while (n < MAX_IMAGES) {
+        errno = 0;
+        img[n] = gdCreateImage(dev, 16, 1, GD_COLOR_INDEX1);
+        if (img[n] == NULL) {
+            break;
+        }
+        n++;
+    }
+    assert_int_eq(EMFILE, errno);
+    assert_true(n > 0);
+    while (n > 0) {
+        gdDestroyImage(img[--n]);
+    }
+
+    img1 = gdCreateImage(dev, 16, 16, GD_COLOR_INDEX1);
+    assert_not_null(img1);
+    gdDestroyImage(img1);
+
+    gdDestroyCommandBufferPool(pool);
+    gdReleaseSprite(spr);
     gdDestroyDevice(dev);
 }
 

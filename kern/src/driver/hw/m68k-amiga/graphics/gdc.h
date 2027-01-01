@@ -45,19 +45,20 @@ extern void _gdcClearPixels(struct image* _Nonnull self);
 extern errno_t gdcAcquireSprites(pid_t pid, int basePriority, size_t count, int* _Nonnull pOutSpriteIds);
 extern errno_t gdcReleaseSprites(pid_t pid, const int* _Nullable spriteIds, size_t count);
 extern void gdcReleaseSpritesOwnedBy(pid_t pid);
-extern errno_t gdcBindSpriteImage(pid_t pid, int target, int id);    //XXX
+extern errno_t gdcBindSpriteImage(pid_t pid, int spriteId, struct image* _Nullable img);
 extern errno_t gdcMoveSprite(pid_t pid, int spriteId, int16_t x, int16_t y);
 extern errno_t gdcShowSprite(pid_t pid, int spriteId, bool isVisible);
 extern void gdcGetSpriteConstraints(gd_sprite_constraints_t* _Nonnull cp);
 
-extern errno_t _gdcBindSpriteImage(pid_t pid, int spriteId, struct image* _Nullable img);
 
-
-// Command Buffer
-extern errno_t gdcCreateCommandBuffer(pid_t pid, size_t reqSize, gd_cmdbuf_desc_t* _Nonnull desc);
-extern errno_t gdcDestroyCommandBuffer(pid_t pid, int id);
-extern void gdcDestroyCommandBuffersOwnedBy(pid_t pid);
-extern errno_t gdcSubmitCommandBuffer(pid_t pid, int img_id, int cmds_id);
+// Command Buffers
+extern errno_t gdcCreateCommandBufferPool(pid_t pid, size_t capacity, size_t byteSize, int flags, int* _Nonnull pOutId);
+extern errno_t gdcDestroyCommandBufferPool(pid_t pid, int id);
+extern void gdcDestroyCommandBufferPoolsOwnedBy(pid_t pid);
+// Drops the gdc lock while it is waiting for a command buffer
+extern errno_t gdcAcquireCommandBuffer(pid_t pid, int poolId, int flags, gd_cmdbuf_desc_t* _Nonnull pOutDesc);
+extern errno_t gdcReleaseCommandBuffer(pid_t pid, int poolId, int index);
+extern errno_t gdcSubmitCommandBuffer(pid_t pid, int queue_id, int poolId, int index);
 
 
 // CLUT

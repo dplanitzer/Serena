@@ -29,12 +29,18 @@
 
 
 // Image
-#define GD_DYNAMIC_IMAGE_BASE   0x100   // Images allocated at runtime. < than this are well known image
+// Number of slots in the image table. Must be a power of 2. This is also the maximum
+// number of different images that a single command buffer can refer to
+#define IMAGE_TABLE_SIZE    64
+
+// Returns the number of the image table slot that belongs to the image id. This is
+// always a valid slot number, even if the id is not valid
+#define _gdcGetImageSlot(__id) \
+((__id) & (IMAGE_TABLE_SIZE - 1))
 
 #define GD_IMAGE_MAPPED 2   // Image is mapped
 
 typedef struct image {
-    deque_node_t        chain;
     int                 id;
     pid_t               ownerPid;
     pid_t               mapperPid;  // Process that has the image mapped. Only valid if GD_IMAGE_MAPPED is set
@@ -48,6 +54,13 @@ typedef struct image {
     uint8_t             flags;
 } image_t;
 
+// Whoever needs an image after the gdc lock has been dropped has to retain it:
+// - image table: on behalf of the application, until the image is destroyed
+// - command buffer: from submit until it has been executed
+// - sprite: while the image is bound to it
+// - Copper program: until it is retired
+// The reference count is protected by the gdc lock. Thus interrupt handlers can not
+// retain or release images.
 #define _gdcRetainImage(__self) \
 (((image_t*)(__self))->refCount++)
 

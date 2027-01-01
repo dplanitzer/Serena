@@ -41,6 +41,30 @@ static const gd_rgb32_t g_ansi_colors[ANSI_COLOR_COUNT] = {
 static const gd_rgb32_t g_bell_color = 0xff606060;
 
 
+// Starts recording commands. Returns NULL on failure.
+static gd_cmdbuf_t _Nullable con_begin_cmds(struct con* _Nonnull cp)
+{
+    gd_cmdbuf_t cb = gdAcquireCommandBuffer(cp->cmdpool, 0);
+
+    if (cb) {
+        gdCmdBegin(cb);
+    }
+    return cb;
+}
+
+// Submits the recorded commands.
+static int con_end_cmds(struct con* _Nonnull cp, gd_cmdbuf_t _Nonnull cb)
+{
+    gdCmdEnd(cb);
+
+    if (gdSubmitCommandBuffer(cb, GD_VBL_QUEUE) != 0) {
+        // We would run out of command buffers otherwise
+        gdReleaseCommandBuffer(cb);
+        return -1;
+    }
+    return 0;
+}
+
 // Initializes the video subsystem. The caller releases the resources acquired so
 // far with con_deinit_video() if this fails.
 int con_init_video(struct con* _Nonnull cp)
@@ -52,8 +76,8 @@ int con_init_video(struct con* _Nonnull cp)
         return -1;
     }
 
-    cp->cmdbuf = gdCreateCommandBuffer(cp->dev, 128);
-    if (cp->cmdbuf == NULL) {
+    cp->cmdpool = gdCreateCommandBufferPool(cp->dev, 2, 128, GD_POOL_PREALLOCATE);
+    if (cp->cmdpool == NULL) {
         return -1;
     }
 
@@ -108,12 +132,14 @@ int con_init_video(struct con* _Nonnull cp)
         return -1;
     }
 
-    gdCmdBegin(cp->cmdbuf);
-    gdCmdShowSprite(cp->cmdbuf, cp->cursor_sprite, false);
-    gdCmdBindSpriteImage(cp->cmdbuf, cp->cursor_sprite, cp->cursor_image);
-    gdCmdEnd(cp->cmdbuf);
+    gd_cmdbuf_t cb = con_begin_cmds(cp);
+    if (cb == NULL) {
+        return -1;
+    }
+    gdCmdShowSprite(cb, cp->cursor_sprite, false);
+    gdCmdBindSpriteImage(cb, cp->cursor_sprite, cp->cursor_image);
 
-    return gdSubmitCommandBuffer(cp->cmdbuf, GD_VBL_QUEUE);
+    return con_end_cmds(cp, cb);
 }
 
 // Deinitializes the video output subsystem. Releases only the resources that
@@ -126,14 +152,14 @@ void con_deinit_video(struct con* _Nonnull cp)
         gdUnmapImage(cp->framebuffer);
         gdDestroyImage(cp->framebuffer);
     }
-    gdDestroyCommandBuffer(cp->cmdbuf);
+    gdDestroyCommandBufferPool(cp->cmdpool);
     gdDestroyDevice(cp->dev);
     free(cp->line_planes);
 
     cp->cursor_sprite = NULL;
     cp->cursor_image = NULL;
     cp->framebuffer = NULL;
-    cp->cmdbuf = NULL;
+    cp->cmdpool = NULL;
     cp->dev = NULL;
     cp->line_planes = NULL;
 }
@@ -264,12 +290,13 @@ void con_update_bell(struct con* _Nonnull cp)
 void con_blink_cursor(struct con* _Nonnull cp)
 {
     if (con_is_cursor_blinking(cp)) {
-        cp->flags.is_cursor_on = !cp->flags.is_cursor_on;
+        gd_cmdbuf_t cb = con_begin_cmds(cp);
 
-        gdCmdBegin(cp->cmdbuf);
-        gdCmdShowSprite(cp->cmdbuf, cp->cursor_sprite, cp->flags.is_cursor_on);
-        gdCmdEnd(cp->cmdbuf);
-        (void)gdSubmitCommandBuffer(cp->cmdbuf, GD_VBL_QUEUE);
+        if (cb) {
+            cp->flags.is_cursor_on = !cp->flags.is_cursor_on;
+            gdCmdShowSprite(cb, cp->cursor_sprite, cp->flags.is_cursor_on);
+            (void)con_end_cmds(cp, cb);
+        }
     }
 }
 
@@ -285,16 +312,18 @@ void con_update_cursor(struct con* _Nonnull cp)
         return;
     }
 
-    gdCmdBegin(cp->cmdbuf);
+    gd_cmdbuf_t cb = con_begin_cmds(cp);
+    if (cb == NULL) {
+        return;
+    }
     if (is_on) {
-        gdCmdMoveSprite(cp->cmdbuf, cp->cursor_sprite, cp->x * cp->char_width, cp->y * cp->line_height);
+        gdCmdMoveSprite(cb, cp->cursor_sprite, cp->x * cp->char_width, cp->y * cp->line_height);
     }
     if (is_on != cp->flags.is_cursor_on) {
         cp->flags.is_cursor_on = is_on;
-        gdCmdShowSprite(cp->cmdbuf, cp->cursor_sprite, is_on);
+        gdCmdShowSprite(cb, cp->cursor_sprite, is_on);
     }
-    gdCmdEnd(cp->cmdbuf);
-    (void)gdSubmitCommandBuffer(cp->cmdbuf, GD_VBL_QUEUE);
+    (void)con_end_cmds(cp, cb);
 }
 
 static void con_draw_glyph(struct con* _Nonnull cp, const char* _Nonnull gp, int xc, int yc, const color_t* _Nonnull fg_color, const color_t* _Nonnull bg_color)

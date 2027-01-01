@@ -17,7 +17,8 @@
 // Creates a 2d image with size 'width' x 'height' pixels and pixel format
 // 'format'. Returns the unique image ID (> 0) on success. Note
 // that the image width and height have to be in the range 1...8192 and that
-// 'format' must be a valid pixel format (EINVAL otherwise). The image may be directly
+// 'format' must be a valid pixel format (EINVAL otherwise). EMFILE is returned
+// if too many images exist. The image may be directly
 // mapped into the address space of the owning process or manipulated with the
 // Blitter.
 // gdcCreateImage(int width, int height, gd_pixfmt_t format) -> id
@@ -154,27 +155,42 @@ IOCMD_MAKE(IOPROTO_FB, 16, _IOCMD_ACC_RD, 0)
 // Command Buffers
 //
 
-// Allocates a command buffer and maps it for reading and writing into the
-// address space of the calling process. 'size' is the requested size of the
-// buffer. The call returns the base address and the actual buffer size in
-// 'desc' when successful. Note that the actual size may be greater than the
-// requested size. However it will never be smaller.
-// gdcCreateCommandBuffer(size_t byteSize, const gd_cmdbuf_desc_t* _Nullable desc) -> id
-#define GDC_CREATE_CMDBUF \
+// Creates a pool of command buffers. 'capacity' is the maximum number of command
+// buffers in the pool (1...64) and 'byteSize' is the size of each of them in bytes (at
+// most 8KB). It is rounded up to a multiple of 4. The command buffers are allocated on
+// demand unless 'flags' contains GD_POOL_PREALLOCATE. Returns the unique pool id (> 0).
+// gdcCreateCommandBufferPool(size_t capacity, size_t byteSize, int flags) -> id
+#define GDC_CREATE_CMDPOOL \
 IOCMD_MAKE(IOPROTO_FB, 17, _IOCMD_ACC_WR, 0)
 
-// Deallocates the command buffer 'id'.
-// gdcDestroyCommandBuffer(int id)
-#define GDC_DESTROY_CMDBUF \
+// Destroys the command buffer pool 'pool_id' and all its command buffers, including
+// those that are still acquired.
+// gdcDestroyCommandBufferPool(int pool_id)
+#define GDC_DESTROY_CMDPOOL \
 IOCMD_MAKE(IOPROTO_FB, 18, _IOCMD_ACC_WR, 0)
 
-// Submits the command buffer 'cmds_id' to the command queue 'queue_id' for
-// execution. Commands that the queue does not support and commands that refer to
-// a sprite or image that does not exist are skipped. Returns EINVAL if the size of
-// a command is not valid. The commands in front of it are executed, but the rest of
-// the command buffer is ignored.
-// gdcSubmitCommandBuffer(int queue_id, int cmds_id)
-#define GDC_SUBMIT_CMDBUF \
+// Acquires a command buffer from the pool 'pool_id' and maps it for reading and writing
+// into the address space of the calling process. Blocks the caller until a command
+// buffer is available. Returns EAGAIN instead of blocking if 'flags' contains
+// GD_NONBLOCK. Returns EINVAL if the pool is destroyed while the caller is waiting.
+// gdcAcquireCommandBuffer(int pool_id, int flags, gd_cmdbuf_desc_t* _Nonnull pOutDesc)
+#define GDC_ACQUIRE_CMDBUF \
 IOCMD_MAKE(IOPROTO_FB, 19, _IOCMD_ACC_WR, 0)
+
+// Returns an acquired command buffer to its pool without executing it.
+// gdcReleaseCommandBuffer(int pool_id, int index)
+#define GDC_RELEASE_CMDBUF \
+IOCMD_MAKE(IOPROTO_FB, 20, _IOCMD_ACC_WR, 0)
+
+// Submits an acquired command buffer to the command queue 'queue_id' for execution.
+// The command buffer belongs to the driver after this call has succeeded. It returns
+// to its pool after it has been executed. Commands that the queue does not support and
+// commands that refer to a sprite or image that does not exist are skipped. An image
+// stays alive until all commands that refer to it have been executed, even if it is
+// destroyed in the meantime. Returns EINVAL if the size of a command is not valid. No
+// command is executed in this case and the command buffer still belongs to the caller.
+// gdcSubmitCommandBuffer(int queue_id, int pool_id, int index)
+#define GDC_SUBMIT_CMDBUF \
+IOCMD_MAKE(IOPROTO_FB, 21, _IOCMD_ACC_WR, 0)
 
 #endif /* _KPI_GD_CORE_H */

@@ -108,17 +108,27 @@ errno_t IOGraphicsDriver_enumDisplayModes(IOGraphicsDriverRef _Nonnull self, int
 // Command Buffers
 //
 
-errno_t IOGraphicsDriver_createCommandBuffer(IOGraphicsDriverRef _Nonnull self, size_t size, gd_cmdbuf_desc_t* _Nonnull desc)
+errno_t IOGraphicsDriver_createCommandBufferPool(IOGraphicsDriverRef _Nonnull self, size_t capacity, size_t byteSize, int flags, int* _Nonnull pOutId)
 {
     return ENOTSUP;
 }
 
-errno_t IOGraphicsDriver_destroyCommandBuffer(IOGraphicsDriverRef _Nonnull self, int id)
+errno_t IOGraphicsDriver_destroyCommandBufferPool(IOGraphicsDriverRef _Nonnull self, int id)
 {
     return ENOTSUP;
 }
 
-errno_t IOGraphicsDriver_submitCommandBuffer(IOGraphicsDriverRef _Nonnull self, int queue_id, int cmds_id)
+errno_t IOGraphicsDriver_acquireCommandBuffer(IOGraphicsDriverRef _Nonnull self, int poolId, int flags, gd_cmdbuf_desc_t* _Nonnull pOutDesc)
+{
+    return ENOTSUP;
+}
+
+errno_t IOGraphicsDriver_releaseCommandBuffer(IOGraphicsDriverRef _Nonnull self, int poolId, int index)
+{
+    return ENOTSUP;
+}
+
+errno_t IOGraphicsDriver_submitCommandBuffer(IOGraphicsDriverRef _Nonnull self, int queue_id, int poolId, int index)
 {
     return ENOTSUP;
 }
@@ -134,8 +144,10 @@ func_def(unmapImage, IOGraphicsDriver)
 func_def(acquireSprites, IOGraphicsDriver)
 func_def(releaseSprites, IOGraphicsDriver)
 func_def(getSpriteConstraints, IOGraphicsDriver)
-func_def(createCommandBuffer, IOGraphicsDriver)
-func_def(destroyCommandBuffer, IOGraphicsDriver)
+func_def(createCommandBufferPool, IOGraphicsDriver)
+func_def(destroyCommandBufferPool, IOGraphicsDriver)
+func_def(acquireCommandBuffer, IOGraphicsDriver)
+func_def(releaseCommandBuffer, IOGraphicsDriver)
 func_def(submitCommandBuffer, IOGraphicsDriver)
 func_def(clut, IOGraphicsDriver)
 func_def(getClut, IOGraphicsDriver)

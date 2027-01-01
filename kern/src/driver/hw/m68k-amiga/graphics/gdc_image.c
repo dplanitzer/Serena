@@ -6,6 +6,7 @@
 #include "gdc_priv.h"
 #include "video_conf.h"
 #include <ext/math.h>
+#include <limits.h>
 #include <string.h>
 #include <kern/kalloc.h>
 #include <kpi/process.h>
@@ -16,8 +17,10 @@
 #define GD_MAX_IMAGE_HEIGHT 8192
 
 
-static int      g_next_image_id = GD_DYNAMIC_IMAGE_BASE;
-static deque_t  g_image_table;
+// Images by slot number. The id of an image contains its slot. See _gdcGetImageSlot().
+// Slot 0 is never used
+static image_t* _Nullable   g_image_table[IMAGE_TABLE_SIZE];
+static int                  g_image_generation;
 
 
 static bool _is_valid_pixel_format(gd_pixfmt_t format)
@@ -146,29 +149,55 @@ catch:
     return err;
 }
 
-// Make the image publicly accessible by 'id'
+// Makes the image publicly accessible by 'id'. The slot that belongs to the id must
+// be free.
 void _gdcPublishImage(image_t* _Nonnull self, int id)
 {
-    deque_add_first(&g_image_table, &self->chain);
+    g_image_table[_gdcGetImageSlot(id)] = self;
     self->id = id;
 }
 
-// Make the image no longer publicly accessible by its id
+// Makes the image no longer publicly accessible by its id
 void _gdcConcealImage(image_t* _Nonnull self)
 {
     if (self->id != 0) {
+        g_image_table[_gdcGetImageSlot(self->id)] = NULL;
         self->id = 0;
-        deque_remove(&g_image_table, &self->chain);
     }
+}
+
+// Returns a new id for an image that is allocated at runtime. 0 is returned if all
+// slots are in use. An id is the number of a free slot plus a generation number. So
+// the id of a destroyed image is not mistaken for the id of a newer image in the same
+// slot.
+static int _new_image_id(void)
+{
+    for (int i = GD_FRONT_BUFFER + 1; i < IMAGE_TABLE_SIZE; i++) {
+        if (g_image_table[i] == NULL) {
+            g_image_generation++;
+            if (g_image_generation > INT_MAX / IMAGE_TABLE_SIZE) {
+                g_image_generation = 1;
+            }
+
+            return g_image_generation * IMAGE_TABLE_SIZE + i;
+        }
+    }
+
+    return 0;
 }
 
 errno_t gdcCreateImage(pid_t pid, int width, int height, gd_pixfmt_t pixelFormat, int* _Nonnull pOutId)
 {
     image_t* self;
+    const int id = _new_image_id();
+
+    if (id == 0) {
+        return EMFILE;
+    }
 
     const errno_t err = _gdcCreateImage(pid, width, height, pixelFormat, &self);
     if (err == EOK) {
-        _gdcPublishImage(self, g_next_image_id++);
+        _gdcPublishImage(self, id);
         *pOutId = _gdcGetImageId(self);
     }
     return err;
@@ -176,13 +205,13 @@ errno_t gdcCreateImage(pid_t pid, int width, int height, gd_pixfmt_t pixelFormat
 
 image_t* _Nullable _gdcGetImageById(pid_t pid, int id)
 {
-    deque_for_each(&g_image_table, image_t, it,
-        // Image owned by process or the kernel is fine. Kernel owned images are
-        // things like framebuffer, mouse cursor, etc
-        if ((it->id == id) && (it->ownerPid == pid || it->ownerPid == PID_KERNELD)) {
-            return it;
-        }
-    )
+    image_t* self = g_image_table[_gdcGetImageSlot(id)];
+
+    // Image owned by process or the kernel is fine. Kernel owned images are
+    // things like framebuffer, mouse cursor, etc
+    if (self && self->id == id && (self->ownerPid == pid || self->ownerPid == PID_KERNELD)) {
+        return self;
+    }
     return NULL;
 }
 
@@ -270,11 +299,13 @@ errno_t gdcDestroyImage(pid_t pid, int id)
 
 void gdcDestroyImagesOwnedBy(pid_t pid)
 {
-    deque_for_each(&g_image_table, image_t, it,
-        if (it->ownerPid == pid) {
+    for (int i = 0; i < IMAGE_TABLE_SIZE; i++) {
+        image_t* it = g_image_table[i];
+
+        if (it && it->ownerPid == pid) {
             _gdcDestroyImage(it);
         }
-    )
+    }
 }
 
 errno_t gdcGetImageInfo(pid_t pid, int id, gd_image_info_t* _Nonnull pOutInfo)
@@ -350,11 +381,13 @@ errno_t gdcUnmapImage(pid_t pid, int id)
 
 void gdcUnmapImagesMappedBy(pid_t pid)
 {
-    deque_for_each(&g_image_table, image_t, it,
-        if (_gdcIsImageMapped(it) && it->mapperPid == pid) {
+    for (int i = 0; i < IMAGE_TABLE_SIZE; i++) {
+        image_t* it = g_image_table[i];
+
+        if (it && _gdcIsImageMapped(it) && it->mapperPid == pid) {
             it->flags &= ~GD_IMAGE_MAPPED;
         }
-    )
+    }
 }
 
 void _gdcClearPixels(image_t* _Nonnull self)

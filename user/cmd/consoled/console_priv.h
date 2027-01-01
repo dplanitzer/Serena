@@ -154,7 +154,7 @@ struct con {
     int                         term_fd;    // Controller end of the terminal. Not owned by the console
 
     gd_device_t _Nullable       dev;
-    gd_cmdbuf_t _Nullable       cmdbuf;
+    gd_cmdpool_t _Nullable      cmdpool;
     gd_image_t _Nullable        framebuffer;
     gd_image_data_t             pixels;
     int                         pixels_width;

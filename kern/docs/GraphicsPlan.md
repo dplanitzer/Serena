@@ -1,6 +1,6 @@
 # Graphics Driver: Design and Implementation Plan
 
-**Status:** 2026-12-31. Approved. Step 1 is implemented and waits for testing.
+**Status:** 2026-12-31. Approved. Step 1 is done. Step 2 is implemented and waits for testing.
 
 This plan gives the graphics driver (`IOGraphicsDriver`, `AGADriver`, `gdc`) and `libgd` a real command buffer lifecycle, two asynchronous queues and blitter support.
 
@@ -59,7 +59,7 @@ The result is stored in the kernel's own `cmdbuf` object, not in the commands:
 image_t* _Nullable  images[IMAGE_TABLE_SIZE];   // retained images, indexed by table slot
 ```
 
-An image id contains the slot of the image in the image table (see *Images*). So the interrupt handler gets the image with `cmdbuf->images[id & mask]`, and skips the command if the result is NULL. Nothing has to be searched or verified. The pre-flight overwrites the id of an image that doesn't exist with 0, and slot 0 is always NULL.
+An image id contains the slot of the image in the image table (see *Images*). So the interrupt handler gets the image with `cmdbuf->images[id & mask]`, and skips the command if the result is NULL. Nothing has to be searched or verified. The pre-flight turns a command that refers to an image that doesn't exist into a `GD_OP_NOP`. (Image id 0 has a meaning of its own: it unbinds the image of a sprite. Slot 0 is always NULL.)
 
 Why not write the image pointer into the command itself?
 
@@ -86,8 +86,7 @@ extern gd_cmdpool_t _Nullable gdCreateCommandBufferPool(gd_device_t _Nonnull dev
 extern void gdDestroyCommandBufferPool(gd_cmdpool_t _Nullable pool);
 
 // Waits until a command buffer is available. Fails with EAGAIN instead if 'flags'
-// contains GD_NONBLOCK. Fails with EINTR if the wait was interrupted. May fail with
-// ENOMEM if the pool isn't preallocated.
+// contains GD_NONBLOCK. May fail with ENOMEM if the pool isn't preallocated.
 extern gd_cmdbuf_t _Nullable gdAcquireCommandBuffer(gd_cmdpool_t _Nonnull pool, int flags);
 
 // Returns a command buffer to its pool without executing it
@@ -120,9 +119,9 @@ Notes:
 * A pool belongs to a process. All its command buffers have the same size.
 * By default a command buffer is allocated when an acquire finds no free one and the capacity isn't reached yet. It stays allocated until the pool is destroyed, so this only happens in the first few frames.
 * `GD_POOL_PREALLOCATE` allocates all command buffers together with the pool. Acquiring then never allocates memory and never fails with `ENOMEM`.
-* `libgd` does the same with its own `gd_cmdbuf` objects.
+* `libgd` allocates its own `gd_cmdbuf` objects together with the pool, because they are tiny. An object loses its buffer address when it is submitted or released. So an application that continues to record into it by mistake gets `ENOSPC` and doesn't overwrite anything.
 * Free command buffers are on a list that is protected by the gdc lock. Interrupt handlers don't use it.
-* A blocked acquire sleeps on a wait queue without holding the gdc lock. It can't use the kernel's `sem_t`, because a semaphore wait ignores aborts and Ctrl-C would not work.
+* A blocked acquire sleeps on a wait queue without holding the gdc lock. It can't use the kernel's `sem_t`, because a semaphore wait ignores aborts and Ctrl-C would not work. All pools share a single wait queue. So a pool can be destroyed while another vcpu waits for one of its buffers: the waiter wakes up and fails with `EINVAL`.
 * Destroying a pool drains its command buffers from both queues first.
 
 ### Kernel API
