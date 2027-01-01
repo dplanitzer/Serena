@@ -4,6 +4,7 @@
 //
 
 #include "gdc_priv.h"
+#include <hal/irq.h>
 #include <kpi/process.h>
 
 static vcpu_t _Nullable     g_display_change_vp;
@@ -12,37 +13,9 @@ uint16_t                    g_clut[CLUT_SIZE];
 uint8_t                     g_clut_size = CLUT_SIZE;
 static gd_display_mode_t    g_cur_display_mode;
 static gd_display_params_t  g_cur_display_params;
-const video_conf_t*         g_cur_video_config;
+const video_conf_t*         g_cur_video_config;     // belongs to the running Copper program
 image_t*                    g_cur_front_buffer;
 
-
-errno_t gdcClut(size_t idx, size_t count, const gd_rgb32_t* _Nonnull entries)
-{
-    if (idx > g_clut_size || count > g_clut_size - idx) {
-        return EINVAL;
-    }
-
-
-    if (count > 0) {
-        for (size_t i = 0; i < count; i++) {
-            const gd_rgb32_t color = entries[i];
-            const uint16_t r = GD_RGB32_RED(color);
-            const uint16_t g = GD_RGB32_GREEN(color);
-            const uint16_t b = GD_RGB32_BLUE(color);
-
-            g_clut[idx + i] = (r >> 4 & 0x0f) << 8 | (g >> 4 & 0x0f) << 4 | (b >> 4 & 0x0f);
-        }
-
-        copper_prog_t prog = copper_get_editable_prog();
-
-        if (prog) {
-            copper_prog_clut_changed(prog, idx, count);
-            copper_schedule(prog, 0);
-        }
-    }
-
-    return EOK;
-}
 
 errno_t gdcGetClut(size_t idx, size_t count, gd_rgb32_t* _Nonnull entries)
 {
@@ -51,8 +24,17 @@ errno_t gdcGetClut(size_t idx, size_t count, gd_rgb32_t* _Nonnull entries)
     }
 
 
+    // The colors of a command buffer belong together
+    uint16_t clut[CLUT_SIZE];
+    const unsigned sim = irq_disable();
     for (size_t i = 0; i < count; i++) {
-        const uint16_t color = g_clut[idx + i];
+        clut[i] = g_clut[idx + i];
+    }
+    irq_restore(sim);
+
+
+    for (size_t i = 0; i < count; i++) {
+        const uint16_t color = clut[i];
         const uint16_t r = ((color >> 8) & 0x0f) << 4;
         const uint16_t g = ((color >> 4) & 0x0f) << 4;
         const uint16_t b = (color & 0x0f) << 4;
@@ -113,24 +95,26 @@ errno_t gdcDisplayMode(const gd_display_mode_t* _Nonnull mode, const gd_display_
         return err;
     }
 
+    // The memory still holds whatever its previous owner has left behind. Clear it
+    // before it becomes visible
+    _gdcClearPixels(front_buf);
+
 
     // Compile the Copper program(s) for the new framebuffer
-    err = create_screen_copper_prog(vc, front_buf, &prog);
+    err = copper_prog_create(vc, front_buf, &prog);
     if (err != EOK) {
         _gdcReleaseImage(front_buf);
         return err;
     }
 
 
-    // Schedule the new Copper program and wait until the new program is running
-    // and the previous one has been retired. It's save to deallocate the old
-    // framebuffer once the old program has stopped running.
-    // Note that this call automatically unschedules and retires any pending
-    // Copper program.
-    copper_schedule(prog, COPFLAG_WAIT_RUNNING);
+    // Switch to the new Copper program and wait until it is running. The old Copper
+    // program holds a reference to the old framebuffer. So the old framebuffer stays
+    // alive until the old program is retired.
+    copper_switch_prog(prog);
 
     if (g_cur_front_buffer) {
-        // A command buffer may still hold a reference to the image
+        // A command buffer may still hold a reference to the image too
         _gdcConcealImage(g_cur_front_buffer);
         _gdcReleaseImage(g_cur_front_buffer);
         g_cur_front_buffer = NULL;
@@ -140,7 +124,6 @@ errno_t gdcDisplayMode(const gd_display_mode_t* _Nonnull mode, const gd_display_
     g_cur_display_mode = *mode;
     g_cur_display_params = (params) ? *params : (gd_display_params_t){0};
     g_cur_front_buffer = front_buf;
-    g_cur_video_config = vc;
 
 
     if (g_display_change_vp) {
@@ -238,10 +221,10 @@ void gdcSetLightPenEnabled(bool enabled)
     if (g_light_pen_enabled != enabled) {
         g_light_pen_enabled = enabled;
 
-        copper_prog_t prog = copper_get_editable_prog();
-        if (prog) {
-            copper_prog_set_lp_enabled(prog, enabled);
-            copper_schedule(prog, 0);
+        // Takes effect on the next frame. The program can't be replaced while we are
+        // doing this because we hold the gdc lock
+        if (g_copper_running_prog) {
+            copper_prog_set_lp_enabled(g_copper_running_prog, enabled);
         }
     }
 }

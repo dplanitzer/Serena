@@ -117,3 +117,18 @@ int gdSubmitCommandBuffer(gd_cmdbuf_t _Nonnull cmdbuf, int queue_id)
 
     return 0;
 }
+
+
+int gdWaitQueue(gd_device_t _Nonnull device, int queue_id)
+{
+    struct gd_device* dp = device;
+
+    return fd_cntl(dp->fd, GDC_WAIT_QUEUE, queue_id);
+}
+
+int gdDrainQueue(gd_device_t _Nonnull device, int queue_id)
+{
+    struct gd_device* dp = device;
+
+    return fd_cntl(dp->fd, GDC_DRAIN_QUEUE, queue_id);
+}

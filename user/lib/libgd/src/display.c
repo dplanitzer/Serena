@@ -9,13 +9,6 @@
 #include "gd_priv.h"
 
 
-int gdClut(gd_device_t _Nonnull device, size_t idx, size_t count, const gd_rgb32_t* _Nonnull entries)
-{
-    struct gd_device* dp = device;
-
-    return fd_cntl(dp->fd, GDC_CLUT, idx, count, entries);
-}
-
 int gdGetClut(gd_device_t _Nonnull device, size_t idx, size_t count, gd_rgb32_t* _Nonnull entries)
 {
     struct gd_device* dp = device;

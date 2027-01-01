@@ -16,6 +16,9 @@ extern gd_image_t _Nullable gdCreateImage(gd_device_t _Nonnull device, int width
 // buffer itself.
 extern gd_image_t _Nullable gdCreateFrontBufferImage(gd_device_t _Nonnull device);
 
+// Destroys the image. Commands that were submitted before this call are still executed
+// correctly. A sprite continues to show the image until another image is bound to it or
+// the sprite is released.
 extern void gdDestroyImage(gd_image_t _Nullable image);
 
 // Returns 0 on success and -1 with errno set on failure.

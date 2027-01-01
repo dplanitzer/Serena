@@ -14,47 +14,15 @@
 #define MAX_CMDBUF_SIZE         SIZE_KB(8)
 
 
-// Command buffer state
-#define CMDBUF_STATE_FREE       0   // in the free list of its pool
-#define CMDBUF_STATE_ACQUIRED   1   // owned by the application
-#define CMDBUF_STATE_SUBMITTED  2   // owned by the driver
-
-typedef struct cmdbuf {
-    struct cmdbuf* _Nullable    next;
-    struct cmdpool* _Nonnull    pool;
-    int                         index;      // index in the pool
-    int8_t                      state;
-    int8_t                      imageCount; // number of images in 'images'
-    char* _Nonnull              op;
-    char* _Nonnull              opEnd;
-
-    // The images that the commands refer to. They are retained from the time the
-    // command buffer is submitted until it is retired. An image is stored at the index
-    // of its image table slot. So an image id in a command leads directly to the image.
-    // This is not stored in the command itself because the application is able to write
-    // to the commands at any time.
-    image_t* _Nullable          images[IMAGE_TABLE_SIZE];
-} cmdbuf_t;
-
-
-typedef struct cmdpool {
-    deque_node_t            chain;
-    int                     id;
-    pid_t                   ownerPid;
-    size_t                  byteSize;   // size of a command buffer
-    size_t                  capacity;   // maximum number of command buffers
-    size_t                  count;      // number of allocated command buffers
-    cmdbuf_t* _Nullable     free;
-    cmdbuf_t* _Nullable     cmdbuf[1];  // 'capacity' entries
-} cmdpool_t;
-
-
 static int      g_next_cmdpool_id = 1;
 static deque_t  g_cmdpool_list;
 
+// Sequence number of the last submitted command buffer
+static unsigned int     g_submit_seq_no;
+
 // Shared by all pools. So a pool can be destroyed while someone is waiting for one of
 // its command buffers. 'g_cmdbuf_change' changes its value every time a command buffer
-// becomes available or a pool is destroyed.
+// becomes available, a pool is destroyed or _gdcRetire() has done its work.
 static struct waitqueue     g_cmdbuf_wq;
 static volatile atomic_int  g_cmdbuf_change;
 
@@ -87,10 +55,30 @@ static cmdbuf_t* _Nullable _acquired_cmdbuf(pid_t pid, int poolId, int index)
     }
 }
 
-static void _wakeup_acquirers(void)
+static void _signal_change(void)
 {
     atomic_int_fetch_add(&g_cmdbuf_change, 1);
     wq_wakeup(&g_cmdbuf_wq, WAKEUP_ALL | WAKEUP_NO_IMMED_CSW, 0);
+}
+
+// Waits for the next call of _signal_change(). Drops the gdc lock while it is waiting.
+// Returns EABORTED if the wait was interrupted.
+static errno_t _wait_for_change(void)
+{
+    // A change that happens after we have dropped the lock makes the wait return
+    // right away
+    const int change = atomic_int_load(&g_cmdbuf_change);
+
+    gdcUnlock();
+    const errno_t err = wq_wait_addr(&g_cmdbuf_wq, &g_cmdbuf_change, change, 0, TICKS_MAX);
+    gdcLock();
+
+    return err;
+}
+
+static bool _is_valid_queue(int queue_id)
+{
+    return queue_id == GD_GRAPHICS_QUEUE || queue_id == GD_VBL_QUEUE;
 }
 
 static void _put_cmdbuf(cmdbuf_t* _Nonnull cmdbuf)
@@ -139,9 +127,13 @@ static void _free_cmdpool(cmdpool_t* _Nonnull pool)
 
 static void _destroy_cmdpool(cmdpool_t* _Nonnull pool)
 {
+    // Take all its command buffers away from the interrupt handler
+    _gdcDrainVblQueue(pool->ownerPid, pool);
+    _gdcRetire();
+
     deque_remove(&g_cmdpool_list, &pool->chain);
     _free_cmdpool(pool);
-    _wakeup_acquirers();
+    _signal_change();
 }
 
 
@@ -239,14 +231,7 @@ errno_t gdcAcquireCommandBuffer(pid_t pid, int poolId, int flags, gd_cmdbuf_desc
             return EAGAIN;
         }
 
-
-        // A change that happens after we have dropped the lock makes the wait return
-        // right away
-        const int change = atomic_int_load(&g_cmdbuf_change);
-
-        gdcUnlock();
-        err = wq_wait_addr(&g_cmdbuf_wq, &g_cmdbuf_change, change, 0, TICKS_MAX);
-        gdcLock();
+        err = _wait_for_change();
         if (err != EOK) {
             return err;
         }
@@ -275,20 +260,17 @@ errno_t gdcReleaseCommandBuffer(pid_t pid, int poolId, int index)
     }
 
     _put_cmdbuf(cmdbuf);
-    _wakeup_acquirers();
+    _signal_change();
     return EOK;
 }
 
 
 ////////////////////////////////////////////////////////////////////////////////
 // MARK: -
-// MARK: Command Execution
+// MARK: Preflight
 ////////////////////////////////////////////////////////////////////////////////
 
-// Returns the size of the command at 'ip' or 0 if it is not valid. Note that there is
-// always room for a command header at 'ip' as long as 'ip' < 'opEnd' because the size
-// of the buffer and the sizes of all commands are multiples of the header size.
-static size_t _get_cmd_size(const cmdbuf_t* _Nonnull cmdbuf, const char* _Nonnull ip)
+size_t _gdcGetCmdSize(const cmdbuf_t* _Nonnull cmdbuf, const char* _Nonnull ip)
 {
     const size_t size = ((const gd_op_t*)ip)->size;
 
@@ -311,24 +293,24 @@ static void _release_images(cmdbuf_t* _Nonnull cmdbuf)
     }
 }
 
-// Ensures that the image 'id' stays alive until the command buffer is retired. An image
-// is only retained once, no matter how many commands refer to it. Returns false if the
-// image does not exist.
-static bool _retain_image(cmdbuf_t* _Nonnull cmdbuf, int id)
+// Ensures that the image stays alive until the command buffer is retired. An image is
+// only retained once, no matter how many commands refer to it.
+static void _retain_image(cmdbuf_t* _Nonnull cmdbuf, image_t* _Nonnull img)
 {
-    image_t* img = _gdcGetImageById(cmdbuf->pool->ownerPid, id);
+    image_t** p = &cmdbuf->images[_gdcGetImageSlot(_gdcGetImageId(img))];
 
-    if (img == NULL) {
-        return false;
-    }
-
-    image_t** p = &cmdbuf->images[_gdcGetImageSlot(id)];
     if (*p == NULL) {
         _gdcRetainImage(img);
         *p = img;
         cmdbuf->imageCount++;
     }
-    return true;
+}
+
+static bool _is_sprite_image(const image_t* _Nonnull img)
+{
+    return _gdcGetImagePixelFormat(img) == GD_RGB_SPRITE_2
+        && _gdcGetImageWidth(img) == SPRITE_WIDTH
+        && _gdcGetImageHeight(img) <= MAX_SPRITE_HEIGHT;
 }
 
 static errno_t _preflight_vbl_cmd(cmdbuf_t* _Nonnull cmdbuf, gd_op_t* _Nonnull op, size_t size)
@@ -343,8 +325,15 @@ static errno_t _preflight_vbl_cmd(cmdbuf_t* _Nonnull cmdbuf, gd_op_t* _Nonnull o
 
             // 0 means that the current image should be unbound
             const int imageId = ip->imageId;
-            if (imageId != 0 && !_retain_image(cmdbuf, imageId)) {
-                op->opcode = GD_OP_NOP;
+            if (imageId != 0) {
+                image_t* img = _gdcGetImageById(cmdbuf->pool->ownerPid, imageId);
+
+                if (img && _is_sprite_image(img)) {
+                    _retain_image(cmdbuf, img);
+                }
+                else {
+                    op->opcode = GD_OP_NOP;
+                }
             }
             return EOK;
         }
@@ -355,6 +344,12 @@ static errno_t _preflight_vbl_cmd(cmdbuf_t* _Nonnull cmdbuf, gd_op_t* _Nonnull o
         case GD_OP_SPRITE_SHOW:
             return (size >= sizeof(gd_op_sprite_show_t)) ? EOK : EINVAL;
 
+        case GD_OP_CLUT_RGB4: {
+            const gd_op_clut_rgb4_t* ip = (const gd_op_clut_rgb4_t*)op;
+
+            return (size >= _gdcGetClutCmdSize(0) && size >= _gdcGetClutCmdSize((size_t)ip->count)) ? EOK : EINVAL;
+        }
+
         default:
             // Not for this queue
             return EOK;
@@ -362,7 +357,8 @@ static errno_t _preflight_vbl_cmd(cmdbuf_t* _Nonnull cmdbuf, gd_op_t* _Nonnull o
 }
 
 // Checks all commands before any of them is executed, and retains the images that they
-// refer to. A command that refers to an image that doesn't exist is turned into a NOP.
+// refer to. A command that refers to an image that doesn't exist or that can't be used for
+// the command is turned into a NOP.
 // Fails with EINVAL if a command has an invalid size. No image is retained in this case.
 // Commands that the queue does not support are skipped.
 static errno_t _preflight(cmdbuf_t* _Nonnull cmdbuf, int queue_id)
@@ -372,7 +368,7 @@ static errno_t _preflight(cmdbuf_t* _Nonnull cmdbuf, int queue_id)
 
     while (ip < cmdbuf->opEnd) {
         gd_op_t* op = (gd_op_t*)ip;
-        const size_t size = _get_cmd_size(cmdbuf, ip);
+        const size_t size = _gdcGetCmdSize(cmdbuf, ip);
 
         if (size == 0) {
             err = EINVAL;
@@ -398,79 +394,17 @@ static errno_t _preflight(cmdbuf_t* _Nonnull cmdbuf, int queue_id)
     return err;
 }
 
-// Executes a single VBL queue command. A command that refers to a sprite that doesn't
-// exist has no effect.
-static void _exec_vbl_cmd(const cmdbuf_t* _Nonnull cmdbuf, const gd_op_t* _Nonnull op)
-{
-    const pid_t pid = cmdbuf->pool->ownerPid;
 
-    switch (op->opcode) {
-        case GD_OP_SPRITE_IMAGE: {
-            const gd_op_sprite_image_t* ip = (const gd_op_sprite_image_t*)op;
-
-            (void)gdcBindSpriteImage(pid, ip->spriteId, cmdbuf->images[_gdcGetImageSlot(ip->imageId)]);
-            break;
-        }
-
-        case GD_OP_SPRITE_MOVE: {
-            const gd_op_sprite_move_t* ip = (const gd_op_sprite_move_t*)op;
-
-            (void)gdcMoveSprite(pid, ip->spriteId, ip->x, ip->y);
-            break;
-        }
-
-        case GD_OP_SPRITE_SHOW: {
-            const gd_op_sprite_show_t* ip = (const gd_op_sprite_show_t*)op;
-
-            (void)gdcShowSprite(pid, ip->spriteId, ip->visible != 0);
-            break;
-        }
-
-        default:
-            // Not for this queue
-            break;
-    }
-}
-
-// Executes the commands of a command buffer that has passed the preflight. A command
-// buffer that ends without a GD_OP_END command is treated as if it would end with one.
-static void _execute(const cmdbuf_t* _Nonnull cmdbuf, int queue_id)
-{
-    const char* ip = cmdbuf->op;
-
-    while (ip < cmdbuf->opEnd) {
-        const gd_op_t* op = (const gd_op_t*)ip;
-        const size_t size = _get_cmd_size(cmdbuf, ip);
-
-        // The application may have changed the size after the preflight
-        if (size == 0 || op->opcode == GD_OP_END) {
-            break;
-        }
-
-        if (queue_id == GD_VBL_QUEUE) {
-            _exec_vbl_cmd(cmdbuf, op);
-        }
-
-        ip += size;
-    }
-}
-
-// Returns an executed command buffer to its pool
-static void _retire(cmdbuf_t* _Nonnull cmdbuf)
-{
-    _release_images(cmdbuf);
-    _put_cmdbuf(cmdbuf);
-    _wakeup_acquirers();
-}
+////////////////////////////////////////////////////////////////////////////////
+// MARK: -
+// MARK: Submit & Retire
+////////////////////////////////////////////////////////////////////////////////
 
 errno_t gdcSubmitCommandBuffer(pid_t pid, int queue_id, int poolId, int index)
 {
     cmdbuf_t* cmdbuf = _acquired_cmdbuf(pid, poolId, index);
 
-    if (cmdbuf == NULL) {
-        return EINVAL;
-    }
-    if (queue_id != GD_GRAPHICS_QUEUE && queue_id != GD_VBL_QUEUE) {
+    if (cmdbuf == NULL || !_is_valid_queue(queue_id)) {
         return EINVAL;
     }
 
@@ -480,8 +414,119 @@ errno_t gdcSubmitCommandBuffer(pid_t pid, int queue_id, int poolId, int index)
     }
 
     cmdbuf->state = CMDBUF_STATE_SUBMITTED;
-    _execute(cmdbuf, queue_id);
-    _retire(cmdbuf);
+    cmdbuf->queueId = queue_id;
+    cmdbuf->seqNo = ++g_submit_seq_no;
+
+    if (queue_id == GD_VBL_QUEUE) {
+        _gdcEnqueueVblCmds(cmdbuf);
+    }
+    else {
+        // There are no graphics commands yet
+        _put_cmdbuf(cmdbuf);
+        _signal_change();
+    }
 
     return EOK;
+}
+
+// The sprites take over the images that the executed command buffers have bound. A
+// sprite may already show an image that was bound by a command buffer that is still
+// waiting to be retired. This image is alive too because the command buffer has retained
+// it.
+static void _sync_sprite_images(void)
+{
+    for (int i = 0; i < SPRITE_COUNT; i++) {
+        sprite_channel_t* scp = &g_sprite[i];
+        image_t* img = scp->image;
+
+        if (scp->retainedImage != img) {
+            if (img) {
+                _gdcRetainImage(img);
+            }
+            _gdcReleaseImage(scp->retainedImage);
+            scp->retainedImage = img;
+        }
+    }
+}
+
+void _gdcRetire(void)
+{
+    _gdcFreeRetiredCopperProgs();
+
+    // The order is important: the images of the command buffers must not be released
+    // before the sprites have retained them
+    cmdbuf_t* cmdbuf = _gdcTakeExecutedVblCmds();
+    _sync_sprite_images();
+
+    while (cmdbuf) {
+        cmdbuf_t* next = cmdbuf->next;
+
+        _release_images(cmdbuf);
+        _put_cmdbuf(cmdbuf);
+        cmdbuf = next;
+    }
+
+    _signal_change();
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// MARK: -
+// MARK: Waiting
+////////////////////////////////////////////////////////////////////////////////
+
+// Returns true if the process has submitted a command buffer to the queue that isn't
+// retired yet and isn't newer than 'seqNo'
+static bool _has_submitted(pid_t pid, int queue_id, unsigned int seqNo)
+{
+    deque_for_each(&g_cmdpool_list, struct cmdpool, it,
+        if (it->ownerPid == pid) {
+            for (size_t i = 0; i < it->count; i++) {
+                const cmdbuf_t* cp = it->cmdbuf[i];
+
+                if (cp->state == CMDBUF_STATE_SUBMITTED && cp->queueId == queue_id && (int)(cp->seqNo - seqNo) <= 0) {
+                    return true;
+                }
+            }
+        }
+    )
+    return false;
+}
+
+errno_t gdcWaitQueue(pid_t pid, int queue_id)
+{
+    const unsigned int seqNo = g_submit_seq_no;
+
+    if (!_is_valid_queue(queue_id)) {
+        return EINVAL;
+    }
+
+    while (_has_submitted(pid, queue_id, seqNo)) {
+        const errno_t err = _wait_for_change();
+
+        if (err != EOK) {
+            return err;
+        }
+    }
+    return EOK;
+}
+
+errno_t gdcDrainQueue(pid_t pid, int queue_id)
+{
+    if (!_is_valid_queue(queue_id)) {
+        return EINVAL;
+    }
+
+    if (queue_id == GD_VBL_QUEUE) {
+        _gdcDrainVblQueue(pid, NULL);
+        _gdcRetire();
+    }
+    return EOK;
+}
+
+errno_t _gdcWaitForPendingImages(void)
+{
+    _gdcRetire();
+
+    return (_gdcIsVblWorkPending()) ? _wait_for_change() : EOK;
 }

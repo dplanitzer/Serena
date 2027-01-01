@@ -188,19 +188,31 @@ static int _new_image_id(void)
 
 errno_t gdcCreateImage(pid_t pid, int width, int height, gd_pixfmt_t pixelFormat, int* _Nonnull pOutId)
 {
+    decl_try_err();
     image_t* self;
-    const int id = _new_image_id();
 
+    err = _gdcCreateImage(pid, width, height, pixelFormat, &self);
+    if (err == ENOMEM) {
+        // The application may have destroyed an image that is still waiting to be freed
+        err = _gdcWaitForPendingImages();
+        if (err == EOK) {
+            err = _gdcCreateImage(pid, width, height, pixelFormat, &self);
+        }
+    }
+    if (err != EOK) {
+        return err;
+    }
+
+
+    const int id = _new_image_id();
     if (id == 0) {
+        _gdcReleaseImage(self);
         return EMFILE;
     }
 
-    const errno_t err = _gdcCreateImage(pid, width, height, pixelFormat, &self);
-    if (err == EOK) {
-        _gdcPublishImage(self, id);
-        *pOutId = _gdcGetImageId(self);
-    }
-    return err;
+    _gdcPublishImage(self, id);
+    *pOutId = id;
+    return EOK;
 }
 
 image_t* _Nullable _gdcGetImageById(pid_t pid, int id)
@@ -225,49 +237,11 @@ void _gdcReleaseImage(image_t* _Nullable self)
     }
 }
 
-void _gdcDestroyImage(image_t* _Nonnull self)
+// The image stays alive as long as a sprite shows it or a submitted command refers to it
+static void _destroy_image(image_t* _Nonnull self)
 {
-    // Unschedule an upcoming Copper program first, to make sure that the currently
-    // running Copper program can't change on us while we're inspecting it. GD is
-    // locked too so nobody else can trigger the scheduling of another Copper
-    // program while we're here.
-    copper_prog_t next_prog = copper_unschedule();
-    bool bNeedEditableCopperProg = false;
-
-
-    for (int i = 0; i < SPRITE_COUNT; i++) {
-        if (g_sprite[i].image == self) {
-            bNeedEditableCopperProg = true;
-            break;
-        }
-    }
-
-    if (bNeedEditableCopperProg && !next_prog) {
-        next_prog = copper_get_editable_prog();
-    }
-
-
-    for (int i = 0; i < SPRITE_COUNT; i++) {
-        sprite_channel_t* spr = &g_sprite[i];
-
-        if (spr->image == self) {
-            _bind_sprite_image(spr, NULL);
-            // If we couldn't get an editable Copper program then the running
-            // program keeps pointing to the image. That's safe because the
-            // running program holds a reference to it.
-            if (next_prog) {
-                copper_prog_sprptr_changed(next_prog, spr->id, (spr->image && spr->isVisible) ? spr->image : NULL);
-            }
-        }
-    }
-
-
     _gdcConcealImage(self);
     _gdcReleaseImage(self);
-
-    if (next_prog) {
-        copper_schedule(next_prog, 0);
-    }
 }
 
 errno_t gdcDestroyImage(pid_t pid, int id)
@@ -290,7 +264,7 @@ errno_t gdcDestroyImage(pid_t pid, int id)
             return EBUSY;
         }
 
-        _gdcDestroyImage(self);
+        _destroy_image(self);
         return EOK;
     } else {
         return EINVAL;
@@ -303,7 +277,7 @@ void gdcDestroyImagesOwnedBy(pid_t pid)
         image_t* it = g_image_table[i];
 
         if (it && it->ownerPid == pid) {
-            _gdcDestroyImage(it);
+            _destroy_image(it);
         }
     }
 }

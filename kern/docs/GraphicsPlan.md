@@ -1,6 +1,6 @@
 # Graphics Driver: Design and Implementation Plan
 
-**Status:** 2026-12-31. Approved. Step 1 is done. Step 2 is implemented and waits for testing.
+**Status:** 2026-12-31. Approved. Steps 1 and 2 are done. Step 3 is implemented and waits for testing.
 
 This plan gives the graphics driver (`IOGraphicsDriver`, `AGADriver`, `gdc`) and `libgd` a real command buffer lifecycle, two asynchronous queues and blitter support.
 
@@ -122,7 +122,7 @@ Notes:
 * `libgd` allocates its own `gd_cmdbuf` objects together with the pool, because they are tiny. An object loses its buffer address when it is submitted or released. So an application that continues to record into it by mistake gets `ENOSPC` and doesn't overwrite anything.
 * Free command buffers are on a list that is protected by the gdc lock. Interrupt handlers don't use it.
 * A blocked acquire sleeps on a wait queue without holding the gdc lock. It can't use the kernel's `sem_t`, because a semaphore wait ignores aborts and Ctrl-C would not work. All pools share a single wait queue. So a pool can be destroyed while another vcpu waits for one of its buffers: the waiter wakes up and fails with `EINVAL`.
-* Destroying a pool drains its command buffers from both queues first.
+* Destroying a pool drains its command buffers from both queues first. An application that wants them to be executed calls `gdWaitQueue()` before that.
 
 ### Kernel API
 
@@ -144,13 +144,13 @@ Notes:
 
 `AGADriver_doClose()` frees everything that a process has left behind, also if it has crashed. Today it destroys the images before the command buffers. With asynchronous queues the order is:
 
-1. Drain both queues for this process: remove its waiting buffers, then wait for the one that is executing. This wait ignores aborts, because the process is usually being terminated at this point. It is short: the rest of one command buffer, or one frame on the VBL queue.
-2. Release the images of all its executed buffers.
-3. Destroy its pools.
-4. Release its sprites. They are turned off on the next VBL.
-5. Unmap and destroy its images. The memory of an image that the display still shows is freed when the display lets go of it.
+1. Destroy its pools. This drains both queues: the waiting command buffers are removed and the images of all executed ones are released.
+2. Release its sprites. They are turned off on the next VBL.
+3. Unmap and destroy its images. The memory of an image that the display still shows is freed when the display lets go of it.
 
-The reference counts alone already keep the memory safe. The order makes sure that no command of a dead process is executed afterwards. Step 1 must not wait while it holds the gdc lock, because the gdc vcpu needs this lock.
+The reference counts alone already keep the memory safe. The order makes sure that no command of a dead process is executed afterwards.
+
+Draining the VBL queue never has to wait: nothing is executing while interrupts are disabled, so even a command buffer that is only partially executed can be removed. The graphics queue (step 4) has to wait for the blit that is running. This wait ignores aborts, because the process is usually being terminated at this point, and it must not hold the gdc lock, because the gdc vcpu needs it.
 
 ## Command format
 
@@ -198,15 +198,17 @@ Copper programs are then only created and switched for a new display mode. `copp
 ### Details
 
 * **Mode switch:** a new Copper program is compiled before the VBL that activates it, so a command buffer could change a color in between. The handler therefore copies the current colors and sprite pointers into the new program when it activates it, and then executes the queue.
-* **Time limit:** very long command buffers must not block all interrupts or delay the light pen driver, which has to read the beam position before line 20. The handler stops at line 16 and continues on the next VBL. It always executes at least one command, so it can't get stuck. A normal command buffer is done long before that, so its changes still appear in a single frame.
+* **Work limit:** very long command buffers must not block all interrupts or delay the light pen driver, which has to read the beam position before line 20. The handler has a budget of 64 units per VBL and continues on the next VBL when it is used up. A command costs one unit, and a CLUT command one more for every 4 colors. All sprites and all colors together are less than 40, so the changes of a normal command buffer appear in a single frame. The beam position can't be used as the limit, because an enabled light pen freezes the beam counters until line 20.
 * **Interlaced displays:** the queue is executed for every field, like the sprite moves today.
 * **Mouse cursor:** it is driven by the HID manager and not by a command buffer. It gets one small "pending" record of its own that the handler applies before the queue.
+* **Releasing a sprite:** it is available to others right away. The handler turns it off on the next VBL, before it executes the queue, and the gdc vcpu releases its image after that.
 * **Images of sprites:** a sprite shows its image long after the command buffer was retired, so it needs its own reference. The handler only stores the pointer of the image that the sprite shows now. The gdc vcpu takes the reference when it retires command buffers, in this order:
   1. Take all executed command buffers off the list.
   2. For every sprite: if it shows a different image than the one that is retained for it, then retain the new image and release the old one.
   3. Release the images of the command buffers and put the buffers back into their pools.
 
   The new image can't disappear before step 2, because the command buffer that has bound it still holds its reference. This is also true if the handler binds yet another image in the meantime: that command buffer is not on the list yet.
+* **Copper programs:** there is only one per display mode, so retired programs are freed and no longer cached. A program holds a reference to its front buffer.
 * **`gdGetClut()`** returns the colors of the last executed command buffer.
 * **Limitation as today:** the position of a sprite is stored in its image. So an image can only be bound to one sprite at a time.
 
@@ -292,7 +294,7 @@ The pre-flight resolves the image and checks that the blit stays inside the plan
   | a sprite | retirement of the command buffer that has bound it | another image was bound, or the sprite was released |
   | a Copper program | it was compiled | it was replaced |
 
-* **Destroying an image** takes it out of the table and gives up the table's reference. The id is invalid from then on, but commands that have already been submitted still execute correctly.
+* **Destroying an image** takes it out of the table and gives up the table's reference. The id is invalid from then on, but commands that have already been submitted still execute correctly. A sprite continues to show the image until another image is bound or the sprite is released. `gdCmdBindSpriteImage()` with a NULL image removes it.
 * **One reference count is enough.** A second one for user space isn't needed, because user space never touches the count. All it can do is to give up the one reference of the table, and only once: the second attempt doesn't find the id anymore.
 * **Interrupt handlers never touch the count.** Only system calls and the gdc vcpu do, and they hold the gdc lock. So it stays a plain integer.
 * **Mode changes:** the running Copper program holds a reference to the front buffer. A blit that was submitted before the change draws into the old front buffer, which still exists.
@@ -309,10 +311,10 @@ The pre-flight resolves the image and checks that the blit stays inside the plan
 
 `consoled` separates the processing of the output from updating the screen. Characters and escape sequences are processed right away and only change the state: the cursor position, the colors, the bell. At the end of a frame it records what has changed and submits it. So there is at most one submit per queue and frame, no matter how many writes there were.
 
-A frame ends when
+The update is submitted
 
-* there is no more output to read and the last frame was submitted at least one frame time ago. So the echo of a key press appears immediately.
-* otherwise, one frame time after the last submit. Until then `consoled` continues to read output, and uses the end of the frame as the timeout.
+* right away, if the last one was submitted at least one frame time ago. So the echo of a key press appears immediately.
+* otherwise, one frame time after the last one. Until then `consoled` continues to read output, and uses this time as the timeout.
 
 Since it never submits faster than the display runs, a small pool is enough and a blocking acquire is fine.
 

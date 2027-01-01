@@ -6,6 +6,7 @@
 #include "gd_priv.h"
 #include <gd/cmds.h>
 #include <errno.h>
+#include <stddef.h>
 #include <stdlib.h>
 
 
@@ -73,7 +74,7 @@ void gdCmdEnd(gd_cmdbuf_t _Nonnull cmdbuf)
 // VBL Queue Commands
 //
 
-void gdCmdBindSpriteImage(gd_cmdbuf_t _Nonnull cmdbuf, gd_sprite_t _Nonnull spr, gd_image_t _Nonnull img)
+void gdCmdBindSpriteImage(gd_cmdbuf_t _Nonnull cmdbuf, gd_sprite_t _Nonnull spr, gd_image_t _Nullable img)
 {
     struct gd_image* ip = img;
     struct gd_sprite* sp = spr;
@@ -81,7 +82,7 @@ void gdCmdBindSpriteImage(gd_cmdbuf_t _Nonnull cmdbuf, gd_sprite_t _Nonnull spr,
 
     if (p) {
         p->spriteId = sp->sprite_d;
-        p->imageId = ip->img_d;
+        p->imageId = (ip) ? ip->img_d : 0;
     }
 }
 
@@ -105,5 +106,23 @@ void gdCmdShowSprite(gd_cmdbuf_t _Nonnull cmdbuf, gd_sprite_t _Nonnull spr, bool
     if (p) {
         p->spriteId = sp->sprite_d;
         p->visible = isVisible;
+    }
+}
+
+void gdCmdClut(gd_cmdbuf_t _Nonnull cmdbuf, size_t idx, size_t count, const gd_rgb32_t* _Nonnull entries)
+{
+    // Amiga: 4 bits per color component. The size of a command is a multiple of 4
+    const size_t size = (offsetof(gd_op_clut_rgb4_t, color) + count * sizeof(uint16_t) + 3) & ~3;
+    gd_op_clut_rgb4_t* p = _gdAllocCmd(cmdbuf, GD_OP_CLUT_RGB4, size);
+
+    if (p) {
+        p->index = idx;
+        p->count = count;
+
+        for (size_t i = 0; i < count; i++) {
+            const gd_rgb32_t color = entries[i];
+
+            p->color[i] = (GD_RGB32_RED(color) >> 4) << 8 | (GD_RGB32_GREEN(color) >> 4) << 4 | (GD_RGB32_BLUE(color) >> 4);
+        }
     }
 }

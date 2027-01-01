@@ -17,7 +17,9 @@
 // CLUT
 //
 
-extern int gdClut(gd_device_t _Nonnull device, size_t idx, size_t count, const gd_rgb32_t* _Nonnull entries);
+// Returns the colors that are currently shown. Use gdCmdClut() to change them. Call
+// gdWaitQueue() first if the colors of a command buffer that was just submitted should
+// be included.
 extern int gdGetClut(gd_device_t _Nonnull device, size_t idx, size_t count, gd_rgb32_t* _Nonnull entries);
 extern int gdGetClutInfo(gd_device_t _Nonnull device, gd_clut_info_t* _Nonnull info);
 

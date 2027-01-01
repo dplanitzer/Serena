@@ -5,6 +5,7 @@
 
 #include <gd/gd.h>
 #include <gd/display.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <ext/nanotime.h>
 #include <serena/clock.h>
@@ -355,6 +356,281 @@ void gd_image_id_test(int argc, char *argv[])
     gdDestroyCommandBufferPool(pool);
     gdReleaseSprite(spr);
     gdDestroyDevice(dev);
+}
+
+
+// The colors that the VBL queue tests change. Used by the sprites 4 to 7. So the
+// console isn't affected
+#define TEST_CLR_IDX    24
+#define TEST_CLR_COUNT  8
+
+static void submit_colors(gd_cmdpool_t _Nonnull pool, size_t idx, size_t count, const gd_rgb32_t* _Nonnull clr)
+{
+    gd_cmdbuf_t cb = gdAcquireCommandBuffer(pool, 0);
+
+    assert_not_null(cb);
+    gdCmdBegin(cb);
+    gdCmdClut(cb, idx, count, clr);
+    gdCmdEnd(cb);
+    assert_ok(gdSubmitCommandBuffer(cb, GD_VBL_QUEUE));
+}
+
+static void assert_color(gd_device_t _Nonnull dev, size_t idx, gd_rgb32_t expected)
+{
+    gd_rgb32_t clr;
+
+    assert_ok(gdGetClut(dev, idx, 1, &clr));
+    assert_uint_eq(expected, clr & 0xf0f0f0);
+}
+
+// Asynchronous execution on the VBL queue: order, colors, waiting and draining.
+void gd_vbl_queue_test(int argc, char *argv[])
+{
+    gd_rgb32_t old_clr[TEST_CLR_COUNT], clr[TEST_CLR_COUNT];
+    nanotime_t t0, t1;
+    gd_device_t dev = gdCreateMainDevice();
+    assert_not_null(dev);
+    gd_cmdpool_t pool = gdCreateCommandBufferPool(dev, 8, 2048, 0);
+    assert_not_null(pool);
+
+    assert_ok(gdGetClut(dev, TEST_CLR_IDX, TEST_CLR_COUNT, old_clr));
+
+    // Nothing to wait for
+    assert_ok(gdWaitQueue(dev, GD_VBL_QUEUE));
+    assert_ok(gdWaitQueue(dev, GD_GRAPHICS_QUEUE));
+    errno = 0;
+    assert_int_eq(-1, gdWaitQueue(dev, 1234));
+    assert_int_eq(EINVAL, errno);
+    errno = 0;
+    assert_int_eq(-1, gdDrainQueue(dev, 1234));
+    assert_int_eq(EINVAL, errno);
+
+
+    // Set colors
+    for (int i = 0; i < TEST_CLR_COUNT; i++) {
+        clr[i] = GD_RGB32_MAKE(i * 0x10, 0xf0 - i * 0x10, 0x50);
+    }
+    submit_colors(pool, TEST_CLR_IDX, TEST_CLR_COUNT, clr);
+    assert_ok(gdWaitQueue(dev, GD_VBL_QUEUE));
+    for (int i = 0; i < TEST_CLR_COUNT; i++) {
+        assert_color(dev, TEST_CLR_IDX + i, clr[i]);
+    }
+
+    // Skipped because there are only 32 colors
+    submit_colors(pool, 31, 2, clr);
+    submit_colors(pool, 32, 1, clr);
+    submit_colors(pool, 0xffff, 1, clr);
+    assert_ok(gdWaitQueue(dev, GD_VBL_QUEUE));
+    assert_color(dev, 31, clr[7]);
+
+    // Nothing to set
+    submit_colors(pool, TEST_CLR_IDX, 0, clr);
+
+    // Number of colors doesn't match the size of the command
+    gd_cmdbuf_t cb = gdAcquireCommandBuffer(pool, 0);
+    assert_not_null(cb);
+    gdCmdBegin(cb);
+    gdCmdClut(cb, TEST_CLR_IDX, 2, clr);
+    gdCmdEnd(cb);
+    ((gd_op_clut_rgb4_t*)((struct gd_cmdbuf*)cb)->base_addr)->count = 1000;
+    assert_malformed(cb, GD_VBL_QUEUE);
+    gdReleaseCommandBuffer(cb);
+
+
+    // Executed in the order of submission
+    for (int i = 0; i < 20; i++) {
+        clr[0] = GD_RGB32_MAKE(0, (i & 0x0f) << 4, 0);
+        submit_colors(pool, TEST_CLR_IDX, 1, clr);
+    }
+    assert_ok(gdWaitQueue(dev, GD_VBL_QUEUE));
+    assert_color(dev, TEST_CLR_IDX, clr[0]);
+
+
+    // More commands than what is executed in a single frame
+    cb = gdAcquireCommandBuffer(pool, 0);
+    assert_not_null(cb);
+    gdCmdBegin(cb);
+    for (int i = 0; i <= 150; i++) {
+        clr[0] = GD_RGB32_MAKE((i & 0x0f) << 4, 0, 0);
+        gdCmdClut(cb, TEST_CLR_IDX, 1, clr);
+    }
+    gdCmdEnd(cb);
+    assert_ok(gdSubmitCommandBuffer(cb, GD_VBL_QUEUE));
+    assert_ok(gdWaitQueue(dev, GD_VBL_QUEUE));
+    assert_color(dev, TEST_CLR_IDX, clr[0]);
+
+
+    // Waiting is synchronized with the display. The fastest display mode has 60 frames
+    // per second
+    assert_ok(clock_time(CLOCK_MONOTONIC, &t0));
+    for (int i = 0; i < 30; i++) {
+        submit_colors(pool, TEST_CLR_IDX, 1, clr);
+        assert_ok(gdWaitQueue(dev, GD_VBL_QUEUE));
+    }
+    assert_ok(clock_time(CLOCK_MONOTONIC, &t1));
+    nanotime_sub(&t1, &t1, &t0);
+    printf("30 frames: %ld ms\n", (long)nanotime_ms(&t1));
+    assert_true(nanotime_ms(&t1) >= 450);
+    assert_true(nanotime_ms(&t1) < 1500);
+
+
+    // All command buffers are available again after draining
+    for (int i = 0; i < 50; i++) {
+        gd_cmdbuf_t cbs[8];
+
+        for (int j = 0; j < 8; j++) {
+            submit_colors(pool, TEST_CLR_IDX, 1, clr);
+        }
+        assert_ok(gdDrainQueue(dev, GD_VBL_QUEUE));
+        for (int j = 0; j < 8; j++) {
+            cbs[j] = gdAcquireCommandBuffer(pool, GD_NONBLOCK);
+            assert_not_null(cbs[j]);
+        }
+        for (int j = 0; j < 8; j++) {
+            gdReleaseCommandBuffer(cbs[j]);
+        }
+    }
+
+
+    submit_colors(pool, TEST_CLR_IDX, TEST_CLR_COUNT, old_clr);
+    assert_ok(gdWaitQueue(dev, GD_VBL_QUEUE));
+
+    // Destroy the pool while command buffers are waiting
+    for (int i = 0; i < 8; i++) {
+        submit_colors(pool, TEST_CLR_IDX, TEST_CLR_COUNT, old_clr);
+    }
+    gdDestroyCommandBufferPool(pool);
+    gdDestroyDevice(dev);
+}
+
+
+#define VD_SPRITE_HEIGHT    16
+#define VD_FRAMES           300
+
+static void submit_sprite(gd_cmdpool_t _Nonnull pool, gd_sprite_t _Nonnull spr, gd_image_t _Nullable img)
+{
+    gd_cmdbuf_t cb = gdAcquireCommandBuffer(pool, 0);
+
+    assert_not_null(cb);
+    gdCmdBegin(cb);
+    gdCmdBindSpriteImage(cb, spr, img);
+    gdCmdEnd(cb);
+    assert_ok(gdSubmitCommandBuffer(cb, GD_VBL_QUEUE));
+}
+
+// Moves a sprite across the screen, and changes its image and its color in the same
+// frame. The image is always destroyed right after the command buffer was submitted.
+// What it should look like: a box that is red with a hole while it moves to the right and
+// green without a hole while it moves to the left. It never flickers and never has the
+// wrong color.
+void gd_vbl_sprite_test(int argc, char *argv[])
+{
+    static uint16_t box[2][VD_SPRITE_HEIGHT];
+    static const uint16_t blank[VD_SPRITE_HEIGHT];
+    static const gd_rgb32_t colors[2] = {GD_RGB32_MAKE(0xf0, 0, 0), GD_RGB32_MAKE(0, 0xf0, 0)};
+    gd_rgb32_t old_clr;
+    gd_display_mode_t mode;
+    gd_device_t dev = gdCreateMainDevice();
+    assert_not_null(dev);
+    gd_sprite_t spr = gdAcquireSprite(dev, 5);
+    assert_not_null(spr);
+    gd_cmdpool_t pool = gdCreateCommandBufferPool(dev, 2, 128, GD_POOL_PREALLOCATE);
+    assert_not_null(pool);
+
+    assert_ok(gdGetDisplayInfo(dev, GD_DISPLAY_MODE, &mode));
+    for (int i = 0; i < VD_SPRITE_HEIGHT; i++) {
+        box[0][i] = (i >= 4 && i < VD_SPRITE_HEIGHT - 4) ? 0xf00f : 0xffff;
+        box[1][i] = 0xffff;
+    }
+
+    // Color 1 of the sprites 4 and 5
+    assert_ok(gdGetClut(dev, 25, 1, &old_clr));
+
+    const int max_x = mode.width - 32;
+    const int step = max_x / 50;
+    int x = 0, dx = step;
+    for (int i = 0; i < VD_FRAMES; i++) {
+        const int which = (dx > 0) ? 0 : 1;
+        const void* planes[2];
+        planes[0] = box[which];
+        planes[1] = blank;
+
+        gd_image_t img = gdCreateImage(dev, 16, VD_SPRITE_HEIGHT, GD_RGB_SPRITE_2);
+        assert_not_null(img);
+        assert_ok(gdWritePixels(img, planes, 2, GD_COLOR_INDEX2));
+
+        gd_cmdbuf_t cb = gdAcquireCommandBuffer(pool, 0);
+        assert_not_null(cb);
+        gdCmdBegin(cb);
+        gdCmdMoveSprite(cb, spr, x, mode.height / 2);
+        gdCmdBindSpriteImage(cb, spr, img);
+        gdCmdClut(cb, 25, 1, &colors[which]);
+        gdCmdEnd(cb);
+        assert_ok(gdSubmitCommandBuffer(cb, GD_VBL_QUEUE));
+        gdDestroyImage(img);
+        assert_ok(gdWaitQueue(dev, GD_VBL_QUEUE));
+
+        x += dx;
+        if (x < 0 || x > max_x) {
+            dx = -dx;
+            x += dx;
+        }
+    }
+
+    // Images that can't be bound to a sprite are skipped
+    gd_image_t img = gdCreateImage(dev, 32, 16, GD_RGB_SPRITE_2);
+    assert_not_null(img);
+    submit_sprite(pool, spr, img);
+    gdDestroyImage(img);
+    img = gdCreateImage(dev, 16, 16, GD_COLOR_INDEX2);
+    assert_not_null(img);
+    submit_sprite(pool, spr, img);
+    gdDestroyImage(img);
+
+    // Remove the image
+    submit_sprite(pool, spr, NULL);
+
+    gd_cmdbuf_t cb = gdAcquireCommandBuffer(pool, 0);
+    assert_not_null(cb);
+    gdCmdBegin(cb);
+    gdCmdClut(cb, 25, 1, &old_clr);
+    gdCmdEnd(cb);
+    assert_ok(gdSubmitCommandBuffer(cb, GD_VBL_QUEUE));
+    assert_ok(gdWaitQueue(dev, GD_VBL_QUEUE));
+
+    gdReleaseSprite(spr);
+    gdDestroyCommandBufferPool(pool);
+    gdDestroyDevice(dev);
+}
+
+// Terminates without cleaning up: the queue is full, a sprite is visible and an image is
+// mapped. The driver has to clean up. Nothing may be left on the screen.
+void gd_exit_test(int argc, char *argv[])
+{
+    gd_image_data_t data;
+    gd_device_t dev = gdCreateMainDevice();
+    assert_not_null(dev);
+    gd_sprite_t spr = gdAcquireSprite(dev, 5);
+    assert_not_null(spr);
+    gd_cmdpool_t pool = gdCreateCommandBufferPool(dev, 20, 128, 0);
+    assert_not_null(pool);
+
+    gd_image_t img = gdCreateImage(dev, 16, 100, GD_RGB_SPRITE_2);
+    assert_not_null(img);
+    assert_ok(gdMapImage(img, GD_MAP_RW, &data));
+    for (int y = 0; y < 100; y++) {
+        *(uint16_t*)((char*)data.plane[0] + y * data.bytesPerRow) = 0xffff;
+        *(uint16_t*)((char*)data.plane[1] + y * data.bytesPerRow) = 0xffff;
+    }
+
+    submit_sprite(pool, spr, img);
+    assert_ok(gdWaitQueue(dev, GD_VBL_QUEUE));
+    sleep_ms(500);
+
+    for (int i = 0; i < 19; i++) {
+        submit_sprite(pool, spr, (i & 1) ? NULL : img);
+    }
+    exit(0);
 }
 
 

@@ -68,11 +68,6 @@ void IOGraphicsDriver_getSpriteConstraints(IOGraphicsDriverRef _Nonnull self, gd
 // CLUT
 //
 
-errno_t IOGraphicsDriver_clut(IOGraphicsDriverRef _Nonnull self, size_t idx, size_t count, const gd_rgb32_t* _Nonnull entries)
-{
-    return ENOTSUP;
-}
-
 errno_t IOGraphicsDriver_getClut(IOGraphicsDriverRef _Nonnull self, size_t idx, size_t count, gd_rgb32_t* _Nonnull entries)
 {
     return ENOTSUP;
@@ -133,6 +128,16 @@ errno_t IOGraphicsDriver_submitCommandBuffer(IOGraphicsDriverRef _Nonnull self, 
     return ENOTSUP;
 }
 
+errno_t IOGraphicsDriver_waitQueue(IOGraphicsDriverRef _Nonnull self, int queue_id)
+{
+    return ENOTSUP;
+}
+
+errno_t IOGraphicsDriver_drainQueue(IOGraphicsDriverRef _Nonnull self, int queue_id)
+{
+    return ENOTSUP;
+}
+
 
 class_func_defs(IOGraphicsDriver, IODriver,
 override_func_def(isExclusive, IOGraphicsDriver, IODriver)
@@ -149,7 +154,8 @@ func_def(destroyCommandBufferPool, IOGraphicsDriver)
 func_def(acquireCommandBuffer, IOGraphicsDriver)
 func_def(releaseCommandBuffer, IOGraphicsDriver)
 func_def(submitCommandBuffer, IOGraphicsDriver)
-func_def(clut, IOGraphicsDriver)
+func_def(waitQueue, IOGraphicsDriver)
+func_def(drainQueue, IOGraphicsDriver)
 func_def(getClut, IOGraphicsDriver)
 func_def(getClutInfo, IOGraphicsDriver)
 func_def(displayMode, IOGraphicsDriver)

@@ -8,49 +8,6 @@
 #include <kern/kalloc.h>
 
 
-errno_t copper_prog_create(size_t instr_count, copper_prog_t _Nullable * _Nonnull pOutProg)
-{
-    decl_try_err();
-    copper_prog_t prog = NULL;
-
-    if (instr_count == 0) {
-        return EINVAL;
-    }
-
-
-    // Allocate a new program if we aren't able to reuse a retired program
-    err = kalloc_cleared(sizeof(struct copper_prog), (void**)&prog);
-    if (err != EOK) {
-        return err;
-    }
-
-    err = kalloc_options(sizeof(copper_instr_t) * instr_count, KALLOC_OPTION_UNIFIED, (void**)&prog->prog);
-    if (err != EOK) {
-        kfree(prog);
-        return err;
-    }
-
-    
-    // Prepare the program state
-    prog->prog_size = instr_count;
-    prog->state = COP_STATE_IDLE;
-    prog->odd_entry = prog->prog;
-    prog->even_entry = NULL;
-
-
-    *pOutProg = prog;
-    return EOK;
-}
-
-void copper_prog_destroy(copper_prog_t _Nullable prog)
-{
-    if (prog) {
-        kfree(prog->prog);
-    }
-    kfree(prog);
-}
-
-
 ////////////////////////////////////////////////////////////////////////////////
 // MARK: -
 // MARK: Compilation
@@ -58,7 +15,7 @@ void copper_prog_destroy(copper_prog_t _Nullable prog)
 
 // The instructions are listed in the order in which _compile_field_prog() emits
 // them
-size_t calc_copper_prog_instruction_count(const video_conf_t* _Nonnull vc)
+static size_t _calc_instruction_count(const video_conf_t* _Nonnull vc)
 {
     const int isLace = (vc->flags & VCFLAG_LACE) != 0;
     size_t len = 2                          // DIWSTART, DIWSTOP
@@ -89,6 +46,9 @@ size_t calc_copper_prog_instruction_count(const video_conf_t* _Nonnull vc)
 //
 // Every program sets up the complete video state. It does not rely on register
 // values that were left behind by the program that ran before it.
+//
+// The values for the sprite pointers, the color palette and the light pen bit are
+// filled in by copper_prog_sync().
 static copper_instr_t* _Nonnull _compile_field_prog(
     copper_instr_t* _Nonnull ip, 
     copper_locs_t* _Nullable locs,
@@ -125,8 +85,7 @@ static copper_instr_t* _Nonnull _compile_field_prog(
 
     // BPLCON0
     const uint16_t bp_cnt = (pFrontBuffer) ? pFrontBuffer->planeCount & 0x07 : 0;
-    const uint16_t lpen_bit = (g_light_pen_enabled) ? BPLCON0F_LPEN : 0;
-    uint16_t bplcon0 = BPLCON0F_COLOR | lpen_bit | (bp_cnt << 12);
+    uint16_t bplcon0 = BPLCON0F_COLOR | (bp_cnt << 12);
 
     if (isHires) {
         bplcon0 |= BPLCON0F_HIRES;
@@ -183,11 +142,8 @@ static copper_instr_t* _Nonnull _compile_field_prog(
         locs->sprptr = ip - orig;
     }
     for (int i = 0, r = SPRITE_BASE; i < SPRITE_COUNT; i++, r += 4) {
-        image_t* sprpbo = (g_sprite[i].image && g_sprite[i].isVisible) ? g_sprite[i].image : NULL;
-        const uint32_t sprpt = (sprpbo) ? (uint32_t)_gdcGetImagePlane(sprpbo, 0) : (uint32_t)g_null_sprite_data;
-
-        *ip++ = COP_MOVE(r + 0, (sprpt >> 16) & UINT16_MAX);
-        *ip++ = COP_MOVE(r + 2, sprpt & UINT16_MAX);
+        *ip++ = COP_MOVE(r + 0, 0);
+        *ip++ = COP_MOVE(r + 2, 0);
     }
 
 
@@ -199,7 +155,7 @@ static copper_instr_t* _Nonnull _compile_field_prog(
         locs->clut = ip - orig;
     }
     for (int i = 0, r = COLOR_BASE; i < COLOR_COUNT; i++, r += 2) {
-        *ip++ = COP_MOVE(r, g_clut[i]);
+        *ip++ = COP_MOVE(r, 0);
     }
 
 
@@ -223,29 +179,59 @@ static copper_instr_t* _Nonnull _compile_field_prog(
     return ip;
 }
 
-void copper_prog_compile(copper_prog_t _Nonnull self, const video_conf_t* _Nonnull vc, image_t* _Nullable pFrontBuffer)
+static void _compile(copper_prog_t _Nonnull self, const video_conf_t* _Nonnull vc, image_t* _Nonnull pFrontBuffer)
 {
     const int isLace = (vc->flags & VCFLAG_LACE) != 0;
-    copper_instr_t* ip;
-    
-    self->odd_entry = self->prog;
-    self->even_entry = NULL;
-    
-    ip = self->prog;
+    copper_instr_t* ip = self->prog;
+
+    self->odd_entry = ip;
     ip = _compile_field_prog(ip, &self->loc, vc, pFrontBuffer, true);
 
     if (isLace) {
         self->even_entry = ip;
         ip = _compile_field_prog(ip, NULL, vc, pFrontBuffer, false);
     }
-    
-    for (int i = 0; i < SPRITE_COUNT; i++) {
-        image_t* sprpbo = (g_sprite[i].image && g_sprite[i].isVisible) ? g_sprite[i].image : NULL;
+}
 
-        self->res.spr[i] = sprpbo;
-        if (sprpbo) {
-            _gdcRetainImage(sprpbo);
-        }
+
+////////////////////////////////////////////////////////////////////////////////
+// MARK: -
+// MARK: Lifecycle
+////////////////////////////////////////////////////////////////////////////////
+
+errno_t copper_prog_create(const video_conf_t* _Nonnull vc, image_t* _Nonnull pFrontBuffer, copper_prog_t _Nullable * _Nonnull pOutProg)
+{
+    decl_try_err();
+    copper_prog_t prog = NULL;
+
+    err = kalloc_cleared(sizeof(struct copper_prog), (void**)&prog);
+    if (err != EOK) {
+        return err;
+    }
+
+    err = kalloc_options(sizeof(copper_instr_t) * _calc_instruction_count(vc), KALLOC_OPTION_UNIFIED, (void**)&prog->prog);
+    if (err != EOK) {
+        kfree(prog);
+        return err;
+    }
+
+
+    prog->state = COP_STATE_IDLE;
+    prog->video_config = vc;
+    prog->front_buffer = pFrontBuffer;
+    _gdcRetainImage(pFrontBuffer);
+    _compile(prog, vc, pFrontBuffer);
+
+    *pOutProg = prog;
+    return EOK;
+}
+
+void copper_prog_destroy(copper_prog_t _Nullable prog)
+{
+    if (prog) {
+        _gdcReleaseImage(prog->front_buffer);
+        kfree(prog->prog);
+        kfree(prog);
     }
 }
 
@@ -255,60 +241,58 @@ void copper_prog_compile(copper_prog_t _Nonnull self, const video_conf_t* _Nonnu
 // MARK: Editing
 ////////////////////////////////////////////////////////////////////////////////
 
+// Replaces the value of a COP_MOVE instruction with a single 16 bit write. So the Copper
+// sees either the old or the new value.
+#define _set_cop_value(__ip, __val) \
+(((volatile uint16_t*)(__ip))[1] = (__val))
+
+
+static void _set_lp_bit(copper_instr_t* _Nonnull ip, bool isEnabled)
+{
+    const uint16_t bplcon0 = *ip & UINT16_MAX;
+
+    _set_cop_value(ip, (isEnabled) ? bplcon0 | BPLCON0F_LPEN : bplcon0 & ~BPLCON0F_LPEN);
+}
+
 void copper_prog_set_lp_enabled(copper_prog_t _Nonnull self, bool isEnabled)
 {
-    if (isEnabled) {
-        self->odd_entry[self->loc.bplcon0] |= BPLCON0F_LPEN;
-        if (self->even_entry) {
-            self->even_entry[self->loc.bplcon0] |= BPLCON0F_LPEN;
-        }
-    }
-    else {
-        self->odd_entry[self->loc.bplcon0] &= ~BPLCON0F_LPEN;
-        if (self->even_entry) {
-            self->even_entry[self->loc.bplcon0] &= ~BPLCON0F_LPEN;
-        }
+    _set_lp_bit(&self->odd_entry[self->loc.bplcon0], isEnabled);
+    if (self->even_entry) {
+        _set_lp_bit(&self->even_entry[self->loc.bplcon0], isEnabled);
     }
 }
 
-void copper_prog_clut_changed(copper_prog_t _Nonnull self, size_t startIdx, size_t count)
+void copper_prog_set_color(copper_prog_t _Nonnull self, int idx, uint16_t color)
 {
-    const uint16_t l = startIdx;
-    const uint16_t h = startIdx + count;
-    copper_instr_t* op = &self->odd_entry[self->loc.clut + l];
-    copper_instr_t* ep = (self->even_entry) ? &self->even_entry[self->loc.clut + l] : NULL;
-    
-    for (uint16_t i = l, r = COLOR_BASE + (l << 1); i < h; i++, r += 2) {
-        *op++ = COP_MOVE(r, g_clut[i]);
-        if (ep) {
-            *ep++ = COP_MOVE(r, g_clut[i]);
-        }
+    const int i = self->loc.clut + idx;
+
+    _set_cop_value(&self->odd_entry[i], color);
+    if (self->even_entry) {
+        _set_cop_value(&self->even_entry[i], color);
     }
 }
 
-void copper_prog_sprptr_changed(copper_prog_t _Nonnull self, int spridx, image_t* _Nullable pbo)
+void copper_prog_set_sprptr(copper_prog_t _Nonnull self, int spridx, uint32_t ptr)
 {
-    copper_instr_t* op = &self->odd_entry[self->loc.sprptr + (spridx << 1)];
-    copper_instr_t* ep = (self->even_entry) ? &self->even_entry[self->loc.sprptr + (spridx << 1)] : NULL;
-    const uint32_t sprptr = (pbo) ? (uint32_t)_gdcGetImagePlane(pbo, 0) : (uint32_t)g_null_sprite_data;
-    const uint16_t r = SPRITE_BASE + (spridx << 2);
-    const uint16_t lp = sprptr & UINT16_MAX;
-    const uint16_t hp = sprptr >> 16;
+    const int i = self->loc.sprptr + (spridx << 1);
+    const uint16_t hp = ptr >> 16;
+    const uint16_t lp = ptr & UINT16_MAX;
 
-    op[0] = COP_MOVE(r + 0, hp);
-    op[1] = COP_MOVE(r + 2, lp);
-
-    if (ep) {
-        ep[0] = COP_MOVE(r + 0, hp);
-        ep[1] = COP_MOVE(r + 2, lp);
+    _set_cop_value(&self->odd_entry[i + 0], hp);
+    _set_cop_value(&self->odd_entry[i + 1], lp);
+    if (self->even_entry) {
+        _set_cop_value(&self->even_entry[i + 0], hp);
+        _set_cop_value(&self->even_entry[i + 1], lp);
     }
+}
 
-    if (self->res.spr[spridx] != pbo) {
-        if (pbo) {
-            _gdcRetainImage(pbo);
-        }
-        
-        _gdcReleaseImage(self->res.spr[spridx]);
-        self->res.spr[spridx] = pbo;
+void copper_prog_sync(copper_prog_t _Nonnull self)
+{
+    for (int i = 0; i < COLOR_COUNT; i++) {
+        copper_prog_set_color(self, i, g_clut[i]);
     }
+    for (int i = 0; i < SPRITE_COUNT; i++) {
+        copper_prog_set_sprptr(self, i, _gdcGetSpritePointer(&g_sprite[i]));
+    }
+    copper_prog_set_lp_enabled(self, g_light_pen_enabled);
 }

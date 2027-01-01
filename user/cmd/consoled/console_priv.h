@@ -139,6 +139,17 @@ typedef struct saved_cursor {
 // trailing NUL.
 #define MAX_MESSAGE_LENGTH 32
 
+#define ANSI_COLOR_COUNT    8
+
+// The colors and the text cursor as they appear on the screen
+struct display_state {
+    gd_rgb32_t  clut[ANSI_COLOR_COUNT];
+    gd_rgb32_t  cursor_color;
+    int         cursor_x;
+    int         cursor_y;
+    bool        is_cursor_on;
+};
+
 
 // The console object. It is only used by the vcpu that draws the output and thus
 // it doesn't need a lock.
@@ -159,6 +170,7 @@ struct con {
     gd_image_data_t             pixels;
     int                         pixels_width;
     int                         pixels_height;
+    int                         refresh_rate;   // In Hz
 
     // One entry per line. Bit N is set if bitplane N may contain pixels that are 1 in
     // this line. The plane is known to be blank there if the bit is not set, which means
@@ -167,6 +179,7 @@ struct con {
 
     gd_image_t _Nullable        cursor_image;
     gd_sprite_t _Nullable       cursor_sprite;
+    struct display_state        display;        // What we've last sent to the display. Valid if 'is_display_valid' is true
     
     color_t                     bg_color;
     color_t                     fg_color;
@@ -199,6 +212,8 @@ struct con {
         unsigned int    is_cursor_on:1;         // true if text cursor blinking mode is/was enabled and the cursor is currently turned on
 
         unsigned int    is_bell_on:1;           // true while the visual bell flashes the screen
+
+        unsigned int    is_display_valid:1;     // true if 'display' is valid
     }                           flags;
 };
 
@@ -224,8 +239,6 @@ extern void con_set_bg_color(struct con* _Nonnull cp, color_t color);
 // Turns reverse screen mode on or off. The default foreground and background colors
 // trade places on the whole screen, including the text that is already there.
 extern void con_set_reverse_screen(struct con* _Nonnull cp, bool on);
-
-extern void con_update_cursor(struct con* _Nonnull cp);
 
 // Rings the bell. This is a visual bell: it flashes the background of the screen.
 extern void con_bell(struct con* _Nonnull cp);

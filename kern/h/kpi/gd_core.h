@@ -26,8 +26,9 @@
 IOCMD_MAKE(IOPROTO_FB, 1, _IOCMD_ACC_WR, 0)
 
 // Destroys the image with id 'id'. Returns EBUSY if the image is currently
-// mapped. Automatically unbinds the image if it is bound to a sprite and binds
-// the sprite target to a null image. Does nothing if 'id' is 0.
+// mapped. The id is invalid after this call. The memory of the image is freed once
+// no sprite shows it anymore and all submitted commands that refer to it have been
+// executed. Does nothing if 'id' is 0.
 // gdcDestroyImage(int id)
 #define GDC_DESTROY_IMAGE \
 IOCMD_MAKE(IOPROTO_FB, 2, _IOCMD_ACC_WR, 0)
@@ -79,7 +80,8 @@ IOCMD_MAKE(IOPROTO_FB, 6, _IOCMD_ACC_WR, 0)
 
 // Releases 'count' sprites owned by the calling process. The sprite ids are
 // provided by the 'spriteIds' array. All sprites currently owned by the calling
-// process are released if 'spriteIds' is NULL.
+// process are released if 'spriteIds' is NULL. The sprites disappear from the screen
+// on the next VBL.
 // gdcReleaseSprites(const int* _Nullable spriteIds, size_t count)
 #define GDC_RELEASE_SPRITES \
 IOCMD_MAKE(IOPROTO_FB, 7, _IOCMD_ACC_WR, 0)
@@ -126,18 +128,11 @@ IOCMD_MAKE(IOPROTO_FB, 13, _IOCMD_ACC_RD, 0)
 // CLUT
 //
 
-// Replaces the color entries of the CLUT starting at entry 'idx' up to entry
-// 'idx + count'. The provided color values are converted to the color resolution
-// that is actually supported by the CLUT. The color values will become visible
-// on the screen starting with the next VBL.
-// gdcClut(size_t idx, size_t count, const gd_rgb32_t* _Nonnull entries)
-#define GDC_CLUT \
-IOCMD_MAKE(IOPROTO_FB, 14, _IOCMD_ACC_WR, 0)
-
 // Returns a copy of the CLUT entries from 'idx' to 'idx + count'. The returned
 // color values represent the physical CLUT color values. They may have reduced
-// color precision compared to the color values that were originally set by a
-// gdClut() command. Use gdGetClutInfo() receive information about the
+// color precision compared to the color values that were originally set with a
+// GD_OP_CLUT_RGB4 command. Colors that are set by a command that is still waiting in
+// the VBL queue are not returned. Use gdGetClutInfo() receive information about the
 // supported CLUT color resolution.
 // gdcGetClut(size_t idx, size_t count, gd_rgb32_t* _Nonnull entries)
 #define GDC_GET_CLUT \
@@ -164,7 +159,8 @@ IOCMD_MAKE(IOPROTO_FB, 16, _IOCMD_ACC_RD, 0)
 IOCMD_MAKE(IOPROTO_FB, 17, _IOCMD_ACC_WR, 0)
 
 // Destroys the command buffer pool 'pool_id' and all its command buffers, including
-// those that are still acquired.
+// those that are still acquired. Command buffers that were submitted but haven't been
+// executed yet are discarded.
 // gdcDestroyCommandBufferPool(int pool_id)
 #define GDC_DESTROY_CMDPOOL \
 IOCMD_MAKE(IOPROTO_FB, 18, _IOCMD_ACC_WR, 0)
@@ -185,12 +181,26 @@ IOCMD_MAKE(IOPROTO_FB, 20, _IOCMD_ACC_WR, 0)
 // Submits an acquired command buffer to the command queue 'queue_id' for execution.
 // The command buffer belongs to the driver after this call has succeeded. It returns
 // to its pool after it has been executed. Commands that the queue does not support and
-// commands that refer to a sprite or image that does not exist are skipped. An image
+// commands that refer to a sprite, color or image that does not exist are skipped. An image
 // stays alive until all commands that refer to it have been executed, even if it is
 // destroyed in the meantime. Returns EINVAL if the size of a command is not valid. No
 // command is executed in this case and the command buffer still belongs to the caller.
 // gdcSubmitCommandBuffer(int queue_id, int pool_id, int index)
 #define GDC_SUBMIT_CMDBUF \
 IOCMD_MAKE(IOPROTO_FB, 21, _IOCMD_ACC_WR, 0)
+
+// Waits until all command buffers that the calling process has submitted to the queue
+// 'queue_id' before this call have been executed.
+// gdcWaitQueue(int queue_id)
+#define GDC_WAIT_QUEUE \
+IOCMD_MAKE(IOPROTO_FB, 22, _IOCMD_ACC_WR, 0)
+
+// Removes all command buffers that the calling process has submitted to the queue
+// 'queue_id' and that haven't been executed yet. They return to their pools. The
+// execution of a command buffer may be stopped in the middle. None of the command
+// buffers is executing anymore when this call returns.
+// gdcDrainQueue(int queue_id)
+#define GDC_DRAIN_QUEUE \
+IOCMD_MAKE(IOPROTO_FB, 23, _IOCMD_ACC_WR, 0)
 
 #endif /* _KPI_GD_CORE_H */

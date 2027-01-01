@@ -35,7 +35,9 @@ extern void con_destroy(struct con* _Nullable cp);
 
 extern void con_get_bounds(struct con* _Nonnull cp, tty_bounds_t* _Nonnull scr);
 
-// Writes the given UTF-8 encoded byte sequence of characters to the console.
+// Writes the given UTF-8 encoded byte sequence of characters to the console. The text
+// appears right away. Everything else (colors, text cursor, bell) appears with the next
+// con_update_display().
 extern void con_write(struct con* _Nonnull cp, const void* _Nonnull buf, size_t nbytes);
 
 // Longest byte sequence that a key press generates. This is enough for the longest
@@ -65,5 +67,13 @@ extern bool con_get_bell_deadline(struct con* _Nonnull cp, nanotime_t* _Nonnull 
 
 // Ends the flash of the visual bell if it is time to do so.
 extern void con_update_bell(struct con* _Nonnull cp);
+
+// Updates the colors and the text cursor on the screen. This should be called once per
+// frame if something has changed. Does nothing if the screen is up to date. Waits if the
+// display can't keep up. Returns 0 on success and -1 with errno set on failure.
+extern int con_update_display(struct con* _Nonnull cp);
+
+// Returns the duration of a frame.
+extern void con_get_frame_interval(struct con* _Nonnull cp, nanotime_t* _Nonnull interval);
 
 #endif /* console_h */

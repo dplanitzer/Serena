@@ -103,14 +103,21 @@ static void input_loop(void* _Nullable arg)
     }
 }
 
-// Draws the output of the applications.
+// Draws the output of the applications. The text is drawn right away. The colors and the
+// text cursor are updated once per frame at most, no matter how much output there is: right
+// away if the last update was at least one frame ago, and one frame after the last update
+// otherwise.
 static void output_loop(void)
 {
-    nanotime_t interval, now, blink_deadline, deadline;
-    bool is_bell_next;
+    nanotime_t blink_interval, frame_interval, now, deadline;
+    nanotime_t blink_deadline = NANOTIME_ZERO;
+    nanotime_t frame_deadline = NANOTIME_ZERO;  // Don't update the display before this time
+    nanotime_t bell_deadline;
+    bool needs_update = false;
 
-    nanotime_from_ms(&interval, CURSOR_BLINK_MS);
-    blink_deadline = NANOTIME_ZERO;
+    nanotime_from_ms(&blink_interval, CURSOR_BLINK_MS);
+    con_get_frame_interval(g_con, &frame_interval);
+    clock_time(CLOCK_MONOTONIC, &now);
 
     for (;;) {
         // The blink interval starts over with every write
@@ -118,31 +125,46 @@ static void output_loop(void)
             blink_deadline = NANOTIME_INF;
         }
         else if (!nanotime_isset(&blink_deadline) || nanotime_eq(&blink_deadline, &NANOTIME_INF)) {
-            clock_time(CLOCK_MONOTONIC, &now);
-            nanotime_add(&blink_deadline, &now, &interval);
+            nanotime_add(&blink_deadline, &now, &blink_interval);
         }
 
-        // Turn the bell off or turn the cursor on/off, whatever comes first
-        is_bell_next = con_get_bell_deadline(g_con, &deadline) && nanotime_lt(&deadline, &blink_deadline);
-        if (!is_bell_next) {
-            deadline = blink_deadline;
+        // Wait for output or for whatever has to be done first
+        deadline = blink_deadline;
+        if (con_get_bell_deadline(g_con, &bell_deadline) && nanotime_lt(&bell_deadline, &deadline)) {
+            deadline = bell_deadline;
+        }
+        if (needs_update && nanotime_lt(&frame_deadline, &deadline)) {
+            deadline = frame_deadline;
         }
 
         const ssize_t nread = tty_read_output(TERM_FD, &deadline, g_output_buffer, sizeof(g_output_buffer));
+        if (nread < 0 && errno != ETIMEDOUT) {
+            break;
+        }
+
+
         if (nread >= 0) {
             con_write(g_con, g_output_buffer, nread);
             blink_deadline = NANOTIME_ZERO;
-        }
-        else if (errno != ETIMEDOUT) {
-            break;
-        }
-        else if (!is_bell_next) {
-            con_blink_cursor(g_con);
-            blink_deadline = NANOTIME_ZERO;
+            needs_update = true;
         }
 
-        // The read doesn't time out while there is output. So always check the bell
-        con_update_bell(g_con);
+        // The read doesn't time out while there is output. So always check everything
+        clock_time(CLOCK_MONOTONIC, &now);
+        if (nanotime_isset(&blink_deadline) && nanotime_ge(&now, &blink_deadline)) {
+            con_blink_cursor(g_con);
+            blink_deadline = NANOTIME_ZERO;
+            needs_update = true;
+        }
+        if (con_get_bell_deadline(g_con, &bell_deadline) && nanotime_ge(&now, &bell_deadline)) {
+            con_update_bell(g_con);
+            needs_update = true;
+        }
+        if (needs_update && nanotime_ge(&now, &frame_deadline)) {
+            // Try again on the next frame if this fails
+            needs_update = (con_update_display(g_con) != 0);
+            nanotime_add(&frame_deadline, &now, &frame_interval);
+        }
     }
 }
 

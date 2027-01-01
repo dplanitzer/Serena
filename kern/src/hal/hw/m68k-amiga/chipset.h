@@ -6,6 +6,7 @@
 #ifndef _CHIPSET_H
 #define _CHIPSET_H
 
+#include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -125,6 +126,8 @@ struct chipset {
     uint16_t    rsv9;           // 0x0cc
     uint16_t    rsv10;          // 0x0ce
     struct chipset_aud  aud3;   // 0x0d0
+    uint16_t    rsv17;          // 0x0dc
+    uint16_t    rsv18;          // 0x0de
     void*       bplpt[8];       // 0x0e0
     uint16_t    bplcon0;        // 0x100
     uint16_t    bplcon1;        // 0x102
@@ -169,6 +172,9 @@ struct chipset {
     uint16_t    fmode;          // 0x1fc
     uint16_t    noop;           // 0x1fe
 };
+
+// Fails if a register is missing. All registers after it would have the wrong address
+__STATIC_ASSERT(sizeof(struct chipset) == 0x200, chipset_size);
 
 
 #define AGNUS_8371      0x00    /* Also: 8361/8367 Agnus, 8370/8371 Fat Agnus */

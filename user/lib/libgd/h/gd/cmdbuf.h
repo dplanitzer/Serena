@@ -33,7 +33,9 @@
 extern gd_cmdpool_t _Nullable gdCreateCommandBufferPool(gd_device_t _Nonnull device, size_t capacity, size_t byteSize, int flags);
 
 // Destroys the pool and all its command buffers. This includes command buffers that
-// are still acquired: the application must not use them anymore.
+// are still acquired: the application must not use them anymore. Commands that were
+// submitted but haven't been executed yet are discarded. Call gdWaitQueue() first if
+// they should be executed.
 extern void gdDestroyCommandBufferPool(gd_cmdpool_t _Nullable pool);
 
 
@@ -54,5 +56,18 @@ extern void gdReleaseCommandBuffer(gd_cmdbuf_t _Nullable cmdbuf);
 // gdCmdBegin().
 // Returns 0 on success and -1 with errno set on failure.
 extern int gdSubmitCommandBuffer(gd_cmdbuf_t _Nonnull cmdbuf, int queue_id);
+
+// Waits until everything that the application has submitted to the queue before this call
+// has been executed. Waiting for the GD_VBL_QUEUE right after submitting a command buffer
+// waits for the start of the next frame.
+// Returns 0 on success and -1 with errno set on failure.
+extern int gdWaitQueue(gd_device_t _Nonnull device, int queue_id);
+
+// Removes all command buffers of the application that haven't been executed yet from the
+// queue. They return to their pools. Execution may stop in the middle of a command
+// buffer. So the application doesn't know which commands were executed: it should set all
+// sprites, colors and pixels that it cares about again.
+// Returns 0 on success and -1 with errno set on failure.
+extern int gdDrainQueue(gd_device_t _Nonnull device, int queue_id);
 
 #endif /* _GD_CMDBUF_H */

@@ -151,6 +151,26 @@ errno_t IOGraphicsHandler_control(struct IOGraphicsHandler* _Nonnull self, int c
             return IOGraphicsDriver_SubmitCommandBuffer(drv, queue_id, pool_id, index);
         }
 
+        case GDC_WAIT_QUEUE: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
+            const int queue_id = va_arg(ap, int);
+
+            return IOGraphicsDriver_WaitQueue(drv, queue_id);
+        }
+
+        case GDC_DRAIN_QUEUE: {
+            if (!Handler_HasCommandAccess(self, cmd)) {
+                return EBADF;
+            }
+
+            const int queue_id = va_arg(ap, int);
+
+            return IOGraphicsDriver_DrainQueue(drv, queue_id);
+        }
+
 
         //
         // Sprites
@@ -194,18 +214,6 @@ errno_t IOGraphicsHandler_control(struct IOGraphicsHandler* _Nonnull self, int c
         //
         // CLUT
         //
-
-        case GDC_CLUT: {
-            if (!Handler_HasCommandAccess(self, cmd)) {
-                return EBADF;
-            }
-
-            const size_t idx = va_arg(ap, size_t);
-            const size_t count = va_arg(ap, size_t);
-            const gd_rgb32_t* entries = va_arg(ap, const gd_rgb32_t*);
-
-            return IOGraphicsDriver_Clut(drv, idx, count, entries);
-        }
 
         case GDC_GET_CLUT: {
             if (!Handler_HasCommandAccess(self, cmd)) {

@@ -18,9 +18,8 @@ uint16_t* _Nonnull  g_null_sprite_data;
 // MARK: Sprites
 ////////////////////////////////////////////////////////////////////////////////
 
-// Called when the position or visibility of a hardware sprite has changed.
-// Recalculates the sprxpos and sprxctl control words and updates them in the
-// sprite DMA data block.
+// Calculates the sprxpos and sprxctl control words for the image and position of the
+// sprite. Called from the interrupt context.
 uint32_t _calc_sprite_ctl(const sprite_channel_t* _Nonnull self)
 {
     const uint16_t h = _gdcGetImageHeight(self->image);
@@ -42,54 +41,9 @@ uint32_t _calc_sprite_ctl(const sprite_channel_t* _Nonnull self)
     return (hw << 16) | lw;
 }
 
-bool _bind_sprite_image(sprite_channel_t* _Nonnull spr, image_t* _Nullable pbo)
+uint32_t _gdcGetSpritePointer(const sprite_channel_t* _Nonnull self)
 {
-    bool hasChanged = false;
-
-
-    // Nothing to do if the pixel buffer doesn't actually change
-    if (spr->image == pbo) {
-        return false;
-    }
-
-
-    // Unbind the existing pixel buffer, if one is bound
-    if (spr->image) {
-        // Cancel any still pending control word writes
-        sprite_ctl_cancel(spr->id);
-
-        // Drop the sprite channel reference. Note that the currently running Copper
-        // program still holds a reference on the sprite surface. This one will be
-        // freed after the Copper program has been retired
-        _gdcReleaseImage(spr->image);
-        spr->image = NULL;
-
-        hasChanged = true;
-    }
-
-
-    // Bind the new pixel buffer if there is one
-    if (pbo) {
-        spr->image = pbo;
-        _gdcRetainImage(pbo);
-
-        uint32_t* sprptr = (uint32_t*)_gdcGetImagePlane(pbo, 0);
-        *sprptr = _calc_sprite_ctl(spr);
-
-        hasChanged = true;
-    }
-
-    return hasChanged;
-}
-
-void _sprite_image_or_visibility_changed(const sprite_channel_t* _Nonnull spr)
-{
-    copper_prog_t prog = copper_get_editable_prog();
-        
-    if (prog) {
-        copper_prog_sprptr_changed(prog, spr->id, (spr->image && spr->isVisible) ? spr->image : NULL);
-        copper_schedule(prog, 0);
-    }
+    return (self->image && self->isVisible) ? (uint32_t)_gdcGetImagePlane(self->image, 0) : (uint32_t)g_null_sprite_data;
 }
 
 static sprite_channel_t* _Nullable _sprite_channel_for_id(pid_t pid, int id)
@@ -154,20 +108,12 @@ errno_t gdcAcquireSprites(pid_t pid, int basePriority, size_t count, int* _Nonnu
     return EOK;
 }
 
+// The sprite is available right away. It disappears from the screen on the next vertical
+// blank and its image is released after that.
 static void _release_sprite(sprite_channel_t* _Nonnull scp)
 {
-    bool hasChanged = false;
-        
-    hasChanged |= _bind_sprite_image(scp, NULL);
-    hasChanged |= !scp->isVisible;
-    scp->isVisible = true;
-    scp->x = 0;
-    scp->y = 0;
     scp->ownerPid = 0;
-
-    if (hasChanged) {
-        _sprite_image_or_visibility_changed(scp);
-    }
+    _gdcResetSprite(scp->id);
 }
 
 errno_t gdcReleaseSprites(pid_t pid, const int* _Nullable spriteIds, size_t count)
@@ -195,74 +141,6 @@ void gdcReleaseSpritesOwnedBy(pid_t pid)
             _release_sprite(&g_sprite[i]);
         }
     }
-}
-
-errno_t gdcBindSpriteImage(pid_t pid, int spriteId, image_t* _Nullable img)
-{
-    sprite_channel_t* scp = _sprite_channel_for_id(pid, spriteId);
-
-    if (scp == NULL) {
-        return EINVAL;
-    }
-    if (img) {
-        if (_gdcGetImageWidth(img) != SPRITE_WIDTH || _gdcGetImageHeight(img) > MAX_SPRITE_HEIGHT) {
-            return ENOTSUP;
-        }
-        if (_gdcGetImagePixelFormat(img) != GD_RGB_SPRITE_2) {
-            return ENOTSUP;
-        }
-    }
-
-
-    if (_bind_sprite_image(scp, img)) {
-        _sprite_image_or_visibility_changed(scp);
-    }
-
-    return EOK;
-}
-
-errno_t gdcMoveSprite(pid_t pid, int spriteId, int16_t x, int16_t y)
-{
-    sprite_channel_t* scp = _sprite_channel_for_id(pid, spriteId);
-
-    if (scp == NULL) {
-        return EINVAL;
-    }
-
-    scp->x = x;
-    scp->y = y;
-
-    if (scp->image) {
-        const uint32_t ctl = _calc_sprite_ctl(scp);
-        uint32_t* ctl_ptr = (uint32_t*)_gdcGetImagePlane(scp->image, 0);
-
-        if (scp->isVisible) {
-            sprite_ctl_submit(scp->id, ctl_ptr, ctl);
-        }
-        else {
-            *ctl_ptr = ctl;
-        }
-    }
-    return EOK;
-}
-
-errno_t gdcShowSprite(pid_t pid, int spriteId, bool isVisible)
-{
-    sprite_channel_t* scp = _sprite_channel_for_id(pid, spriteId);
-
-    if (scp == NULL) {
-        return EINVAL;
-    }
-
-    if (scp->isVisible != isVisible) {
-        scp->isVisible = isVisible;
-
-        if (scp->image) {
-            _sprite_image_or_visibility_changed(scp);
-        }
-    }
-
-    return EOK;
 }
 
 void gdcGetSpriteConstraints(gd_sprite_constraints_t* _Nonnull cp)

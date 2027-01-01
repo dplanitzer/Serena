@@ -14,8 +14,11 @@ extern void gd_cmdpool_hang_test(int argc, char *argv[]);
 extern void gd_cmdpool_test(int argc, char *argv[]);
 extern void gd_cmdpool_wait_test(int argc, char *argv[]);
 extern void gd_enum_modes_test(int argc, char *argv[]);
+extern void gd_exit_test(int argc, char *argv[]);
 extern void gd_image_id_test(int argc, char *argv[]);
 extern void gd_sprite_test(int argc, char *argv[]);
+extern void gd_vbl_queue_test(int argc, char *argv[]);
+extern void gd_vbl_sprite_test(int argc, char *argv[]);
 extern void gd_write_pixels_test(int argc, char *argv[]);
 
 
@@ -24,7 +27,7 @@ typedef void (*test_func_t)(int argc, char *argv[]);
 typedef struct test {
     const char* name;
     test_func_t func;
-    int         is_manual;  // Needs the help of the user. Not part of 'all'
+    int         is_manual;  // Needs the help of the user or doesn't return. Not part of 'all'
 } test_t;
 
 
@@ -35,8 +38,11 @@ static const test_t gTests[] = {
     {"cmdpool_hang", gd_cmdpool_hang_test, 1},
     {"cmdpool_wait", gd_cmdpool_wait_test},
     {"enum_modes", gd_enum_modes_test},
+    {"exit", gd_exit_test, 1},
     {"image_id", gd_image_id_test},
     {"sprite", gd_sprite_test},
+    {"vbl_queue", gd_vbl_queue_test},
+    {"vbl_sprite", gd_vbl_sprite_test},
     {"write_pixels", gd_write_pixels_test},
 
     {"", NULL}

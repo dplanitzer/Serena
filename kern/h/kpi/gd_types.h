@@ -156,13 +156,14 @@ typedef struct gd_op {
 #define GD_OP_SPRITE_MOVE   300     // gd_op_sprite_move_t
 #define GD_OP_SPRITE_SHOW   301     // gd_op_sprite_show_t
 #define GD_OP_SPRITE_IMAGE  302     // gd_op_sprite_image_t
+#define GD_OP_CLUT_RGB4     303     // gd_op_clut_rgb4_t
 
 
 // VBL queue command set
 typedef struct gd_op_sprite_image {
     gd_op_t op;
     int     spriteId;
-    int     imageId;
+    int     imageId;    // 0 -> the sprite shows nothing
 } gd_op_sprite_image_t;
 
 typedef struct gd_op_sprite_move {
@@ -177,6 +178,15 @@ typedef struct gd_op_sprite_show {
     int     spriteId;
     int     visible;    // 'visible' != 0 -> show; otherwise hide
 } gd_op_sprite_show_t;
+
+// Sets the CLUT entries 'index' to 'index' + 'count' - 1. The command is skipped if not
+// all of them exist.
+typedef struct gd_op_clut_rgb4 {
+    gd_op_t     op;
+    uint16_t    index;
+    uint16_t    count;
+    uint16_t    color[1];   // 'count' entries: 0x0RGB
+} gd_op_clut_rgb4_t;
 
 
 // gdCreateCommandBufferPool() flags
@@ -195,6 +205,6 @@ typedef struct gd_cmdbuf_desc {
 // gdSubmitCommandBuffer() command queues. Every queue accepts every command buffer
 // and skips the commands that it does not support.
 #define GD_GRAPHICS_QUEUE   0       // 2d drawing commands
-#define GD_VBL_QUEUE        1       // commands that take effect at the start of a frame: sprites
+#define GD_VBL_QUEUE        1       // commands that take effect at the start of a frame: sprites and colors
 
 #endif /* _KPI_GD_TYPES_H */

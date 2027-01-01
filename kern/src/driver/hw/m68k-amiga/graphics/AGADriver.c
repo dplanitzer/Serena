@@ -48,6 +48,8 @@ void AGADriver_doClose(AGADriverRef _Nonnull _Locked self)
     // Free everything that the process has left behind. This matters if the
     // process crashed or was terminated. Note that the resources belong to the
     // process and not to the descriptor.
+    // The pools come first: this also takes all commands that haven't been executed
+    // yet out of the queues. So no command of the process is executed after this.
     if (pid != PID_KERNELD) {
         gdcLock();
         gdcDestroyCommandBufferPoolsOwnedBy(pid);
@@ -147,14 +149,6 @@ void AGADriver_getSpriteConstraints(AGADriverRef _Nonnull self, gd_sprite_constr
 // CLUT
 //
 
-errno_t AGADriver_clut(AGADriverRef _Nonnull self, size_t idx, size_t count, const gd_rgb32_t* _Nonnull entries)
-{
-    gdcLock();
-    const errno_t err = gdcClut(idx, count, entries);
-    gdcUnlock();
-    return err;
-}
-
 errno_t AGADriver_getClut(AGADriverRef _Nonnull self, size_t idx, size_t count, gd_rgb32_t* _Nonnull entries)
 {
     gdcLock();
@@ -245,6 +239,22 @@ errno_t AGADriver_submitCommandBuffer(AGADriverRef _Nonnull self, int queue_id, 
     return err;
 }
 
+errno_t AGADriver_waitQueue(AGADriverRef _Nonnull self, int queue_id)
+{
+    gdcLock();
+    const errno_t err = gdcWaitQueue(Process_GetCurrentId(), queue_id);
+    gdcUnlock();
+    return err;
+}
+
+errno_t AGADriver_drainQueue(AGADriverRef _Nonnull self, int queue_id)
+{
+    gdcLock();
+    const errno_t err = gdcDrainQueue(Process_GetCurrentId(), queue_id);
+    gdcUnlock();
+    return err;
+}
+
 
 class_func_defs(AGADriver, IOGraphicsDriver,
 override_func_def(start, AGADriver, IODriver)
@@ -263,7 +273,8 @@ override_func_def(destroyCommandBufferPool, AGADriver, IOGraphicsDriver)
 override_func_def(acquireCommandBuffer, AGADriver, IOGraphicsDriver)
 override_func_def(releaseCommandBuffer, AGADriver, IOGraphicsDriver)
 override_func_def(submitCommandBuffer, AGADriver, IOGraphicsDriver)
-override_func_def(clut, AGADriver, IOGraphicsDriver)
+override_func_def(waitQueue, AGADriver, IOGraphicsDriver)
+override_func_def(drainQueue, AGADriver, IOGraphicsDriver)
 override_func_def(getClut, AGADriver, IOGraphicsDriver)
 override_func_def(getClutInfo, AGADriver, IOGraphicsDriver)
 override_func_def(displayMode, AGADriver, IOGraphicsDriver)

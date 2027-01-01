@@ -43,13 +43,14 @@ open_class_funcs(IOGraphicsDriver, IODriver,
     errno_t (*acquireCommandBuffer)(void* _Nonnull self, int poolId, int flags, gd_cmdbuf_desc_t* _Nonnull pOutDesc);
     errno_t (*releaseCommandBuffer)(void* _Nonnull self, int poolId, int index);
     errno_t (*submitCommandBuffer)(void* _Nonnull self, int queue_id, int poolId, int index);
+    errno_t (*waitQueue)(void* _Nonnull self, int queue_id);
+    errno_t (*drainQueue)(void* _Nonnull self, int queue_id);
 
 
     //
     // CLUT
     //
 
-    errno_t (*clut)(void* _Nonnull self, size_t idx, size_t count, const gd_rgb32_t* _Nonnull entries);
     errno_t (*getClut)(void* _Nonnull self, size_t idx, size_t count, gd_rgb32_t* _Nonnull entries);
     errno_t (*getClutInfo)(void* _Nonnull self, gd_clut_info_t* _Nonnull info);
 
@@ -108,11 +109,14 @@ invoke_n(releaseCommandBuffer, IOGraphicsDriver, __self, __poolId, __index)
 #define IOGraphicsDriver_SubmitCommandBuffer(__self, __queue_id, __poolId, __index) \
 invoke_n(submitCommandBuffer, IOGraphicsDriver, __self, __queue_id, __poolId, __index)
 
+#define IOGraphicsDriver_WaitQueue(__self, __queue_id) \
+invoke_n(waitQueue, IOGraphicsDriver, __self, __queue_id)
+
+#define IOGraphicsDriver_DrainQueue(__self, __queue_id) \
+invoke_n(drainQueue, IOGraphicsDriver, __self, __queue_id)
+
 
 // CLUT
-#define IOGraphicsDriver_Clut(__self, __idx, __count, __entries) \
-invoke_n(clut, IOGraphicsDriver, __self, __idx, __count, __entries)
-
 #define IOGraphicsDriver_GetClut(__self, __idx, __count, __entries) \
 invoke_n(getClut, IOGraphicsDriver, __self, __idx, __count, __entries)
 

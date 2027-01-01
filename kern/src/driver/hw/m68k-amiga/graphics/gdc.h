@@ -28,6 +28,7 @@ mtx_unlock(&gdc_mtx)
 
 
 // Images
+// May drop the gdc lock while it waits for memory
 extern errno_t gdcCreateImage(pid_t pid, int width, int height, gd_pixfmt_t pixelFormat, int* _Nonnull pOutId);
 extern errno_t gdcDestroyImage(pid_t pid, int id);
 extern void gdcDestroyImagesOwnedBy(pid_t pid);
@@ -37,7 +38,6 @@ extern errno_t gdcMapImage(pid_t pid, int id, int mode, gd_image_data_t* _Nonnul
 extern errno_t gdcUnmapImage(pid_t pid, int id);
 
 extern errno_t _gdcCreateImage(pid_t pid, int width, int height, gd_pixfmt_t pixelFormat, struct image* _Nullable * _Nonnull pOutSelf);
-extern void _gdcDestroyImage(struct image* _Nonnull self);
 extern void _gdcClearPixels(struct image* _Nonnull self);
 
 
@@ -45,9 +45,6 @@ extern void _gdcClearPixels(struct image* _Nonnull self);
 extern errno_t gdcAcquireSprites(pid_t pid, int basePriority, size_t count, int* _Nonnull pOutSpriteIds);
 extern errno_t gdcReleaseSprites(pid_t pid, const int* _Nullable spriteIds, size_t count);
 extern void gdcReleaseSpritesOwnedBy(pid_t pid);
-extern errno_t gdcBindSpriteImage(pid_t pid, int spriteId, struct image* _Nullable img);
-extern errno_t gdcMoveSprite(pid_t pid, int spriteId, int16_t x, int16_t y);
-extern errno_t gdcShowSprite(pid_t pid, int spriteId, bool isVisible);
 extern void gdcGetSpriteConstraints(gd_sprite_constraints_t* _Nonnull cp);
 
 
@@ -59,10 +56,12 @@ extern void gdcDestroyCommandBufferPoolsOwnedBy(pid_t pid);
 extern errno_t gdcAcquireCommandBuffer(pid_t pid, int poolId, int flags, gd_cmdbuf_desc_t* _Nonnull pOutDesc);
 extern errno_t gdcReleaseCommandBuffer(pid_t pid, int poolId, int index);
 extern errno_t gdcSubmitCommandBuffer(pid_t pid, int queue_id, int poolId, int index);
+// Drops the gdc lock while it is waiting
+extern errno_t gdcWaitQueue(pid_t pid, int queue_id);
+extern errno_t gdcDrainQueue(pid_t pid, int queue_id);
 
 
 // CLUT
-extern errno_t gdcClut(size_t idx, size_t count, const gd_rgb32_t* _Nonnull entries);
 extern errno_t gdcGetClut(size_t idx, size_t count, gd_rgb32_t* _Nonnull entries);
 extern errno_t gdcGetClutInfo(gd_clut_info_t* _Nonnull info);
 
