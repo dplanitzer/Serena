@@ -48,7 +48,7 @@ extern void gdCmdFillRect(gd_cmdbuf_t _Nonnull cmdbuf, gd_image_t _Nonnull dst, 
 extern void gdCmdClearPixels(gd_cmdbuf_t _Nonnull cmdbuf, gd_image_t _Nonnull dst);
 
 
-// gdCmdCopyRect() minterms: how the bits of the source S and the destination D are
+// Minterms of gdCmdCopyRect() and of the line commands: how the bits of the source S and the destination D are
 // combined.
 // Amiga: this is the minterm of the blitter with A = 1 inside of the rectangle and 0
 // outside, B = S and C = D. All minterms must preserve the destination if A is 0. So the
@@ -64,6 +64,21 @@ extern void gdCmdClearPixels(gd_cmdbuf_t _Nonnull cmdbuf, gd_image_t _Nonnull ds
 // The source and destination may overlap. Planes that only one of the images has are
 // ignored.
 extern void gdCmdCopyRect(gd_cmdbuf_t _Nonnull cmdbuf, gd_image_t _Nonnull dst, int dx, int dy, gd_image_t _Nonnull src, int sx, int sy, int width, int height, int minterm);
+
+
+// Draw a horizontal line with 'length' pixels from 'x', 'y' to the right, or a vertical line
+// from 'x', 'y' down. Additional line width is added below or to the right.
+extern void gdCmdDrawHLine(gd_cmdbuf_t _Nonnull cmdbuf, gd_image_t _Nonnull dst, int x, int y, int length, const gd_hvline_attrs_t* _Nonnull attrs);
+extern void gdCmdDrawVLine(gd_cmdbuf_t _Nonnull cmdbuf, gd_image_t _Nonnull dst, int x, int y, int length, const gd_hvline_attrs_t* _Nonnull attrs);
+
+// Draws the outline of a rectangle. The outline is inside of the rectangle. Every pixel is
+// drawn once. So drawing the same outline twice with GD_MINTERM_XOR removes it again.
+extern void gdCmdDrawRect(gd_cmdbuf_t _Nonnull cmdbuf, gd_image_t _Nonnull dst, int x, int y, int width, int height, const gd_hvline_attrs_t* _Nonnull attrs);
+
+// Draws a line from 'x0', 'y0' to 'x1', 'y1'. Both end points are part of the line. The pixels
+// do not depend on the direction, nor on whether a part of the line is outside of the image.
+// Nothing is drawn if the line is more than 16384 pixels wide or high.
+extern void gdCmdDrawLine(gd_cmdbuf_t _Nonnull cmdbuf, gd_image_t _Nonnull dst, int x0, int y0, int x1, int y1, const gd_line_attrs_t* _Nonnull attrs);
 
 
 //

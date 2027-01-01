@@ -1,6 +1,6 @@
 # More Graphics Features: Design and Implementation Plan
 
-**Status:** 2027-01-01. Reviewed. The steps 1 to 5 are agreed, everything else is deferred. Step 1 is done. Step 2 is implemented but not tested yet.
+**Status:** 2027-01-01. Reviewed. The steps 1 to 5 are agreed, everything else is deferred. Steps 1 and 2 are done. Step 3 is implemented but not tested yet.
 
 This plan adds more features of the Amiga graphics hardware to the graphics driver and `libgd`: 1280 pixel modes, bigger blits, lines, sprite collisions, double buffering, hardware scrolling, 15 color sprites, overlays and 31 kHz modes. It builds on [GraphicsPlan.md](GraphicsPlan.md) and [AGAPlan.md](AGAPlan.md).
 
@@ -16,8 +16,8 @@ This plan adds more features of the Amiga graphics hardware to the graphics driv
 | Step | Feature | Chipset | Effort | State |
 |---|---|---|---|---|
 | 1 | 1280 pixel modes | AGA | small | done |
-| 2 | Bigger blits | ECS, AGA | small | implemented |
-| 3 | Lines and rectangle outlines | all | medium | agreed |
+| 2 | Bigger blits | ECS, AGA | small | done |
+| 3 | Lines and rectangle outlines | all | medium | implemented |
 | 4 | Sprite collisions | all | small | agreed |
 | 5 | Double buffering | all | small to medium | agreed |
 | | 15 color sprites | all | medium | design agreed, deferred |
@@ -118,8 +118,10 @@ This costs nothing in the kernel: `GD_OP_BLIT` already has one minterm for plane
 **`gdCmdDrawLine()`** draws horizontal and vertical lines with a fill, and everything else with a new command `GD_OP_LINE`:
 
 * It doesn't fit into `GD_OP_BLIT`. In line mode, channel A is an accumulator that the blitter changes while it draws. So the accumulator and the sign bit in `BLTCON1` have to be set up again for every plane.
-* The command has the start position, the number of pixels, the two deltas, the initial error, the octant and the two minterms. The handler calculates the register values.
-* **Clipping** in `libgd`: it calculates where the line enters and leaves the image, and the error at that point. So the visible part has exactly the same pixels as an unclipped line.
+* The command has the register values, like `GD_OP_BLIT`. It also has the same size and most fields are at the same place. So the handler needs very little additional code.
+* The accumulator has 16 bits. So a line can be at most 16384 pixels wide and high. `gdCmdDrawLine()` doesn't draw longer ones.
+* A line is always drawn from top to bottom. So it has the same pixels in both directions. This matters for XOR.
+* **Clipping** in `libgd`: it calculates where the line enters and leaves the image, and the error at that point. So the visible part has exactly the same pixels as an unclipped line. Lines with more than 1024 pixels are split up in the same way on OCS.
 * **Pre-flight:** the driver calculates the last pixel from the deltas and the error, and checks that both ends are inside of the image.
 
 An outline needs 4 fills per used plane. With about 35 us (A4000T) and 170 us (A1200) per small fill, this is about 0.15 ms and 0.7 ms.

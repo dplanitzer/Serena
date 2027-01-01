@@ -393,6 +393,7 @@ static errno_t _preflight_vbl_cmd(cmdbuf_t* _Nonnull cmdbuf, gd_op_t* _Nonnull o
 typedef struct blit_image {
     int     id;
     int32_t planeSize;  // NO_PLANES if the image doesn't exist or can't be used
+    int32_t bytesPerRow;
 } blit_image_t;
 
 // No blit is valid with this plane size. See _is_valid_channel()
@@ -409,7 +410,8 @@ static void _get_blit_image(cmdbuf_t* _Nonnull cmdbuf, int id, blit_image_t* _No
 
     // The planes of a sprite image are not separate
     if (img && _gdcGetImagePixelFormat(img) != GD_RGB_SPRITE_2) {
-        pOutImage->planeSize = _gdcGetImageBytesPerRow(img) * _gdcGetImageHeight(img);
+        pOutImage->bytesPerRow = _gdcGetImageBytesPerRow(img);
+        pOutImage->planeSize = pOutImage->bytesPerRow * _gdcGetImageHeight(img);
         _retain_image(cmdbuf, img);
     }
     else {
@@ -446,11 +448,48 @@ static bool _is_valid_channel(const gd_op_blit_t* _Nonnull ip, int32_t planeSize
     return lo >= -2 && hi <= planeSize;
 }
 
+// Returns true if all pixels of a line are inside of the plane. A line never turns around.
+// So it's enough to look at the first and the last pixel.
+static bool _is_valid_line(const gd_op_line_t* _Nonnull ip, const blit_image_t* _Nonnull dst)
+{
+    if (ip->height == 0 || ip->height > g_blit_limits.maxHeight || ip->width != 2
+        || ip->dstOffset < 0 || ip->dstOffset >= dst->planeSize     // also if there is no image
+        || ip->bltcmod != dst->bytesPerRow || ip->bltdmod != dst->bytesPerRow
+        || ((ip->dstOffset | ip->bltaptl | ip->bltamod | ip->bltbmod) & 1) != 0
+        || ip->bltamod > 0 || ip->bltbmod < 0
+        || ip->bltaptl < ip->bltamod || ip->bltaptl >= ip->bltbmod
+        || (ip->bltaptl < 0) != ((ip->bltcon1 & BLTCON1F_SIGN) != 0)) {
+        return false;
+    }
+
+    // The number of steps along the longer and the shorter axis. The divisor isn't 0 because
+    // bltamod <= bltaptl < bltbmod
+    const int32_t nmax = (int32_t)ip->height - 1;
+    const int32_t nmin = ((int32_t)ip->bltbmod * nmax + ip->bltaptl - ip->bltamod) / ((int32_t)ip->bltbmod - ip->bltamod);
+    const bool isMaxNeg = (ip->bltcon1 & BLTCON1F_AUL) != 0;
+    const bool isMinNeg = (ip->bltcon1 & BLTCON1F_SUL) != 0;
+    const int32_t dmax = (isMaxNeg) ? -nmax : nmax;
+    const int32_t dmin = (isMinNeg) ? -nmin : nmin;
+    int32_t x = ((ip->dstOffset % dst->bytesPerRow) << 3) + (ip->bltcon0 >> 12);
+    int32_t y = ip->dstOffset / dst->bytesPerRow;
+
+    if ((ip->bltcon1 & BLTCON1F_SUD) != 0) {
+        x += dmax;
+        y += dmin;
+    }
+    else {
+        x += dmin;
+        y += dmax;
+    }
+
+    return x >= 0 && x < (dst->bytesPerRow << 3) && y >= 0 && y < dst->planeSize / dst->bytesPerRow;
+}
+
 // An application may submit many small blits. So this has to be fast
 static errno_t _preflight_gfx(cmdbuf_t* _Nonnull cmdbuf)
 {
-    blit_image_t dst = {0, NO_PLANES};  // 0 is never a valid id
-    blit_image_t src = {0, NO_PLANES};
+    blit_image_t dst = {0, NO_PLANES, 0};   // 0 is never a valid id
+    blit_image_t src = {0, NO_PLANES, 0};
     const char* end = cmdbuf->opEnd;
     char* ip = cmdbuf->op;
 
@@ -485,6 +524,18 @@ static errno_t _preflight_gfx(cmdbuf_t* _Nonnull cmdbuf)
             }
 
             if (!isValid) {
+                op->op.opcode = GD_OP_NOP;
+            }
+        }
+        else if (opcode == GD_OP_LINE) {
+            if (size < sizeof(gd_op_line_t)) {
+                return EINVAL;
+            }
+
+            if (op->dstImageId != dst.id) {
+                _get_blit_image(cmdbuf, op->dstImageId, &dst);
+            }
+            if (!_is_valid_line((const gd_op_line_t*)op, &dst)) {
                 op->op.opcode = GD_OP_NOP;
             }
         }

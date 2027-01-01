@@ -518,6 +518,10 @@ __STATIC_ASSERT(sizeof(struct chipset) == 0x200, chipset_size);
 #define BLTCON1F_FCI        0x0004
 #define BLTCON1F_IFE        0x0008
 #define BLTCON1F_EFE        0x0010
+#define BLTCON1F_AUL        0x0004      /* line mode: always up or left */
+#define BLTCON1F_SUL        0x0008      /* line mode: sometimes up or left */
+#define BLTCON1F_SUD        0x0010      /* line mode: sometimes up or down */
+#define BLTCON1F_SIGN       0x0040      /* line mode: the accumulator is negative */
 #define BLTCON1F_BSH        0xf000      /* mask (12..15) */
 
 #define BLTSIZE_WIDTH       0x003f      /* mask (0..5) */

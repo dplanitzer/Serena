@@ -41,7 +41,15 @@ __STATIC_ASSERT(offsetof(gd_op_blit_t, height) == 32, op_height);
 __STATIC_ASSERT(offsetof(gd_op_blit_t, width) == 34, op_width);
 __STATIC_ASSERT(offsetof(gd_op_blit_t, minterm) == 38, op_minterm);
 __STATIC_ASSERT(sizeof(gd_op_blit_t) == 40, op_size);
-__STATIC_ASSERT(GD_OP_END == 1 && GD_OP_BLIT == 200, op_opcode);
+__STATIC_ASSERT(offsetof(gd_op_line_t, bltaptl) == 10, op_line_bltaptl);
+__STATIC_ASSERT(offsetof(gd_op_line_t, dstOffset) == offsetof(gd_op_blit_t, dstOffset), op_line_dstOffset);
+__STATIC_ASSERT(offsetof(gd_op_line_t, bltcon0) == offsetof(gd_op_blit_t, bltcon0), op_line_bltcon0);
+__STATIC_ASSERT(offsetof(gd_op_line_t, bltcmod) == 24, op_line_bltcmod);
+__STATIC_ASSERT(offsetof(gd_op_line_t, bltamod) == 28, op_line_bltamod);
+__STATIC_ASSERT(offsetof(gd_op_line_t, height) == offsetof(gd_op_blit_t, height), op_line_height);
+__STATIC_ASSERT(offsetof(gd_op_line_t, minterm) == offsetof(gd_op_blit_t, minterm), op_line_minterm);
+__STATIC_ASSERT(sizeof(gd_op_line_t) == sizeof(gd_op_blit_t), op_line_size);
+__STATIC_ASSERT(GD_OP_END == 1 && GD_OP_BLIT == 200 && GD_OP_LINE == 201, op_opcode);
 __STATIC_ASSERT(IMAGE_TABLE_SIZE == 64, image_table_size);
 __STATIC_ASSERT(SIG_RETIRE == 0, sig_retire);
 

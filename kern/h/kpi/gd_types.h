@@ -164,6 +164,7 @@ typedef struct gd_op {
 
 // Graphics queue command set
 #define GD_OP_BLIT          200     // gd_op_blit_t
+#define GD_OP_LINE          201     // gd_op_line_t
 
 // VBL queue command set
 #define GD_OP_SPRITE_MOVE   300     // gd_op_sprite_move_t
@@ -199,6 +200,37 @@ typedef struct gd_op_blit {
     uint8_t     color;          // bit N selects the minterm for plane N
     uint8_t     minterm[2];
 } gd_op_blit_t;
+
+// Amiga: draws one line per plane with the line mode of the blitter. The values go straight
+// to the registers of the blitter. With dMax and dMin = length of the longer and shorter
+// axis of the line in pixels, minus 1:
+//   bltaptl = 2*dMin - dMax, rounded down to an even number. This is the value for a line
+//             that starts at its first pixel. A line that starts later has the value that the
+//             accumulator has at this point. Must be >= bltamod and < bltbmod
+//   bltamod = 2*(dMin - dMax)
+//   bltbmod = 2*dMin
+//   bltcmod = bltdmod = bytes per row
+// The command is skipped if the image doesn't exist, if one of the values isn't valid or if
+// the line leaves the image.
+typedef struct gd_op_line {
+    gd_op_t     op;
+    int         dstImageId;
+    uint16_t    pattern;        // $ffff -> all pixels
+    int16_t     bltaptl;
+    int32_t     dstOffset;      // byte offset of the word with the first pixel, relative to the start of a plane
+    int32_t     reserved;
+    uint16_t    bltcon0;        // number of the first pixel in its word << 12. The rest is ignored
+    uint16_t    bltcon1;        // first pixel of the pattern, sign of 'bltaptl' and octant. Everything else is ignored
+    int16_t     bltcmod;
+    int16_t     bltbmod;
+    int16_t     bltamod;
+    int16_t     bltdmod;
+    uint16_t    height;         // number of pixels. At most the maximum height of a blit
+    uint16_t    width;          // always 2
+    uint8_t     planeMask;      // these 3 are the same as in gd_op_blit_t
+    uint8_t     color;
+    uint8_t     minterm[2];     // A = the pixel is part of the line, B = pattern, C = destination
+} gd_op_line_t;
 
 
 // VBL queue command set
