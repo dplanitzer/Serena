@@ -132,6 +132,32 @@ errno_t InodeHandler_truncate(InodeHandlerRef _Nonnull self, off_t length)
     return err;
 }
 
+errno_t InodeHandler_preallocate(InodeHandlerRef _Nonnull self, off_t size, int flags)
+{
+    decl_try_err();
+    const fd_flags_t hflags = Handler_GetFlags(self);
+
+    if (size <= 0ll) {
+        return EINVAL;
+    }
+
+    if ((hflags & O_WRONLY) == 0) {
+        return EBADF;
+    }
+
+
+    Inode_Lock(self->ino);
+    if (Inode_IsRegularFile(self->ino)) {
+        err = Inode_Preallocate(self->ino, size, flags);
+    }
+    else {
+        err = EINVAL;
+    }
+    Inode_Unlock(self->ino);
+
+    return err;
+}
+
 
 class_func_defs(InodeHandler, Handler,
 override_func_def(deinit, InodeHandler, Object)
@@ -140,4 +166,5 @@ override_func_def(write, InodeHandler, Handler)
 override_func_def(seek, InodeHandler, Handler)
 override_func_def(getAttributes, InodeHandler, Handler)
 override_func_def(truncate, InodeHandler, Handler)
+override_func_def(preallocate, InodeHandler, Handler)
 );

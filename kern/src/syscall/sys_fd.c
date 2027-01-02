@@ -115,6 +115,19 @@ SYSCALL_2(fd_truncate, int fd, off_t length)
     return err;
 }
 
+SYSCALL_3(fd_preallocate, int fd, off_t size, int flags)
+{
+    decl_try_err();
+    ProcessRef pp = vp->proc;
+    HandlerRef hnd;
+
+    if ((err = HandlerTable_CopyHandler(&pp->HandlerTable, pa->fd, &hnd, NULL)) == EOK) {
+        err = Handler_Preallocate(hnd, pa->size, pa->flags);
+        Object_Release(hnd);
+    }
+    return err;
+}
+
 SYSCALL_2(fd_attr, int fd, fs_attr_t* _Nonnull attr)
 {
     decl_try_err();

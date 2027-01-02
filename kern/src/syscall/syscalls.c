@@ -51,6 +51,7 @@ SYSCALL_REF(fd_read);
 SYSCALL_REF(fd_write);
 SYSCALL_REF(fd_seek);
 SYSCALL_REF(fd_truncate);
+SYSCALL_REF(fd_preallocate);
 SYSCALL_REF(fd_attr);
 SYSCALL_REF(fd_type);
 SYSCALL_REF(fd_setflags);
@@ -198,6 +199,7 @@ static const syscall_entry_t g_syscall_table[] = {
     SYSCALL_ENTRY(proc_suspend, SC_ERRNO),
     SYSCALL_ENTRY(proc_resume, SC_ERRNO),
     SYSCALL_ENTRY(proc_sendevent, SC_ERRNO),
+    SYSCALL_ENTRY(fd_preallocate, SC_ERRNO),
 };
 
 // Every system call number must have an entry. A missing entry would leave a

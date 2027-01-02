@@ -19,6 +19,7 @@
 #include <serena/fd.h>
 #include <serena/file.h>
 #include <serena/filesystem.h>
+#include <serena/pipe.h>
 #include <serena/process.h>
 #include <serena/signal.h>
 #include <serena/tty.h>
@@ -487,4 +488,121 @@ void fd_infonly_test(int argc, char *argv[])
     assert_open_fails(path, O_INFONLY | O_TRUNC, EINVAL);
     assert_open_fails("/dev/null", O_INFONLY, EINVAL);
     assert_open_fails("/Volumes/FD1/ctest", O_INFONLY, EINVAL);
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// fd_preallocate_test
+
+#define PREALLOC_FILE   "/tmp/preallocate"
+
+static void assert_preallocate_fails(int fd, off_t size, int flags, int expectedErr)
+{
+    errno = 0;
+    assert_int_eq(-1, fd_preallocate(fd, size, flags));
+    assert_int_eq(expectedErr, errno);
+}
+
+static unsigned long used_blocks(fsid_t fsid)
+{
+    fs_basic_info_t info;
+
+    assert_ok(fs_info(fsid, FS_INFO_BASIC, &info));
+    return (unsigned long)info.count;
+}
+
+void fd_preallocate_test(int argc, char *argv[])
+{
+    static char buf[512];
+    fs_basic_info_t info;
+    fs_attr_t attr;
+    int fds[2];
+
+    (void)fs_remove(NULL, PREALLOC_FILE);
+    const int fd = fs_create_file(NULL, PREALLOC_FILE, O_RDWR, fs_perms_from_octal(0644));
+    assert_int_ge(0, fd);
+    assert_ok(fd_attr(fd, &attr));
+    assert_ok(fs_info(attr.fsid, FS_INFO_BASIC, &info));
+
+    // 120 blocks need an indirect block. Use fewer if the disk is nearly full
+    const unsigned long nBlocks = (info.capacity - info.count > 300) ? 120 : 16;
+    const off_t blockSize = (off_t)info.blockSize;
+    const off_t size = (off_t)nBlocks * blockSize;
+    const unsigned long nUsed = used_blocks(attr.fsid);
+
+
+    // Errors. Nothing is allocated
+    assert_preallocate_fails(fd, 0ll, FD_ALLOC_CONTIGUOUS, EINVAL);
+    assert_preallocate_fails(fd, -1ll, FD_ALLOC_CONTIGUOUS, EINVAL);
+    assert_preallocate_fails(fd, size, 0, EINVAL);
+    assert_preallocate_fails(fd, size, FD_ALLOC_CONTIGUOUS | 0x100, EINVAL);
+    assert_preallocate_fails(fd, (off_t)info.capacity * blockSize, FD_ALLOC_CONTIGUOUS, ENOSPC);
+    assert_preallocate_fails(fd, LLONG_MAX, FD_ALLOC_CONTIGUOUS, EFBIG);
+    assert_preallocate_fails(-1, size, FD_ALLOC_CONTIGUOUS, EBADF);
+
+    const int rfd = fs_open(NULL, PREALLOC_FILE, O_RDONLY);
+    assert_int_ge(0, rfd);
+    assert_preallocate_fails(rfd, size, FD_ALLOC_CONTIGUOUS, EBADF);
+    assert_ok(fd_close(rfd));
+
+    assert_ok(pipe_create(fds));
+    assert_preallocate_fails(fds[1], size, FD_ALLOC_CONTIGUOUS, EINVAL);
+    assert_ok(fd_close(fds[0]));
+    assert_ok(fd_close(fds[1]));
+    assert_ulong_eq(nUsed, used_blocks(attr.fsid));
+
+
+    // The blocks are allocated but the file is still empty
+    assert_ok(fd_preallocate(fd, size, FD_ALLOC_CONTIGUOUS));
+    const unsigned long nUsed2 = used_blocks(attr.fsid);
+    assert_true(nUsed2 >= nUsed + nBlocks);
+    assert_ok(fd_attr(fd, &attr));
+    assert_long_long_eq(0ll, attr.size);
+    assert_int_eq(0, fd_read(fd, buf, sizeof(buf)));
+
+    // Only works for a file without blocks
+    assert_preallocate_fails(fd, size, FD_ALLOC_CONTIGUOUS, EINVAL);
+    assert_ulong_eq(nUsed2, used_blocks(attr.fsid));
+
+
+    // Writing uses the allocated blocks
+    memset(buf, 'x', sizeof(buf));
+    assert_int_eq(sizeof(buf), fd_write(fd, buf, sizeof(buf)));
+    assert_ulong_eq(nUsed2, used_blocks(attr.fsid));
+
+    // Blocks that haven't been written yet read as zeros
+    assert_ok(fd_truncate(fd, size));
+    assert_long_long_eq(size - (off_t)sizeof(buf), fd_seek(fd, -(off_t)sizeof(buf), SEEK_END));
+    assert_int_eq(sizeof(buf), fd_read(fd, buf, sizeof(buf)));
+    for (size_t i = 0; i < sizeof(buf); i++) {
+        assert_int_eq(0, buf[i]);
+    }
+    assert_ulong_eq(nUsed2, used_blocks(attr.fsid));
+
+
+    // Truncating to the current size frees the blocks past the end of the file
+    assert_ok(fd_truncate(fd, 0ll));
+    assert_ulong_eq(nUsed, used_blocks(attr.fsid));
+    assert_ok(fd_preallocate(fd, size, FD_ALLOC_CONTIGUOUS));
+    assert_long_long_eq(0ll, fd_seek(fd, 0ll, SEEK_SET));
+    memset(buf, 'y', sizeof(buf));
+    assert_int_eq(sizeof(buf), fd_write(fd, buf, sizeof(buf)));
+    assert_ok(fd_truncate(fd, (off_t)sizeof(buf)));
+    assert_ulong_eq(nUsed + (sizeof(buf) + info.blockSize - 1) / info.blockSize, used_blocks(attr.fsid));
+
+    assert_long_long_eq(0ll, fd_seek(fd, 0ll, SEEK_SET));
+    memset(buf, 0, sizeof(buf));
+    assert_int_eq(sizeof(buf), fd_read(fd, buf, sizeof(buf)));
+    for (size_t i = 0; i < sizeof(buf); i++) {
+        assert_int_eq('y', buf[i]);
+    }
+
+    assert_ok(fd_truncate(fd, 0ll));
+    assert_ulong_eq(nUsed, used_blocks(attr.fsid));
+    assert_ok(fd_preallocate(fd, size, FD_ALLOC_CONTIGUOUS));
+    assert_ok(fd_truncate(fd, 0ll));
+    assert_ulong_eq(nUsed, used_blocks(attr.fsid));
+
+    assert_ok(fd_close(fd));
+    assert_ok(fs_remove(NULL, PREALLOC_FILE));
 }

@@ -192,21 +192,23 @@ errno_t SfsRegularFile_truncate(SfsRegularFileRef _Nonnull _Locked self, off_t l
         Inode_SetFileSize(self, length);
         Inode_SetModified(self, kInodeFlag_Updated | kInodeFlag_StatusChanged); 
     }
-    else if (oldLength > length) {
-        // Reduction in size
-        SfsFile_Trim((SfsFileRef)self, length);
+    else {
+        // Reduction in size or no change. Blocks past the end of the file exist
+        // if they were allocated by preallocate(). Free them in both cases
+        const bool didTrim = SfsFile_Trim((SfsFileRef)self, length);
         SfsAllocator_CommitToDisk(&fs->blockAllocator, Filesystem_GetContainer(fs));
 
 
         // Zero the bytes behind the new end of the file in the last (partial)
         // block. Growing the file later on must expose zeros there and not the
-        // old file content. Nothing to do if the block doesn't exist (hole)
+        // old file content. Nothing to do if the block doesn't exist (hole) or
+        // if the size hasn't changed
         sfs_bno_t blockIdx;
         ssize_t blockOffset;
         SfsFileBlock blk;
 
         SfsFile_ConvertOffset((SfsFileRef)self, length, &blockIdx, &blockOffset);
-        if (blockOffset > 0 && SfsFile_MapBlock((SfsFileRef)self, blockIdx, kMapBlock_ReadOnly, &blk) == EOK) {
+        if (oldLength > length && blockOffset > 0 && SfsFile_MapBlock((SfsFileRef)self, blockIdx, kMapBlock_ReadOnly, &blk) == EOK) {
             const bool isHole = blk.isZeroFill;
 
             SfsFile_UnmapBlock((SfsFileRef)self, &blk, kWriteBlock_None);
@@ -216,7 +218,9 @@ errno_t SfsRegularFile_truncate(SfsRegularFileRef _Nonnull _Locked self, off_t l
             }
         }
 
-        Inode_SetModified(self, kInodeFlag_Updated | kInodeFlag_StatusChanged);    
+        if (oldLength > length || didTrim) {
+            Inode_SetModified(self, kInodeFlag_Updated | kInodeFlag_StatusChanged);
+        }
     }
 
     Inode_Writeback((InodeRef)self);
@@ -235,12 +239,13 @@ errno_t SfsRegularFile_preallocate(SfsRegularFileRef _Nonnull _Locked self, off_
 
     errno_t err = SfsFile_AllocateContiguous((SfsFileRef)self, size);
     const errno_t e1 = SfsAllocator_CommitToDisk(&fs->blockAllocator, Filesystem_GetContainer(fs));
+
+    // The file hasn't changed if the allocation has failed
     if (err == EOK) {
         err = e1;
+        Inode_SetModified(self, kInodeFlag_StatusChanged);
+        Inode_Writeback((InodeRef)self);
     }
-
-    Inode_SetModified(self, kInodeFlag_StatusChanged);
-    Inode_Writeback((InodeRef)self);
 
     return err;
 }

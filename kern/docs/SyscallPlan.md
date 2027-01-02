@@ -172,7 +172,7 @@ The short stubs keep d2 and d3 in a0 and a1. A function may change these two reg
 #define _syscall3(__scno, __a1, __a2, __a3)     __syscall3(__scno, __a1, __a2, __a3)
 ```
 
-The macros count arguments and not words. They must not be used for calls with a 64bit argument. These are `fd_seek()`, `fd_truncate()` and `fs_truncate()`, which use the generic `_syscall()`.
+The macros count arguments and not words. They must not be used for calls with a 64bit argument. These are `fd_seek()`, `fd_truncate()`, `fd_preallocate()` and `fs_truncate()`, which use the generic `_syscall()`.
 
 The generic stub always reads 7 argument words, even if the caller has passed fewer. This may run past the end of the user stack if the caller is close to its top. The kernel therefore leaves 32 bytes unused at the top of every user stack.
 

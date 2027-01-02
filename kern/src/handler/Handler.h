@@ -96,6 +96,12 @@ open_class_funcs(Handler, Object,
     // Default: Returns EINVAL
     errno_t (*truncate)(void* _Nonnull self, off_t length);
 
+    // Allocates the blocks for the first 'size' bytes of a regular file if the
+    // handler is connected to an Inode. Doesn't change the size of the file.
+    // Override: Optional
+    // Default: Returns EINVAL
+    errno_t (*preallocate)(void* _Nonnull self, off_t size, int flags);
+
     // Execute a resource specific command. A command may return an integer >= 0 in
     // 'pOutResult'. It is what fd_cntl() returns to user space if the command was
     // successful. The caller has set it to 0. So a command that has no result doesn't
@@ -178,6 +184,9 @@ invoke_n(getAttributes, Handler, __self, __attr)
 
 #define Handler_Truncate(__self, __length) \
 invoke_n(truncate, Handler, __self, __length)
+
+#define Handler_Preallocate(__self, __size, __flags) \
+invoke_n(preallocate, Handler, __self, __size, __flags)
 
 #define Handler_Control(__self, __cmd, __ap, __pOutResult) \
 invoke_n(control, Handler, __self, __cmd, __ap, __pOutResult)

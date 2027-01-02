@@ -56,8 +56,27 @@ extern off_t fd_seek(int fd, off_t offset, int whence);
 
 
 // Similar to fs_truncate() but operates on the open file identified by 'fd'.
+// Also frees blocks past the new end of the file that were allocated with
+// fd_preallocate().
 // @Concurrency: Safe
 extern int fd_truncate(int fd, off_t length);
+
+// Allocates the disk blocks for the first 'size' bytes of the regular file 'fd'
+// before the data is written. The size of the file and the file position don't
+// change. Writing to this part of the file later on uses the allocated blocks.
+// 'fd' must be open for writing. 'flags' must be FD_ALLOC_CONTIGUOUS:
+// FD_ALLOC_CONTIGUOUS  the blocks are next to each other on the disk. The file
+//                      must not have any blocks yet
+// Call fd_truncate() with the current size of the file to free the allocated
+// blocks past the end of the file.
+// Returns 0 on success. Returns -1, sets errno and allocates nothing if:
+// EINVAL   'size' is <= 0, 'flags' is not valid, the file already has blocks or
+//          'fd' is not a regular file on a disk
+// EBADF    'fd' is not open for writing
+// EFBIG    'size' is bigger than the maximum file size
+// ENOSPC   there are not enough free blocks next to each other
+// @Concurrency: Safe
+extern int fd_preallocate(int fd, off_t size, int flags);
 
 
 // Returns a copy of file/directory attributes. Similar to fs_attr() but

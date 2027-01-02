@@ -136,6 +136,11 @@ errno_t Handler_truncate(HandlerRef _Nonnull self, off_t length)
     return EINVAL;
 }
 
+errno_t Handler_preallocate(HandlerRef _Nonnull self, off_t size, int flags)
+{
+    return EINVAL;
+}
+
 void Handler_shutdown(HandlerRef _Nonnull self)
 {
 }
@@ -158,6 +163,7 @@ func_def(seek, Handler)
 func_def(control, Handler)
 func_def(getAttributes, Handler)
 func_def(truncate, Handler)
+func_def(preallocate, Handler)
 func_def(shutdown, Handler)
 func_def(getEventSource, Handler)
 func_def(queryEvents, Handler)

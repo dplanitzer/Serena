@@ -134,8 +134,9 @@ A new file system operation that allocates blocks for a file before it is writte
 * **The file size doesn't change.** The allocated blocks are cleared. Growing a file relies on the fact that missing blocks read as zeros, and old data from the disk would show up otherwise.
 * `SfsAllocator_AllocateRun()` finds and allocates a run of free blocks. `SfsFile_AllocateContiguous()` assigns it to a file. The interface for the rest of the kernel is the new `Inode` method `preallocate()`.
 * Writing needs no change. It already uses blocks that exist.
+* Calling `fd_truncate()` with the current size of the file frees the allocated blocks past its end.
 
-This plan only adds the file system part and uses it in `diskimage`. The system call and the libc function follow later.
+`diskimage` uses the `Inode` method directly. Programs use the system call and the libc function `fd_preallocate()`.
 
 ## 5. Kernel entry
 
@@ -242,7 +243,6 @@ The DD disk works with all tested versions. The HD disk works with Kickstart 2.0
 
 ## Later
 
-* System call and libc function for `fd_preallocate()`.
 * Replacing or deleting the kernel file from within Serena. The boot record isn't updated, so the disk may no longer boot.
 * Making a disk bootable with the `disk` command.
 * Kernel in Zorro RAM.

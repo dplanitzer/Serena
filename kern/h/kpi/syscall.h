@@ -94,6 +94,7 @@ enum {
     SC_proc_suspend,        // int proc_suspend(pid_t pid)
     SC_proc_resume,         // int proc_resume(pid_t pid)
     SC_proc_sendevent,      // int proc_sendevent(int target, pid_t id, int event)
+    SC_fd_preallocate,      // int fd_preallocate(int fd, off_t size, int flags)
 
     _SC_COUNT               // Number of system calls. Must be last
 };
