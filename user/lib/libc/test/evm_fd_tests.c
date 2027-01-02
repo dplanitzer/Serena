@@ -26,7 +26,7 @@
 #include <serena/vcpu_acquire.h>
 #include "asserts.h"
 
-#define CTEST_PATH      "/Users/admin/ctest"
+#define CTEST_PATH      "/Volumes/FD1/ctest"
 #define PIPE_CAPACITY   1024
 #define WAITER_COUNT    4
 

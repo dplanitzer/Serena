@@ -1,6 +1,6 @@
 # Booting from Disk: Design and Implementation Plan
 
-**Status:** 2027-01-01. The steps 1 to 4 are done and tested. Step 5 works with a DD disk on all tested machines, and with an HD disk on an A3000 with Kickstart 2.04. Other versions of Kickstart do not boot the HD disk, see the open questions.
+**Status:** 2027-01-01. The steps 1 to 5 are done and tested. Step 6 is implemented and has to be tested.
 
 Today the kernel is a 256 KB ROM that replaces Kickstart. This plan moves the kernel to the boot disk: Kickstart loads a boot block from the disk, the boot block loads the kernel and the kernel takes over the machine.
 
@@ -28,8 +28,8 @@ Not part of this plan: a hard disk driver, placing the kernel in Zorro RAM.
 | 2 | Relocatable kernel image, `BOOT_FROM_ROM` | done and tested |
 | 3 | Boot block that Kickstart accepts, `diskimage format --boot-block` | done and tested |
 | 4 | Contiguous files, `diskimage push --boot-file` | done and tested |
-| 5 | Boot info, kernel entry code, first boot from disk | works, HD disk with Kickstart 3.1 open |
-| 6 | Boot disk contents, separate disk for the tests | open |
+| 5 | Boot info, kernel entry code, first boot from disk | done and tested |
+| 6 | Boot disk contents, separate disks for extras and tests | implemented, to be tested |
 
 The boot disk works with both kernels: Kickstart loads the kernel from the disk, and the ROM kernel ignores it.
 
@@ -205,25 +205,20 @@ The disk kernel doesn't copy the vector table to address 0. `VBR` points to `_cp
 
 The search in `boot_fs.c` stays: floppy drives in order of their boot priority, the first disk with a `systemd` wins. If there is none, the kernel stops with an error message. Kickstart's boot drive is not handed over for now.
 
-## 6. Boot disk
+## 6. Disks
 
-Release build, in blocks of 512 bytes. Every file includes its inode and its indirect blocks. The kernel is the one of step 2, so without the entry code.
+There are three disks. The ones of a release build are DD disks because the A1200 has a DD drive. The ones of a debug build are HD disks. The kernel and the commands of a debug build don't fit on a DD disk, and only developers need it.
 
-| | Blocks |
-|---|---|
-| Kernel (204 KB) | 404 |
-| Commands, all 14 | 1295 |
-| `snake` | 101 |
-| Scripts, directories, file system | 32 |
-| **Total** | **1832** |
-| DD disk | 1760 |
+| Disk | File | Contents | Free (release) | Free (debug) |
+|---|---|---|---|---|
+| Boot disk | `boot_disk.adf` | kernel, all commands except `display`, demo scripts | 51 KB | 783 KB |
+| Extras | `extras_disk.adf` | `display`, `hellodispatch`, `snake` | 747 KB | 1605 KB |
+| Tests | `tests_disk.adf` | all test programs, `shell_tests.sh` | 100 KB | 872 KB |
 
-This is 72 blocks (36 KB) too much. So `disk` (95 blocks) and `display` (80 blocks) move to the second disk. The boot disk then needs 1657 blocks and has 51 KB free.
-
-* **Boot disk:** DD, release build. Kernel, `systemd`, `consoled`, `login`, shell, the remaining commands, `snake` and the demo scripts.
-* **Second disk:** all tests, `hellodispatch`, `shell_tests.sh`, `disk` and `display`. HD, not bootable.
-* A debug build doesn't fit on a DD disk: the kernel and the commands alone are about 1 MB. It gets an HD boot disk.
-* The type of the boot disk is a CMake cache option. An HD boot disk has room for everything above, including `ctest`.
+* The extras and tests disks aren't bootable. Their files are in the root directory. They need a second floppy drive.
+* `disk` has to be on the boot disk because it mounts the other disks. So `snake` is on the extras disk.
+* The tests disk has to be mounted on `/Volumes/FD1`. `ctest` and `dqtest` start themselves with this path. `ctest` is too big to be copied to the boot disk.
+* `serena_add_command()`, `serena_add_demo()` and `serena_add_test()` have a `DISK` option that selects the disk.
 
 Until there are shared libraries, every new command adds at least 30 KB.
 
@@ -238,12 +233,10 @@ Until there are shared libraries, every new command adds at least 30 KB.
 | A500/A2000 with 68020, Kickstart 1.2 and 1.3 | old Exec, `$C00000` RAM |
 | A500 with 68000 | error color |
 
-The DD disk works with all tested versions. The HD disk only works with Kickstart 2.04 (A3000) so far.
+The DD disk works with all tested versions. The HD disk works with Kickstart 2.04 and 3.1. Kickstart 1.2 and 1.3 can't boot from it: they stop with the alert `30010000` (not enough memory) before they run the boot block.
 
 ## Risks and open questions
 
-* **HD disk.** Boots on an A3000 with Kickstart 2.04 (WinUAE). Kickstart 1.2, 1.3 and 3.1 (A1200, A4000, A4000T) stay on track 0 and stop with the alert `30010000` (not enough memory) before they run the boot block. This also happens with a disk that only has a boot block, so it doesn't depend on the contents of the disk. The cause is not known.
-* **A3000 with enabled MMU and Kickstart 3.1** (WinUAE) hangs with a black screen before it reads the boot block. Kickstart 2.04 works. So this is not caused by Serena.
 * **Softkicked A3000.** Kickstart is in 32 bit RAM and mapped with the MMU. It is expected to be missing in the memory list, which would only cost us this RAM.
 * **Hard disk drivers.** Whether their I/O request addresses the whole device or the partition has to be verified before the boot block is used on a hard disk.
 

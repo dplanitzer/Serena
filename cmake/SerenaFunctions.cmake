@@ -241,7 +241,9 @@ endfunction()
 #     [DEFINES <define>...]         C preprocessor defines of all packages
 #     [C_OPTIONS <option>...]       compiler options of all packages
 #     [LINK <library>...]           libraries (libc is always linked last)
-#     [NO_BOOT_DISK]                do not copy the program to the boot disk
+#     [DISK <disk>]                 BOOT, EXTRAS, TESTS or NONE: the disk that gets
+#                                   the program. Default: BOOT for commands and
+#                                   demos and TESTS for tests
 #
 # Declares a user space program that is linked with _cstart.o and libc.
 # Commands are stored in the product 'cmd' folder and built by
@@ -249,8 +251,9 @@ endfunction()
 # built by build-all-demos. Also defines the target clean-<name>. More
 # packages may be added with serena_add_package().
 #
-# Commands are copied to ${SERENA_BOOT_DISK_CMD_DIR} and demos and tests to
-# ${SERENA_BOOT_DISK_USER_DIR} on the boot disk, unless NO_BOOT_DISK is given.
+# Commands are copied to ${SERENA_BOOT_DISK_CMD_DIR} and demos to
+# ${SERENA_BOOT_DISK_USER_DIR} on the boot disk. The programs on the other
+# disks are in the root directory.
 #
 function(serena_add_command name)
     _serena_add_program(${name} COMMAND ${ARGN})
@@ -265,7 +268,7 @@ function(serena_add_test name)
 endfunction()
 
 function(_serena_add_program name kind)
-    cmake_parse_arguments(PARSE_ARGV 2 arg "NO_BOOT_DISK" "OUTPUT_NAME" "PACKAGES;FILES;INCLUDES;DEFINES;C_OPTIONS;LINK")
+    cmake_parse_arguments(PARSE_ARGV 2 arg "" "OUTPUT_NAME;DISK" "PACKAGES;FILES;INCLUDES;DEFINES;C_OPTIONS;LINK")
 
     if(NOT arg_OUTPUT_NAME)
         set(arg_OUTPUT_NAME "${name}")
@@ -330,36 +333,50 @@ function(_serena_add_program name kind)
     _serena_add_clean_target(${name})
     set_property(GLOBAL APPEND PROPERTY ${list_name} ${name})
 
-    if(NOT arg_NO_BOOT_DISK)
-        if(kind STREQUAL "COMMAND")
-            serena_boot_disk_push("$<TARGET_FILE:${name}>"
-                DEST "${SERENA_BOOT_DISK_CMD_DIR}"
-                MODE rwxr-xr-x
-                DEPENDS ${name}
-            )
+    if(NOT arg_DISK)
+        if(kind STREQUAL "TEST")
+            set(arg_DISK TESTS)
         else()
-            serena_boot_disk_push("$<TARGET_FILE:${name}>"
-                DEST "${SERENA_BOOT_DISK_USER_DIR}"
-                MODE rwxr-x---
-                OWNER "${SERENA_BOOT_DISK_USER_ID}"
-                DEPENDS ${name}
-            )
+            set(arg_DISK BOOT)
         endif()
     endif()
+    if(arg_DISK STREQUAL "NONE")
+        return()
+    endif()
+
+    if(NOT arg_DISK STREQUAL "BOOT")
+        set(dest "/")
+    elseif(kind STREQUAL "COMMAND")
+        set(dest "${SERENA_BOOT_DISK_CMD_DIR}")
+    else()
+        set(dest "${SERENA_BOOT_DISK_USER_DIR}")
+    endif()
+    if(kind STREQUAL "COMMAND")
+        set(access MODE rwxr-xr-x)
+    else()
+        set(access MODE rwxr-x--- OWNER "${SERENA_BOOT_DISK_USER_ID}")
+    endif()
+
+    serena_disk_push(${arg_DISK} "$<TARGET_FILE:${name}>"
+        DEST "${dest}"
+        ${access}
+        DEPENDS ${name}
+    )
 endfunction()
 
 
 # --------------------------------------------------------------------------
-# serena_boot_disk_makedir(<path>
+# serena_disk_makedir(<disk> <path>
 #     [MODE <mode>]                 e.g. rwxr-xr-x
 #     [OWNER <uid:gid>])
 #
-# Creates the directory <path> (and its missing parents) on the boot disk.
-# Directories are created in the order of the calls and before any file is
-# copied to the boot disk.
+# Creates the directory <path> (and its missing parents) on the disk <disk>
+# (BOOT, EXTRAS or TESTS). Directories are created in the order of the calls and
+# before any file is copied to the disk.
 #
-function(serena_boot_disk_makedir path)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "" "MODE;OWNER" "")
+function(serena_disk_makedir disk path)
+    cmake_parse_arguments(PARSE_ARGV 2 arg "" "MODE;OWNER" "")
+    _serena_check_disk(${disk})
 
     set(args makedir -p)
     if(arg_MODE)
@@ -369,25 +386,26 @@ function(serena_boot_disk_makedir path)
         list(APPEND args "-o=${arg_OWNER}")
     endif()
     list(APPEND args "${path}")
-    _serena_boot_disk_command(SERENA_BOOT_DISK_DIRS ${args})
+    _serena_disk_command(SERENA_${disk}_DISK_DIRS ${args})
 endfunction()
 
 
 # --------------------------------------------------------------------------
-# serena_boot_disk_push(<file>
-#     DEST <dir>                    boot disk directory, ending in '/'
-#     [MODE <mode>]                 e.g. rwxr-xr-x
+# serena_disk_push(<disk> <file>
+#     DEST <path>                   directory (ends with '/') or file path
+#     [MODE <mode>]                 e.g. rwxr-x---
 #     [OWNER <uid:gid>]
-#     [DEPENDS <target>...])        targets that produce <file>
+#     [DEPENDS <target or file>...]  default: <file>
 #
-# Copies <file> to the directory <dir> on the boot disk. <file> may be a
-# generator expression like $<TARGET_FILE:shell>.
+# Copies a file to the disk <disk> (BOOT, EXTRAS or TESTS). <file> may be a
+# generator expression.
 #
-function(serena_boot_disk_push file)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "" "DEST;MODE;OWNER" "DEPENDS")
+function(serena_disk_push disk file)
+    cmake_parse_arguments(PARSE_ARGV 2 arg "" "DEST;MODE;OWNER" "DEPENDS")
+    _serena_check_disk(${disk})
 
     if(NOT arg_DEST)
-        message(FATAL_ERROR "serena_boot_disk_push: DEST is missing")
+        message(FATAL_ERROR "serena_disk_push: DEST is missing")
     endif()
     if(NOT IS_ABSOLUTE "${file}" AND NOT file MATCHES "^\\$<")
         set(file "${CMAKE_CURRENT_SOURCE_DIR}/${file}")
@@ -401,19 +419,103 @@ function(serena_boot_disk_push file)
         list(APPEND args "-o=${arg_OWNER}")
     endif()
     list(APPEND args "${file}" "${arg_DEST}")
-    _serena_boot_disk_command(SERENA_BOOT_DISK_FILES ${args})
+    _serena_disk_command(SERENA_${disk}_DISK_FILES ${args})
 
     if(arg_DEPENDS)
-        set_property(GLOBAL APPEND PROPERTY SERENA_BOOT_DISK_DEPENDS ${arg_DEPENDS})
+        set_property(GLOBAL APPEND PROPERTY SERENA_${disk}_DISK_DEPENDS ${arg_DEPENDS})
     else()
-        set_property(GLOBAL APPEND PROPERTY SERENA_BOOT_DISK_DEPENDS "${file}")
+        set_property(GLOBAL APPEND PROPERTY SERENA_${disk}_DISK_DEPENDS "${file}")
+    endif()
+endfunction()
+
+
+# --------------------------------------------------------------------------
+# serena_add_disk_image(<disk>
+#     LABEL <label>                 name of the volume
+#     [BOOT_BLOCK <file>]           makes the disk bootable
+#     [KERNEL <target>]             kernel that the boot block loads
+#     [DEPENDS <target or file>...])
+#
+# Makes the disk image ${SERENA_<disk>_DISK_FILE} of the type
+# ${SERENA_DISK_TYPE} with everything that was added to <disk>. Has to be called
+# after the last serena_disk_push(). Defines the targets build-<disk>-dmg and
+# clean-<disk>-disk (with <disk> in lower case).
+#
+# The kernel is copied first because it has to be stored in consecutive blocks.
+#
+# The diskimage commands are written to a script. That way the commands do
+# not run into the command line length limit of the Windows shell.
+#
+function(serena_add_disk_image disk)
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "LABEL;BOOT_BLOCK;KERNEL" "DEPENDS")
+    _serena_check_disk(${disk})
+    string(TOLOWER "${disk}" disk_name)
+
+    get_property(dirs GLOBAL PROPERTY SERENA_${disk}_DISK_DIRS)
+    get_property(files GLOBAL PROPERTY SERENA_${disk}_DISK_FILES)
+    get_property(depends GLOBAL PROPERTY SERENA_${disk}_DISK_DEPENDS)
+    list(JOIN dirs "\n" dirs)
+    list(JOIN files "\n" files)
+
+    set(format_args "")
+    set(push_kernel "")
+    if(arg_BOOT_BLOCK)
+        set(format_args " --boot-block [==[${arg_BOOT_BLOCK}]==]")
+        list(APPEND depends "${arg_BOOT_BLOCK}")
+    endif()
+    if(arg_KERNEL)
+        set(push_kernel "di(push --boot-file -m=rw-r--r-- [==[$<TARGET_FILE:${arg_KERNEL}>]==] /System/kernel)")
+        list(APPEND depends ${arg_KERNEL})
+    endif()
+
+    set(disk_file "${SERENA_${disk}_DISK_FILE}")
+    set(script "${CMAKE_BINARY_DIR}/make_${disk_name}_disk.cmake")
+    file(GENERATE OUTPUT "${script}" CONTENT
+"# Generated by serena_add_disk_image(). Do not edit.
+
+set(DISKIMAGE [==[${SERENA_DISKIMAGE}]==])
+set(DISK [==[${disk_file}]==])
+
+function(di)
+    execute_process(COMMAND \"\${DISKIMAGE}\" -d \"\${DISK}\" \${ARGN} COMMAND_ERROR_IS_FATAL ANY)
+endfunction()
+
+di(create --force ${SERENA_DISK_TYPE})
+di(format sefs -m=rwxr-xr-x --label [==[${arg_LABEL}]==]${format_args})
+
+${dirs}
+
+${push_kernel}
+
+${files}
+")
+
+    add_custom_command(
+        OUTPUT "${disk_file}"
+        COMMAND "${CMAKE_COMMAND}" -P "${script}"
+        DEPENDS ${depends} ${arg_DEPENDS} "${script}" "${SERENA_DISKIMAGE}"
+        COMMENT "Making ${disk_name} disk"
+        VERBATIM
+    )
+    add_custom_target(build-${disk_name}-dmg ALL DEPENDS "${disk_file}")
+
+    add_custom_target(clean-${disk_name}-disk
+        COMMAND "${CMAKE_COMMAND}" -E rm -f "${disk_file}"
+        VERBATIM
+    )
+endfunction()
+
+
+function(_serena_check_disk disk)
+    if(NOT disk MATCHES "^(BOOT|EXTRAS|TESTS)$")
+        message(FATAL_ERROR "Unknown disk '${disk}'. Use BOOT, EXTRAS or TESTS.")
     endif()
 endfunction()
 
 
 # Appends one 'diskimage' command to the global property <list>. The commands
-# end up in the boot disk script, where di() runs them.
-function(_serena_boot_disk_command list)
+# end up in the script of the disk image, where di() runs them.
+function(_serena_disk_command list)
     set(line "di(")
     foreach(arg IN LISTS ARGN)
         string(APPEND line " [==[${arg}]==]")

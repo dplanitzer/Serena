@@ -8,4 +8,4 @@
 # users are in sdk/example/snake.
 #
 
-serena_add_demo(snake LINK libdispatch libflowterm)
+serena_add_demo(snake DISK EXTRAS LINK libdispatch libflowterm)
