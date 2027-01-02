@@ -11,7 +11,9 @@
     xref _g_excpt_frame_size
     
     xdef _cpu_probe_family
+    ifd BOOT_FROM_ROM
     xdef _cpu_verify_ram_4b
+    endif
     xdef _cpu_guarded_read
     xdef _cpu_guarded_write
     xdef _cpu68k_as_read_byte
@@ -140,6 +142,7 @@ _pop_exception_stack_frame:
     einline
 
 
+    ifd BOOT_FROM_ROM
 ;-------------------------------------------------------------------------------
 ; int cpu_verify_ram_4b(void* pSrc)
 ; Verifies that the 4 bytes starting at the RAM location 'pSrc' can be
@@ -198,6 +201,7 @@ _cpu_verify_ram_4b:
         moveq.l #-1, d0
         bra.s   .done
     einline
+    endif ; BOOT_FROM_ROM
 
 
 ;-------------------------------------------------------------------------------

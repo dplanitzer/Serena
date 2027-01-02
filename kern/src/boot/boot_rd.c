@@ -3,6 +3,9 @@
 // Copyright (c) 2025 Dietmar Planitzer
 //
 
+#include "boot.h"
+
+#ifdef BOOT_FROM_ROM
 #include <stdint.h>
 #include <ext/bit.h>
 #include <ext/endian.h>
@@ -11,7 +14,6 @@
 #include <kern/log.h>
 #include <kpi/fd.h>
 #include <kpi/smg.h>
-#include "boot.h"
 
 // Smallest block size that we accept in a boot disk image
 #define SMG_MIN_BLOCK_SIZE  512
@@ -67,3 +69,4 @@ void auto_discover_boot_rd(void)
         printf("rd0: unable to create the boot disk (%d)\n", err);
     }
 }
+#endif /* BOOT_FROM_ROM */

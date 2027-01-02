@@ -40,21 +40,21 @@ Serena is an operating system for vintage hardware like the Commodore Amiga. It 
   - `diskimage` – creates/formats disk images (ADF DD/HD, `smg`) with SerenaFS and copies files into them. It compiles parts of the kernel sources (file manager, filesystem, serenafs, kobj, ...) natively for the host, so kernel changes in those areas can affect the host tool build too.
   - `libtool` – creates static libraries from object files.
   - `keymap` – compiles key map files (not used in the regular build).
-  - `tools/etc/` – linker scripts (`m68k-amiga-kern.ld`, `app.ld`) and VBCC config files (`m68k-{app,kern}-{windows,posix}.vcfg`).
+  - `tools/etc/` – linker scripts (`m68k-amiga-kern.ld`, `m68k-amiga-kern-disk.ld`, `app.ld`) and VBCC config files (`m68k-{app,kern}-{windows,posix}.vcfg`).
 - `cmake/` – CMake support for the OS build: the vbcc toolchain file (`toolchain-vbcc-m68k.cmake`; `VbccToolchain.cmake` is the part shared with the SDK), compile/link rules (`VbccRules.cmake`), the `VASM` assembler language, `vc-wrapper.cmake`, the helper functions (`SerenaFunctions.cmake`) and the SDK script (`MakeSdk.cmake`).
 - `sdk/` – files that only exist in the SDK: `sdk/cmake/` (toolchain file and `serena_add_program/library/disk_image` functions for SDK users) and `sdk/example/` (CMake project files of the SDK examples; `build-sdk` combines them with the sources from `user/demo`). `sdk/README.md` is the README of the SDK; `build-sdk` copies it and the project's `LICENSE` file to the top level of the SDK. The SDK also ships copies of the vbcc/VASM files from `cmake/`, so those must not depend on the OS source tree.
-- `build/` – build output: `build/tools` (host tools), `build/<config>/objs` (CMake/Ninja build tree, object files) and `build/<config>/product` (kernel.bin, Serena.rom, boot disk, libs, cmds, demos, SDK) where `<config>` is `release` or `debug`.
+- `build/` – build output: `build/tools` (host tools), `build/<config>/objs` (CMake/Ninja build tree, object files) and `build/<config>/product` (kernel, kernel.bin, Serena.rom, boot disk, libs, cmds, demos, SDK) where `<config>` is `release` or `debug`.
 
 ## Building
 
 1. Build the host tools first: in `tools/` run `cmake --preset release` and `cmake --build --preset release` (CMake + Ninja, `tools/CMakeLists.txt` and `tools/CMakePresets.json`; on Windows MSVC from a Developer Command Prompt, on macOS/Linux the system C compiler). Intermediate files go to `build/tools/release` (or `build/tools/debug`), executables go to `build/tools`. This build step is usually only needed once since the tool binaries are persistently stored in the `build/tools` folder. Rebuilding the build tools is only needed if the whole `build` folder is deleted.
-2. Build the OS with CMake + Ninja in the project root: `cmake --preset release` (configure; needed once and to change a cache option, edited `CMakeLists.txt` files are picked up automatically) and `cmake --build --preset release`. Use the `debug` preset for a debug build. The `VBCC` environment variable must be set and `$VBCC/bin` must be on the `PATH`. This builds libsc/libc and the other libraries, the kernel (`kernel.bin`), the ROM (`Serena.rom`), all commands, demos and tests, and the boot disk image (`boot_disk.adf`, a 3.5" HD disk).
+2. Build the OS with CMake + Ninja in the project root: `cmake --preset release` (configure; needed once and to change a cache option, edited `CMakeLists.txt` files are picked up automatically) and `cmake --build --preset release`. Use the `debug` preset for a debug build. The `VBCC` environment variable must be set and `$VBCC/bin` must be on the `PATH`. This builds libsc/libc and the other libraries, the disk kernel (`kernel`), the ROM kernel (`kernel.bin`), the ROM (`Serena.rom`), all commands, demos and tests, and the boot disk image (`boot_disk.adf`, a 3.5" HD disk).
 
 All intermediate files for the OS go into `build/<config>/objs`. The final binaries, SDK and disk image files go into `build/<config>/product`. Header dependencies are tracked (vbcc `-deps` through `cmake/vc-wrapper.cmake`, vasm `-dependall`), so changed headers rebuild the objects that include them.
 
 Build targets (`cmake --build --preset release --target <name>`):
 - `all` (default), `build-rom`, `build-boot-dmg`, `build-all-libs`, `build-all-cmds`, `build-all-demos`, `build-sdk` (not part of `all`).
-- One target per component, named like the component: `kernel`, `libsc`, `libc`, `libm`, `libclap`, ..., `shell`, `systemd`, `copy`, ..., `snake`, `ctest`, ...
+- One target per component, named like the component: `kernel` (disk kernel), `kernel_rom` (ROM kernel), `libsc`, `libc`, `libm`, `libclap`, ..., `shell`, `systemd`, `copy`, ..., `snake`, `ctest`, ...
 - `clean` (global, also removes the SDK), `clean-<component>` (e.g. `clean-kernel`, `clean-libc`, `clean-shell`), `clean-rom`, `clean-boot-disk`, `clean-sdk`.
 
 Cache options (`cmake --preset release -D<option>=<value>`):
@@ -62,15 +62,15 @@ Cache options (`cmake --preset release -D<option>=<value>`):
 
 Build structure: the root `CMakeLists.txt` adds every component with `add_subdirectory()` and defines the boot disk contents, the boot disk image, the ROM and the SDK. Components are declared with the functions in `cmake/SerenaFunctions.cmake`:
 - `serena_add_library(<name> ...)` – a static library (made with `libtool`), part of `build-all-libs` and the SDK.
-- `serena_add_kernel(<name> ...)` – the kernel binary.
+- `serena_add_kernel(<name> ...)` – a kernel binary. There are two: `kernel` is loaded from the boot disk (relocatable GemDOS executable) and `kernel_rom` runs from ROM. Both are built from the same sources; code that only the ROM kernel needs is guarded by `BOOT_FROM_ROM`. See `kern/docs/BootPlan.md`.
 - `serena_add_command(<name> ...)`, `serena_add_demo(<name> ...)`, `serena_add_test(<name> ...)` – user programs linked with `_cstart.o` and libc. All of them are put on the boot disk automatically, unless `NO_BOOT_DISK` is given.
 - `serena_add_package(<owner> DIR <dir> ...)` – compiles all `.c` and `.s` files of a source directory (or an explicit `FILES` list) with the owner's flavor (kernel/libsc/user flags), include dirs, defines and options, and adds the objects to the owner. Object file order in the owner follows the order of the `serena_add_package()` calls.
 - `serena_boot_disk_makedir()`, `serena_boot_disk_push()` – additional boot disk contents.
 
-Source files are picked up with a `CONFIGURE_DEPENDS` glob, so adding a `.c`/`.s` file to an existing directory needs no CMake change. A new kernel package directory needs a `serena_add_package()` line in `kern/CMakeLists.txt`. A new library, command or demo needs its own `CMakeLists.txt` with one `serena_add_*()` call and an `add_subdirectory()` line in the root `CMakeLists.txt`.
+Source files are picked up with a `CONFIGURE_DEPENDS` glob, so adding a `.c`/`.s` file to an existing directory needs no CMake change. A new kernel package directory needs a `serena_add_package()` line in the loop in `kern/CMakeLists.txt`. A new library, command or demo needs its own `CMakeLists.txt` with one `serena_add_*()` call and an `add_subdirectory()` line in the root `CMakeLists.txt`.
 
 Kernel code is compiled with `-D__KERNEL__=1`; all code is compiled with `-DMACHINE_AMIGA` and `-DTARGET_CPU_68020`. User programs link against `_cstart.o` and libc and use the `app.ld` linker script (Atari TOS/GemDOS executable format).
 
-The linker script for kernel builds is `m68k-amiga-kern.ld`. The VBCC C compiler configuration file for the kernel is `m68k-kern-posix.vcfg` if the kernel is built on a POSIX system and `m68k-kern-windows.vcfg` if it is built on Windows. The VBCC configuration file `m68k-app-posix.vcfg` is used if the apps and userspace libs are built on a POSIX system and `m68k-app-windows.vcfg` is used if those are built on Windows.
+The linker script of the ROM kernel is `m68k-amiga-kern.ld` and the one of the disk kernel is `m68k-amiga-kern-disk.ld`. The VBCC C compiler configuration file for the kernel is `m68k-kern-posix.vcfg` if the kernel is built on a POSIX system and `m68k-kern-windows.vcfg` if it is built on Windows. The VBCC configuration file `m68k-app-posix.vcfg` is used if the apps and userspace libs are built on a POSIX system and `m68k-app-windows.vcfg` is used if those are built on Windows.
 
 There is no automated test runner; tests are Serena programs (e.g. `user/lib/libc/test`) that are placed on the boot disk and run inside an Amiga emulator or on real hardware.

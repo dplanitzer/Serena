@@ -43,7 +43,9 @@ struct ramsey390541 {
 
 
 extern uint8_t ramsey_version(void);
+#ifdef BOOT_FROM_ROM
 extern void ramsey_set_page_mode_enabled(bool flag);
 extern void ramsey_enable_page_burst_mode(void);
+#endif
 
 #endif /* _RAMSEY390541_H */

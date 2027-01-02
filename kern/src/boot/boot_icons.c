@@ -51,6 +51,7 @@ const bt_icon_t g_icon_serena = {
 };
 
 
+#ifdef BOOT_FROM_ROM
 #define FLOPPY_PLANE0 \
 PACK_U64( _,_,_,_,o,o,o,o,o,o,o,o,o,o,o,o,o,o,o,o,o,o,o,o,o,_,_,_,_,_,_,_ ), \
 PACK_U64( _,_,_,_,o,_,_,_,_,o,_,_,_,_,_,_,_,_,_,_,_,o,_,_,_,o,_,_,_,_,_,_ ), \
@@ -84,3 +85,4 @@ const bt_icon_t g_icon_floppy = {
     (const uint16_t*)g_icon_floppy_plane_0,
     64, 24
 };
+#endif

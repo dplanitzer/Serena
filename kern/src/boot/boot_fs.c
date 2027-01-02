@@ -21,14 +21,17 @@
 #include "boot.h"
 #include "boot_screen.h"
 
+#ifdef BOOT_FROM_ROM
 IOCATS_DEF(g_ram_cats, IODISK_RAMDISK);
 IOCATS_DEF(g_rom_cats, IODISK_ROMDISK);
+#endif
 IOCATS_DEF(g_fd_cats,  IODISK_FLOPPY);
 
 // Max number of floppy drives that we consider for booting
 #define MAX_BOOT_FLOPPY_DRIVES  4
 
 
+#ifdef BOOT_FROM_ROM
 // Finds a RAM or ROM disk to boot from and returns a strong reference to the
 // driver if found; NULL otherwise.
 static IODiskDriverRef _Nullable get_boot_mem_driver(void)
@@ -42,6 +45,7 @@ static IODiskDriverRef _Nullable get_boot_mem_driver(void)
 
     return drv;
 }
+#endif
 
 // Sorts floppy drivers by descending boot priority
 static int comp_by_boot_pri(const void* _Nonnull p0, const void* _Nonnull p1)
@@ -159,6 +163,7 @@ static FilesystemRef _Nullable boot_from_floppies(IODiskDriverRef _Nonnull * _Nu
 // The boot device is chosen like this:
 // 1. a bootable floppy disk that is in a drive at boot time (drives in order of
 //    descending boot priority). A disk without systemd is not bootable
+// Only if the kernel was started from ROM:
 // 2. the ROM/RAM disk, if one exists
 // 3. wait until a bootable floppy disk is inserted into any floppy drive. A
 //    disk that failed to mount is not tried again until it has been replaced
@@ -188,6 +193,7 @@ FilesystemRef _Nullable create_boot_filesystem(bt_screen_t* _Nonnull bscr)
     fs = boot_from_floppies(drives, count, diskIds);
 
 
+#ifdef BOOT_FROM_ROM
     // The ROM/RAM disk
     if (fs == NULL) {
         IODiskDriverRef memDisk = get_boot_mem_driver();
@@ -210,6 +216,7 @@ FilesystemRef _Nullable create_boot_filesystem(bt_screen_t* _Nonnull bscr)
 
         bt_drawicon(bscr, &g_icon_serena);
     }
+#endif
 
 
     if (hasIter) {
@@ -227,7 +234,9 @@ FileHierarchyRef _Nonnull create_root_file_hierarchy(bt_screen_t* _Nonnull bscr)
     FilesystemRef fs;
     FileHierarchyRef fh;
 
+#ifdef BOOT_FROM_ROM
     auto_discover_boot_rd();
+#endif
 
     fs = create_boot_filesystem(bscr);
     if (fs == NULL) {

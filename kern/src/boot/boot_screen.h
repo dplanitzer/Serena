@@ -35,6 +35,8 @@ extern void bt_drawicon(const bt_screen_t* _Restrict _Nonnull bscr, const bt_ico
 
 
 extern const bt_icon_t g_icon_serena;
+#ifdef BOOT_FROM_ROM
 extern const bt_icon_t g_icon_floppy;
+#endif
 
 #endif /* boot_screen_h */

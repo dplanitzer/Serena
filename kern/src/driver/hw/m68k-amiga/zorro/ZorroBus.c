@@ -21,14 +21,16 @@
 // boards).
 #define ZORRO_MAX_SLOT_COUNT    16
 
-// Maximum number of boards that we probe (configured + shut up)
-#define ZORRO_MAX_PROBE_COUNT   64
-
 
 typedef struct zorro_bus {
     size_t          count;
     zorro_conf_t    conf[ZORRO_MAX_SLOT_COUNT];
 } zorro_bus_t;
+
+
+#ifdef BOOT_FROM_ROM
+// Maximum number of boards that we probe (configured + shut up)
+#define ZORRO_MAX_PROBE_COUNT   64
 
 
 // Space for Zorro II auto configuration
@@ -53,6 +55,7 @@ typedef struct zorro_bus {
 // Space for Zorro III (memory and I/O) expansion boards
 #define ZORRO_3_EXPANSION_LOW       ((uint8_t*)0x10000000)
 #define ZORRO_3_EXPANSION_HIGH      ((uint8_t*)0x80000000)
+#endif
 
 
 
@@ -68,6 +71,7 @@ errno_t ZorroBus_Create(ZorroBusRef _Nullable * _Nonnull pOutSelf)
 }
 
 
+#ifdef BOOT_FROM_ROM
 // Reads a byte value from the given Zorro auto configuration address
 static uint8_t z_read(volatile uint8_t* _Nonnull addr, bool invert, bool isZorro3)
 {
@@ -480,6 +484,13 @@ static zorro_bus_t* _Nullable _auto_config_bus(void)
 
     return bus;
 }
+#else
+static zorro_bus_t* _Nullable _auto_config_bus(void)
+{
+    // XXX Kickstart has already configured the boards. Get them from the boot info
+    return NULL;
+}
+#endif
 
 static void ZorroBus_ScanBus(ZorroBusRef _Nonnull self)
 {

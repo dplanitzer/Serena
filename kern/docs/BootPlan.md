@@ -1,6 +1,6 @@
 # Booting from Disk: Design and Implementation Plan
 
-**Status:** 2027-01-01. Design agreed. Step 1 is implemented but not tested yet.
+**Status:** 2027-01-01. Step 1 is done and tested. Step 2 is implemented, the ROM kernel still has to be tested.
 
 Today the kernel is a 256 KB ROM that replaces Kickstart. This plan moves the kernel to the boot disk: Kickstart loads a boot block from the disk, the boot block loads the kernel and the kernel takes over the machine.
 
@@ -24,8 +24,8 @@ Not part of this plan: a hard disk driver, placing the kernel in Zorro RAM.
 
 | Step | What | State |
 |---|---|---|
-| 1 | SerenaFS v0.3: boot area at the start of every volume | implemented, to be tested |
-| 2 | Relocatable kernel image, `BOOT_FROM_ROM` | open |
+| 1 | SerenaFS v0.3: boot area at the start of every volume | done and tested |
+| 2 | Relocatable kernel image, `BOOT_FROM_ROM` | implemented, to be tested |
 | 3 | Boot block that Kickstart accepts, `diskimage format --boot-block` | open |
 | 4 | Contiguous files, `diskimage push --boot-file` | open |
 | 5 | Boot info, kernel entry code, first boot from disk | open |
@@ -70,12 +70,14 @@ An LBA of 0 in a block map still means "no block", because block 0 is never a da
 ## 2. Relocatable kernel
 
 * The disk kernel is linked like an application: GemDOS format, `-bataritos`, based at address 0, with relocation information. Text, data and bss are one contiguous block.
-* The new linker script keeps the order of the ROM script and its symbols. The entry code comes first and the vector table second. `__class` and `__eclass` stay around the class section.
+* The new linker script `m68k-amiga-kern-disk.ld` keeps the order of the ROM script and its symbols. The vector table comes first for now. Step 5 puts the entry code in front of it. `__class` and `__eclass` stay around the class section.
 * The ROM kernel keeps `-brawbin1`, its linker script and `makerom`.
+* Both kernels are built from the same sources: target `kernel` (file `kernel`) is the disk kernel and target `kernel_rom` (file `kernel.bin`) the ROM kernel. Only the latter is compiled with `BOOT_FROM_ROM`.
+* The relocation information is small, about 2.6 KB. Release build: text 199,720, data 1,492, bss 11,772 bytes, file 203,877 bytes.
 * `OnBoot()` only copies the data segment from ROM to RAM with `BOOT_FROM_ROM`. Both kernels clear the bss.
 * **Memory:** the kernel needs about 200 KB more RAM because the text segment is no longer in ROM. In return the 256 KB limit is gone, which the debug kernel has almost reached.
 
-To be checked: nothing in the data or bss segment may be used for DMA, because these segments can be in fast RAM now. They are always in chip RAM today.
+Nothing in the data or bss segment may be used for DMA, because these segments can be in fast RAM now. They are always in chip RAM in the ROM kernel. Checked: the disk buffer, the Copper programs, the bitplanes and the sprites are all allocated as unified memory.
 
 ### BOOT_FROM_ROM
 
@@ -91,6 +93,8 @@ Guarded, since the disk kernel gets the information from Kickstart. None of this
 | Floppy icon, waiting for a boot disk | `boot_fs.c` |
 
 Kept in both kernels: CPU and FPU detection, Agnus and Ramsey version, chip RAM DMA limit, 68060 setup. These only read registers or belong to the raw state.
+
+The disk kernel has no replacement for the RAM sizing and the Zorro autoconfig until step 5. The two places are marked with `XXX` in `sys_desc.c` and `ZorroBus.c`. It can be built but not started until then.
 
 ## 3. Boot block
 
@@ -196,18 +200,18 @@ The search in `boot_fs.c` stays: floppy drives in order of their boot priority, 
 
 ## 6. Boot disk
 
-Release build, in blocks of 512 bytes. Every file includes its inode and its indirect blocks. The kernel is an estimate because the size of its relocation information isn't known yet.
+Release build, in blocks of 512 bytes. Every file includes its inode and its indirect blocks. The kernel is the one of step 2, so without the entry code.
 
 | | Blocks |
 |---|---|
-| Kernel (about 210 KB) | 416 |
+| Kernel (204 KB) | 404 |
 | Commands, all 14 | 1295 |
 | `snake` | 101 |
 | Scripts, directories, file system | 32 |
-| **Total** | **1844** |
+| **Total** | **1832** |
 | DD disk | 1760 |
 
-This is 84 blocks (42 KB) too much. So `disk` (95 blocks) and `display` (80 blocks) move to the second disk. The boot disk then needs 1669 blocks and has 45 KB free.
+This is 72 blocks (36 KB) too much. So `disk` (95 blocks) and `display` (80 blocks) move to the second disk. The boot disk then needs 1657 blocks and has 51 KB free.
 
 * **Boot disk:** DD, release build. Kernel, `systemd`, `consoled`, `login`, shell, the remaining commands, `snake` and the demo scripts.
 * **Second disk:** all tests, `hellodispatch`, `shell_tests.sh`, `disk` and `display`. HD, not bootable.

@@ -204,8 +204,8 @@ set(SERENA_ROM_FILE "${SERENA_PRODUCT_DIR}/Serena.rom")
 
 add_custom_command(
     OUTPUT "${SERENA_ROM_FILE}"
-    COMMAND "${SERENA_MAKEROM}" "${SERENA_ROM_FILE}" "$<TARGET_FILE:kernel>"
-    DEPENDS kernel "$<TARGET_FILE:kernel>" "${SERENA_MAKEROM}"
+    COMMAND "${SERENA_MAKEROM}" "${SERENA_ROM_FILE}" "$<TARGET_FILE:kernel_rom>"
+    DEPENDS kernel_rom "$<TARGET_FILE:kernel_rom>" "${SERENA_MAKEROM}"
     COMMENT "Making ROM"
     VERBATIM
 )
@@ -215,7 +215,7 @@ add_custom_target(clean-rom
     COMMAND "${CMAKE_COMMAND}" -E rm -f "${SERENA_ROM_FILE}"
     VERBATIM
 )
-add_dependencies(clean-rom clean-kernel)
+add_dependencies(clean-rom clean-kernel_rom)
 
 
 # --------------------------------------------------------------------------

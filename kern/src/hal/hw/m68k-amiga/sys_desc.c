@@ -18,6 +18,7 @@ extern int8_t cpu_probe_fpu(void);
 sys_desc_t* _Nonnull g_sys_desc;
 
 
+#ifdef BOOT_FROM_ROM
 // Writes a marker to the RAM location 'p' and returns true if 'p' is an alias
 // of the RAM location 'ref'. This is the case if writing to 'p' changed the
 // marker at 'ref'. 'ref' must be the first location that we tested in a region
@@ -196,6 +197,7 @@ static void gary_configure(void)
     hw_gary->coldstart &= ~GARY_REGF_BIT;
     hw_gary->timeout |= GARY_REGF_BIT;
 }
+#endif
 
 // Initializes the system description which contains basic information about the
 // platform. The system description is stored in low memory.
@@ -223,6 +225,7 @@ void sys_desc_init(sys_desc_t* _Nonnull pSysDesc, char* _Nullable pBootServicesM
     pSysDesc->chipset_upper_dma_limit = chipset_get_upper_dma_limit(pSysDesc->chipset_version);
         
 
+#ifdef BOOT_FROM_ROM
     // Initialize Gary. We assume that Gary is around if Ramsey is around
     if (pSysDesc->chipset_ramsey_version > 0) {
         gary_configure();
@@ -237,6 +240,11 @@ void sys_desc_init(sys_desc_t* _Nonnull pSysDesc, char* _Nullable pBootServicesM
     if (pSysDesc->chipset_ramsey_version > 0 && cpu_family > CPU_FAMILY_68020) {
         ramsey_configure(pSysDesc);
     }
+#else
+    // XXX Kickstart has already sized the RAM and configured Gary and Ramsey. Get
+    // the memory regions from the boot info
+    pSysDesc->motherboard_ram.desc_count = 0;
+#endif
 
 
     // Enable the instruction cache

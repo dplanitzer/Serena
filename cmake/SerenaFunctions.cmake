@@ -164,10 +164,14 @@ endfunction()
 
 # --------------------------------------------------------------------------
 # serena_add_kernel(<name>
-#     OUTPUT_FILE <path>            the raw kernel binary
+#     OUTPUT_FILE <path>            the kernel binary
 #     LINKER_SCRIPT <path>
+#     [RELOCATABLE]                 create a relocatable GemDOS executable
+#                                   instead of a raw binary
 #     [MAP_FILE <path>]             vlink symbol map
 #     [INCLUDES <dir>...]           include dirs of all kernel packages
+#     [DEFINES <define>...]         C preprocessor and assembler defines of all
+#                                   packages
 #     [LINK <library>...])          libraries linked into the kernel
 #
 # Declares the kernel executable. Add its sources with serena_add_package().
@@ -175,7 +179,7 @@ endfunction()
 # defines the target clean-<name>.
 #
 function(serena_add_kernel name)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "" "OUTPUT_FILE;LINKER_SCRIPT;MAP_FILE" "INCLUDES;LINK")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "RELOCATABLE" "OUTPUT_FILE;LINKER_SCRIPT;MAP_FILE" "INCLUDES;DEFINES;LINK")
 
     if(NOT arg_OUTPUT_FILE OR NOT arg_LINKER_SCRIPT)
         message(FATAL_ERROR "serena_add_kernel: OUTPUT_FILE and LINKER_SCRIPT are required")
@@ -185,6 +189,12 @@ function(serena_add_kernel name)
     cmake_path(GET arg_OUTPUT_FILE PARENT_PATH output_dir)
     cmake_path(GET arg_OUTPUT_FILE STEM LAST_ONLY output_name)
     cmake_path(GET arg_OUTPUT_FILE EXTENSION LAST_ONLY output_suffix)
+    list(TRANSFORM arg_DEFINES PREPEND "-D" OUTPUT_VARIABLE asm_options)
+    if(arg_RELOCATABLE)
+        set(output_format -bataritos)
+    else()
+        set(output_format -brawbin1)
+    endif()
 
     add_executable(${name})
     set_target_properties(${name} PROPERTIES
@@ -196,13 +206,14 @@ function(serena_add_kernel name)
         SERENA_FLAVOR KERNEL
         SERENA_PUBLIC_INCLUDES ""
         SERENA_PRIVATE_INCLUDES "${arg_INCLUDES}"
-        SERENA_DEFINES ""
+        SERENA_DEFINES "${arg_DEFINES}"
         SERENA_C_OPTIONS ""
+        SERENA_ASM_OPTIONS "${asm_options}"
         SERENA_LINK "${arg_LINK}"
         SERENA_CLEAN_FILES "${arg_OUTPUT_FILE}"
     )
 
-    target_link_options(${name} PRIVATE -brawbin1 -T "${arg_LINKER_SCRIPT}" -nowarn=22 -s)
+    target_link_options(${name} PRIVATE ${output_format} -T "${arg_LINKER_SCRIPT}" -nowarn=22 -s)
     if(arg_MAP_FILE)
         target_link_options(${name} PRIVATE "-M${arg_MAP_FILE}")
         set_property(TARGET ${name} APPEND PROPERTY SERENA_CLEAN_FILES "${arg_MAP_FILE}")
@@ -424,9 +435,9 @@ endfunction()
 #     [ASM_OPTIONS <option>...] additional assembler options
 #     [NAME <target name>])     default: <owner>_<DIR>
 #
-# Compiles the sources of a package with the flavor, include dirs, defines
-# and compiler options of <owner> and adds the object files to <owner>. The
-# include dirs are: the public and private include dirs of <owner>, INCLUDES
+# Compiles the sources of a package with the flavor, include dirs, defines,
+# compiler and assembler options of <owner> and adds the object files to <owner>.
+# The include dirs are: the public and private include dirs of <owner>, INCLUDES
 # and DIR.
 #
 function(serena_add_package owner)
@@ -469,9 +480,10 @@ function(serena_add_package owner)
     get_target_property(private_includes ${owner} SERENA_PRIVATE_INCLUDES)
     get_target_property(owner_defines ${owner} SERENA_DEFINES)
     get_target_property(owner_c_options ${owner} SERENA_C_OPTIONS)
+    get_target_property(owner_asm_options ${owner} SERENA_ASM_OPTIONS)
     get_target_property(link ${owner} SERENA_LINK)
 
-    foreach(var public_includes private_includes owner_defines owner_c_options link)
+    foreach(var public_includes private_includes owner_defines owner_c_options owner_asm_options link)
         if("${${var}}" MATCHES "-NOTFOUND$")
             set(${var} "")
         endif()
@@ -479,6 +491,7 @@ function(serena_add_package owner)
 
     set(defines ${owner_defines} ${arg_DEFINES})
     set(c_options ${owner_c_options} ${arg_C_OPTIONS})
+    set(asm_options ${owner_asm_options} ${arg_ASM_OPTIONS})
 
     add_library(${arg_NAME} OBJECT ${sources})
     serena_apply_flavor(${arg_NAME} ${flavor})
@@ -494,8 +507,8 @@ function(serena_add_package owner)
     if(c_options)
         target_compile_options(${arg_NAME} PRIVATE "$<$<COMPILE_LANGUAGE:C>:${c_options}>")
     endif()
-    if(arg_ASM_OPTIONS)
-        target_compile_options(${arg_NAME} PRIVATE "$<$<COMPILE_LANGUAGE:VASM>:${arg_ASM_OPTIONS}>")
+    if(asm_options)
+        target_compile_options(${arg_NAME} PRIVATE "$<$<COMPILE_LANGUAGE:VASM>:${asm_options}>")
     endif()
     if(link)
         # Only for the include dirs of the libraries

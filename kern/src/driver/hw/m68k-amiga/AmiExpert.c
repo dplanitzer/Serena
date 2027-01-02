@@ -173,9 +173,10 @@ uint64_t AmiExpert_getPhysicalMemorySize(struct AmiExpert* _Nonnull self)
 
 // Scans the ROM area following the end of the kernel looking for an embedded
 // Serena disk image with a root filesystem. The image may extend up to the end
-// of the ROM.
+// of the ROM. There is no such image if the kernel was loaded from disk.
 const struct SMG_Header* _Nullable AmiExpert_getBootImage(struct AmiExpert* _Nonnull self, size_t* _Nonnull pOutMaxSize)
 {
+#ifdef BOOT_FROM_ROM
     extern char _text, _etext, _data, _edata;
     const size_t txt_size = &_etext - &_text;
     const size_t dat_size = &_edata - &_data;
@@ -198,6 +199,7 @@ const struct SMG_Header* _Nullable AmiExpert_getBootImage(struct AmiExpert* _Non
 
         p4++;
     }
+#endif
 
     *pOutMaxSize = 0;
     return NULL;
