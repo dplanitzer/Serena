@@ -103,7 +103,7 @@ void errno_exec_test(int argc, char *argv[])
 {
     const char* argv2[3];
 
-    argv2[0] = "ctest";
+    argv2[0] = gTestPath;
     argv2[1] = "errno";
     argv2[2] = NULL;
 

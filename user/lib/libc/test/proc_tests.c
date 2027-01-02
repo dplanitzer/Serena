@@ -94,7 +94,7 @@ void proc_exec_test(int argc, char *argv[])
 
     const char* argv2[3];
 
-    argv2[0] = "ctest";
+    argv2[0] = gTestPath;
     argv2[1] = "list";
     argv2[2] = NULL;
 
@@ -109,7 +109,7 @@ static void exec_from_vcpu(void* _Nullable arg)
 {
     const char* argv2[3];
 
-    argv2[0] = "ctest";
+    argv2[0] = gTestPath;
     argv2[1] = "vcpu_stack";
     argv2[2] = NULL;
 
