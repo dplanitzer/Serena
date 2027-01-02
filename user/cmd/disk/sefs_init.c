@@ -65,19 +65,32 @@ int sefs_init(intptr_t fd, sefs_block_write_t _Nonnull block_write, blkcnt_t blo
 
     // Structure of the initialized FS:
     // LBA  
-    // 0        Volume Header Block
-    // 1        Allocation Bitmap Block #0
+    // 0        Boot Area Block #0
+    // 1        Boot Area Block #1
+    // 2        Volume Header Block
+    // 3        Allocation Bitmap Block #0
     // .        ...
-    // Nab      Allocation Bitmap Block #Nab-1
-    // Nab+1    Root Directory Inode
-    // Nab+2    Root Directory Contents Block #0
-    // Nab+3    Unused
+    // Nab+2    Allocation Bitmap Block #Nab-1
+    // Nab+3    Root Directory Inode
+    // Nab+4    Root Directory Contents Block #0
+    // Nab+5    Unused
     // .        ...
     // Figure out the size and location of the allocation bitmap and root directory
     const uint32_t allocationBitmapByteSize = (blockCount + 7) >> 3;
     const blkcnt_t allocBitmapBlockCount = (allocationBitmapByteSize + (blockSize - 1)) / blockSize;
-    const blkno_t rootDirLba = allocBitmapBlockCount + 1;
+    const blkno_t allocBitmapLba = kSFSVolume_HeaderBno + 1;
+    const blkno_t rootDirLba = allocBitmapLba + allocBitmapBlockCount;
     const blkno_t rootDirContLba = rootDirLba + 1;
+
+
+    // Clear the boot area. This makes sure that a boot block that is still on the
+    // disk from an earlier use does not survive
+    memset(bp, 0, blockSize);
+    for (blkno_t i = 0; i < kSFSVolume_BootAreaBlockCount; i++) {
+        if (block_write(fd, bp, kSFSVolume_BootAreaBno + i, blockSize) != 0) {
+            goto catch;
+        }
+    }
 
 
     // Write the volume header
@@ -94,13 +107,13 @@ int sefs_init(intptr_t fd, sefs_block_write_t _Nonnull block_write, blkcnt_t blo
     vhp->volBlockCount = htobe32(blockCount);
     vhp->allocBitmapByteSize = htobe32(allocationBitmapByteSize);
     vhp->lbaRootDir = htobe32(rootDirLba);
-    vhp->lbaAllocBitmap = htobe32(1);
+    vhp->lbaAllocBitmap = htobe32(allocBitmapLba);
     vhp->labelLength = strlen(label);
     memcpy(vhp->label, label, vhp->labelLength);
     vhp->dirType = kSFSDirectory_Distributed;
     // XXX store a nil UUID until we're able to generate a unique id
     memset(vhp->volumeId, 0, kSFSVolumeIdLength);
-    if (block_write(fd, bp, 0, blockSize) != 0) {
+    if (block_write(fd, bp, kSFSVolume_HeaderBno, blockSize) != 0) {
         goto catch;
     }
 
@@ -110,7 +123,7 @@ int sefs_init(intptr_t fd, sefs_block_write_t _Nonnull block_write, blkcnt_t blo
     // The bits past the end of the volume in the last bitmap block stay clear;
     // the SerenaFS allocator never looks beyond 'volBlockCount'.
     const size_t nAllocationBitsPerBlock = blockSize << 3;
-    const blkno_t nBlocksToAllocate = 1 + allocBitmapBlockCount + 1 + 1; // volume header + alloc bitmap + root dir inode + root dir content
+    const blkno_t nBlocksToAllocate = rootDirContLba + 1; // boot area + volume header + alloc bitmap + root dir inode + root dir content
     blkno_t nBlocksAllocated = 0;
 
     for (blkno_t i = 0; i < allocBitmapBlockCount; i++) {
@@ -124,7 +137,7 @@ int sefs_init(intptr_t fd, sefs_block_write_t _Nonnull block_write, blkcnt_t blo
             bitNo++;
         }
 
-        if (block_write(fd, bp, 1 + i, blockSize) != 0) {
+        if (block_write(fd, bp, allocBitmapLba + i, blockSize) != 0) {
             goto catch;
         }
     }

@@ -21,7 +21,9 @@
 struct vcpu;
 
 
+#ifdef BOOT_FROM_ROM
 extern int cpu_verify_ram_4b(void* pSrc);
+#endif
 
 extern int cpu_guarded_read(void* _Nonnull src, void* _Nonnull buffer, size_t buffer_size);
 extern int cpu_guarded_write(void* _Nonnull dst, const void* _Nonnull buffer, size_t buffer_size);

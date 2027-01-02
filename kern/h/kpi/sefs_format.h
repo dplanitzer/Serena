@@ -60,15 +60,18 @@ enum {
 enum {
     kSFSVersion_v0_1 = 0x00000100,              // v0.1.0
     kSFSVersion_v0_2 = 0x00000200,              // v0.2.0: block map type + 4 level indirect block map + directory type + volume id
+    kSFSVersion_v0_3 = 0x00000300,              // v0.3.0: boot area at the start of the volume
     kSFSVersion_v1_0 = 0x00010000,              // v1.0.0
-    kSFSVersion_Current = kSFSVersion_v0_2,     // Version to use for formatting a new disk
+    kSFSVersion_Current = kSFSVersion_v0_3,     // Version to use for formatting a new disk
 };
 
 enum {
-    kSFSVolume_HeaderBno = 0,
+    kSFSVolume_BootAreaBno = 0,
+    kSFSVolume_BootAreaBlockCount = 2,
+    kSFSVolume_HeaderBno = 2,
     kSFSVolume_MinBlockSize = 512,
     kSFSBlockSize = 512,            // Block size of a SerenaFS volume. The kernel accesses volumes through its disk cache which uses this block size. Volumes must be formatted with it
-    kSFSVolume_MinBlockCount = 4,   // Need space for at least 1 volume header block + 1 allocation bitmap block + 1 root dir inode + 1 root dir content block
+    kSFSVolume_MinBlockCount = 6,   // Need space for at least 2 boot area blocks + 1 volume header block + 1 allocation bitmap block + 1 root dir inode + 1 root dir content block
 };
 
 #define kSFSLimit_LinkMax NLINK_MAX         /* Max number of hard links to a directory/file */
@@ -76,11 +79,23 @@ enum {
 
 
 //
+// Boot Area
+//
+// The first two blocks of every volume are set aside for the boot block of the
+// platform. The filesystem marks them as allocated and otherwise ignores them.
+// All bytes of the boot area are 0 if the volume is not bootable.
+//
+// Note that all block addresses in the filesystem are relative to the start of
+// the volume. So the boot area of a volume that is stored in a disk partition is
+// at the start of the partition.
+
+
+//
 // Volume Header
 //
-// The volume header is stored in logical block #0 on the disk. It stores data
-// to identify the filesystem type and version and to locate the root directory
-// and other files needed to manage the filesystem.
+// The volume header is stored in the block right after the boot area. It stores
+// data to identify the filesystem type and version and to locate the root
+// directory and other files needed to manage the filesystem.
 
 enum {
     kSFSVolAttrib_ReadOnly = 1,         // If set then the volume is (software) write protected. A volume is R/W-able if it is neither software nor hardware read-only
@@ -142,8 +157,8 @@ typedef struct sfs_vol_header {
 // this:
 //    blockCount = ((lbaCount + 7) / 8 + (BlockSize - 1)) / BlockSize
 // 0 means that the block is available and 1 means that it is allocated.
-// All blocks on the disk including the volume header block and the allocation
-// bitmap itself are covered by the allocation bitmap.
+// All blocks on the disk including the boot area, the volume header block and the
+// allocation bitmap itself are covered by the allocation bitmap.
 
 
 //

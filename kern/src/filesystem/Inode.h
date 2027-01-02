@@ -110,6 +110,14 @@ any_subclass_funcs(Inode,
     // new blocks until an attempt is made to read or write them.
     errno_t (*truncate)(void* _Nonnull _Locked self, off_t length);
 
+    // Allocates the blocks that are needed to store the first 'size' bytes of the
+    // file 'self' without changing the size of the file. The blocks are cleared
+    // and a later write uses them. 'flags' is a combination of FD_ALLOC_XXX
+    // flags. Nothing is allocated if this function fails.
+    // Override: Optional
+    // Default: Returns EINVAL
+    errno_t (*preallocate)(void* _Nonnull _Locked self, off_t size, int flags);
+
 
     //
     // Handlers
@@ -326,6 +334,9 @@ invoke_n(write, Inode, __self, __pOffset, __pBuffer, __nBytesToWrite, __nOutByte
 
 #define Inode_Truncate(__self, __length) \
 invoke_n(truncate, Inode, __self, __length)
+
+#define Inode_Preallocate(__self, __size, __flags) \
+invoke_n(preallocate, Inode, __self, __size, __flags)
 
 
 //

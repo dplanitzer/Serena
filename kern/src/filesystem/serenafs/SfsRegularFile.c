@@ -9,6 +9,7 @@
 #include <string.h>
 #include <ext/limits.h>
 #include <handler/InodeHandler.h>
+#include <kpi/fd.h>
 #include <kpi/file.h>
 
 
@@ -223,9 +224,31 @@ errno_t SfsRegularFile_truncate(SfsRegularFileRef _Nonnull _Locked self, off_t l
     return err;
 }
 
+errno_t SfsRegularFile_preallocate(SfsRegularFileRef _Nonnull _Locked self, off_t size, int flags)
+{
+    SerenaFSRef fs = Inode_GetFilesystemAs(self, SerenaFS);
+
+    // Blocks that don't have to be contiguous are allocated on demand by write()
+    if (flags != FD_ALLOC_CONTIGUOUS) {
+        return EINVAL;
+    }
+
+    errno_t err = SfsFile_AllocateContiguous((SfsFileRef)self, size);
+    const errno_t e1 = SfsAllocator_CommitToDisk(&fs->blockAllocator, Filesystem_GetContainer(fs));
+    if (err == EOK) {
+        err = e1;
+    }
+
+    Inode_SetModified(self, kInodeFlag_StatusChanged);
+    Inode_Writeback((InodeRef)self);
+
+    return err;
+}
+
 
 class_func_defs(SfsRegularFile, SfsFile,
 override_func_def(read, SfsRegularFile, Inode)
 override_func_def(write, SfsRegularFile, Inode)
-override_func_def(truncate, SfsRegularFile, Inode)    
+override_func_def(truncate, SfsRegularFile, Inode)
+override_func_def(preallocate, SfsRegularFile, Inode)
 );

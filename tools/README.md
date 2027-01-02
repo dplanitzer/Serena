@@ -154,6 +154,12 @@ diskimage -d <dmg_path> format fs_type
 ```
 Where the <fs_type> parameter specifies the desired filesystem type. The only filesystem type supported at this time is 'sefs' (Serena FS). The path argument specifies the path to the disk image. Use the `-q` switch to select quick formatting. Quick formatting does not wipe the disk image clean. Instead it only writes a new and empty root directory to the disk image. Use the `-o` option to specify the root directory user and group id and the `-m` option to specify the root directory permissions. The root directory is owned by the root user and everyone may read and write it (`rwxrwxrwx`) by default. Use the `-l` option to assign a label to the diskimage.
 
+Use the `-b` (or `--boot-block`) option to make the disk bootable:
+```
+diskimage -d <dmg_path> format --boot-block=<path> fs_type
+```
+The <path> parameter is the path of a file with an Amiga boot block. The OS build creates one for Serena: `bootblock.bin`. It may be at most 1024 bytes and has to start with the signature `DOS\0`. The `format` command calculates the checksum. The disk is not bootable without this option and an existing boot block is removed.
+
 Use the `info` command to print information about the filesystem on a disk image:
 ```
 diskimage -d <dmg_path> info
@@ -183,6 +189,12 @@ Use the `push` command to copy a collection of files and directories from the lo
 diskimage -d <dmg_path> push <src_path>... <dst_path>
 ```
 The <src_path> argument specifies the locations of the files and directories that should be copied from the local filesystem to the disk image. The <dst_path> path argument specifies the location inside the disk image where the copied files and directories should be placed. Use the `-r` or `--recursive` switch to recursively copy a directory tree. Use the `-o` option to specify the file user and group id and the `-m` option to specify the file permissions.
+
+Use the `-b` (or `--boot-file`) option to install the kernel that the boot block should load:
+```
+diskimage -d <dmg_path> push --boot-file <src_path> <dst_path>
+```
+The disk has to be formatted with the `--boot-block` option and only a single file can be pushed this way. The file is stored in consecutive blocks, and its location and size are written to the boot block. The command fails if the disk does not have enough free consecutive blocks, so push the kernel before all other files. Use the same command to replace the kernel. Pushing it without `--boot-file` may leave the disk unbootable.
 
 Use the `type` command to print the contents of a file in a disk image:
 ```

@@ -131,7 +131,8 @@ void proc_exec_vcpu_test(int argc, char *argv[])
 ////////////////////////////////////////////////////////////////////////////////
 // proc_wd_test
 
-#define CTEST_DIR   "/Users/admin"
+// The test disk has to be mounted here
+#define CTEST_DIR   "/Volumes/FD1"
 #define SCRIPT_NAME "ctest_wd_script"
 
 static void require_args(int expected, int argc)

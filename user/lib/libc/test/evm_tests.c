@@ -21,7 +21,7 @@
 #include <serena/vcpu_acquire.h>
 #include "asserts.h"
 
-#define CTEST_PATH      "/Users/admin/ctest"
+#define CTEST_PATH      "/Volumes/FD1/ctest"
 #define WAITER_COUNT    4
 #define EVENT_COUNT     10000
 #define SINGLE_COUNT    100

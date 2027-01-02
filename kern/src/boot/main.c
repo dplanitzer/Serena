@@ -58,11 +58,13 @@ static bt_screen_t gBootScreen;
 // function is expected to never return.
 _Noreturn void OnBoot(sys_desc_t* _Nonnull pSysDesc)
 {
-    const size_t data_size = &_edata - &_data;
     const size_t bss_size = &_ebss - &_bss;
 
+#ifdef BOOT_FROM_ROM
     // Copy the kernel data segment from ROM to RAM
+    const size_t data_size = &_edata - &_data;
     memcpy(&_data, &_etext, data_size);
+#endif
 
     // Initialize the BSS segment
     memset(&_bss, 0, bss_size);
@@ -74,18 +76,24 @@ _Noreturn void OnBoot(sys_desc_t* _Nonnull pSysDesc)
     log_init();
 
 
+    mem_desc_t* md0 = &pSysDesc->motherboard_ram.desc[0];
+    assert(pSysDesc->motherboard_ram.desc_count > 0);
+
+#ifdef BOOT_FROM_ROM
     // Carve the kernel data and bss out from memory descriptor #0 to ensure that
     // our kernel heap is not going to try to override the data/bss region. The
     // linker script places the data and bss segments at the bottom of chip RAM,
     // which is described by memory descriptor #0. Note that we go by the end
     // address of the bss segment since there may be padding between the data
     // and the bss segment.
-    mem_desc_t* md0 = &pSysDesc->motherboard_ram.desc[0];
-    assert(pSysDesc->motherboard_ram.desc_count > 0);
     assert(md0->lower <= &_data && &_ebss <= md0->upper);
 
     gInitialHeapBottom = __Ceil_Ptr_PowerOf2(&_ebss, CPU_PAGE_SIZE);
     md0->lower = gInitialHeapBottom;
+#else
+    // The memory descriptors do not include the kernel image
+    gInitialHeapBottom = md0->lower;
+#endif
 
 
     // Store a reference to the system description in our globals

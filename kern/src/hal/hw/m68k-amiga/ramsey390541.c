@@ -20,6 +20,7 @@ uint8_t ramsey_version(void)
     }
 }
 
+#ifdef BOOT_FROM_ROM
 void ramsey_set_page_mode_enabled(bool flag)
 {
     uint8_t ref, r = hw_ramsey->cr;
@@ -59,3 +60,4 @@ void ramsey_enable_page_burst_mode(void)
         r = hw_ramsey->cr;
     } while ((r & RAMSEY_CRF_BURST_MODE) == 0);
 }
+#endif

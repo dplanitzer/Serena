@@ -19,7 +19,7 @@
 #include <serena/vcpu_acquire.h>
 #include "asserts.h"
 
-#define CTEST_PATH  "/Users/admin/ctest"
+#define CTEST_PATH  "/Volumes/FD1/ctest"
 #define SLOT_FLAGS  (O_NONBLOCK | O_PERSISTEXEC)
 
 // The number of the shared descriptor in the child of fd_share_test()

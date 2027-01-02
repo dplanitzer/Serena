@@ -486,5 +486,5 @@ void fd_infonly_test(int argc, char *argv[])
     assert_open_fails(path, O_INFONLY | O_WRONLY, EINVAL);
     assert_open_fails(path, O_INFONLY | O_TRUNC, EINVAL);
     assert_open_fails("/dev/null", O_INFONLY, EINVAL);
-    assert_open_fails("/Users/admin/ctest", O_INFONLY, EINVAL);
+    assert_open_fails("/Volumes/FD1/ctest", O_INFONLY, EINVAL);
 }

@@ -226,3 +226,20 @@ ssize_t dd_write_all(dd_fd_t fd, const void *buf, size_t count)
 
     return (ssize_t)nTotalWritten;
 }
+
+int dd_preallocate(dd_fd_t fd, off_t size, int flags)
+{
+    InodeRef ip = InodeHandler_GetInode(fd);
+
+    Inode_Lock(ip);
+    const errno_t err = Inode_Preallocate(ip, size, flags);
+    Inode_Unlock(ip);
+
+    if (err == EOK) {
+        return 0;
+    }
+    else {
+        errno = err;
+        return -1;
+    }
+}

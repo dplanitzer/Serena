@@ -23,7 +23,7 @@
 #include <serena/vcpu_acquire.h>
 #include "asserts.h"
 
-#define CTEST_PATH      "/Users/admin/ctest"
+#define CTEST_PATH      "/Volumes/FD1/ctest"
 #define WAITER_COUNT    4
 #define CHILD_COUNT     20
 

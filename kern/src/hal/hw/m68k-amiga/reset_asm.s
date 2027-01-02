@@ -11,14 +11,17 @@
     xref _OnBoot
     xref _cpu_probe_family
     xref _sys_desc_init
+    ifd BOOT_FROM_ROM
     xref _cpu_vector_table
+    endif
     xref __cpu_unimpl_integer_060
 
     xdef _Reset
     xdef _cpu_non_recoverable_error
 
 ;-------------------------------------------------------------------------------
-; Boot ROM Reset entry point
+; Reset entry point. Called by the CPU if the kernel is in ROM and by the kernel
+; entry code in kickstart_asm.s otherwise
     align 2
 _Reset:
     inline
@@ -29,13 +32,16 @@ _Reset:
         ; make sure that all DMAs and IRQs are off
         jsr     _chipset_reset
 
-        ; install the CPU vector table
+    ifd BOOT_FROM_ROM
+        ; install the CPU vector table. The kernel entry code has already done this
+        ; if the kernel was loaded from disk
         lea     _cpu_vector_table(pc), a0
         move.w  #(CPU_VECTORS_SIZEOF/4)-1, d0
         lea     CPU_VECTORS_BASE, a1
 .1:
         move.l  (a0)+, (a1)+
         dbra    d0, .1
+    endif
 
         ; clear the system description
         lea     SYS_DESC_BASE, a0
@@ -59,7 +65,7 @@ _Reset:
         ; Emulate them in the unimplemented integer instruction handler
         cmp.b   #CPU_FAMILY_68060, d0
         bne.s   .4
-        move.l  #__cpu_unimpl_integer_060, CPU_VECTORS_BASE+(61*4)
+        move.l  #__cpu_unimpl_integer_060, CPU_VECTORS_BASE+(CPU_VEC_UNIMPL_INST*4)
 
 .4:
         ; Initialize the system description

@@ -279,6 +279,11 @@ errno_t Inode_truncate(InodeRef _Nonnull _Locked self, off_t length)
     return EINVAL;
 }
 
+errno_t Inode_preallocate(InodeRef _Nonnull _Locked self, off_t size, int flags)
+{
+    return EINVAL;
+}
+
 
 any_subclass_func_defs(Inode,
 func_def(deinit, Inode)
@@ -291,4 +296,5 @@ func_def(setTimes, Inode)
 func_def(read, Inode)
 func_def(write, Inode)
 func_def(truncate, Inode)
+func_def(preallocate, Inode)
 );

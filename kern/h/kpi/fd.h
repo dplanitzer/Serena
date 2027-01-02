@@ -45,6 +45,10 @@
 #define FD_FOP_REMOVE   3
 
 
+// File block preallocation flags
+#define FD_ALLOC_CONTIGUOUS 1   /* All blocks with file data are next to each other on the disk */
+
+
 // Descriptor types.
 #define FD_TYPE_INVAL   -1
 #define FD_TYPE_TTY      0

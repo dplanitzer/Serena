@@ -71,18 +71,24 @@ You'll find the results in `build/release/product`:
 
 | File | Contents |
 |---|---|
-| `Serena.rom` | The ROM image with the kernel |
-| `boot_disk.adf` | The boot floppy disk (3.5" HD) with the shell, commands, demos and tests |
+| `Serena.rom` | An optional ROM image with the kernel |
+| `boot_disk.adf` | The boot floppy disk with the kernel, the shell and the commands |
+| `extras_disk.adf` | More commands and the demo programs |
+| `tests_disk.adf` | The test programs |
+
+The disks of a release build are 3.5" DD disks. The ones of a debug build are 3.5" HD disks and need an HD drive.
 
 ## Running and Testing
 
-Set up an Amiga 1200, 3000 or 4000 in your emulator, select `Serena.rom` as the main ROM file and insert `boot_disk.adf` into drive DF0. The type of DF0 has to be a 3.5" HD drive. The machine needs at least 1MB of RAM. Check the [recommended emulator settings](https://github.com/dplanitzer/Serena/wiki/Supported-Hardware#running-serena-in-an-emulator) too, so that the emulator behaves like the real hardware. See [Running Serena OS](https://github.com/dplanitzer/Serena/wiki/Running-Serena-OS) for details and for how to use real hardware.
+Set up an Amiga 1200, 3000 or 4000 in your emulator, keep the original Kickstart ROM and insert `boot_disk.adf` into drive DF0. A 3.5" HD drive works with both kinds of disks. Kickstart 1.3 and older can only boot from DD disks. You can also select `Serena.rom` as the main ROM file to start the kernel from ROM. The machine needs at least 2MB of RAM. Check the [recommended emulator settings](https://github.com/dplanitzer/Serena/wiki/Supported-Hardware#running-serena-in-an-emulator) too, so that the emulator behaves like the real hardware. See [Running Serena OS](https://github.com/dplanitzer/Serena/wiki/Running-Serena-OS) for details and for how to use real hardware.
 
 ### Running the libc tests
 
-The tests are Serena programs, so they run **inside Serena OS** and not on your computer. The libc and kernel tests are in the `ctest` program (not related to CMake's tool of the same name). Type this at the Serena shell prompt to list all tests and to run one of them:
+The tests are Serena programs, so they run **inside Serena OS** and not on your computer. The libc and kernel tests are in the `ctest` program (not related to CMake's tool of the same name). Insert `tests_disk.adf` into the second floppy drive (DF1) and mount it on `/Volumes/FD1`. Some tests only work if the disk is mounted there. Type this at the Serena shell prompt to mount the disk, to list all tests and to run one of them:
 
 ```
+disk mount --at /Volumes/FD1 /dev/fd1
+cd /Volumes/FD1
 ./ctest list
 ./ctest printf
 ```
@@ -97,7 +103,7 @@ A test that passes prints `ok` at the end. There is no command that runs all of 
 
 ### Running the other library tests
 
-The other libraries have their own test programs, for example `dqtest` for libdispatch and `libm_tests` for libm. You'll find them on the boot disk next to `ctest`.
+The other libraries have their own test programs, for example `dqtest` for libdispatch and `libm_tests` for libm. You'll find them on the tests disk next to `ctest`.
 
 All test programs support `list`. `libclap_tests`, `libgd_tests` and `libm_tests` also support `all`, which runs their automatic tests in one go.
 

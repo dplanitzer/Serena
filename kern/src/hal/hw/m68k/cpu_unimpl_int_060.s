@@ -51,9 +51,6 @@ CCR_Z           equ     $04
 CCR_V           equ     $02
 CCR_C           equ     $01
 
-; Vector number of the zero divide exception
-VEC_ZERO_DIV    equ     5
-
 
 ;-------------------------------------------------------------------------------
 ; Unimplemented Integer Instruction exception handler
@@ -214,11 +211,11 @@ __cpu_unimpl_integer_060:
     dbra    d0, .zd_1
 
     move.l  a4, uie_pc(sp)                      ; PC of the next instruction
-    move.w  #$2000 | (VEC_ZERO_DIV*4), uie_fv(sp)
+    move.w  #$2000 | (CPU_VEC_ZERO_DIV*4), uie_fv(sp)
     move.l  a5, uie_SIZEOF(sp)                  ; address of the faulted instruction
     and.b   #~CCR_C, uie_sr+1(sp)               ; C is cleared
     movem.l (sp)+, d0-d7/a0-a6
-    move.l  CPU_VECTORS_BASE+(VEC_ZERO_DIV*4), -(sp)
+    move.l  CPU_VECTORS_BASE+(CPU_VEC_ZERO_DIV*4), -(sp)
     rts                                         ; jump to the zero divide handler
 
 

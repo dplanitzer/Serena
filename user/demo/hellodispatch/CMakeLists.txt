@@ -8,4 +8,4 @@
 # project files for SDK users are in sdk/example/hellodispatch.
 #
 
-serena_add_demo(hellodispatch LINK libdispatch)
+serena_add_demo(hellodispatch DISK EXTRAS LINK libdispatch)

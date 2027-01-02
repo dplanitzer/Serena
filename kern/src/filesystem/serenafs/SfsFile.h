@@ -45,6 +45,12 @@ extern void SfsFile_ConvertOffset(SfsFileRef _Nonnull _Locked self, off_t offset
 extern errno_t SfsFile_MapBlock(SfsFileRef _Nonnull _Locked self, sfs_bno_t fba, MapBlock mode, SfsFileBlock* _Nonnull blk);
 extern errno_t SfsFile_UnmapBlock(SfsFileRef _Nonnull _Locked self, SfsFileBlock* _Nonnull blk, WriteBlock mode);
 
+// Allocates the blocks for the first 'size' bytes of the file. They are next to
+// each other on the disk. The indirect blocks are stored somewhere else. The
+// blocks are cleared and the file size doesn't change. Fails with EINVAL if the
+// file already has blocks. Nothing is allocated on failure.
+extern errno_t SfsFile_AllocateContiguous(SfsFileRef _Nonnull _Locked self, off_t size);
+
 extern bool SfsFile_Trim(SfsFileRef _Nonnull _Locked self, off_t newLength);
 
 #define SfsFile_GetIType(__self) \

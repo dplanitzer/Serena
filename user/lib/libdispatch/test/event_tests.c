@@ -22,7 +22,7 @@
 #include <serena/signal.h>
 #include "asserts.h"
 
-#define DQTEST_PATH     "/Users/admin/dqtest"
+#define DQTEST_PATH     "/Volumes/FD1/dqtest"
 #define BYTE_COUNT      200
 #define SIGNAL_COUNT    200
 #define CANCEL_COUNT    500

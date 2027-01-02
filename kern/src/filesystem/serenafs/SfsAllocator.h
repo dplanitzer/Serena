@@ -42,6 +42,12 @@ extern void AllocationBitmap_SetBlockInUse(uint8_t *bitmap, blkno_t lba, bool in
 extern bool SfsAllocator_IsDataLba(SfsAllocator* _Nonnull self, blkno_t lba);
 
 extern errno_t SfsAllocator_Allocate(SfsAllocator* _Nonnull self, blkno_t* _Nonnull pOutLba);
+
+// Allocates 'count' blocks that are next to each other and returns the address of
+// the first one. Fails with ENOSPC and allocates nothing if there's no big enough
+// run of free blocks.
+extern errno_t SfsAllocator_AllocateRun(SfsAllocator* _Nonnull self, blkcnt_t count, blkno_t* _Nonnull pOutLba);
+
 extern void SfsAllocator_Deallocate(SfsAllocator* _Nonnull self, blkno_t lba);
 
 extern errno_t SfsAllocator_CommitToDisk(SfsAllocator* _Nonnull self, FSContainerRef _Nonnull fsContainer);
