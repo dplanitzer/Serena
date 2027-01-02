@@ -69,7 +69,7 @@ errno_t SerenaFS_onStart(SerenaFSRef _Nonnull self, const char* _Nonnull params,
     const uint32_t version = be32toh(vhp->version);
     const uint32_t blockSize = be32toh(vhp->volBlockSize);
 
-    if (signature != kSFSSignature_SerenaFS || version != kSFSVersion_v0_2) {
+    if (signature != kSFSSignature_SerenaFS || version != kSFSVersion_v0_3) {
         throw(ENOFS);
     }
     if (blockSize != fscBlockSize || blockSize < kSFSVolume_MinBlockSize) {

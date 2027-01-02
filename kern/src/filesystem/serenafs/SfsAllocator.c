@@ -114,11 +114,12 @@ void AllocationBitmap_SetBlockInUse(uint8_t *bitmap, blkno_t lba, bool inUse)
 }
 
 // Returns true if 'lba' is the address of a block that may store inode or file
-// data. Note that the volume geometry doesn't change while the FS is mounted
-// and thus this function doesn't need to take the allocator lock.
+// data. This is not the case for the boot area, the volume header and the
+// allocation bitmap. Note that the volume geometry doesn't change while the FS is
+// mounted and thus this function doesn't need to take the allocator lock.
 bool SfsAllocator_IsDataLba(SfsAllocator* _Nonnull self, blkno_t lba)
 {
-    if (lba == kSFSVolume_HeaderBno || lba >= self->volumeBlockCount) {
+    if (lba <= kSFSVolume_HeaderBno || lba >= self->volumeBlockCount) {
         return false;
     }
     if (lba >= self->bitmapLba && lba - self->bitmapLba < self->bitmapBlockCount) {
@@ -131,13 +132,13 @@ bool SfsAllocator_IsDataLba(SfsAllocator* _Nonnull self, blkno_t lba)
 errno_t SfsAllocator_Allocate(SfsAllocator* _Nonnull self, blkno_t* _Nonnull pOutLba)
 {
     decl_try_err();
-    blkno_t lba = 0;    // Safe because LBA #0 is the volume header which is always allocated when the FS is mounted
+    blkno_t lba = 0;    // Safe because LBA #0 belongs to the boot area and is never handed out
 
     mtx_lock(&self->mtx);
 
-    // Never hand out the volume header or a block of the allocation bitmap,
-    // even if a damaged bitmap marks them as free
-    for (blkno_t i = 1; i < self->volumeBlockCount; i++) {
+    // Never hand out the boot area, the volume header or a block of the allocation
+    // bitmap, even if a damaged bitmap marks them as free
+    for (blkno_t i = kSFSVolume_HeaderBno + 1; i < self->volumeBlockCount; i++) {
         if (!AllocationBitmap_IsBlockInUse(self->bitmap, i) && SfsAllocator_IsDataLba(self, i)) {
             lba = i;
             break;

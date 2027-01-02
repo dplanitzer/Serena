@@ -1,6 +1,6 @@
 # Booting from Disk: Design and Implementation Plan
 
-**Status:** 2027-01-01. Design agreed, nothing implemented yet.
+**Status:** 2027-01-01. Design agreed. Step 1 is implemented but not tested yet.
 
 Today the kernel is a 256 KB ROM that replaces Kickstart. This plan moves the kernel to the boot disk: Kickstart loads a boot block from the disk, the boot block loads the kernel and the kernel takes over the machine.
 
@@ -24,7 +24,7 @@ Not part of this plan: a hard disk driver, placing the kernel in Zorro RAM.
 
 | Step | What | State |
 |---|---|---|
-| 1 | SerenaFS v0.3: boot area at the start of every volume | open |
+| 1 | SerenaFS v0.3: boot area at the start of every volume | implemented, to be tested |
 | 2 | Relocatable kernel image, `BOOT_FROM_ROM` | open |
 | 3 | Boot block that Kickstart accepts, `diskimage format --boot-block` | open |
 | 4 | Contiguous files, `diskimage push --boot-file` | open |
