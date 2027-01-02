@@ -71,7 +71,7 @@ You'll find the results in `build/release/product`:
 
 | File | Contents |
 |---|---|
-| `Serena.rom` | The ROM image with the kernel |
+| `Serena.rom` | An optional ROM image with the kernel |
 | `boot_disk.adf` | The boot floppy disk with the kernel, the shell and the commands |
 | `extras_disk.adf` | More commands and the demo programs |
 | `tests_disk.adf` | The test programs |
@@ -80,7 +80,7 @@ The disks of a release build are 3.5" DD disks. The ones of a debug build are 3.
 
 ## Running and Testing
 
-Set up an Amiga 1200, 3000 or 4000 in your emulator, select `Serena.rom` as the main ROM file and insert `boot_disk.adf` into drive DF0. A 3.5" HD drive works with both kinds of disks. Serena also boots from `boot_disk.adf` with the original Kickstart ROM instead of `Serena.rom`. Kickstart 1.2 and 1.3 can only boot from DD disks. The machine needs at least 1MB of RAM. Check the [recommended emulator settings](https://github.com/dplanitzer/Serena/wiki/Supported-Hardware#running-serena-in-an-emulator) too, so that the emulator behaves like the real hardware. See [Running Serena OS](https://github.com/dplanitzer/Serena/wiki/Running-Serena-OS) for details and for how to use real hardware.
+Set up an Amiga 1200, 3000 or 4000 in your emulator, keep the original Kickstart ROM and insert `boot_disk.adf` into drive DF0. A 3.5" HD drive works with both kinds of disks. Kickstart 1.3 and older can only boot from DD disks. You can also select `Serena.rom` as the main ROM file to start the kernel from ROM. The machine needs at least 2MB of RAM. Check the [recommended emulator settings](https://github.com/dplanitzer/Serena/wiki/Supported-Hardware#running-serena-in-an-emulator) too, so that the emulator behaves like the real hardware. See [Running Serena OS](https://github.com/dplanitzer/Serena/wiki/Running-Serena-OS) for details and for how to use real hardware.
 
 ### Running the libc tests
 

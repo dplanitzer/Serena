@@ -1,6 +1,6 @@
 # Booting from Disk: Design and Implementation Plan
 
-**Status:** 2027-01-01. The steps 1 to 5 are done and tested. Step 6 is implemented and has to be tested.
+**Status:** 2027-01-01. All steps are done and tested.
 
 Today the kernel is a 256 KB ROM that replaces Kickstart. This plan moves the kernel to the boot disk: Kickstart loads a boot block from the disk, the boot block loads the kernel and the kernel takes over the machine.
 
@@ -29,7 +29,7 @@ Not part of this plan: a hard disk driver, placing the kernel in Zorro RAM.
 | 3 | Boot block that Kickstart accepts, `diskimage format --boot-block` | done and tested |
 | 4 | Contiguous files, `diskimage push --boot-file` | done and tested |
 | 5 | Boot info, kernel entry code, first boot from disk | done and tested |
-| 6 | Boot disk contents, separate disks for extras and tests | implemented, to be tested |
+| 6 | Boot disk contents, separate disks for extras and tests | done and tested |
 
 The boot disk works with both kernels: Kickstart loads the kernel from the disk, and the ROM kernel ignores it.
 
