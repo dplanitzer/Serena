@@ -1,6 +1,6 @@
 # Booting from Disk: Design and Implementation Plan
 
-**Status:** 2027-01-01. Step 1 is done and tested. Step 2 is implemented, the ROM kernel still has to be tested.
+**Status:** 2027-01-01. The steps 1 and 2 are done and tested. Step 3 is implemented and has to be tested with Kickstart.
 
 Today the kernel is a 256 KB ROM that replaces Kickstart. This plan moves the kernel to the boot disk: Kickstart loads a boot block from the disk, the boot block loads the kernel and the kernel takes over the machine.
 
@@ -25,8 +25,8 @@ Not part of this plan: a hard disk driver, placing the kernel in Zorro RAM.
 | Step | What | State |
 |---|---|---|
 | 1 | SerenaFS v0.3: boot area at the start of every volume | done and tested |
-| 2 | Relocatable kernel image, `BOOT_FROM_ROM` | implemented, to be tested |
-| 3 | Boot block that Kickstart accepts, `diskimage format --boot-block` | open |
+| 2 | Relocatable kernel image, `BOOT_FROM_ROM` | done and tested |
+| 3 | Boot block that Kickstart accepts, `diskimage format --boot-block` | implemented, to be tested |
 | 4 | Contiguous files, `diskimage push --boot-file` | open |
 | 5 | Boot info, kernel entry code, first boot from disk | open |
 | 6 | Boot disk contents, separate disk for the tests | open |
@@ -98,7 +98,7 @@ The disk kernel has no replacement for the RAM sizing and the Zorro autoconfig u
 
 ## 3. Boot block
 
-Lives in the OS source tree and is assembled with `vasm` as a raw binary of at most 1024 bytes. It is not embedded in `diskimage`, because the host tools are built before the OS and without the VBCC tool chain.
+Lives in `kern/bootblock/bootblock.s` and is assembled with `vasm` as a raw binary of at most 1024 bytes. It is not embedded in `diskimage`, because the host tools are built before the OS and without the VBCC tool chain.
 
 | Offset | Content |
 |---|---|
@@ -107,15 +107,17 @@ Lives in the OS source tree and is assembled with `vasm` as a raw binary of at m
 | 8 | root block (unused) |
 | 12 | branch to the code |
 | 16 | boot record: signature, version, kernel offset in bytes, kernel size in bytes |
-| | code |
+| 32 | code |
 
 * The code is position-independent. `A6` is ExecBase and `A1` is the I/O request that Kickstart has used to read the boot block.
 * It uses **this I/O request** to load the kernel and never opens `trackdisk.device`. That way the same code is expected to work with a hard disk driver.
 * The kernel offset is relative to the start of the device and not to the volume. They are the same for a floppy disk. For a partition, the tool that installs the boot block adds the start of the partition.
 * The load buffer is chip RAM because old versions of `trackdisk.device` can only read into chip RAM.
-* Only Exec functions that exist since Kickstart 1.2 are used. So no `MEMF_REVERSE` and no `CacheControl()`.
+* Only Exec functions that exist since Kickstart 1.2 are used. So no `MEMF_REVERSE` and no `CacheControl()`. The only exception is `CacheClearU()`, which is called if Exec is V37 or newer. It makes sure that a CPU with a copyback cache sees the loaded code.
 * The CPU check uses `AttnFlags`, before anything that a 68000 can't execute.
-* **Errors** (CPU too old, out of memory, read error, no kernel) set the screen to a fixed color per error and stop.
+* **Errors** stop the machine and set the screen to a color: yellow = CPU too old, green = not enough chip RAM, red = read error, blue = no kernel on the disk.
+* The boot record is declared in `machine/amiga/bootblock.h`. Its kernel size is 0 as long as there is no kernel on the disk.
+* **Kernel entry:** the boot block jumps to the first byte of the text segment, 28 bytes into the kernel file. `A0` is the start of the file in memory, `A1` the I/O request and `A6` ExecBase. The drive motor is still on.
 
 ### diskimage
 

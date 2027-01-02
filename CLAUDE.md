@@ -24,6 +24,7 @@ Serena is an operating system for vintage hardware like the Commodore Amiga. It 
   - `kern/h/kpi/` – kernel programming interface headers shared with user space (syscalls, file, process, hid, etc.). Exported in the SDK. These header files declare data types, structure, enums and defines that are shared between kernel and userspace. However they may not declare function prototypes. Neither for the kernel nor userspace. Function prototypes for userspace-callable functions have to be declared in the libc `h/serena` header files.
   - `kern/h/machine/` – machine/CPU specific headers (`m68k`, `amiga`). Exported in the SDK.
   - `kern/h/kern/` – kernel-internal headers.
+  - `kern/bootblock/` – the boot block that loads the disk kernel (raw binary, 68000 code, installed with `diskimage format --boot-block`).
   - `kern/src/<package>/` – one directory per kernel subsystem: `boot`, `console`, `diskcache`, `driver` (incl. `disk`, `hid`, `hw/m68k-amiga/{floppy,graphics,hid,zorro}`), `evm` (event monitors), `filemanager`, `filesystem` (incl. `kernfs`, `serenafs`), `hal` (`hw/m68k`, `hw/m68k-amiga`), `handler`, `ipc`, `kei`, `kernlib`, `kobj`, `process`, `sched`, `security`, `syscall`, `terminal` (the `/tty` terminal multiplexer), `vm`.
   - `kern/src/console/` – the kernel console: output only, VT05 level, only used by the fatal error path and not published in `/dev`. Kernel `printf()` goes to a ring buffer (`/dev/klog`). The error messages of the system `systemd`, `consoled` and `login` go there too. The kernel halts with a fatal error if the system `systemd` terminates and shows the end of the log.
   - Drivers and pseudo devices are only published in `/dev` if they are useful for and should be accessible to user space. Kernel-only ones are not published.
@@ -54,7 +55,7 @@ All intermediate files for the OS go into `build/<config>/objs`. The final binar
 
 Build targets (`cmake --build --preset release --target <name>`):
 - `all` (default), `build-rom`, `build-boot-dmg`, `build-all-libs`, `build-all-cmds`, `build-all-demos`, `build-sdk` (not part of `all`).
-- One target per component, named like the component: `kernel` (disk kernel), `kernel_rom` (ROM kernel), `libsc`, `libc`, `libm`, `libclap`, ..., `shell`, `systemd`, `copy`, ..., `snake`, `ctest`, ...
+- One target per component, named like the component: `kernel` (disk kernel), `kernel_rom` (ROM kernel), `bootblock`, `libsc`, `libc`, `libm`, `libclap`, ..., `shell`, `systemd`, `copy`, ..., `snake`, `ctest`, ...
 - `clean` (global, also removes the SDK), `clean-<component>` (e.g. `clean-kernel`, `clean-libc`, `clean-shell`), `clean-rom`, `clean-boot-disk`, `clean-sdk`.
 
 Cache options (`cmake --preset release -D<option>=<value>`):

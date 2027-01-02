@@ -94,6 +94,7 @@ add_subdirectory(user/lib/libgd)
 add_subdirectory(user/lib/libreadline)
 
 add_subdirectory(kern)
+add_subdirectory(kern/bootblock)
 
 add_subdirectory(user/cmd/bin)
 add_subdirectory(user/cmd/consoled)
@@ -156,6 +157,7 @@ serena_boot_disk_push("${SERENA_USER_DIR}/cmd/shell/test/shell_tests.sh"
 get_property(_serena_boot_disk_dirs GLOBAL PROPERTY SERENA_BOOT_DISK_DIRS)
 get_property(_serena_boot_disk_files GLOBAL PROPERTY SERENA_BOOT_DISK_FILES)
 get_property(_serena_boot_disk_depends GLOBAL PROPERTY SERENA_BOOT_DISK_DEPENDS)
+get_property(_serena_boot_block_file GLOBAL PROPERTY SERENA_BOOT_BLOCK_FILE)
 list(JOIN _serena_boot_disk_dirs "\n" _serena_boot_disk_dirs)
 list(JOIN _serena_boot_disk_files "\n" _serena_boot_disk_files)
 
@@ -171,7 +173,7 @@ function(di)
 endfunction()
 
 di(create --force adf-hd)
-di(format sefs -m=rwxr-xr-x --label [==[Serena FD]==])
+di(format sefs -m=rwxr-xr-x --label [==[Serena FD]==] --boot-block [==[${_serena_boot_block_file}]==])
 
 ${_serena_boot_disk_dirs}
 
@@ -183,6 +185,8 @@ add_custom_command(
     COMMAND "${CMAKE_COMMAND}" -P "${SERENA_BOOT_DISK_SCRIPT}"
     DEPENDS
         ${_serena_boot_disk_depends}
+        bootblock
+        "${_serena_boot_block_file}"
         "${SERENA_BOOT_DISK_SCRIPT}"
         "${SERENA_DISKIMAGE}"
     COMMENT "Making boot disk"

@@ -376,6 +376,7 @@ static bool is_hex = false;
 static bool should_quick_format = false;
 static char* fs_type = "";
 static char* vol_label = "";
+static char* boot_block_path = "";
 
 // diskimage makedir
 static bool should_create_parents = false;
@@ -430,6 +431,7 @@ CLAP_DECL(params,
         CLAP_VALUE('m', "permissions", &permissions, parsePermissions, "Specify file/directory permissions as an octal number or a combination of 'rwx' characters"),
         CLAP_VALUE('o', "owner", &owner, parseOwnerId, "Specify the file/directory owner user and group id"),
         CLAP_STRING('l', "label", &vol_label, "Specify the volume label"),
+        CLAP_STRING('b', "boot-block", &boot_block_path, "Path to the boot block file that should be installed on the disk (default: the disk is not bootable)"),
         CLAP_POSITIONAL_STRING(&fs_type),
 
     CLAP_REQUIRED_COMMAND("info", &cmd_id, "", "Print information about the filesystem on a disk image."),
@@ -549,7 +551,7 @@ int main(int argc, const char* argv[])
             owner.gid = GID_ROOT;
             owner.isValid = true;
         }
-        r = cmd_format(dmg_path, fs_type, vol_label, permissions.p, owner.uid, owner.gid, should_quick_format);
+        r = cmd_format(dmg_path, fs_type, vol_label, boot_block_path, permissions.p, owner.uid, owner.gid, should_quick_format);
     }
     else if (!strcmp(cmd_id, "info")) {
         // diskimage info
