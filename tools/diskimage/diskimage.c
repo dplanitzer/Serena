@@ -381,6 +381,9 @@ static char* boot_block_path = "";
 // diskimage makedir
 static bool should_create_parents = false;
 
+// diskimage push
+static bool is_boot_file = false;
+
 // diskimage type
 static char* type_path = "";
 static bool is_raw = false;
@@ -454,6 +457,7 @@ CLAP_DECL(params,
         CLAP_VALUE('m', "permissions", &permissions, parsePermissions, "Specify file/directory permissions as an octal number or a combination of 'rwx' characters"),
         CLAP_VALUE('o', "owner", &owner, parseOwnerId, "Specify the file/directory owner user and group id"),
         CLAP_BOOL('r', "recursive", &should_recurse, "Recursively push a file hierarchy"),
+        CLAP_BOOL('b', "boot-file", &is_boot_file, "The file is the kernel that the boot block should load. Store it contiguously and enter it in the boot block"),
         CLAP_VARARG(&paths),
 
     CLAP_REQUIRED_COMMAND("type", &cmd_id, "<path>", "Prints the contents of the file at 'path'."),
@@ -579,6 +583,14 @@ int main(int argc, const char* argv[])
     }
     else if (!strcmp(cmd_id, "push")) {
         // diskimage push
+        if (is_boot_file && should_recurse) {
+            clap_error(gArgv_Zero, "only one of --boot-file and --recursive may be specified");
+            return EXIT_FAILURE;
+        }
+        if (is_boot_file && paths.count > 2) {
+            clap_error(gArgv_Zero, "--boot-file expects a single file");
+            return EXIT_FAILURE;
+        }
         if (!permissions.isValid) {
             permissions.p = fs_perms_from_octal(0644);
         }
@@ -587,7 +599,7 @@ int main(int argc, const char* argv[])
             owner.gid = GID_ROOT;
             owner.isValid = true;
         }
-        r = cmd_push(dmg_path, permissions.p, owner.uid, owner.gid, &paths, should_recurse);
+        r = cmd_push(dmg_path, permissions.p, owner.uid, owner.gid, &paths, should_recurse, is_boot_file);
     }
     else if (!strcmp(cmd_id, "type")) {
         // diskimage type

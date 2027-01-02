@@ -31,6 +31,12 @@ extern int dd_format_disk(dd_disk_t disk, const char* fsType, const char* label,
 // is not an Amiga boot block.
 extern int dd_write_boot_block(dd_disk_t disk, const void* data, size_t size);
 
+// Makes the file 'fd' the kernel that the boot block loads: stores the location
+// and the size of the file in the boot record and updates the checksum. Fails with
+// EINVAL if the disk has no Serena boot block, if the file is empty or if the file
+// is not stored contiguously. See dd_preallocate().
+extern int dd_set_boot_file(dd_disk_t disk, dd_fd_t fd);
+
 extern int dd_map_block(dd_disk_t disk, blkno_t lba, int mode, dd_block_t* blk);
 extern int dd_unmap_block(dd_disk_t disk, dd_block_t* blk, int mode);
 
@@ -70,5 +76,9 @@ extern int dd_close(dd_fd_t fd);
 extern ssize_t dd_read(dd_fd_t fd, void *buf, size_t count);
 extern ssize_t dd_write(dd_fd_t fd, const void *buf, size_t count);
 extern ssize_t dd_write_all(dd_fd_t fd, const void *buf, size_t count);
+
+// Allocates the blocks for the first 'size' bytes of an empty file. 'flags' is
+// FD_ALLOC_CONTIGUOUS. The file size doesn't change.
+extern int dd_preallocate(dd_fd_t fd, off_t size, int flags);
 
 #endif /* DD_H */

@@ -165,6 +165,49 @@ catch:
     return err;
 }
 
+errno_t SfsAllocator_AllocateRun(SfsAllocator* _Nonnull self, blkcnt_t count, blkno_t* _Nonnull pOutLba)
+{
+    blkno_t first = 0;
+    blkcnt_t n = 0;
+
+    *pOutLba = 0;
+    if (count == 0) {
+        return EINVAL;
+    }
+
+    mtx_lock(&self->mtx);
+
+    // Find the first run that is big enough. See SfsAllocator_Allocate() about
+    // the use of SfsAllocator_IsDataLba()
+    for (blkno_t i = kSFSVolume_HeaderBno + 1; i < self->volumeBlockCount && n < count; i++) {
+        if (!AllocationBitmap_IsBlockInUse(self->bitmap, i) && SfsAllocator_IsDataLba(self, i)) {
+            if (n == 0) {
+                first = i;
+            }
+            n++;
+        }
+        else {
+            n = 0;
+        }
+    }
+
+    if (n == count) {
+        for (blkno_t i = first; i < first + count; i++) {
+            AllocationBitmap_SetBlockInUse(self->bitmap, i, true);
+            AllocationBitmap_SetBlockInUse(self->dirtyBitmapBlocks, (i >> 3) / self->blockSize, true);
+        }
+    }
+
+    mtx_unlock(&self->mtx);
+
+    if (n < count) {
+        return ENOSPC;
+    }
+
+    *pOutLba = first;
+    return EOK;
+}
+
 void SfsAllocator_Deallocate(SfsAllocator* _Nonnull self, blkno_t lba)
 {
     // Ignore 0 (no block) and block addresses from a damaged inode or indirect

@@ -92,7 +92,10 @@ void SfsFile_ConvertOffset(SfsFileRef _Nonnull _Locked self, off_t offset, sfs_b
 // Maps the disk block 'lba' if lba is > 0; otherwise allocates a new block.
 // The new block is for read-only if read-only 'mode' is requested and it is
 // suitable for writing back to disk if 'mode' is a replace/update mode.
-static errno_t map_disk_block(SerenaFSRef _Nonnull fs, blkno_t lba, MapBlock mode, sfs_bno_t* _Nonnull pOutOnDiskLba, SfsFileBlock* _Nonnull blk)
+// 'reservedLba' is a block that the caller has already allocated and that should
+// be used as the new block. It is 0 if a new block should be allocated. The caller
+// still owns the reserved block if this function fails.
+static errno_t map_disk_block(SerenaFSRef _Nonnull fs, blkno_t lba, MapBlock mode, blkno_t reservedLba, sfs_bno_t* _Nonnull pOutOnDiskLba, SfsFileBlock* _Nonnull blk)
 {
     decl_try_err();
     FSContainerRef fsContainer = Filesystem_GetContainer(fs);
@@ -121,9 +124,12 @@ static errno_t map_disk_block(SerenaFSRef _Nonnull fs, blkno_t lba, MapBlock mod
             err = EOK;
         }
         else {
-            blkno_t new_lba;
+            blkno_t new_lba = reservedLba;
 
-            if((err = SfsAllocator_Allocate(&fs->blockAllocator, &new_lba)) == EOK) {
+            if (new_lba == 0) {
+                err = SfsAllocator_Allocate(&fs->blockAllocator, &new_lba);
+            }
+            if (err == EOK) {
                 err = FSContainer_MapBlock(fsContainer, new_lba, kMapBlock_Cleared, &blk->b);
                 
                 if (err == EOK) {
@@ -131,7 +137,7 @@ static errno_t map_disk_block(SerenaFSRef _Nonnull fs, blkno_t lba, MapBlock mod
                     blk->wasAlloced = true;
                     *pOutOnDiskLba = htobe32(new_lba);    
                 }
-                else {
+                else if (reservedLba == 0) {
                     SfsAllocator_Deallocate(&fs->blockAllocator, new_lba);
                 }
             }
@@ -151,7 +157,9 @@ static errno_t map_disk_block(SerenaFSRef _Nonnull fs, blkno_t lba, MapBlock mod
 // A read ('mode' == kMapBlock_ReadOnly) never allocates anything. A file block
 // that doesn't exist or whose indirect blocks don't exist is returned as the
 // zero-fill block.
-errno_t SfsFile_MapBlock(SfsFileRef _Nonnull _Locked self, sfs_bno_t fba, MapBlock mode, SfsFileBlock* _Nonnull blk)
+// 'reservedLba' is used instead of a newly allocated block if it is not 0 and the
+// file block doesn't exist yet. See map_disk_block().
+static errno_t map_file_block(SfsFileRef _Nonnull _Locked self, sfs_bno_t fba, MapBlock mode, blkno_t reservedLba, SfsFileBlock* _Nonnull blk)
 {
     decl_try_err();
     SerenaFSRef fs = Inode_GetFilesystemAs(self, SerenaFS);
@@ -161,7 +169,7 @@ errno_t SfsFile_MapBlock(SfsFileRef _Nonnull _Locked self, sfs_bno_t fba, MapBlo
     if (fba < kSFSDirectBlockPointersCount) {
         blkno_t dat_lba = be32toh(bmap->direct[fba]);
 
-        err = map_disk_block(fs, dat_lba, mode, &bmap->direct[fba], blk);
+        err = map_disk_block(fs, dat_lba, mode, reservedLba, &bmap->direct[fba], blk);
         if (err == EOK && blk->wasAlloced) {
             Inode_SetModified(self, kInodeFlag_StatusChanged);
         }
@@ -199,7 +207,7 @@ errno_t SfsFile_MapBlock(SfsFileRef _Nonnull _Locked self, sfs_bno_t fba, MapBlo
         const blkno_t lba = be32toh(*pp);
         SfsFileBlock ind;
 
-        err = map_disk_block(fs, lba, ind_mode, pp, &ind);
+        err = map_disk_block(fs, lba, ind_mode, 0, pp, &ind);
         if (hasParent) {
             if (!parent.isZeroFill) {
                 // Write the parent back if it is new or if it got a new block
@@ -226,12 +234,17 @@ errno_t SfsFile_MapBlock(SfsFileRef _Nonnull _Locked self, sfs_bno_t fba, MapBlo
 
 
     // 'parent' is the single indirect block now. Get the data block
-    err = map_disk_block(fs, be32toh(*pp), mode, pp, blk);
+    err = map_disk_block(fs, be32toh(*pp), mode, reservedLba, pp, blk);
     if (!parent.isZeroFill) {
         FSContainer_UnmapBlock(fsContainer, parent.b.token, (parent.wasAlloced || (err == EOK && blk->wasAlloced)) ? kWriteBlock_Deferred : kWriteBlock_None);
     }
 
     return err;
+}
+
+errno_t SfsFile_MapBlock(SfsFileRef _Nonnull _Locked self, sfs_bno_t fba, MapBlock mode, SfsFileBlock* _Nonnull blk)
+{
+    return map_file_block(self, fba, mode, 0, blk);
 }
 
 errno_t SfsFile_UnmapBlock(SfsFileRef _Nonnull _Locked self, SfsFileBlock* _Nonnull blk, WriteBlock mode)
@@ -363,6 +376,77 @@ bool SfsFile_Trim(SfsFileRef _Nonnull _Locked self, off_t newLength)
     Inode_SetFileSize(self, newLength);
 
     return didTrim;
+}
+
+// Note that this function does not commit the changes to the allocation bitmap to
+// the disk and that it doesn't write the inode back. The caller has to do this.
+errno_t SfsFile_AllocateContiguous(SfsFileRef _Nonnull _Locked self, off_t size)
+{
+    decl_try_err();
+    SerenaFSRef fs = Inode_GetFilesystemAs(self, SerenaFS);
+    const sfs_bmap_t* bmap = &self->bmap;
+    blkno_t firstLba;
+
+    if (size <= 0ll) {
+        return EINVAL;
+    }
+    if (size > fs->maxFileSize) {
+        return EFBIG;
+    }
+
+    for (int i = 0; i < kSFSDirectBlockPointersCount; i++) {
+        if (bmap->direct[i] != 0) {
+            return EINVAL;
+        }
+    }
+    for (int i = 0; i < kSFSIndirectBlockPointersCount; i++) {
+        if (bmap->indirect[i] != 0) {
+            return EINVAL;
+        }
+    }
+
+    const uint64_t count = ((uint64_t)size + fs->blockMask) >> fs->blockShift;
+    if (count > (uint64_t)fs->blockAllocator.volumeBlockCount) {
+        return ENOSPC;
+    }
+
+
+    // Allocate the data blocks first. So the indirect blocks can't end up between
+    // them
+    err = SfsAllocator_AllocateRun(&fs->blockAllocator, (blkcnt_t)count, &firstLba);
+    if (err != EOK) {
+        return err;
+    }
+
+
+    // Number of blocks of the run that are owned by the file
+    blkcnt_t nOwned = 0;
+
+    while (err == EOK && nOwned < (blkcnt_t)count) {
+        SfsFileBlock blk;
+
+        // A new block is always cleared
+        err = map_file_block(self, (sfs_bno_t)nOwned, kMapBlock_Replace, firstLba + nOwned, &blk);
+        if (err == EOK) {
+            nOwned++;
+            err = SfsFile_UnmapBlock(self, &blk, kWriteBlock_Deferred);
+        }
+    }
+
+    if (err != EOK) {
+        // Free every block exactly once. Someone else may already be using a block
+        // that we've freed
+        const off_t fileSize = Inode_GetFileSize(self);
+
+        SfsFile_Trim(self, 0ll);
+        Inode_SetFileSize(self, fileSize);
+
+        for (blkcnt_t i = nOwned; i < (blkcnt_t)count; i++) {
+            SfsAllocator_Deallocate(&fs->blockAllocator, firstLba + i);
+        }
+    }
+
+    return err;
 }
 
 sfs_itype_t SfsITypeFromFileType(fs_ftype_t ftype)

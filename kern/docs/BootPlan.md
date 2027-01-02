@@ -1,6 +1,6 @@
 # Booting from Disk: Design and Implementation Plan
 
-**Status:** 2027-01-01. The steps 1 and 2 are done and tested. Step 3 is implemented and has to be tested with Kickstart.
+**Status:** 2027-01-01. The steps 1 to 3 are done and tested. Step 4 is implemented and has to be tested.
 
 Today the kernel is a 256 KB ROM that replaces Kickstart. This plan moves the kernel to the boot disk: Kickstart loads a boot block from the disk, the boot block loads the kernel and the kernel takes over the machine.
 
@@ -26,8 +26,8 @@ Not part of this plan: a hard disk driver, placing the kernel in Zorro RAM.
 |---|---|---|
 | 1 | SerenaFS v0.3: boot area at the start of every volume | done and tested |
 | 2 | Relocatable kernel image, `BOOT_FROM_ROM` | done and tested |
-| 3 | Boot block that Kickstart accepts, `diskimage format --boot-block` | implemented, to be tested |
-| 4 | Contiguous files, `diskimage push --boot-file` | open |
+| 3 | Boot block that Kickstart accepts, `diskimage format --boot-block` | done and tested |
+| 4 | Contiguous files, `diskimage push --boot-file` | implemented, to be tested |
 | 5 | Boot info, kernel entry code, first boot from disk | open |
 | 6 | Boot disk contents, separate disk for the tests | open |
 
@@ -122,7 +122,8 @@ Lives in `kern/bootblock/bootblock.s` and is assembled with `vasm` as a raw bina
 ### diskimage
 
 * `format --boot-block <file>`: writes the file to the boot area and calculates the checksum. Without this option the boot area is all zeros.
-* `push --boot-file <kernel> <path>`: stores the file contiguously, writes its location and size to the boot record and recalculates the checksum. Fails if the disk has no boot block with a valid boot record.
+* `push --boot-file <kernel> <path>`: stores the file contiguously, writes its location and size to the boot record and recalculates the checksum. Fails if the disk has no boot block with a valid boot record. An existing file is replaced. Takes a single file.
+* The kernel isn't on the boot disk yet, because it can't start before step 5.
 
 ## 4. Contiguous files
 
@@ -133,7 +134,7 @@ A new file system operation that allocates blocks for a file before it is writte
 * With `FD_ALLOC_CONTIGUOUS` all data blocks form one run, or the call fails and nothing is allocated. The file must not have any data blocks yet.
 * The indirect blocks are allocated outside of the run. The kernel has more than 400 blocks and needs the single and the double indirect level.
 * **The file size doesn't change.** The allocated blocks are cleared. Growing a file relies on the fact that missing blocks read as zeros, and old data from the disk would show up otherwise.
-* `SfsAllocator` gets a function that finds and allocates a run of free blocks.
+* `SfsAllocator_AllocateRun()` finds and allocates a run of free blocks. `SfsFile_AllocateContiguous()` assigns it to a file. The interface for the rest of the kernel is the new `Inode` method `preallocate()`.
 * Writing needs no change. It already uses blocks that exist.
 
 This plan only adds the file system part and uses it in `diskimage`. The system call and the libc function follow later.

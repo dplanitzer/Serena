@@ -8,6 +8,7 @@
 #include <hd/hd.h>
 #include <errno.h>
 #include <string.h>
+#include <kpi/fd.h>
 
 
 #define COPY_BUF_SIZE   4096
@@ -41,7 +42,24 @@ static dd_fd_t create_file(dd_disk_t _Nonnull disk, const char* _Nonnull path, f
     return fd;
 }
 
-static int copy_file(dd_disk_t _Nonnull disk, fs_perms_t fsperms, uid_t uid, gid_t gid, const char* _Nonnull src_path, const char* _Nonnull dst_path)
+// Returns the size of the file and moves the file position back to the start
+static long get_file_size(FILE* _Nonnull fp)
+{
+    if (fseek(fp, 0l, SEEK_END) != 0) {
+        return -1l;
+    }
+
+    const long size = ftell(fp);
+    if (size < 0l || fseek(fp, 0l, SEEK_SET) != 0) {
+        return -1l;
+    }
+
+    return size;
+}
+
+// Stores the file contiguously and enters it in the boot record if 'isBootFile'
+// is true
+static int copy_file(dd_disk_t _Nonnull disk, fs_perms_t fsperms, uid_t uid, gid_t gid, const char* _Nonnull src_path, const char* _Nonnull dst_path, bool isBootFile)
 {
     dd_fd_t dp = NULL;
     FILE* sp = NULL;
@@ -54,7 +72,16 @@ static int copy_file(dd_disk_t _Nonnull disk, fs_perms_t fsperms, uid_t uid, gid
     
     dp = create_file(disk, dst_path, fsperms, uid, gid);
     if (dp) {
-        for (;;) {
+        if (isBootFile) {
+            const long size = get_file_size(sp);
+
+            r = (size < 0l) ? -1 : dd_preallocate(dp, size, FD_ALLOC_CONTIGUOUS);
+        }
+        else {
+            r = 0;
+        }
+
+        while (r == 0) {
             const size_t nBytesRead = fread(g_copy_buf, 1, sizeof(g_copy_buf), sp);
 
             // Check for an error right away: errno belongs to this fread() call
@@ -63,7 +90,6 @@ static int copy_file(dd_disk_t _Nonnull disk, fs_perms_t fsperms, uid_t uid, gid
                 break;
             }
             if (nBytesRead == 0) {
-                r = 0;
                 break;
             }
 
@@ -71,6 +97,10 @@ static int copy_file(dd_disk_t _Nonnull disk, fs_perms_t fsperms, uid_t uid, gid
                 r = -1;
                 break;
             }
+        }
+
+        if (r == 0 && isBootFile) {
+            r = dd_set_boot_file(disk, dp);
         }
     }
 
@@ -173,7 +203,7 @@ static int copy_file_hierarchy(dd_disk_t _Nonnull disk, fs_perms_t fsperms, uid_
             break;
 
         case HD_RDIR_TYPE_FILE:
-            r = copy_file(disk, fsperms, uid, gid, src, dst);
+            r = copy_file(disk, fsperms, uid, gid, src, dst, false);
             break;
 
         default:
@@ -195,7 +225,7 @@ static int copy_file_hierarchy(dd_disk_t _Nonnull disk, fs_perms_t fsperms, uid_
 }
 
 
-static int do_copy(dd_disk_t _Nonnull disk, fs_perms_t fsperms, uid_t uid, gid_t gid, const char * _Nonnull src_path, const char * _Nonnull dst_path, bool bRecursive)
+static int do_copy(dd_disk_t _Nonnull disk, fs_perms_t fsperms, uid_t uid, gid_t gid, const char * _Nonnull src_path, const char * _Nonnull dst_path, bool bRecursive, bool isBootFile)
 {
     const char *target = dst_path;
     int src_kind, dst_kind;
@@ -257,12 +287,12 @@ static int do_copy(dd_disk_t _Nonnull disk, fs_perms_t fsperms, uid_t uid, gid_t
         return copy_file_hierarchy(disk, fsperms, uid, gid, src_path, target);
     }
     else {
-        return copy_file(disk, fsperms, uid, gid, src_path, target);
+        return copy_file(disk, fsperms, uid, gid, src_path, target, isBootFile);
     }
 }
 
 
-int cmd_push(const char* _Nonnull dmgPath, fs_perms_t fsperms, uid_t uid, gid_t gid, const clap_string_array_t* _Nonnull paths, bool bRecursive)
+int cmd_push(const char* _Nonnull dmgPath, fs_perms_t fsperms, uid_t uid, gid_t gid, const clap_string_array_t* _Nonnull paths, bool bRecursive, bool isBootFile)
 {
     int r;
 
@@ -284,7 +314,7 @@ int cmd_push(const char* _Nonnull dmgPath, fs_perms_t fsperms, uid_t uid, gid_t 
 
         r = hd_validate_path(src_path);
         if (r == 0) {
-            r = do_copy(disk, fsperms, uid, gid, src_path, dst_path, bRecursive);
+            r = do_copy(disk, fsperms, uid, gid, src_path, dst_path, bRecursive, isBootFile);
         }
         if (r < 0) {
             // A no-op if a more specific path was already recorded
