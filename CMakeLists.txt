@@ -150,6 +150,8 @@ serena_boot_disk_push("${SERENA_USER_DIR}/cmd/shell/test/shell_tests.sh"
 #
 # The boot disk is a 3.5" HD floppy disk (1760KB).
 #
+# The kernel is copied first because it has to be stored in consecutive blocks.
+#
 # The diskimage commands are written to a script. That way the commands do
 # not run into the command line length limit of the Windows shell.
 #
@@ -177,6 +179,8 @@ di(format sefs -m=rwxr-xr-x --label [==[Serena FD]==] --boot-block [==[${_serena
 
 ${_serena_boot_disk_dirs}
 
+di(push --boot-file -m=rw-r--r-- [==[$<TARGET_FILE:kernel>]==] /System/kernel)
+
 ${_serena_boot_disk_files}
 ")
 
@@ -187,6 +191,7 @@ add_custom_command(
         ${_serena_boot_disk_depends}
         bootblock
         "${_serena_boot_block_file}"
+        kernel
         "${SERENA_BOOT_DISK_SCRIPT}"
         "${SERENA_DISKIMAGE}"
     COMMENT "Making boot disk"

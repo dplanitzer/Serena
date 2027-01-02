@@ -8,6 +8,7 @@
 #include <hal/sys_desc.h>
 #include <hal/hw/m68k-amiga/chipset.h>
 #include <hal/hw/m68k-amiga/gary5719.h>
+#include <hal/hw/m68k-amiga/kickstart.h>
 #include <hal/hw/m68k-amiga/ramsey390541.h>
 #include <kern/kernlib.h>
 
@@ -192,12 +193,96 @@ static void ramsey_configure(const sys_desc_t* _Nonnull pSysDesc)
     ramsey_enable_page_burst_mode();
 }
 
+#else
+// Returns true if the RAM region is located on an expansion board
+static bool mem_is_on_board(const ks_mem_t* _Nonnull mp)
+{
+    for (size_t i = 0; i < g_ks_info.board_count; i++) {
+        const ks_board_t* bp = &g_ks_info.board[i];
+        const char* addr = (const char*)bp->addr;
+
+        if (addr && mp->lower >= addr && (size_t)(mp->lower - addr) < bp->size) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+// Adds a RAM region to the memory layout. Keeps the regions sorted by address.
+// Drops the region with the highest address if there are too many regions, so that
+// the chip RAM never gets lost.
+static void mem_add_region(mem_layout_t* _Nonnull pMemLayout, const mem_desc_t* _Nonnull md)
+{
+    size_t i = pMemLayout->desc_count;
+
+    if (i == MEM_DESC_CAPACITY) {
+        if (md->lower > pMemLayout->desc[i - 1].lower) {
+            return;
+        }
+        i--;
+    }
+    else {
+        pMemLayout->desc_count++;
+    }
+
+    while (i > 0 && pMemLayout->desc[i - 1].lower > md->lower) {
+        pMemLayout->desc[i] = pMemLayout->desc[i - 1];
+        i--;
+    }
+    pMemLayout->desc[i] = *md;
+}
+
+// Builds the memory layout from the memory regions that Kickstart has found. RAM on
+// Zorro boards is left out because it is added by the Zorro bus driver later on.
+static void mem_import_kickstart(sys_desc_t* _Nonnull pSysDesc, char* _Nullable pBootServicesMemoryTop)
+{
+    extern char _text;
+    mem_layout_t* pMemLayout = &pSysDesc->motherboard_ram;
+
+    pMemLayout->desc_count = 0;
+
+    for (size_t i = 0; i < g_ks_info.mem_count; i++) {
+        const ks_mem_t* mp = &g_ks_info.mem[i];
+        const bool isChip = (mp->attributes & KICKSTART_MEMF_CHIP) != 0;
+        mem_desc_t md = {0};
+
+        if (mem_is_on_board(mp)) {
+            continue;
+        }
+
+        if (isChip || (mp->lower >= SLOW_RAM_LOW && mp->lower < SLOW_RAM_HIGH) || (mp->lower >= MOTHERBOARD_RAM_LOW && mp->lower < MOTHERBOARD_RAM_HIGH)) {
+            // Get the memory back that Exec has excluded for its own use
+            md.lower = __Floor_Ptr_PowerOf2(mp->lower, KICKSTART_RAM_GRANULARITY);
+            md.upper = __Ceil_Ptr_PowerOf2(mp->upper, KICKSTART_RAM_GRANULARITY);
+        }
+        else {
+            // For example RAM on a CPU board
+            md.lower = __Ceil_Ptr_PowerOf2(mp->lower, CPU_PAGE_SIZE);
+            md.upper = __Floor_Ptr_PowerOf2(mp->upper, CPU_PAGE_SIZE);
+        }
+        md.type = (isChip) ? MEM_TYPE_UNIFIED_MEMORY : MEM_TYPE_MEMORY;
+
+        // The boot services memory is at the bottom of chip RAM
+        md.lower = __max(md.lower, pBootServicesMemoryTop);
+
+        // The kernel is at the end of its region. See kickstart_asm.s
+        if (&_text >= md.lower && &_text < md.upper) {
+            md.upper = __Floor_Ptr_PowerOf2(&_text, CPU_PAGE_SIZE);
+        }
+
+        if (md.lower < md.upper) {
+            mem_add_region(pMemLayout, &md);
+        }
+    }
+}
+#endif
+
 static void gary_configure(void)
 {
     hw_gary->coldstart &= ~GARY_REGF_BIT;
     hw_gary->timeout |= GARY_REGF_BIT;
 }
-#endif
 
 // Initializes the system description which contains basic information about the
 // platform. The system description is stored in low memory.
@@ -225,13 +310,13 @@ void sys_desc_init(sys_desc_t* _Nonnull pSysDesc, char* _Nullable pBootServicesM
     pSysDesc->chipset_upper_dma_limit = chipset_get_upper_dma_limit(pSysDesc->chipset_version);
         
 
-#ifdef BOOT_FROM_ROM
     // Initialize Gary. We assume that Gary is around if Ramsey is around
     if (pSysDesc->chipset_ramsey_version > 0) {
         gary_configure();
     }
 
 
+#ifdef BOOT_FROM_ROM
     // Find the populated motherboard RAM regions
     mem_size_motherboard(pSysDesc, pBootServicesMemoryTop);
 
@@ -241,9 +326,8 @@ void sys_desc_init(sys_desc_t* _Nonnull pSysDesc, char* _Nullable pBootServicesM
         ramsey_configure(pSysDesc);
     }
 #else
-    // XXX Kickstart has already sized the RAM and configured Gary and Ramsey. Get
-    // the memory regions from the boot info
-    pSysDesc->motherboard_ram.desc_count = 0;
+    // Kickstart has already sized the RAM and configured Ramsey
+    mem_import_kickstart(pSysDesc, pBootServicesMemoryTop);
 #endif
 
 

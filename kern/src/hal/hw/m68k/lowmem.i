@@ -45,8 +45,23 @@ RGB_BLACK           equ $0000
 ; boot virtual processor that was set up in OnBoot(). The boot virtual processor
 ; then executes OnStartup() which finishes the initialization of the kernel.
 ;
-CPU_VECTORS_BASE            equ     0
+; The kernel that is loaded from disk does not copy the CPU vectors to address 0.
+; VBR points to the vector table in the kernel image instead. The memory at address
+; 0 is cleared and not used.
+;
 CPU_VECTORS_SIZEOF          equ     1024
+    ifd BOOT_FROM_ROM
+CPU_VECTORS_BASE            equ     0
+    else
+    public _cpu_vector_table
+CPU_VECTORS_BASE            equ     _cpu_vector_table
+    endif
+
+; CPU vector numbers
+CPU_VEC_ILLEGAL             equ     4
+CPU_VEC_ZERO_DIV            equ     5
+CPU_VEC_LINE_F              equ     11
+CPU_VEC_UNIMPL_INST         equ     61
 
 SYS_DESC_BASE               equ     CPU_VECTORS_SIZEOF
 SYS_DESC_SIZEOF             equ     1024

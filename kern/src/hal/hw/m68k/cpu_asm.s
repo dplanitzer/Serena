@@ -38,9 +38,9 @@ _cpu_probe_family:
     inline
         movem.l d3 / a2 - a3, -(sp)
         moveq   #CPU_FAMILY_68060, d0    ; assume a 68060 by default
-        move.l  #16, a0     ; save the default illegal instruction handler
+        lea     CPU_VECTORS_BASE+(CPU_VEC_ILLEGAL*4), a0    ; save the default illegal instruction handler
         move.l  (a0), -(sp)
-        move.l  #44, a2     ; save the default line 1111 emulator handler
+        lea     CPU_VECTORS_BASE+(CPU_VEC_LINE_F*4), a2     ; save the default line 1111 emulator handler
         move.l  (a2), -(sp)
 
         ; check for 68010
@@ -69,10 +69,10 @@ _cpu_probe_family:
 
 .done:
         move.l  (sp)+, a2   ; restore the default line 1111 emulator handler
-        move.l  #44, a1
+        lea     CPU_VECTORS_BASE+(CPU_VEC_LINE_F*4), a1
         move.l  a2, (a1)
         move.l  (sp)+, a0   ; restore the default illegal instruction handler
-        move.l  #16, a1
+        lea     CPU_VECTORS_BASE+(CPU_VEC_ILLEGAL*4), a1
         move.l  a0, (a1)
         movem.l (sp)+, d3 / a2 - a3
         rts

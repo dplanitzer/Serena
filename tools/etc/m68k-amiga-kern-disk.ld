@@ -1,10 +1,11 @@
 /* The kernel that is loaded from disk. Linked for address 0 and relocated to its
-   final address at boot time. Text, data and bss are one contiguous block. */
+   final address at boot time. Text, data and bss are one contiguous block. The
+   boot block jumps to the first byte of the text segment. */
 SECTIONS {
     . = 0x0;
 
     .text :
-        { __text = . ; cpu_vectors*.o(CODE) *(CODE) ;
+        { __text = . ; kickstart_asm*.o(CODE) cpu_vectors*.o(CODE) *(CODE) ;
           . = ALIGN(4) ; __etext = . ; }
 
     .data :

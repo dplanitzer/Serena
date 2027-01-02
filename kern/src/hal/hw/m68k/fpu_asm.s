@@ -4,6 +4,7 @@
 ;
 
     include "cpu.i"
+    include "lowmem.i"
 
     xdef _cpu_probe_fpu
     xdef _fpu_idle_fsave
@@ -18,7 +19,7 @@
 _cpu_probe_fpu:
     inline
         movem.l a2 / d2, -(sp)
-        move.l  #44, a0     ; install the line F-line handler
+        lea     CPU_VECTORS_BASE+(CPU_VEC_LINE_F*4), a0     ; install the line F-line handler
         move.l  (a0), -(sp)
         lea     .no_fpu(pc), a1
         move.l  a1, (a0)

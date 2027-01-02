@@ -1,6 +1,6 @@
 # Booting from Disk: Design and Implementation Plan
 
-**Status:** 2027-01-01. The steps 1 to 3 are done and tested. Step 4 is implemented and has to be tested.
+**Status:** 2027-01-01. The steps 1 to 4 are done and tested. Step 5 works with a DD disk on all tested machines, and with an HD disk on an A3000 with Kickstart 2.04. Other versions of Kickstart do not boot the HD disk, see the open questions.
 
 Today the kernel is a 256 KB ROM that replaces Kickstart. This plan moves the kernel to the boot disk: Kickstart loads a boot block from the disk, the boot block loads the kernel and the kernel takes over the machine.
 
@@ -27,11 +27,11 @@ Not part of this plan: a hard disk driver, placing the kernel in Zorro RAM.
 | 1 | SerenaFS v0.3: boot area at the start of every volume | done and tested |
 | 2 | Relocatable kernel image, `BOOT_FROM_ROM` | done and tested |
 | 3 | Boot block that Kickstart accepts, `diskimage format --boot-block` | done and tested |
-| 4 | Contiguous files, `diskimage push --boot-file` | implemented, to be tested |
-| 5 | Boot info, kernel entry code, first boot from disk | open |
+| 4 | Contiguous files, `diskimage push --boot-file` | done and tested |
+| 5 | Boot info, kernel entry code, first boot from disk | works, HD disk with Kickstart 3.1 open |
 | 6 | Boot disk contents, separate disk for the tests | open |
 
-The machine boots from ROM until step 5 is done. The steps 1 and 2 change existing code and are tested with the ROM kernel.
+The boot disk works with both kernels: Kickstart loads the kernel from the disk, and the ROM kernel ignores it.
 
 ## The boot sequence
 
@@ -70,7 +70,7 @@ An LBA of 0 in a block map still means "no block", because block 0 is never a da
 ## 2. Relocatable kernel
 
 * The disk kernel is linked like an application: GemDOS format, `-bataritos`, based at address 0, with relocation information. Text, data and bss are one contiguous block.
-* The new linker script `m68k-amiga-kern-disk.ld` keeps the order of the ROM script and its symbols. The vector table comes first for now. Step 5 puts the entry code in front of it. `__class` and `__eclass` stay around the class section.
+* The new linker script `m68k-amiga-kern-disk.ld` keeps the order of the ROM script and its symbols. The entry code comes first and the vector table follows. `__class` and `__eclass` stay around the class section.
 * The ROM kernel keeps `-brawbin1`, its linker script and `makerom`.
 * Both kernels are built from the same sources: target `kernel` (file `kernel`) is the disk kernel and target `kernel_rom` (file `kernel.bin`) the ROM kernel. Only the latter is compiled with `BOOT_FROM_ROM`.
 * The relocation information is small, about 2.6 KB. Release build: text 199,720, data 1,492, bss 11,772 bytes, file 203,877 bytes.
@@ -87,14 +87,12 @@ Guarded, since the disk kernel gets the information from Kickstart. None of this
 |---|---|
 | RAM sizing, alias check | `sys_desc.c` |
 | `cpu_verify_ram_4b()` | `cpu_asm.s` |
-| Ramsey and Gary setup | `sys_desc.c`, `ramsey390541.c` |
+| Ramsey setup | `sys_desc.c`, `ramsey390541.c` |
 | Zorro autoconfig: probing, address assignment, shut up, auto sizing | `ZorroBus.c` |
 | Boot image search, `auto_discover_boot_rd()` | `AmiExpert.c`, `boot_rd.c` |
 | Floppy icon, waiting for a boot disk | `boot_fs.c` |
 
-Kept in both kernels: CPU and FPU detection, Agnus and Ramsey version, chip RAM DMA limit, 68060 setup. These only read registers or belong to the raw state.
-
-The disk kernel has no replacement for the RAM sizing and the Zorro autoconfig until step 5. The two places are marked with `XXX` in `sys_desc.c` and `ZorroBus.c`. It can be built but not started until then.
+Kept in both kernels: CPU and FPU detection, Agnus and Ramsey version, chip RAM DMA limit, 68060 setup, Gary setup. These only read registers or belong to the raw state.
 
 ## 3. Boot block
 
@@ -123,7 +121,7 @@ Lives in `kern/bootblock/bootblock.s` and is assembled with `vasm` as a raw bina
 
 * `format --boot-block <file>`: writes the file to the boot area and calculates the checksum. Without this option the boot area is all zeros.
 * `push --boot-file <kernel> <path>`: stores the file contiguously, writes its location and size to the boot record and recalculates the checksum. Fails if the disk has no boot block with a valid boot record. An existing file is replaced. Takes a single file.
-* The kernel isn't on the boot disk yet, because it can't start before step 5.
+* The boot disk has the kernel at `/System/kernel`. It is copied first, as long as there is a big enough run of free blocks.
 
 ## 4. Contiguous files
 
@@ -141,11 +139,13 @@ This plan only adds the file system part and uses it in `diskimage`. The system 
 
 ## 5. Kernel entry
 
+The entry code is in `kickstart_asm.s`. It is position-independent and isn't part of the ROM kernel.
+
 ### Boot info
 
-The entry code stores the boot info in the data segment of the kernel image, so that it moves together with the kernel. The assembly code only copies raw values. C code interprets them.
+The entry code stores the boot info (`g_ks_info`, declared in `kickstart.h`) in the data segment of the kernel image, so that it moves together with the kernel. The assembly code only copies raw values. C code interprets them.
 
-* **Memory:** attributes, lower and upper address of every entry in Exec's memory list (up to 8).
+* **Memory:** attributes, lower and upper address of every entry in Exec's memory list (up to 16).
 * **Zorro boards:** flags, address, size and the autoconfig data of every `ConfigDev` (up to 16, as today). `FindConfigDev()` of `expansion.library` returns them.
 
 ### Memory map
@@ -154,10 +154,11 @@ The entry code stores the boot info in the data segment of the kernel image, so 
 
 * The addresses in the memory list are not the real limits of the RAM. Exec excludes its own data at the start of a region, and may exclude its stack at the end. Serena owns all of it. So the limits of chip RAM and motherboard RAM are rounded outwards to 256 KB.
 * RAM that belongs to a Zorro board is left out. `ZorroBus` and `ZRamDriver` add it later, as today.
+* RAM that is neither on the motherboard nor on a Zorro board, for example on a CPU board, is used as Kickstart reports it.
 * The descriptors are sorted by address. Chip RAM comes first.
 * The boot services memory at the bottom of chip RAM and the kernel image are removed from the map.
 
-`AmiExpert_getPhysicalMemorySize()` has to count the kernel too. Today this works because the kernel data is at the bottom of chip RAM.
+`AmiExpert_getPhysicalMemorySize()` adds the size of the kernel image, because the descriptors don't include it.
 
 ### Zorro boards
 
@@ -165,7 +166,7 @@ The entry code stores the boot info in the data segment of the kernel image, so 
 
 ### Where the kernel goes
 
-To the end of the motherboard RAM region with the highest address: 32 bit RAM of the A3000/A4000 (`$07000000` - `$08000000`), then `$C00000` RAM, then chip RAM. The image is aligned to a page. The boot allocator continues below it.
+To the end of the motherboard RAM region with the highest address: 32 bit RAM of the A3000/A4000 (`$07000000` - `$08000000`), then `$C00000` RAM, then chip RAM. The image is aligned to a page. The boot allocator continues below it. A region is only used if 64 KB are left for the boot allocator. The screen turns green if there is no suitable region.
 
 ### Raw state
 
@@ -175,6 +176,8 @@ In this order:
 2. Interrupts off (CPU and `INTENA`), wait for the blitter, DMA off
 3. Write the data cache back to memory, then turn all caches off. Today `cpu_enable_instruction_cache()` leaves the data cache of a 68020/68030 on if it was on, and the 68040/68060 path discards modified data. So this has to happen before.
 4. MMU and transparent translation off. This is needed from the start, although Serena doesn't use the MMU yet: Kickstart or an accelerator card may have turned it on.
+
+The entry code doesn't rely on `AttnFlags` here because old versions of Kickstart don't know the newer CPUs. It looks at the `CACR` bits to tell a 68040/68060 from a 68020/68030. A CPU without an MMU skips the MMU instructions with the help of a temporary exception handler.
 
 `_Reset` then does the same as in ROM, except for the vector table. In ROM the CPU loads the stack pointer from the vector table. The entry code has to do this itself.
 
@@ -189,6 +192,7 @@ The disk kernel doesn't copy the vector table to address 0. `VBR` points to `_cp
 * `CPU_VECTORS_BASE` refers to `_cpu_vector_table` in the disk kernel and is 0 in the ROM kernel. The relocation takes care of the actual address. The code never has to read `VBR`, which a 68000 can't do.
 * These places use the address of the table: the 68060 vector in `reset_asm.s`, the CPU detection in `cpu_asm.s`, the FPU detection in `fpu_asm.s` and the division by zero in `cpu_unimpl_int_060.s`. Some of them have the addresses 16 and 44 hard coded and have to use `CPU_VECTORS_BASE`. The bus error handlers in `cpu_asm.s` already use `VBR`.
 * `VBR` is set after the kernel was moved. Interrupts are off until then.
+* The first 1 KB of chip RAM is cleared, so that a read through a NULL pointer returns 0. It isn't used otherwise.
 * The ROM kernel still copies the table, because the CPU detection and the 68060 setup change vectors.
 
 ### Moving the kernel
@@ -234,12 +238,13 @@ Until there are shared libraries, every new command adds at least 30 KB.
 | A500/A2000 with 68020, Kickstart 1.2 and 1.3 | old Exec, `$C00000` RAM |
 | A500 with 68000 | error color |
 
-Kickstart 2.05 and later are said to support HD disks. Older versions need the DD disk.
+The DD disk works with all tested versions. The HD disk only works with Kickstart 2.04 (A3000) so far.
 
 ## Risks and open questions
 
+* **HD disk.** Boots on an A3000 with Kickstart 2.04 (WinUAE). Kickstart 1.2, 1.3 and 3.1 (A1200, A4000, A4000T) stay on track 0 and stop with the alert `30010000` (not enough memory) before they run the boot block. This also happens with a disk that only has a boot block, so it doesn't depend on the contents of the disk. The cause is not known.
+* **A3000 with enabled MMU and Kickstart 3.1** (WinUAE) hangs with a black screen before it reads the boot block. Kickstart 2.04 works. So this is not caused by Serena.
 * **Softkicked A3000.** Kickstart is in 32 bit RAM and mapped with the MMU. It is expected to be missing in the memory list, which would only cost us this RAM.
-* **Gary and Ramsey settings.** To be checked whether Kickstart leaves the bus timeout in the state that our bus error handling needs.
 * **Hard disk drivers.** Whether their I/O request addresses the whole device or the partition has to be verified before the boot block is used on a hard disk.
 
 ## Later

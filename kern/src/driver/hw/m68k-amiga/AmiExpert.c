@@ -153,6 +153,14 @@ uint64_t AmiExpert_getPhysicalMemorySize(struct AmiExpert* _Nonnull self)
     }
 
 
+#ifndef BOOT_FROM_ROM
+    // Add the kernel image. The memory descriptors exclude it. It is at the end of
+    // a memory region and starts in the first page that isn't part of the descriptor
+    extern char _text, _ebss;
+    msize += __Ceil_PowerOf2((uintptr_t)&_ebss, CPU_PAGE_SIZE) - __Floor_PowerOf2((uintptr_t)&_text, CPU_PAGE_SIZE);
+#endif
+
+
     // Look for RAM expansion boards on the Zorro bus. Only pick up RAM expansions
     // that were properly detected and where a ZRamDriver instance has been
     // assigned.

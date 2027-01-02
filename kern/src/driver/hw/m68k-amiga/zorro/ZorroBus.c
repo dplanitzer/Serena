@@ -8,6 +8,7 @@
 #include <hal/cpu.h>
 #include <hal/sys_desc.h>
 #include <hal/hw/m68k-amiga/chipset.h>
+#include <hal/hw/m68k-amiga/kickstart.h>
 #include <hal/hw/m68k-amiga/ramsey390541.h>
 #include <kern/kalloc.h>
 #include <kern/kernlib.h>
@@ -26,6 +27,16 @@ typedef struct zorro_bus {
     size_t          count;
     zorro_conf_t    conf[ZORRO_MAX_SLOT_COUNT];
 } zorro_bus_t;
+
+
+// Autoconfig data of a board. The values are not inverted
+typedef struct zorro_rom {
+    uint8_t     type;
+    uint8_t     product;
+    uint8_t     flags;
+    uint16_t    manufacturer;
+    uint32_t    serialNumber;
+} zorro_rom_t;
 
 
 #ifdef BOOT_FROM_ROM
@@ -71,45 +82,29 @@ errno_t ZorroBus_Create(ZorroBusRef _Nullable * _Nonnull pOutSelf)
 }
 
 
-#ifdef BOOT_FROM_ROM
-// Reads a byte value from the given Zorro auto configuration address
-static uint8_t z_read(volatile uint8_t* _Nonnull addr, bool invert, bool isZorro3)
+// Returns true if 'type' is the type of an expansion board
+static bool z_is_board_type(uint8_t type)
 {
-    const size_t offset = (isZorro3) ? 0x100 : 0x002;
-    volatile uint8_t* pHigh8 = addr;
-    volatile uint8_t* pLow8 = addr + offset;
-    uint8_t byte = (pHigh8[0] & 0xf0) | ((pLow8[0] >> 4) & 0x0f);
-    
-    return (invert) ? ~byte : byte;
+    const uint8_t bus = (type >> 6) & 0x03;
+
+    return (bus == 2 || bus == 3) ? true : false;
 }
 
-// Probes the autoconfig area 'configSpace' (ZORRO_BUS_2: $E80000, ZORRO_BUS_3:
-// $FF000000) for the presence of an expansion board. Returns true if a board was
-// found and false otherwise. 'cfg' must be cleared by the caller and contains
-// information about the board that was found. The contents of 'cfg' is undefined
-// if no board was found. Note that a Zorro III board may show up in the Zorro II
-// config space. 'cfg->bus' is the type of the board and not the config space.
-// NOTE: We do not check whether cards actually return 0 for auto config locations
-// for which they are supposed to return 0 according to the spec because at least
-// some cards do in fact return non-zero values. Eg Commodore A2091 SCSI card.
-static bool z_read_config_space(zorro_conf_t* _Nonnull cfg, uint8_t configSpace)
+// Interprets the autoconfig data of a board. 'cfg' must be cleared by the caller.
+// Returns false if the data is not valid.
+static bool z_decode_rom(zorro_conf_t* _Nonnull cfg, const zorro_rom_t* _Nonnull rom)
 {
-    const bool isZorro3 = (configSpace == ZORRO_BUS_3);
-    register uint8_t* pAutoConfigBase = (isZorro3) ? ZORRO_3_CONFIG_BASE : ZORRO_2_CONFIG_BASE;
-    
-    // See: http://amigadev.elowar.com/read/ADCD_2.1/Hardware_Manual_guide/node02C7.html
-    // See: http://amigadev.elowar.com/read/ADCD_2.1/Hardware_Manual_guide/node02C8.html
+    const uint8_t type = rom->type;
+    const uint8_t flags = rom->flags;
+
+    if (!z_is_board_type(type)) {
+        return false;
+    }
+
 
     // Type
-    const uint8_t type = z_read(pAutoConfigBase + 0x00, false, isZorro3);
-    switch((type >> 6) & 0x03) {
-        case 0:     return false;
-        case 1:     return false;
-        case 2:     cfg->bus = ZORRO_BUS_3; break;
-        case 3:     cfg->bus = ZORRO_BUS_2; break;
-        default:    abort();
-    }
-    
+    cfg->bus = (((type >> 6) & 0x03) == 2) ? ZORRO_BUS_3 : ZORRO_BUS_2;
+
     if (type & (1 << 5)) {
         cfg->type = ZORRO_TYPE_RAM;
     } else {
@@ -118,14 +113,18 @@ static bool z_read_config_space(zorro_conf_t* _Nonnull cfg, uint8_t configSpace)
     if (type & (1 << 3)) {
         cfg->flags |= ZORRO_FLAG_NEXT_IS_RELATED;
     }
-    
-    
-    // Product
-    cfg->product = (uint16_t)z_read(pAutoConfigBase + 0x04, true, isZorro3);
-    
-    
+
+
+    // Product, manufacturer and serial number
+    cfg->product = rom->product;
+    cfg->manufacturer = rom->manufacturer;
+    cfg->serialNumber = rom->serialNumber;
+    if (cfg->manufacturer == 0) {
+        return false;
+    }
+
+
     // Flags
-    const uint8_t flags = z_read(pAutoConfigBase + 0x08, true, isZorro3);
     if (flags & (1 << 7)) {
         cfg->flags |= ZORRO_FLAG_MEMSPACE;
     }
@@ -170,15 +169,57 @@ static bool z_read_config_space(zorro_conf_t* _Nonnull cfg, uint8_t configSpace)
             break;
     }
 
+    return true;
+}
+
+
+#ifdef BOOT_FROM_ROM
+// Reads a byte value from the given Zorro auto configuration address
+static uint8_t z_read(volatile uint8_t* _Nonnull addr, bool invert, bool isZorro3)
+{
+    const size_t offset = (isZorro3) ? 0x100 : 0x002;
+    volatile uint8_t* pHigh8 = addr;
+    volatile uint8_t* pLow8 = addr + offset;
+    uint8_t byte = (pHigh8[0] & 0xf0) | ((pLow8[0] >> 4) & 0x0f);
     
+    return (invert) ? ~byte : byte;
+}
+
+// Probes the autoconfig area 'configSpace' (ZORRO_BUS_2: $E80000, ZORRO_BUS_3:
+// $FF000000) for the presence of an expansion board. Returns true if a board was
+// found and false otherwise. 'cfg' must be cleared by the caller and contains
+// information about the board that was found. The contents of 'cfg' is undefined
+// if no board was found. Note that a Zorro III board may show up in the Zorro II
+// config space. 'cfg->bus' is the type of the board and not the config space.
+// NOTE: We do not check whether cards actually return 0 for auto config locations
+// for which they are supposed to return 0 according to the spec because at least
+// some cards do in fact return non-zero values. Eg Commodore A2091 SCSI card.
+static bool z_read_config_space(zorro_conf_t* _Nonnull cfg, uint8_t configSpace)
+{
+    const bool isZorro3 = (configSpace == ZORRO_BUS_3);
+    register uint8_t* pAutoConfigBase = (isZorro3) ? ZORRO_3_CONFIG_BASE : ZORRO_2_CONFIG_BASE;
+    zorro_rom_t rom;
+    
+    // See: http://amigadev.elowar.com/read/ADCD_2.1/Hardware_Manual_guide/node02C7.html
+    // See: http://amigadev.elowar.com/read/ADCD_2.1/Hardware_Manual_guide/node02C8.html
+
+    // Type
+    rom.type = z_read(pAutoConfigBase + 0x00, false, isZorro3);
+    if (!z_is_board_type(rom.type)) {
+        return false;
+    }
+
+
+    // Product and flags
+    rom.product = z_read(pAutoConfigBase + 0x04, true, isZorro3);
+    rom.flags = z_read(pAutoConfigBase + 0x08, true, isZorro3);
+
+
     // Manufacturer
     const uint8_t manuHigh = z_read(pAutoConfigBase + 0x10, true, isZorro3);
     const uint8_t manuLow = z_read(pAutoConfigBase + 0x14, true, isZorro3);
     
-    cfg->manufacturer = (manuHigh << 8) | manuLow;
-    if (cfg->manufacturer == 0) {
-        return false;
-    }
+    rom.manufacturer = (manuHigh << 8) | manuLow;
     
     
     // Serial number
@@ -187,12 +228,12 @@ static bool z_read_config_space(zorro_conf_t* _Nonnull cfg, uint8_t configSpace)
     const uint8_t sernum1 = z_read(pAutoConfigBase + 0x20, true, isZorro3);
     const uint8_t sernum0 = z_read(pAutoConfigBase + 0x24, true, isZorro3);
     
-    cfg->serialNumber = (sernum3 << 24) | (sernum2 << 16) | (sernum1 << 8) | sernum0;
+    rom.serialNumber = (sernum3 << 24) | (sernum2 << 16) | (sernum1 << 8) | sernum0;
     
     
     // 0x28 & 0x2c -> optional ROM vector
     
-    return true;
+    return z_decode_rom(cfg, &rom);
 }
 
 static void z2_shutup(void)
@@ -485,10 +526,74 @@ static zorro_bus_t* _Nullable _auto_config_bus(void)
     return bus;
 }
 #else
+// Returns the size of the memory on a board that wants to be sized by the system.
+// Kickstart has already done this. It may have merged the memory of adjacent boards
+// into a single region. Returns 0 if Kickstart didn't find memory on the board.
+static size_t z_get_kickstart_memory_size(const zorro_conf_t* _Nonnull cfg)
+{
+    for (size_t i = 0; i < g_ks_info.mem_count; i++) {
+        const ks_mem_t* mp = &g_ks_info.mem[i];
+        uint8_t* lower = (uint8_t*)mp->lower;
+        uint8_t* upper = __Ceil_Ptr_PowerOf2((uint8_t*)mp->upper, CPU_PAGE_SIZE);
+
+        if (lower < cfg->start + cfg->physicalSize && upper > cfg->start) {
+            return __min((size_t)(upper - cfg->start), cfg->physicalSize);
+        }
+    }
+
+    return 0;
+}
+
+// Kickstart has already configured the boards
 static zorro_bus_t* _Nullable _auto_config_bus(void)
 {
-    // XXX Kickstart has already configured the boards. Get them from the boot info
-    return NULL;
+    zorro_bus_t* bus;
+
+    if (kalloc_cleared(sizeof(zorro_bus_t), (void**)&bus) != EOK) {
+        return NULL;
+    }
+
+    for (size_t i = 0; i < g_ks_info.board_count && bus->count < ZORRO_MAX_SLOT_COUNT; i++) {
+        const ks_board_t* bp = &g_ks_info.board[i];
+        zorro_conf_t cfg;
+        zorro_rom_t rom;
+
+        if (bp->addr == NULL || bp->size == 0 || (bp->flags & KICKSTART_BOARDF_SHUTUP) != 0) {
+            continue;
+        }
+
+        rom.type = bp->rom[0];
+        rom.product = bp->rom[1];
+        rom.flags = bp->rom[2];
+        rom.manufacturer = (bp->rom[4] << 8) | bp->rom[5];
+        rom.serialNumber = ((uint32_t)bp->rom[6] << 24) | ((uint32_t)bp->rom[7] << 16) | ((uint32_t)bp->rom[8] << 8) | (uint32_t)bp->rom[9];
+
+        memset(&cfg, 0, sizeof(cfg));
+        if (!z_decode_rom(&cfg, &rom)) {
+            continue;
+        }
+
+        cfg.start = bp->addr;
+        cfg.slot = (int8_t)bus->count;
+
+        // Kickstart knows best how much address space the board occupies
+        if (cfg.logicalSize == cfg.physicalSize || cfg.logicalSize > bp->size) {
+            cfg.logicalSize = bp->size;
+        }
+        cfg.physicalSize = bp->size;
+
+        if (cfg.type == ZORRO_TYPE_RAM && (bp->flags & KICKSTART_BOARDF_BADMEMORY) != 0) {
+            // ZorroDevice doesn't use the memory in this case
+            cfg.logicalSize = 0;
+        }
+        else if (cfg.logicalSize == 0) {
+            cfg.logicalSize = (cfg.type == ZORRO_TYPE_RAM) ? z_get_kickstart_memory_size(&cfg) : cfg.physicalSize;
+        }
+
+        bus->conf[bus->count++] = cfg;
+    }
+
+    return bus;
 }
 #endif
 
