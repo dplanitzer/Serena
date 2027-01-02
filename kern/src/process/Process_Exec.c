@@ -161,6 +161,14 @@ errno_t Process_Exec(ProcessRef _Nonnull self, InodeRef _Nullable wdir, const ch
     }
 
 
+    // Take over the name and path of the new image. 'orig_path' may be stored in
+    // the old address space. proc_img_destroy() frees our old path
+    char* oldExecPath = self->exec_path;
+    self->exec_path = pimg->exec_path;
+    pimg->exec_path = oldExecPath;
+    _proc_set_short_name(self, pimg->orig_path);
+
+
     // Free the old address space and switch to the new one 
     AddressSpace_AdoptMappingsFrom(&self->addr_space, &pimg->as);
     self->txt_base = pimg->txt_base;
@@ -169,7 +177,6 @@ errno_t Process_Exec(ProcessRef _Nonnull self, InodeRef _Nullable wdir, const ch
     self->arg_strings = pimg->arg_strings;
     self->env_size = pimg->env_size;
     self->env_strings = pimg->env_strings;
-    _proc_set_short_name(self);
 
 
 catch:

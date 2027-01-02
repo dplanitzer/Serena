@@ -20,8 +20,8 @@
 #include <serena/vcpu.h>
 #include <serena/vcpu_acquire.h>
 #include "asserts.h"
+#include "test_path.h"
 
-#define CTEST_PATH  "/Volumes/FD1/ctest"
 #define CTRL_C      "\003"
 
 
@@ -329,7 +329,7 @@ static pid_t spawn_child(int app, const char* _Nonnull name)
     proc_spawnres_t res;
     const char* argv2[3];
 
-    argv2[0] = "ctest";
+    argv2[0] = gTestPath;
     argv2[1] = name;
     argv2[2] = NULL;
 
@@ -341,7 +341,7 @@ static pid_t spawn_child(int app, const char* _Nonnull name)
     assert_ok(proc_spawn_actions_share_fd(&actions, app, FD_STDIN));
     assert_ok(proc_spawn_actions_share_fd(&actions, app, FD_STDOUT));
     assert_ok(proc_spawn_actions_share_fd(&actions, app, FD_STDERR));
-    assert_ok(proc_spawn(NULL, CTEST_PATH, argv2, NULL, &attr, &actions, &res));
+    assert_ok(proc_spawn(NULL, gTestPath, argv2, NULL, &attr, &actions, &res));
     assert_ok(proc_spawn_actions_destroy(&actions));
     assert_ok(proc_spawnattr_destroy(&attr));
 

@@ -23,6 +23,8 @@ static void _proc_deinit(ProcessRef _Nonnull self)
     wq_deinit(&self->clk_wait_queue);
     AddressSpace_Deinit(&self->addr_space);
     self->ctx_base = NULL;
+    kfree(self->exec_path);
+    self->exec_path = NULL;
 
     self->pid = 0;
     self->ppid = 0;
@@ -155,27 +157,17 @@ errno_t Process_SetSchedParam(ProcessRef _Nonnull self, int type, const int* _No
     return err;
 }
 
-// 'bufSize' has to be >= 1
-static errno_t _proc_path(ProcessRef _Nonnull self, char* _Nonnull buf, size_t bufSize)
+// Returns the filename component of 'path'.
+static const char* _Nonnull _path_filename(const char* _Nonnull path)
 {
-    const char* arg0 = (self->ctx_base) ? self->ctx_base->argv[0] : NULL;
+    const char* lpc = strrchr(path, '/');
 
-    return strtobuf(buf, bufSize, (arg0) ? arg0 : "");
+    return (lpc) ? lpc + 1 : path;
 }
 
-// Returns the filename component of argv[0]. Returns "" if there is no argv[0].
-static const char* _Nonnull _proc_filename(ProcessRef _Nonnull self)
+void _proc_set_short_name(ProcessRef _Nonnull _Locked self, const char* _Nonnull path)
 {
-    const char* arg0 = (self->ctx_base) ? self->ctx_base->argv[0] : NULL;
-    const char* lpc = (arg0) ? strrchr(arg0, '/') : NULL;
-    const char* fname = (lpc) ? lpc + 1 : arg0;
-
-    return (fname) ? fname : "";
-}
-
-void _proc_set_short_name(ProcessRef _Nonnull _Locked self)
-{
-    const char* fname = _proc_filename(self);
+    const char* fname = _path_filename(path);
     size_t i = 0;
 
     while (i < PROC_SHORT_NAME_SIZE - 1 && fname[i] != '\0') {
@@ -197,12 +189,12 @@ static bool _proc_is_zombie(ProcessRef _Nonnull self)
 // 'bufSize' has to be >= 1
 static errno_t _proc_name(ProcessRef _Nonnull self, char* _Nonnull buf, size_t bufSize)
 {
-    if (_proc_is_zombie(self)) {
-        // The address space and thus argv[0] is gone
+    if (_proc_is_zombie(self) || self->exec_path == NULL) {
+        // The short name is all we have
         return strtobuf(buf, bufSize, self->short_name);
     }
 
-    return strtobuf(buf, bufSize, _proc_filename(self));
+    return strtobuf(buf, bufSize, _path_filename(self->exec_path));
 }
 
 // Returns the properties of a zombie process. Its address space, filesystem state
@@ -215,7 +207,7 @@ static errno_t _proc_zombie_property(ProcessRef _Nonnull _Locked self, int flavo
             return _proc_name(self, buf, bufSize);
 
         case PROC_PROP_CWD:
-        case PROC_PROP_PATH:
+        case PROC_PROP_ABSPATH:
         case PROC_PROP_CMDLINE:
         case PROC_PROP_ENVIRON:
             *buf = '\0';
@@ -339,8 +331,8 @@ errno_t Process_GetProperty(ProcessRef _Nonnull self, int flavor, char* _Nonnull
     }
 
     switch (flavor) {
-        case PROC_PROP_PATH:
-            err = _proc_path(self, buf, bufSize);
+        case PROC_PROP_ABSPATH:
+            err = strtobuf(buf, bufSize, (self->exec_path) ? self->exec_path : "");
             break;
 
         case PROC_PROP_NAME:

@@ -22,8 +22,8 @@
 #include <serena/vcpu.h>
 #include <serena/vcpu_acquire.h>
 #include "asserts.h"
+#include "test_path.h"
 
-#define CTEST_PATH      "/Volumes/FD1/ctest"
 #define WAITER_COUNT    4
 #define CHILD_COUNT     20
 
@@ -173,7 +173,7 @@ static pid_t spawn_child_in_group(const char* _Nonnull mode, int arg, bool obser
     char buf[12];
 
     sprintf(buf, "%d", arg);
-    argv2[0] = "ctest";
+    argv2[0] = gTestPath;
     argv2[1] = "evm_proc_child";
     argv2[2] = mode;
     argv2[3] = buf;
@@ -187,7 +187,7 @@ static pid_t spawn_child_in_group(const char* _Nonnull mode, int arg, bool obser
     else {
         assert_ok(proc_spawnattr_setpgrp(&attr, pgrp));
     }
-    assert_ok(proc_spawn(NULL, CTEST_PATH, argv2, NULL, &attr, NULL, &res));
+    assert_ok(proc_spawn(NULL, gTestPath, argv2, NULL, &attr, NULL, &res));
     assert_ok(proc_spawnattr_destroy(&attr));
 
     return res.pid;

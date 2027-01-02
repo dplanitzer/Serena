@@ -87,7 +87,8 @@ typedef struct Process {
     char* _Nullable                 arg_strings;    // Consecutive list of NUL-terminated process argument strings. End is marked by an empty string  
     size_t                          env_size;       // Size of env_strings in terms of bytes. Includes the trailing '\0'
     char* _Nullable                 env_strings;    // Consecutive list of NUL-terminated process environment strings. End is marked by an empty string
-    char                            short_name[PROC_SHORT_NAME_SIZE];   // Filename component of the process path, truncated to PROC_SHORT_NAME_SIZE-1 characters. Survives zombification
+    char* _Nullable                 exec_path;      // Absolute path of the executable file. NULL if it is not known, if this is kerneld and until the first exec()
+    char                            short_name[PROC_SHORT_NAME_SIZE];   // Filename component of the path of the executable, truncated to PROC_SHORT_NAME_SIZE-1 characters. Survives zombification
 
     excpt_handler_t                 excpt_handler;  // atomic: exception handler and argument
 
@@ -139,8 +140,8 @@ typedef struct Process {
 } Process;
 
 
-// Sets the short process name from argv[0] of the current process context.
-extern void _proc_set_short_name(ProcessRef _Nonnull _Locked self);
+// Sets the short process name to the filename component of 'path'.
+extern void _proc_set_short_name(ProcessRef _Nonnull _Locked self, const char* _Nonnull path);
 
 extern void Process_Init(ProcessRef _Nonnull self, ProcessRef _Locked _Nullable parent, bool isUser, FileHierarchyRef _Nonnull fh, InodeRef _Nonnull pRootDir, InodeRef _Nonnull pWorkingDir, uid_t uid, gid_t gid, fs_perms_t umask);
 

@@ -18,8 +18,8 @@
 #include <serena/vcpu.h>
 #include <serena/vcpu_acquire.h>
 #include "asserts.h"
+#include "test_path.h"
 
-#define CTEST_PATH  "/Volumes/FD1/ctest"
 #define SLOT_FLAGS  (O_NONBLOCK | O_PERSISTEXEC)
 
 // The number of the shared descriptor in the child of fd_share_test()
@@ -166,7 +166,7 @@ void fd_share_test(int argc, char *argv[])
     proc_childstate_t ps;
     const char* argv2[3];
 
-    argv2[0] = "ctest";
+    argv2[0] = gTestPath;
     argv2[1] = "fd_share_child";
     argv2[2] = NULL;
 
@@ -178,7 +178,7 @@ void fd_share_test(int argc, char *argv[])
     assert_ok(proc_spawn_actions_init(&actions));
     assert_ok(proc_spawn_actions_share_stdio(&actions));
     assert_ok(proc_spawn_actions_share_fd(&actions, fds[PIPE_FD_READ], CHILD_FD));
-    assert_ok(proc_spawn(NULL, CTEST_PATH, argv2, NULL, &attr, &actions, &res));
+    assert_ok(proc_spawn(NULL, gTestPath, argv2, NULL, &attr, &actions, &res));
     assert_ok(proc_spawn_actions_destroy(&actions));
     assert_ok(proc_spawnattr_destroy(&attr));
 
@@ -230,7 +230,7 @@ void fd_exec_test(int argc, char *argv[])
     sprintf(rd, "%d", fds[PIPE_FD_READ]);
     sprintf(wr, "%d", fds[PIPE_FD_WRITE]);
 
-    argv2[0] = "ctest";
+    argv2[0] = gTestPath;
     argv2[1] = "fd_exec_child";
     argv2[2] = rd;
     argv2[3] = wr;
@@ -245,7 +245,7 @@ void fd_exec_test(int argc, char *argv[])
     assert_int_eq(O_WRONLY | O_NONBLOCK, fd_flags(fds[PIPE_FD_WRITE]));
 
 
-    proc_exec(NULL, CTEST_PATH, argv2, NULL);
+    proc_exec(NULL, gTestPath, argv2, NULL);
     assert_true(false);
 }
 

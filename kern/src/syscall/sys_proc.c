@@ -227,7 +227,7 @@ static errno_t _check_property_access(ProcessRef _Nonnull pp, ProcessRef _Nonnul
         case PROC_PROP_CMDLINE:
         case PROC_PROP_ENVIRON:
         case PROC_PROP_CWD:
-        case PROC_PROP_PATH:
+        case PROC_PROP_ABSPATH:
             return perm_check_proc_control(Process_GetUserId(pp), Process_GetId(the_pp), Process_GetUserId(the_pp));
 
         default:

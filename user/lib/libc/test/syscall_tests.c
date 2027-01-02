@@ -26,6 +26,7 @@
 #include <serena/vcpu.h>
 #include <serena/vcpu_acquire.h>
 #include "asserts.h"
+#include "test_path.h"
 
 
 static void sleep_ms(int ms)
@@ -487,7 +488,7 @@ void fd_infonly_test(int argc, char *argv[])
     assert_open_fails(path, O_INFONLY | O_WRONLY, EINVAL);
     assert_open_fails(path, O_INFONLY | O_TRUNC, EINVAL);
     assert_open_fails("/dev/null", O_INFONLY, EINVAL);
-    assert_open_fails("/Volumes/FD1/ctest", O_INFONLY, EINVAL);
+    assert_open_fails(gTestPath, O_INFONLY, EINVAL);
 }
 
 

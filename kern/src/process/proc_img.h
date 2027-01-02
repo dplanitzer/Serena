@@ -24,6 +24,7 @@ typedef struct proc_img {
     FSOperationRef _Nonnull             fsop;
     bool                                has_wd_override;    // true if the working directory of 'fsop' is not the current working directory of the process
     char* _Nullable                     script_path;        // Absolute script path. Only allocated if needed (see proc_img_get_script_path())
+    char* _Nullable                     exec_path;          // Absolute path of the executable file that was loaded. This is the interpreter if the original file is a script. NULL if the path of the working directory is not available. Set by proc_img_load()
     HandlerRef _Nonnull               file;
     fs_attr_t                           file_attr;
     size_t                              prefix_length;  // true length of the file prefix (number of bytes actually read in)

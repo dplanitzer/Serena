@@ -25,8 +25,8 @@
 #include <serena/vcpu.h>
 #include <serena/vcpu_acquire.h>
 #include "asserts.h"
+#include "test_path.h"
 
-#define CTEST_PATH      "/Volumes/FD1/ctest"
 #define PIPE_CAPACITY   1024
 #define WAITER_COUNT    4
 
@@ -415,14 +415,14 @@ static int spawn_child(const char* _Nonnull mode, const proc_spawn_actions_t* _N
     proc_spawnres_t res;
     const char* argv2[4];
 
-    argv2[0] = "ctest";
+    argv2[0] = gTestPath;
     argv2[1] = "evm_fd_child";
     argv2[2] = mode;
     argv2[3] = NULL;
 
     assert_ok(proc_spawnattr_init(&attr));
     proc_spawnattr_setobserved(&attr, true);
-    const int r = proc_spawn(NULL, CTEST_PATH, argv2, NULL, &attr, actions, &res);
+    const int r = proc_spawn(NULL, gTestPath, argv2, NULL, &attr, actions, &res);
     assert_ok(proc_spawnattr_destroy(&attr));
 
     *pid = (r == 0) ? res.pid : 0;
@@ -453,7 +453,7 @@ void evm_fd_test(int argc, char *argv[])
 
 
     // Things that can't be registered
-    const int file = fs_open(NULL, CTEST_PATH, O_RDONLY);
+    const int file = fs_open(NULL, gTestPath, O_RDONLY);
     assert_int_ge(0, file);
     add_fd_fails(d, file, FD_EVT_READABLE, 0, 0, EINVAL);
     assert_ok(fd_close(file));

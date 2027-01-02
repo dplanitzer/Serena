@@ -252,6 +252,7 @@ void proc_img_destroy(proc_img_t* _Nullable pimg)
         _proc_img_close_file(pimg);
         AddressSpace_Deinit(&pimg->as);
         kfree(pimg->script_path);
+        kfree(pimg->exec_path);
         kfree(pimg);
     }
 }
@@ -278,6 +279,49 @@ errno_t proc_img_replace_arg0(proc_img_t* _Nonnull pimg, const char* _Nonnull in
     return EOK;
 }
 
+// Returns a copy of 'path' that is an absolute path. A relative path is relative
+// to the working directory of 'fsop'. The path isn't normalized: it may contain
+// '.' and '..' components. The caller has to free the path.
+static errno_t _copy_absolute_path(FSOperationRef _Nonnull fsop, const char* _Nonnull path, char* _Nullable * _Nonnull pOutPath)
+{
+    decl_try_err();
+    char* wdPath = NULL;
+    char* buf = NULL;
+    size_t wdLen = 0;
+
+    if (*path != '/') {
+        try(kalloc(PATH_MAX, (void**)&wdPath));
+        try(FSOperation_GetWorkingDirectoryPath(fsop, wdPath, PATH_MAX));
+
+        // The path of the root directory already ends in a '/'
+        wdLen = strlen(wdPath);
+        if (wdLen > 0 && wdPath[wdLen - 1] == '/') {
+            wdLen--;
+        }
+        wdPath[wdLen++] = '/';
+    }
+
+    const size_t pathLen = strlen(path);
+    if (wdLen + pathLen + 1 > PATH_MAX) {
+        throw(ENAMETOOLONG);
+    }
+
+    // 'path' may be stored in user space memory and change at any time. Don't
+    // rely on its NUL
+    try(kalloc(wdLen + pathLen + 1, (void**)&buf));
+    if (wdLen > 0) {
+        memcpy(buf, wdPath, wdLen);
+    }
+    memcpy(&buf[wdLen], path, pathLen);
+    buf[wdLen + pathLen] = '\0';
+
+catch:
+    kfree(wdPath);
+    *pOutPath = buf;
+
+    return err;
+}
+
 errno_t proc_img_get_script_path(proc_img_t* _Nonnull pimg, const char* _Nullable * _Nonnull pOutPath)
 {
     decl_try_err();
@@ -291,26 +335,10 @@ errno_t proc_img_get_script_path(proc_img_t* _Nonnull pimg, const char* _Nullabl
 
 
     if (pimg->script_path == NULL) {
-        try(kalloc(PATH_MAX, (void**)&pimg->script_path));
+        err = _copy_absolute_path(pimg->fsop, pimg->orig_path, &pimg->script_path);
     }
+    *pOutPath = pimg->script_path;
 
-    char* buf = pimg->script_path;
-    try(FSOperation_GetWorkingDirectoryPath(pimg->fsop, buf, PATH_MAX));
-
-    size_t len = strlen(buf);
-    const size_t pathLen = strlen(pimg->orig_path);
-    if (len + 1 + pathLen + 1 > PATH_MAX) {
-        throw(ENAMETOOLONG);
-    }
-
-    // The path of the root directory already ends in a '/'
-    if (len > 0 && buf[len - 1] != '/') {
-        buf[len++] = '/';
-    }
-    memcpy(&buf[len], pimg->orig_path, pathLen + 1);
-    *pOutPath = buf;
-
-catch:
     return err;
 }
 
@@ -386,6 +414,13 @@ errno_t proc_img_load(proc_img_t* _Nonnull pimg)
     // Create the user stack of the main vcpu
     if (err == EOK) {
         err = _proc_alloc_user_stack(&pimg->as, PROC_DEFAULT_USER_STACK_SIZE, &pimg->main_stack);
+    }
+
+
+    // Remember which file we've loaded. Not being able to find out the path of the
+    // working directory is not a reason to fail
+    if (err == EOK && _copy_absolute_path(pimg->fsop, pimg->orig_path, &pimg->exec_path) == ENOMEM) {
+        err = ENOMEM;
     }
 
 catch:

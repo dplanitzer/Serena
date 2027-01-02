@@ -120,8 +120,8 @@ typedef struct proc_user_info {
 
 // Process properties
 #define PROC_PROP_CWD       1       /* current working directory of the process */
-#define PROC_PROP_NAME      2       /* just the filename and extension portion of the process path */
-#define PROC_PROP_PATH      3       /* path from which the process was executed */
+#define PROC_PROP_NAME      2       /* filename of the executable file, including its extension */
+#define PROC_PROP_ABSPATH   3       /* absolute path of the executable file at the time it was executed. May contain "." and "..". See realpath_r(). The interpreter if a script was executed. Empty if not known */
 #define PROC_PROP_CMDLINE   4       /* argv style, NUL separated command line arguments */
 #define PROC_PROP_ENVIRON   5       /* argv style, NUL separated environment variable definitions */
 

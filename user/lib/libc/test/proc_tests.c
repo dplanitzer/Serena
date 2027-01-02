@@ -24,6 +24,7 @@
 #include <serena/vcpu.h>
 #include <serena/vcpu_acquire.h>
 #include "asserts.h"
+#include "test_path.h"
 
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -131,8 +132,6 @@ void proc_exec_vcpu_test(int argc, char *argv[])
 ////////////////////////////////////////////////////////////////////////////////
 // proc_wd_test
 
-// The test disk has to be mounted here
-#define CTEST_DIR   "/Volumes/FD1"
 #define SCRIPT_NAME "ctest_wd_script"
 
 static void require_args(int expected, int argc)
@@ -163,6 +162,7 @@ void proc_wd_script_test(int argc, char *argv[])
     printf("script: '%s'\n", argv[2]);
     assert_int_eq(0, strcmp(argv[2], "/tmp/" SCRIPT_NAME));
     assert_int_eq(0, strcmp(argv[3], "arg"));
+    assert_int_eq(0, strcmp(argv[0], gTestPath));
 
     FILE* fp = fopen(argv[2], "r");
     assert_not_null(fp);
@@ -174,7 +174,7 @@ static void create_script(void)
     FILE* fp = fopen("/tmp/" SCRIPT_NAME, "w");
 
     assert_not_null(fp);
-    assert_true(fputs("#!" CTEST_DIR "/ctest proc_wd_script\n", fp) >= 0);
+    assert_true(fprintf(fp, "#!%s proc_wd_script\n", gTestPath) > 0);
     assert_ok(fclose(fp));
     assert_ok(fs_setperms(NULL, "/tmp/" SCRIPT_NAME, fs_perms_from_octal(0755)));
 }
@@ -188,21 +188,38 @@ static void wait_for_child(pid_t pid)
     assert_int_eq(0, ps.u.status);
 }
 
+// Opens the directory that contains ctest and returns the filename of ctest in 'name'
+static dir_t open_test_dir(const char* _Nonnull * _Nonnull name)
+{
+    static char dir[PATH_MAX];
+
+    assert_int_eq('/', gTestPath[0]);
+    strcpy(dir, gTestPath);
+    char* lastSlash = strrchr(dir, '/');
+    lastSlash[(lastSlash == dir) ? 1 : 0] = '\0';
+    *name = strrchr(gTestPath, '/') + 1;
+
+    dir_t dp = fs_open_directory(NULL, dir);
+    assert_not_null(dp);
+    return dp;
+}
+
 void proc_wd_test(int argc, char *argv[])
 {
     proc_spawnattr_t attr;
     proc_spawn_actions_t actions;
     proc_spawnres_t res;
     const char* argv2[4];
+    const char* name;
 
-    argv2[0] = "ctest";
+    dir_t wd = open_test_dir(&name);
+
+    argv2[0] = name;
     argv2[1] = "proc_wd_child";
     argv2[2] = "/tmp";
     argv2[3] = NULL;
 
     // Move to a directory that doesn't contain ctest
-    dir_t wd = fs_open_directory(NULL, CTEST_DIR);
-    assert_not_null(wd);
     assert_ok(proc_setcwd("/tmp"));
     assert_ok(proc_spawnattr_init(&attr));
     proc_spawnattr_setobserved(&attr, true);
@@ -210,17 +227,17 @@ void proc_wd_test(int argc, char *argv[])
 
     // Not found without the working directory override
     errno = 0;
-    assert_int_eq(-1, proc_spawn(NULL, "ctest", argv2, NULL, &attr, NULL, &res));
+    assert_int_eq(-1, proc_spawn(NULL, name, argv2, NULL, &attr, NULL, &res));
     assert_int_eq(ENOENT, errno);
     assert_int_eq(SPAWN_PHASE_EXEC, res.err_phase);
 
     errno = 0;
-    assert_int_eq(-1, proc_exec(NULL, "ctest", argv2, NULL));
+    assert_int_eq(-1, proc_exec(NULL, name, argv2, NULL));
     assert_int_eq(ENOENT, errno);
 
 
     // Found with it. The child still inherits our current working directory
-    assert_ok(proc_spawn(wd, "ctest", argv2, NULL, &attr, NULL, &res));
+    assert_ok(proc_spawn(wd, name, argv2, NULL, &attr, NULL, &res));
     wait_for_child(res.pid);
 
 
@@ -230,7 +247,7 @@ void proc_wd_test(int argc, char *argv[])
     assert_ok(proc_spawn_actions_init(&actions));
     assert_ok(proc_spawn_actions_share_stdio(&actions));
     assert_ok(proc_spawn_actions_setcwd(&actions, "/System"));
-    assert_ok(proc_spawn(wd, "ctest", argv2, NULL, &attr, &actions, &res));
+    assert_ok(proc_spawn(wd, name, argv2, NULL, &attr, &actions, &res));
     wait_for_child(res.pid);
     assert_ok(proc_spawn_actions_destroy(&actions));
 
@@ -253,21 +270,21 @@ void proc_wd_test(int argc, char *argv[])
 
 
     // Bad working directories
-    const int fd = fs_open(wd, "ctest", O_RDONLY);
+    const int fd = fs_open(wd, name, O_RDONLY);
     assert_int_ge(0, fd);
     errno = 0;
-    assert_int_eq(-1, (int)_syscall(SC_proc_spawn, fd, "ctest", argv2, NULL, &attr, NULL, &res));
+    assert_int_eq(-1, (int)_syscall(SC_proc_spawn, fd, name, argv2, NULL, &attr, NULL, &res));
     assert_int_eq(ENOTDIR, errno);
     errno = 0;
-    assert_int_eq(-1, (int)_syscall(SC_proc_exec, fd, "ctest", argv2, NULL));
+    assert_int_eq(-1, (int)_syscall(SC_proc_exec, fd, name, argv2, NULL));
     assert_int_eq(ENOTDIR, errno);
     assert_ok(fd_close(fd));
 
     errno = 0;
-    assert_int_eq(-1, (int)_syscall(SC_proc_spawn, fd, "ctest", argv2, NULL, &attr, NULL, &res));
+    assert_int_eq(-1, (int)_syscall(SC_proc_spawn, fd, name, argv2, NULL, &attr, NULL, &res));
     assert_int_eq(EBADF, errno);
     errno = 0;
-    assert_int_eq(-1, (int)_syscall(SC_proc_exec, fd, "ctest", argv2, NULL));
+    assert_int_eq(-1, (int)_syscall(SC_proc_exec, fd, name, argv2, NULL));
     assert_int_eq(EBADF, errno);
 
     assert_ok(proc_spawnattr_destroy(&attr));
@@ -275,7 +292,93 @@ void proc_wd_test(int argc, char *argv[])
 
     // Replaces this process. The new image prints the final "ok"
     argv2[2] = "/tmp";
-    proc_exec(wd, "ctest", argv2, NULL);
+    proc_exec(wd, name, argv2, NULL);
+    assert_true(false);
+}
+
+
+////////////////////////////////////////////////////////////////////////////////
+// proc_abspath_test
+
+// Runs in the processes that proc_abspath_test() creates. argv[2] is the expected
+// path. argv[0] is a lie
+void proc_abspath_child_test(int argc, char *argv[])
+{
+    char buf[PATH_MAX];
+
+    if (argc != 3) {
+        puts("This test is executed by proc_abspath. Run 'ctest proc_abspath' instead");
+        exit(1);
+    }
+
+    assert_ok(proc_property(PROC_SELF, PROC_PROP_ABSPATH, buf, sizeof(buf)));
+    printf("path: '%s', expected: '%s'\n", buf, argv[2]);
+    assert_int_eq(0, strcmp(buf, argv[2]));
+
+    assert_ok(proc_property(PROC_SELF, PROC_PROP_NAME, buf, sizeof(buf)));
+    assert_int_eq(0, strcmp(buf, strrchr(argv[2], '/') + 1));
+
+    assert_int_eq(0, strcmp(argv[0], "made/up"));
+}
+
+// The path and name of a process come from the executable file and not from argv[0]
+void proc_abspath_test(int argc, char *argv[])
+{
+    static char dirPath[PATH_MAX];
+    static char expected[PATH_MAX];
+    static char relPath[PATH_MAX];
+    proc_spawnattr_t attr;
+    proc_spawnres_t res;
+    const char* argv2[4];
+    const char* name;
+
+    argv2[0] = "made/up";
+    argv2[1] = "proc_abspath_child";
+    argv2[2] = gTestPath;
+    argv2[3] = NULL;
+
+    dir_t wd = open_test_dir(&name);
+    assert_ok(proc_spawnattr_init(&attr));
+    proc_spawnattr_setobserved(&attr, true);
+
+
+    // Absolute path
+    assert_ok(proc_spawn(NULL, gTestPath, argv2, NULL, &attr, NULL, &res));
+    wait_for_child(res.pid);
+
+
+    // Relative to the current working directory
+    strcpy(dirPath, gTestPath);
+    dirPath[strlen(dirPath) - strlen(name)] = '\0';
+    assert_ok(proc_setcwd(dirPath));
+    assert_ok(proc_cwd(dirPath, sizeof(dirPath)));
+    if (!strcmp(dirPath, "/")) {
+        dirPath[0] = '\0';
+    }
+
+    sprintf(relPath, "./%s", name);
+    sprintf(expected, "%s/%s", dirPath, relPath);
+    argv2[2] = expected;
+    assert_ok(proc_spawn(NULL, relPath, argv2, NULL, &attr, NULL, &res));
+    wait_for_child(res.pid);
+
+
+    // Relative to a working directory override
+    assert_ok(proc_setcwd("/tmp"));
+    sprintf(expected, "%s/%s", dirPath, name);
+    assert_ok(proc_spawn(wd, name, argv2, NULL, &attr, NULL, &res));
+    wait_for_child(res.pid);
+    assert_ok(proc_spawnattr_destroy(&attr));
+
+
+    // A failed exec doesn't change the path
+    assert_int_eq(-1, proc_exec(NULL, "/tmp/does_not_exist", argv2, NULL));
+    assert_ok(proc_property(PROC_SELF, PROC_PROP_ABSPATH, relPath, sizeof(relPath)));
+    assert_int_eq(0, strcmp(relPath, gTestPath));
+
+
+    // Replaces this process. The new image prints the final "ok"
+    proc_exec(wd, name, argv2, NULL);
     assert_true(false);
 }
 
@@ -317,7 +420,6 @@ void host_shutdown_test(int argc, char *argv[])
 ////////////////////////////////////////////////////////////////////////////////
 // Child processes
 
-#define CTEST_PATH      CTEST_DIR "/ctest"
 #define STOP_COUNT      50
 #define STRESS_COUNT    100
 
@@ -338,7 +440,7 @@ static pid_t spawn_child(const char* _Nonnull mode, int arg, bool observed)
     char buf[12];
 
     sprintf(buf, "%d", arg);
-    argv2[0] = "ctest";
+    argv2[0] = gTestPath;
     argv2[1] = "proc_child";
     argv2[2] = mode;
     argv2[3] = buf;
@@ -348,7 +450,7 @@ static pid_t spawn_child(const char* _Nonnull mode, int arg, bool observed)
     assert_false(proc_spawnattr_observed(&attr));
     proc_spawnattr_setobserved(&attr, observed);
     assert_bool_eq(observed, proc_spawnattr_observed(&attr));
-    assert_ok(proc_spawn(NULL, CTEST_PATH, argv2, NULL, &attr, NULL, &res));
+    assert_ok(proc_spawn(NULL, gTestPath, argv2, NULL, &attr, NULL, &res));
     assert_ok(proc_spawnattr_destroy(&attr));
 
     return res.pid;

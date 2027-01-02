@@ -20,8 +20,8 @@
 #include <serena/vcpu.h>
 #include <serena/vcpu_acquire.h>
 #include "asserts.h"
+#include "test_path.h"
 
-#define CTEST_PATH      "/Volumes/FD1/ctest"
 #define WAITER_COUNT    4
 #define EVENT_COUNT     10000
 #define SINGLE_COUNT    100
@@ -511,7 +511,7 @@ static int spawn_child(const char* _Nonnull mode, const proc_spawn_actions_t* _N
     proc_spawnres_t res;
     const char* argv2[5];
 
-    argv2[0] = "ctest";
+    argv2[0] = gTestPath;
     argv2[1] = "evm_child";
     argv2[2] = mode;
     argv2[3] = "0";
@@ -519,7 +519,7 @@ static int spawn_child(const char* _Nonnull mode, const proc_spawn_actions_t* _N
 
     assert_ok(proc_spawnattr_init(&attr));
     proc_spawnattr_setobserved(&attr, true);
-    const int r = proc_spawn(NULL, CTEST_PATH, argv2, NULL, &attr, actions, &res);
+    const int r = proc_spawn(NULL, gTestPath, argv2, NULL, &attr, actions, &res);
     const int err = errno;
     assert_ok(proc_spawnattr_destroy(&attr));
 
@@ -608,11 +608,11 @@ void evm_private_test(int argc, char *argv[])
 
 
     sprintf(buf, "%d", d);
-    argv2[0] = "ctest";
+    argv2[0] = gTestPath;
     argv2[1] = "evm_child";
     argv2[2] = "exec";
     argv2[3] = buf;
     argv2[4] = NULL;
-    proc_exec(NULL, CTEST_PATH, argv2, NULL);
+    proc_exec(NULL, gTestPath, argv2, NULL);
     assert_true(false);
 }

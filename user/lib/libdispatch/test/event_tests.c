@@ -22,7 +22,6 @@
 #include <serena/signal.h>
 #include "asserts.h"
 
-#define DQTEST_PATH     "/Volumes/FD1/dqtest"
 #define BYTE_COUNT      200
 #define SIGNAL_COUNT    200
 #define CANCEL_COUNT    500
@@ -317,14 +316,17 @@ static pid_t spawn_child(void)
     proc_spawnattr_t attr;
     proc_spawnres_t res;
     const char* argv2[3];
+    static char path[PATH_MAX];
 
-    argv2[0] = "dqtest";
+    assert_ok(proc_property(PROC_SELF, PROC_PROP_ABSPATH, path, sizeof(path)));
+
+    argv2[0] = path;
     argv2[1] = "ev_child_main";
     argv2[2] = NULL;
 
     assert_ok(proc_spawnattr_init(&attr));
     proc_spawnattr_setobserved(&attr, true);
-    assert_ok(proc_spawn(NULL, DQTEST_PATH, argv2, NULL, &attr, NULL, &res));
+    assert_ok(proc_spawn(NULL, path, argv2, NULL, &attr, NULL, &res));
     assert_ok(proc_spawnattr_destroy(&attr));
 
     return res.pid;

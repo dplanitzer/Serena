@@ -10,6 +10,7 @@
 #include <time.h>
 #include <ext/nanotime.h>
 #include <serena/clock.h>
+#include "test_path.h"
 
 
 // atomic
@@ -133,6 +134,8 @@ extern void printf_test(int argc, char *argv[]);
 extern void printf_fp_test(int argc, char *argv[]);
 
 // proc
+extern void proc_abspath_test(int argc, char *argv[]);
+extern void proc_abspath_child_test(int argc, char *argv[]);
 extern void proc_exec_test(int argc, char *argv[]);
 extern void proc_exec_vcpu_test(int argc, char *argv[]);
 extern void proc_exit_test(int argc, char *argv[]);
@@ -344,6 +347,8 @@ static const test_t gTests[] = {
     {"printf", printf_test, false},
     {"printf_fp", printf_fp_test, false},
 
+    {"proc_abspath", proc_abspath_test, false},
+    {"proc_abspath_child", proc_abspath_child_test, false},     // executed by proc_abspath
     {"proc_exec", proc_exec_test, false},
     {"proc_exec_vcpu", proc_exec_vcpu_test, true},
     {"proc_exit", proc_exit_test, true},
@@ -461,6 +466,8 @@ int main(int argc, char *argv[])
     }
 
     if (testToRun) {
+        init_test_path();
+
         printf("Running Test: %s\n", name);
         testToRun->func(argc, argv);
 
